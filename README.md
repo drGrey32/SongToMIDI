@@ -45,7 +45,8 @@ in its own window:
 3. **Make MIDI file.** The window shows each step and the time left. Click **Stop** to stop.
 4. When the file is saved, click **Show in folder**.
 
-**Display** (top right) sets the text size, the motion and the light or dark theme.
+**Display** (top right) sets the text size, the motion and the light or dark theme. Next to the tracks,
+**Show notes as** shows the notes as blocks or on a music staff.
 
 The window uses pywebview when it is installed (the installer tries to install it). If it is not installed, the window
 opens in Microsoft Edge or Google Chrome as an app window, or else in the default browser.

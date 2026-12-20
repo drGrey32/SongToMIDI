@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="system" data-text="standard" data-motion="system">
+<html lang="en" data-theme="system" data-text="standard" data-motion="system" data-notes="blocks">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,7 +19,7 @@
     try {
       var kept = JSON.parse(localStorage.getItem("songtomidi-display") || "null");
       if (kept && !root.hasAttribute("data-served")) {
-        ["theme", "text", "motion"].forEach(function (k) { if (kept[k]) root.dataset[k] = kept[k]; });
+        ["theme", "text", "motion", "notes"].forEach(function (k) { if (kept[k]) root.dataset[k] = kept[k]; });
       }
     } catch (e) { /* no storage: keep the defaults */ }
     var dark = root.dataset.theme === "dark" ||
@@ -172,7 +172,16 @@
     </div>
 
     <section class="tracks" aria-labelledby="tracks-h">
-      <h2 id="tracks-h">Tracks</h2>
+      <div class="tracks-head">
+        <h2 id="tracks-h">Tracks</h2>
+        <fieldset class="seg" id="notes-making" hidden>
+          <legend>Show notes as</legend>
+          <div class="seg-options">
+            <label><input type="radio" name="notes-making" value="blocks">Blocks</label>
+            <label><input type="radio" name="notes-making" value="staff">Staff</label>
+          </div>
+        </fieldset>
+      </div>
       <div class="lanes" id="lanes"></div>
     </section>
 
@@ -192,7 +201,16 @@
     <p class="action-result" id="done-note" role="status"></p>
 
     <section class="tracks" aria-labelledby="final-h">
-      <h2 id="final-h">Tracks in the file</h2>
+      <div class="tracks-head">
+        <h2 id="final-h">Tracks in the file</h2>
+        <fieldset class="seg" id="notes-done">
+          <legend>Show notes as</legend>
+          <div class="seg-options">
+            <label><input type="radio" name="notes-done" value="blocks">Blocks</label>
+            <label><input type="radio" name="notes-done" value="staff">Staff</label>
+          </div>
+        </fieldset>
+      </div>
       <div class="lanes" id="final-lanes"></div>
     </section>
 

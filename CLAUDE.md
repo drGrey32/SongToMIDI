@@ -22,6 +22,8 @@ change the window. These values override your own taste.
   24 px travel; dialog 220 ms. Always use the `--dur-*` and `--ease-*` tokens. Reduced and Off modes must keep working.
 - Signature: when the instrument tracks are ready, the song lane opens into one lane per instrument, 400 ms, 40 ms
   between lanes. Play it in full once per session and at most 10 times; then 150 ms or less.
+- Notes view: Blocks (default) or Staff, by "Show notes as" next to the Tracks heading. The staff uses
+  `--line-strong` lines and the instrument colour for the notes (DESIGN.md 4.14).
 - Words: ASD-STE100. Active voice, no "we", no contractions, no "!". Name buttons with a verb and an object
   ("Make MIDI file", "Show in folder"). Show only what the user needs for the next step.
 

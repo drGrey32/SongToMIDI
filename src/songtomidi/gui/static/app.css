@@ -450,6 +450,33 @@ strong, b { font-weight: var(--weight-strong); }
 .problem .buttons { margin-top: var(--space-5); }
 
 .tracks { margin-top: var(--space-7); }
+.tracks-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); }
+.tracks-head h2 { margin: 0; }
+
+/* Two-way switch: "Show notes as Blocks | Staff". Radio inputs in a joined pair of buttons (COMP-20 selection style). */
+.seg { display: flex; align-items: center; gap: var(--space-3); border: 0; margin: 0; padding: 0; min-width: 0; }
+.seg[hidden] { display: none; }
+.seg legend { float: left; padding: 0; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.seg-options { display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius-control); padding: var(--space-1); gap: var(--space-1); }
+.seg label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--control-h) - 2 * var(--space-1) - 2px);
+  min-width: 96px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-mark);
+  font-size: var(--type-label);
+  color: var(--text-2);
+  cursor: default;
+  transition: background-color var(--dur-state) var(--ease-out), color var(--dur-state) var(--ease-out);
+}
+.seg input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: default; }
+@media (hover: hover) { .seg label:hover { background: var(--surface-2); color: var(--text); transition-duration: 0ms; } }
+.seg label:has(input:checked) { background: var(--accent-wash); color: var(--accent-text); font-weight: var(--weight-strong); }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.seg label:active { box-shadow: var(--shadow-press); }
 .lanes { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
 .lane {
   position: relative;

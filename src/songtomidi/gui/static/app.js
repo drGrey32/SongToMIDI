@@ -158,7 +158,7 @@
   lessMotionQuery.addEventListener("change", applyDisplay);
 
   function savePrefs() {
-    const prefs = { theme: root.dataset.theme, text: root.dataset.text, motion: root.dataset.motion, signaturePlays: state.signaturePlays };
+    const prefs = { theme: root.dataset.theme, text: root.dataset.text, motion: root.dataset.motion, notes: root.dataset.notes, signaturePlays: state.signaturePlays };
     try { localStorage.setItem("songtomidi-display", JSON.stringify(prefs)); } catch (e) { /* no storage */ }
     api.savePrefs(prefs).catch(() => {});
   }
@@ -194,6 +194,23 @@
     savePrefs();
   });
   pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closePop(true); } });
+
+  /* Notes as blocks (a piano roll) or on a staff. The same choice in both views; kept with the display settings. */
+  const noteSwitches = [$("notes-making"), $("notes-done")];
+  function syncNotes() {
+    for (const f of noteSwitches) for (const r of f.querySelectorAll("input")) r.checked = r.value === root.dataset.notes;
+  }
+  for (const f of noteSwitches) {
+    f.addEventListener("change", (e) => {
+      root.dataset.notes = e.target.value;
+      syncNotes();
+      savePrefs();
+      redrawAll();
+      const d = ms("--dur-state");
+      if (d) for (const c of document.querySelectorAll('.lane[data-state="notes"] .roll')) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: d, easing: "linear" });
+    });
+  }
+  syncNotes();
 
   /* The header shows its hairline only while content is under it (SURF-26). */
   const bar = document.querySelector(".bar");
@@ -800,6 +817,7 @@
       updateLane(lane, item.key, stem, snap);
     }
     if (newOnes.length && !state.stemsShown) { state.stemsShown = true; signature(box, newOnes); }
+    $("notes-making").hidden = !box.querySelector('.lane[data-state="notes"]');
   }
 
   function makeLane(key, title) {
@@ -878,14 +896,19 @@
     const env = state.data["env:" + key];
     const roll = state.data["roll:" + key] || state.data["final:" + key];
     const head = lane.dataset.playhead || "";
-    const sig = [w, h, !!env, !!roll, head.slice(0, 5), root.dataset.scheme].join("|");
+    const sig = [w, h, !!env, !!roll, head.slice(0, 5), root.dataset.scheme, root.dataset.notes].join("|");
     if (!force && lane.dataset.drawn === sig) return;
     lane.dataset.drawn = sig;
     const tone = key === "song" ? "--song" : "--" + (STEMS[key] ? key : "other");
     const wave = lane.querySelector(".wave"), rc = lane.querySelector(".roll");
     for (const c of [wave, rc]) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
     drawWave(wave, env, colour(tone), head === "" ? null : parseFloat(head));
-    if (roll) drawRoll(rc, roll, colour(tone), state.run ? state.run.song_seconds : 0);
+    if (roll) drawNotes(rc, roll, colour(tone), state.run ? state.run.song_seconds : 0, key === "drums");
+  }
+
+  function drawNotes(c, roll, tone, seconds, drums) {
+    if (root.dataset.notes === "staff") drawStaff(c, roll, tone, seconds, drums);
+    else drawRoll(c, roll, tone, seconds);
   }
 
   function drawWave(c, env, tone, upto) {
@@ -928,6 +951,64 @@
       const wpx = Math.max(1.5 * dpr, ((roll[i + 1] - roll[i]) / seconds) * c.width);
       const y = c.height - pad - (roll[i + 2] - lo + 0.5 + (span - (hi - lo + 1)) / 2) * rowH - blockH / 2;
       g.fillRect(x, y, wpx, blockH);
+    }
+  }
+
+  /* The same notes on a five-line staff: a picture of the melody, not a full score. Each note is placed by its
+     letter name (C D E F G A B), centred on the track's middle note; no clef, because the lane is too small for one.
+     Drums use cross heads at the fixed places of a printed drum part. Notes too close to the one before are left out. */
+  const LETTER = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
+  // General MIDI drum note -> place on the staff, in half spaces from the middle line.
+  function drumPlace(p) {
+    if (p <= 36) return -3;                         // bass drum: bottom space
+    if (p === 38 || p === 40 || p === 37 || p === 39) return 1;   // snare: third space
+    if (p === 42 || p === 44 || p === 46) return 5;  // hi-hat: above the staff
+    if (p >= 49) return 6;                          // cymbals: above the hi-hat
+    return p < 45 ? -1 : 3;                         // low and high toms
+  }
+  function drawStaff(c, roll, tone, seconds, drums) {
+    const g = c.getContext("2d");
+    g.clearRect(0, 0, c.width, c.height);
+    if (!roll.length || !seconds) return;
+    const dpr = devicePixelRatio || 1;
+    const gap = Math.round(Math.min(c.height / 9, 6 * dpr));
+    const mid = Math.round(c.height / 2) + 0.5;
+    const line = Math.max(1, Math.round(dpr));
+    g.fillStyle = colour("--line-strong");
+    for (let k = -2; k <= 2; k++) g.fillRect(0, Math.round(mid + k * gap - line / 2), c.width, line);
+    const notes = [];
+    for (let i = 0; i < roll.length; i += 3) {
+      const p = roll[i + 2];
+      notes.push([roll[i], drums ? drumPlace(p) : Math.floor(p / 12) * 7 + LETTER[p % 12]]);
+    }
+    notes.sort((a, b) => a[0] - b[0]);
+    const byPitch = notes.map((n) => n[1]).sort((a, b) => a - b);
+    const centre = drums ? 0 : byPitch[Math.floor(byPitch.length / 2)];
+    const maxOff = Math.floor((c.height / 2 - gap * 0.6) / (gap / 2));
+    const rx = gap * 0.62, ry = gap * 0.46, minDx = rx * 3.4, stem = gap * 3;
+    g.fillStyle = tone;
+    g.strokeStyle = tone;
+    g.lineWidth = Math.max(1, dpr);
+    let last = -Infinity, lastT = -1;
+    for (const [t, step] of notes) {
+      const same = Math.abs(t - lastT) < 0.02;                      // notes that start together are drawn as a chord
+      const x = same ? last : (t / seconds) * c.width + rx;
+      if (!same && x - last < minDx) continue;
+      last = x; lastT = t;
+      const off = Math.max(-maxOff, Math.min(maxOff, step - centre));
+      const y = mid - off * gap / 2;
+      for (let k = 6; k <= Math.abs(off); k += 2) {               // ledger lines above or below the staff
+        const ly = Math.round(mid - Math.sign(off) * k * gap / 2 - line / 2);
+        g.fillStyle = colour("--line-strong"); g.fillRect(x - rx * 1.7, ly, rx * 3.4, line); g.fillStyle = tone;
+      }
+      if (drums) {
+        g.beginPath(); g.moveTo(x - rx, y - ry); g.lineTo(x + rx, y + ry); g.moveTo(x - rx, y + ry); g.lineTo(x + rx, y - ry); g.stroke();
+      } else {
+        g.beginPath(); g.ellipse(x, y, rx, ry, -0.35, 0, Math.PI * 2); g.fill();
+      }
+      const up = drums || off < 0;                                  // stems up below the middle line, down above it; drums up
+      const sx = up ? x + rx - g.lineWidth / 2 : x - rx + g.lineWidth / 2;
+      g.beginPath(); g.moveTo(sx, y); g.lineTo(sx, up ? y - stem : y + stem); g.stroke();
     }
   }
 
@@ -1003,13 +1084,13 @@
     if (!size || !size[0] || !state.run || !state.run.final) return;
     const i = Number(lane.dataset.stem.slice(6)), t = state.run.final.tracks[i];
     const roll = state.data["final:" + i];
-    const sig = size.join("|") + "|" + root.dataset.scheme + "|" + !!roll;
+    const sig = size.join("|") + "|" + root.dataset.scheme + "|" + root.dataset.notes + "|" + !!roll;
     if (!force && lane.dataset.drawn === sig) return;
     lane.dataset.drawn = sig;
     const rc = lane.querySelector(".roll");
     if (rc.width !== size[0] || rc.height !== size[1]) { rc.width = size[0]; rc.height = size[1]; }
     const tone = t.stem === "song" ? "--song" : "--" + (STEMS[t.stem] ? t.stem : "other");
-    if (roll) drawRoll(rc, roll, colour(tone), state.run.song_seconds);
+    if (roll) drawNotes(rc, roll, colour(tone), state.run.song_seconds, t.stem === "drums");
   };
 
   $("show-folder").addEventListener("click", () => api.openFolder().then((r) => setText($("done-note"), (r && r.note) || ""), (e) => setText($("done-note"), e.message)));

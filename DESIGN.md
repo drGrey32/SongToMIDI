@@ -190,6 +190,16 @@ No welcome view: the window opens on the search field (NAV-12). Display settings
 (System, Reduced, Off), Theme (System, Light, Dark), all with "System" or "Standard" as the default, stored in the
 user's settings file and applied before the first paint. No sound.
 
+Next to the Tracks heading, "Show notes as" switches the notes of each track between **Blocks** (a piano roll, the
+default) and **Staff** (the same notes on a five-line staff, from direction B). The switch shows in the Make MIDI file
+view only when a track has notes, and in the Done view always. The choice is kept with the display settings.
+
+The staff is a picture of the melody, not a full score: no clef, notes placed by letter name around the track's middle
+note, notes that start together drawn as a chord, and a note left out when it is closer than 3.4 note widths to the one
+before. Drums use cross heads at the places of a printed drum part (bass drum low, snare in the middle, hi-hat and
+cymbals above). Staff lines are `--line-strong`; the notes keep the instrument colour, so the staff stays in the
+Multitrack language.
+
 ## 5. Signature moment
 
 **The song opens into its instruments.** When the Separate step finishes, the single "Whole song" lane opens into one
@@ -208,7 +218,7 @@ fade. Under reduced motion it is a 150 ms fade.
 
 Components (no gallery page yet; see section 14): button (primary, secondary, quiet, danger) in rest, hover, pressed,
 focus and busy; text field; radio row with a time and a description; result row; song header; step indicator; lane
-(waiting, waveform, writing, notes); progress bar; label/value grid; popover; dialog; inline message (error, caution).
+(waiting, waveform, writing, notes as blocks, notes on a staff); two-way switch ("Show notes as"); progress bar; label/value grid; popover; dialog; inline message (error, caution).
 
 ## 7. Layout
 
@@ -256,8 +266,10 @@ their signature animations, for the owner's choice:
 
 Avoid–seek: A avoids a step wizard of cards and seeks the lane list of a recording program. B avoids an old-paper
 texture and seeks a modern engraved score. C avoids imitation metal and glowing lights and seeks the flat strips of a
-current digital desk. **Open:** the owner chooses between A, B and C with a written reason (TELL-63); this record does
-not choose for the owner. All three come from the music domain: none is a far source (PROC-60).
+current digital desk. All three come from the music domain: none is a far source (PROC-60).
+
+**Chosen: A, Multitrack** (the owner, 2026-12-20, in the same session as the drawing, not after a break with 3 judges as
+PROC-59 asks). The staff of B stays as a user option inside A's design language (4.14).
 
 ### 11.3 Twin test
 
@@ -271,7 +283,7 @@ See `CLAUDE.md`.
 
 ## 14. Deviations from HighBar
 
-- TELL-63: one direction built instead of three (see 11.2), until the owner chooses.
+- PROC-59: the owner chose in the same session, without a panel of 3 judges.
 - Component gallery: not built yet. Until it is, the test page (`tools/build_test_page.py`) shows each component in
   its states along the four views.
 - MOT-06: the signature spring overshoots 3 % (damping 0.85); MOT-06 allows it on the signature moment only.
@@ -284,3 +296,5 @@ See `CLAUDE.md`.
 | 2026-12-20 | Song and settings are two views, not one long form | One decision per view; the song is confirmed by its art before any setting |
 | 2026-12-20 | The "Find" step is not on the progress rail | The user already did it in the Song view |
 | 2026-12-20 | No setting for "keep leaked parts" in the window | Rare; `--no-clean-up` in the terminal keeps it |
+| 2026-12-20 | Direction A, Multitrack, is the design of the window | The owner's choice from the three directions in `design/directions.html` |
+| 2026-12-20 | The staff of direction B is an option: "Show notes as Blocks or Staff" | The owner likes the score sheet as a choice for the user, in the Multitrack design language |

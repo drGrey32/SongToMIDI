@@ -99,10 +99,10 @@ def test_requests_need_the_token_and_the_local_host(window):
 
 def test_page_and_static_files(window):
     _, backend, base, _ = window
-    backend.save_prefs({"theme": "dark", "text": "large", "motion": "off"})
+    backend.save_prefs({"theme": "dark", "text": "large", "motion": "off", "notes": "staff"})
     with urllib.request.urlopen(base + "/") as r:
         html = r.read().decode()
-        assert 'data-theme="dark" data-text="large" data-motion="off"' in html
+        assert 'data-theme="dark" data-text="large" data-motion="off" data-notes="staff"' in html
         assert "script-src 'self' 'sha256-" in r.headers["Content-Security-Policy"]
     with urllib.request.urlopen(base + "/tokens.css") as r:
         assert r.headers["Content-Type"].startswith("text/css")

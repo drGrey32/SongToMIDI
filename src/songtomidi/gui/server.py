@@ -31,7 +31,8 @@ STATIC = Path(__file__).resolve().parent / "static"
 AUDIO_TYPES = ("*.mp3", "*.wav", "*.flac", "*.m4a", "*.ogg", "*.opus", "*.aac", "*.aiff", "*.aif", "*.wma", "*.webm",
                "*.mp4")
 MAX_UPLOAD = 2 * 1024 ** 3
-PREF_VALUES = {"theme": ("system", "light", "dark"), "text": ("standard", "large"), "motion": ("system", "reduced", "off")}
+PREF_VALUES = {"theme": ("system", "light", "dark"), "text": ("standard", "large"), "motion": ("system", "reduced", "off"),
+               "notes": ("blocks", "staff")}
 KEEP = ("midi", "mp3", "all")
 
 
@@ -599,9 +600,9 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
         def _static(self, path: str):
             if path in ("/", "/index.html"):
                 p = backend.prefs()
-                html = page.replace('<html lang="en" data-theme="system" data-text="standard" data-motion="system">',
+                html = page.replace('<html lang="en" data-theme="system" data-text="standard" data-motion="system" data-notes="blocks">',
                                     f'<html lang="en" data-served data-theme="{p["theme"]}" data-text="{p["text"]}" '
-                                    f'data-motion="{p["motion"]}">')
+                                    f'data-motion="{p["motion"]}" data-notes="{p["notes"]}">')
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8",
                                   {"Content-Security-Policy": csp})
             target = (STATIC / unquote(path).lstrip("/")).resolve()
