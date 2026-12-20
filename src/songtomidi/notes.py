@@ -10,6 +10,8 @@ import functools
 import logging
 from typing import Callable
 
+from .state import Stopped
+
 log = logging.getLogger("songtomidi")
 
 STAGES = ["Listening for notes", "Double-checking every note", "Sorting notes by instrument", "Finding drum hits"]
@@ -36,6 +38,8 @@ class NoteWriter:
         def wrapper(*args, **kwargs):
             try:
                 self.on_stage(idx)
+            except Stopped:
+                raise
             except Exception:  # noqa: BLE001
                 pass
             return fn(*args, **kwargs)

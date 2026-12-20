@@ -1,0 +1,272 @@
+/* Example backend for the SongToMIDI test page (tools/build_test_page.py). It answers like gui/server.py, with
+   simulated songs, times, sounds and notes, so the navigation can be tested in a browser. Nothing is downloaded
+   or saved. A run takes about 30 s. Search for "fail" to get a song whose download fails. */
+"use strict";
+
+(function () {
+  const CATALOGUE = [
+    ["Hotel California", "Eagles", "Hotel California (2013 Remaster)", 391],
+    ["Hotel California (Live)", "Eagles", "Hell Freezes Over", 433],
+    ["Take It Easy", "Eagles", "Eagles (2013 Remaster)", 211],
+    ["Dreams", "Fleetwood Mac", "Rumours", 257],
+    ["Go Your Own Way", "Fleetwood Mac", "Rumours", 223],
+    ["Africa", "TOTO", "Toto IV", 295],
+    ["Hold the Line", "TOTO", "Toto", 236],
+    ["Wonderwall", "Oasis", "(What's the Story) Morning Glory?", 258],
+    ["Don't Look Back in Anger", "Oasis", "(What's the Story) Morning Glory?", 289],
+    ["Sweet Home Alabama", "Lynyrd Skynyrd", "Second Helping", 284],
+    ["Brown Eyed Girl", "Van Morrison", "Blowin' Your Mind!", 183],
+    ["Piano Man", "Billy Joel", "Piano Man", 339],
+    ["Your Song", "Elton John", "Elton John", 241],
+    ["Superstition", "Stevie Wonder", "Talking Book", 266],
+    ["Englishman in New York", "Sting", "...Nothing Like the Sun", 265],
+  ];
+  const FAIL = ["Blocked recording (example of a failed download)", "Example artist", "", 200];
+  const MODELS = [
+    ["best", "Best quality", "Six clean tracks: vocals, drums, bass, guitar, piano and the rest. Slow without a graphics card.", 700, 0.20, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
+    ["balanced", "Good quality", "The same six tracks, quicker, but instruments bleed into each other more.", 0, 0.06, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
+    ["fast", "Quick", "Four tracks: vocals, drums, bass, and everything else together.", 0, 0.04, ["vocals", "drums", "bass", "other"]],
+    ["none", "Do not separate", "Fastest. Writes notes from the whole song at once, so instruments are mixed up much more often.", 0, 0, []],
+  ];
+  const STEPS = [
+    ["find", "Find", "Finding the song", "Finds the song you typed, so that the correct recording is downloaded."],
+    ["download", "Download", "Getting the song", "Downloads the audio at the highest quality available and saves a 320 kbps MP3 of it."],
+    ["split", "Separate", "Separating the instruments", "A separation model splits the song into one audio track for each instrument, like a cake that is taken apart into its ingredients."],
+    ["notes", "Notes", "Writing down the notes", "Finds every note in each instrument track: when it starts, how long it lasts and how high it is."],
+    ["combine", "Combine", "Putting it all together", "Puts the notes of all instruments into one MIDI file and removes stray sounds that leaked from one track into another."],
+    ["save", "Save", "Saving the MIDI file", "Writes the MIDI file to the folder you chose."],
+  ];
+  const TITLES = { vocals: "Vocals", drums: "Drums", bass: "Bass", guitar: "Guitar", piano: "Piano", other: "Other", song: "Song" };
+  // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
+  const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
+
+  const songs = new Map();
+  let nextId = 1, firstUse = true, folder = "C:\\Users\\You\\Music\\SongToMIDI", run = null;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function keep(s) {
+    const id = "ex" + nextId++;
+    const song = { id, title: s[0], artist: s[1], album: s[2], seconds: s[3], length: clock(s[3]), thumb: "", path: !!s[4] };
+    songs.set(id, song);
+    return song;
+  }
+  function clock(sec) { const s = Math.round(sec); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+  function fail(message, hint) { const e = new Error(message); e.hint = hint || ""; throw e; }
+  function niceName(song) { return (song.artist ? song.artist + " - " : "") + song.title.replace(/[<>:"/\\|?*]/g, "") + ".mid"; }
+
+  // A small seeded random generator, so one song gives the same example sound and notes each time.
+  function rng(seed) { let x = seed >>> 0 || 1; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); }
+  function seedOf(text) { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
+
+  function envelope(seed, shape) {
+    const r = rng(seed), out = [];
+    for (let i = 0; i < 240; i++) {
+      const t = i / 240;
+      const section = t < 0.08 ? 0.35 : t < 0.3 ? 0.65 : t < 0.45 ? 0.95 : t < 0.62 ? 0.7 : t < 0.82 ? 1 : t < 0.94 ? 0.8 : 0.3;
+      const v = shape(t, section) * (0.75 + 0.25 * Math.sin(i * 0.9 + seed % 7)) * (0.8 + 0.4 * r());
+      out.push(Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000);
+    }
+    return out;
+  }
+  const SHAPES = {
+    song: (t, s) => s,
+    vocals: (t, s) => (t < 0.08 || (t > 0.45 && t < 0.52) ? 0.05 : s * 0.85),
+    drums: (t, s) => (t < 0.06 ? 0.05 : 0.6 + 0.3 * s),
+    bass: (t, s) => (t < 0.08 ? 0.1 : 0.5 + 0.2 * s),
+    guitar: (t, s) => 0.3 + 0.5 * s,
+    piano: () => 0.03,
+    other: (t, s) => 0.15 + 0.3 * s,
+  };
+  function roll(seed, key, seconds) {
+    const r = rng(seed + key.length * 101), notes = [];
+    const spec = {
+      vocals: [60, 12, 0.45, 0.4], drums: [36, 10, 0.5, 0.1], bass: [36, 12, 0.5, 0.45], guitar: [52, 14, 0.7, 0.6],
+      piano: [55, 18, 0.9, 0.8], other: [64, 20, 1.2, 0.9], song: [48, 30, 0.2, 0.3],
+    }[key];
+    let t = key === "drums" ? 4 : 2, p = spec[0] + 5;
+    while (t < seconds - 2 && notes.length < 9000) {
+      const quiet = key === "vocals" && t / seconds > 0.45 && t / seconds < 0.52;
+      if (!quiet) {
+        if (key === "drums") { for (const d of [36, 42, r() > 0.5 ? 38 : 42]) notes.push(t, t + 0.1, d); }
+        else {
+          p = Math.max(spec[0], Math.min(spec[0] + spec[1], p + Math.round((r() - 0.5) * 6)));
+          notes.push(t, t + spec[3] * (0.6 + r()), p);
+          if (key === "guitar" || key === "piano") notes.push(t, t + spec[3], p + 4, t, t + spec[3], p + 7);
+        }
+      }
+      t += spec[2] * (0.6 + r() * 0.8);
+    }
+    return notes.map((v, i) => (i % 3 === 2 ? v : Math.round(v * 1000) / 1000));
+  }
+
+  function estimate(m, secs) {
+    const split = m[0] === "none" ? 0 : 8 + m[4] * secs + (m[0] === "best" && firstUse ? 140 : 0);
+    const notes = 10 + 0.08 * secs * (m[5].length || 1);
+    return Math.round(15 + split + notes + 3);
+  }
+
+  function snapshot(have) {
+    const now = performance.now(), R = run, data = {};
+    const add = (k, v) => { if (v && !have.includes(k)) data[k] = v; };
+    const t = (now - R.t0) / 1000;
+    const stemKeys = R.model[5];
+    const plan = [["find", 0.1], ["download", SIM.download], ["split", stemKeys.length ? SIM.split : 0],
+      ["notes", SIM.notePerStem * Math.max(1, stemKeys.filter((k) => k !== "piano").length)], ["combine", SIM.combine], ["save", SIM.save]];
+    let at = 0, current = null;
+    const steps = STEPS.map((d, i) => {
+      const len = plan[i][1], start = at, end = at + len;
+      at = end;
+      let status = "waiting", fraction = 0;
+      if (d[0] === "split" && !len) status = t >= start ? "skipped" : "waiting";
+      else if (t >= end) { status = "done"; fraction = 1; }
+      else if (t >= start) { status = "active"; fraction = (t - start) / len; current = { key: d[0], start, len }; }
+      return { key: d[0], title: d[1], doing: d[2], explain: d[3], status, fraction, summary: "", phase: "", detail: "", _start: start, _len: len };
+    });
+    if (R.stopAt && now >= R.stopAt) R.status = "stopped";
+    if (R.fails && t >= 2.2) { R.status = "failed"; }
+    if (!R.status && t >= at) R.status = "finished";
+    if (R.status === "failed") {
+      const s = steps[1]; s.status = "failed";
+      for (const x of steps.slice(2)) { x.status = "waiting"; x.fraction = 0; }
+    }
+
+    // Live text of the running step, with example numbers.
+    const secs = R.song.seconds, scale = R.estimate / at;
+    for (const s of steps) {
+      if (s.status !== "active") continue;
+      if (s.key === "download") {
+        const mb = 9.4, done = Math.min(mb, s.fraction / 0.8 * mb);
+        s.phase = s.fraction < 0.8 ? "Downloading the best-quality audio" : "Making a high-quality MP3 (320 kbps)";
+        s.detail = s.fraction < 0.8 ? done.toFixed(1) + " MB of " + mb.toFixed(1) + " MB, 2.3 MB/s" : "source: 160 kbps opus";
+      } else if (s.key === "split") {
+        const fr = s.fraction;
+        if (R.model[0] === "best" && R.firstUse && fr < 0.3) { s.phase = "Getting the separation model (one-time download)"; s.detail = Math.round(fr / 0.3 * 700) + " MB of 700 MB"; }
+        else { s.phase = "Listening and pulling the instruments apart"; s.detail = "listening at " + clock(secs * fr) + " of " + clock(secs); }
+      } else if (s.key === "notes") {
+        const todo = stemKeys.length ? stemKeys.filter((k) => k !== "piano") : ["song"];
+        const i = Math.min(todo.length - 1, Math.floor(s.fraction * todo.length));
+        s.phase = "Track " + (i + 1) + " of " + todo.length + ": " + (TITLES[todo[i]] || "Song");
+        s.detail = ["Listening for notes", "Double-checking every note", "Sorting notes by instrument", "Finding drum hits"][Math.min(3, Math.floor((s.fraction * todo.length - i) * 4))];
+      } else if (s.key === "combine") s.phase = "Joining the tracks and removing leaks";
+      else if (s.key === "save") s.phase = "Writing the MIDI file";
+    }
+
+    // Sound and notes appear as the steps finish.
+    const dl = steps[1], split = steps[2], notesStep = steps[3];
+    const stems = [];
+    if (dl.status === "done" || (dl.status === "active" && dl.fraction > 0.9)) add("env:song", R.env.song);
+    if (!stemKeys.length) {
+      const st = notesStep.status === "done" ? "done" : notesStep.status === "active" ? "active" : "waiting";
+      stems.push({ key: "song", title: "Song", status: st, notes: st === "done" ? R.rolls.song.length / 3 : 0, presence: 1, skipped_reason: "", fraction: notesStep.fraction });
+      if (st === "done") add("roll:song", R.rolls.song);
+    } else if (split.status === "done") {
+      const todo = stemKeys.filter((k) => k !== "piano");
+      todo.forEach((k) => add("env:" + k, R.env[k]));
+      add("env:piano", stemKeys.includes("piano") ? R.env.piano : null);
+      for (const k of stemKeys) {
+        const quiet = k === "piano";
+        const j = todo.indexOf(k), per = notesStep._len / todo.length;
+        const local = (t - notesStep._start - j * per) / per;
+        const st = quiet ? "waiting" : notesStep.status === "done" || local >= 1 ? "done" : local >= 0 && notesStep.status === "active" ? "active" : "waiting";
+        if (st === "done") add("roll:" + k, R.rolls[k]);
+        stems.push({ key: k, title: TITLES[k], status: st, notes: st === "done" ? R.rolls[k].length / 3 : 0, presence: quiet ? 0.02 : 0.5,
+          skipped_reason: quiet ? "almost silent: this song has no real part for it" : "", fraction: st === "active" ? Math.min(0.95, local) : st === "done" ? 1 : 0 });
+      }
+    }
+
+    let remaining = null;
+    if (current) remaining = (current.len * (1 - (t - current.start) / current.len) + steps.filter((s) => s.status === "waiting").reduce((a, s) => a + s._len, 0)) * scale;
+
+    let final = null;
+    if (R.status === "finished") {
+      const keys = stemKeys.length ? stemKeys.filter((k) => k !== "piano") : ["song"];
+      final = { file: niceName(R.song), folder: R.folder, notes: 0, tracks: [], removed: [], extras: [] };
+      keys.forEach((k, i) => {
+        const count = R.rolls[k].length / 3;
+        final.tracks.push({ name: k === "song" ? "Song" : TITLES[k], notes: count, stem: k });
+        final.notes += count;
+        add("final:" + i, R.rolls[k]);
+      });
+      if (stemKeys.length) {
+        final.removed.push({ name: "Vocals · Drums", notes: 51, reason: "drum sounds that leaked in; the Drums track has the real ones" });
+        final.removed.push({ name: "Other · synth lead", notes: 5, reason: "only 5 notes: a leak, not a real part" });
+      }
+      const base = niceName(R.song).replace(/\.mid$/, "");
+      if (R.keep !== "midi") final.extras.push({ name: base + ".mp3", kind: "file" });
+      if (R.keep === "all" && stemKeys.length) final.extras.push({ name: base + " - instrument tracks", kind: "folder" });
+    }
+
+    const status = R.status || (R.stopAt ? "stopping" : "running");
+    return {
+      status,
+      steps: steps.map(({ _start, _len, ...s }) => ({ ...s, fraction: Math.round(s.fraction * 10000) / 10000 })),
+      remaining, stems, final,
+      song: R.song, song_seconds: secs,
+      elapsed: Math.min(t, at) * scale,
+      error: status === "failed" ? { message: "The song could not be downloaded.", hint: "YouTube can block some recordings, or the internet connection stopped. Try again, or choose another version of the song.\n(Details: this is an example failure.)" } : null,
+      data,
+    };
+  }
+
+  function prefs() {
+    try { return JSON.parse(localStorage.getItem("songtomidi-display") || "null") || {}; } catch (e) { return {}; }
+  }
+
+  window.SONGTOMIDI_EXAMPLE = {
+    async hello() { return { prefs: prefs(), run: null, example: true }; },
+    async search(q) {
+      await wait(250 + Math.random() * 300);
+      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+      const hit = (s) => words.every((w) => (s[0] + " " + s[1] + " " + s[2]).toLowerCase().includes(w));
+      let list = CATALOGUE.filter(hit);
+      if (!list.length) list = CATALOGUE.filter((s) => words.some((w) => w.length > 2 && (s[0] + " " + s[1]).toLowerCase().includes(w)));
+      if (/fail|error/.test(q.toLowerCase())) list = [FAIL, ...list];
+      return { songs: list.slice(0, 8).map(keep) };
+    },
+    async resolve(text) {
+      await wait(500);
+      if (/^https?:|^spotify:/i.test(text)) return { song: keep(CATALOGUE[0]) };
+      fail("There is no audio file at that path.", "Check the path, or drag the file into the window.");
+    },
+    async upload(file) {
+      await wait(300);
+      const base = file.name.replace(/\.[^.]+$/, "");
+      const [artist, title] = base.includes(" - ") ? base.split(" - ", 2) : ["", base];
+      return { song: keep([title, artist, "", 214, true]) };
+    },
+    async pickFile() { await wait(200); return { song: keep(["My recording", "", "", 187, true]) }; },
+    async pickFolder() {
+      await wait(200);
+      folder = folder.endsWith("SongToMIDI") ? "D:\\Music\\MIDI files" : "C:\\Users\\You\\Music\\SongToMIDI";
+      return { folder };
+    },
+    async checkFolder(f) { return { folder: f }; },
+    async options(id) {
+      await wait(700);
+      const song = songs.get(id);
+      const secs = song.seconds || 210;
+      return {
+        hardware: { name: "NVIDIA GeForce RTX 3060 with 12 GB, a graphics card", device: "cuda", note: "" },
+        recommended: "best",
+        qualities: MODELS.map((m) => ({ key: m[0], label: m[1], blurb: m[2], seconds: estimate(m, secs), download_mb: m[0] === "best" && firstUse ? m[3] : 0 })),
+        folder, file_name: niceName(song), song_seconds: secs,
+      };
+    },
+    async start(job) {
+      const song = songs.get(job.song), m = MODELS.find((x) => x[0] === job.quality);
+      const seed = seedOf(song.title + song.artist);
+      const env = {}, rolls = {};
+      for (const k of ["song", ...m[5]]) env[k] = envelope(seed + k.length, SHAPES[k]);
+      for (const k of m[5].length ? m[5] : ["song"]) rolls[k] = roll(seed, k, song.seconds);
+      run = { song, model: m, keep: job.keep, folder: job.folder, t0: performance.now(), env, rolls, status: null,
+        stopAt: 0, fails: song.title === FAIL[0], firstUse, estimate: estimate(m, song.seconds) };
+      return { ok: true };
+    },
+    async run(have) { await wait(20); const s = snapshot(have); if (s.status === "finished" && run.model[0] === "best") firstUse = false; return s; },
+    async stop() { if (run && !run.status) run.stopAt = performance.now() + 700; return { ok: true }; },
+    async openFolder() { return { note: "Example only: in the app, this opens the folder " + (run ? run.folder : folder) + " with the file selected." }; },
+    async openLog() { return { note: "Example only: in the app, this opens the log file." }; },
+    async savePrefs() { return { ok: true }; },
+    async ping() { return { ok: true }; },
+  };
+})();

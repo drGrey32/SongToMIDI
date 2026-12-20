@@ -71,6 +71,8 @@ if (-not $installed) { Say "Couldn't install PyTorch. Check the internet connect
 Say "  Installing SongToMIDI and its parts..."
 & $venvPy -m pip install -e .
 if ($LASTEXITCODE -ne 0) { Say "Installing SongToMIDI failed (see the messages above)." "Red"; exit 1 }
+& $venvPy -m pip install --quiet "pywebview>=5"
+if ($LASTEXITCODE -ne 0) { Say "  The native window part did not install; SongToMIDI opens in Edge instead." "Yellow" }
 
 # 5. check
 & $venvPy -c "import torch; print('  Graphics card in use: ' + (torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none (processor only)'))"

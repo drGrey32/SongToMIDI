@@ -1,0 +1,170 @@
+"""The window's server: the token and host checks, the page, and a whole run (with a fake pipeline: the real one needs
+PyTorch and the models). The page itself is tested in a browser with tools/build_test_page.py."""
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import numpy as np
+import pytest
+
+from songtomidi.hardware import Hardware
+from songtomidi.search import Song
+from songtomidi.state import MergeLine, Status, Stem, Stopped
+
+
+class FakeSearcher:
+    def search(self, q, limit=8):
+        if q == "offline":
+            raise OSError("no network")
+        return [Song("Hotel California", "Eagles", "Hotel California", 391.0, "https://music.youtube.com/watch?v=x",
+                     thumb="https://lh3.googleusercontent.com/a=w240-h240")][:limit]
+
+
+def fake_run(state, opts, settings):
+    try:
+        state.start("find"); state.finish("find", "found")
+        state.start("download", 1)
+        state.song_seconds = 100.0
+        state.song_envelope = np.linspace(0, 1, 240)
+        state.finish("download", "downloaded")
+        state.start("split", 1)
+        for k in ("vocals", "drums"):
+            state.stems[k] = Stem(k, f"/tmp/{k}.wav", np.linspace(1, 0, 240), 0.5)
+        state.stem_order = ["vocals", "drums"]
+        state.finish("split", "separated")
+        state.start("notes", 1)
+        while opts.extra.get("hold"):
+            state.check_stop()
+            time.sleep(0.01)
+        for k in state.stem_order:
+            st = state.stems[k]
+            st.status, st.notes = Status.DONE, 3
+            st.roll = np.array([[0.0, 0.5, 60], [1.0, 1.5, 62], [2.0, 2.5, 64]])
+        state.finish("notes", "notes")
+        state.start("combine", 1)
+        state.merge_lines = [MergeLine("vocals", "Vocals", 3, True), MergeLine("other", "Other · synth", 5, False, "only 5 notes")]
+        state.final_tracks = [("Vocals", 3, np.zeros(240), "vocals"), ("Drums", 3, np.zeros(240), "drums")]
+        state.final_rolls = [state.stems["vocals"].roll, state.stems["drums"].roll]
+        state.finish("combine", "combined")
+        state.start("save", 1)
+        state.output_path = str(opts.out_dir) + "/Eagles - Hotel California.mid"
+        state.finish("save", "saved")
+        state.finished = True
+    except Stopped:
+        for s in state.steps:
+            if s.status == Status.ACTIVE:
+                s.status = Status.WAITING
+        state.stopped = True
+
+
+@pytest.fixture()
+def window(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    from songtomidi import pipeline
+    from songtomidi.gui import server as srv
+    from songtomidi.settings import Settings
+
+    monkeypatch.setattr(pipeline, "run", fake_run)
+    settings = Settings(tmp_path / "settings.json")
+    settings.last_output_dir = tmp_path / "out"
+    backend = srv.Backend(str(tmp_path / "log.txt"), settings=settings, searcher=FakeSearcher(),
+                          detect=lambda: Hardware("cuda", "Test card", 8.0))
+    server = srv.make_server(backend)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def call(path, body=None, token=server.token, headers=None):
+        req = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(),
+                                     headers={"X-SongToMIDI": token, "Content-Type": "application/json", **(headers or {})})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read() or b"{}"), r.headers
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}"), e.headers
+
+    yield call, backend, base, tmp_path
+    server.shutdown()
+
+
+def test_requests_need_the_token_and_the_local_host(window):
+    call, *_ = window
+    assert call("/api/hello", token="wrong")[0] == 403
+    assert call("/api/hello", headers={"Host": "evil.example:80"})[0] == 403
+    status, body, _ = call("/api/hello")
+    assert status == 200 and body["prefs"]["theme"] == "system" and body["run"] is None
+
+
+def test_page_and_static_files(window):
+    _, backend, base, _ = window
+    backend.save_prefs({"theme": "dark", "text": "large", "motion": "off"})
+    with urllib.request.urlopen(base + "/") as r:
+        html = r.read().decode()
+        assert 'data-theme="dark" data-text="large" data-motion="off"' in html
+        assert "script-src 'self' 'sha256-" in r.headers["Content-Security-Policy"]
+    with urllib.request.urlopen(base + "/tokens.css") as r:
+        assert r.headers["Content-Type"].startswith("text/css")
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(base + "/%2e%2e/server.py")
+    assert e.value.code == 404
+
+
+def test_search_options_and_a_whole_run(window):
+    call, backend, _, tmp_path = window
+    status, body, _ = call("/api/search?q=hotel")
+    song = body["songs"][0]
+    assert status == 200 and song["title"] == "Hotel California" and song["thumb"].endswith("w240-h240")
+    assert call("/api/search?q=offline")[0] == 502
+
+    status, opts, _ = call("/api/options?song=" + song["id"])
+    assert status == 200 and opts["recommended"] == "best" and opts["file_name"] == "Eagles - Hotel California.mid"
+    assert [q["key"] for q in opts["qualities"]] == ["best", "balanced", "fast", "none"]
+    assert all(q["seconds"] > 0 for q in opts["qualities"])
+
+    assert call("/api/start", {"song": song["id"], "quality": "odd"})[0] == 400
+    status, _, _ = call("/api/start", {"song": song["id"], "quality": "best", "keep": "midi",
+                                       "folder": str(tmp_path / "out")})
+    assert status == 200
+    have, snap = [], None
+    for _ in range(200):
+        snap = call("/api/run?have=" + ",".join(have))[1]
+        have += list(snap["data"])
+        if snap["status"] != "running":
+            break
+        time.sleep(0.02)
+    assert snap["status"] == "finished"
+    assert {"env:song", "env:vocals", "roll:vocals", "final:0", "final:1"} <= set(have)
+    assert len(have) == len(set(have))          # each array is sent once
+    assert snap["final"]["file"] == "Eagles - Hotel California.mid" and snap["final"]["notes"] == 6
+    assert snap["final"]["removed"] == [{"name": "Other · synth", "notes": 5, "reason": "only 5 notes"}]
+
+
+def test_stop(window, monkeypatch):
+    call, backend, _, tmp_path = window
+    from songtomidi import pipeline
+
+    real = pipeline.Options
+    monkeypatch.setattr(pipeline, "Options", lambda **kw: real(**kw, extra={"hold": True}))
+    song = call("/api/search?q=hotel")[1]["songs"][0]
+    call("/api/options?song=" + song["id"])
+    assert call("/api/start", {"song": song["id"], "quality": "fast", "folder": str(tmp_path / "o")})[0] == 200
+    assert call("/api/start", {"song": song["id"], "quality": "fast", "folder": str(tmp_path / "o")})[0] == 409
+    call("/api/stop", {})
+    for _ in range(200):
+        snap = call("/api/run")[1]
+        if snap["status"] == "stopped":
+            break
+        time.sleep(0.02)
+    assert snap["status"] == "stopped"
+
+
+def test_folder_check(window):
+    call, _, _, tmp_path = window
+    assert call("/api/check-folder", {"folder": "relative/path"})[0] == 400
+    (tmp_path / "a-file").write_text("x")
+    assert call("/api/check-folder", {"folder": str(tmp_path / "a-file")})[0] == 400
+    status, body, _ = call("/api/check-folder", {"folder": str(tmp_path / "new" / "folder")})
+    assert status == 200 and (tmp_path / "new" / "folder").is_dir()
+    assert call("/api/pick-folder", {"current": ""})[1] == {"unsupported": True}

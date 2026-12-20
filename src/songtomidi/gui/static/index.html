@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en" data-theme="system" data-text="standard" data-motion="system">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfaf9">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131311">
+<title>SongToMIDI</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/AtkinsonHyperlegibleNext-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<script>
+  /* Apply the display settings before the first paint (COL-45, MOT-09). The server writes the stored settings into
+     the html element; the test page keeps them in this browser. */
+  (function () {
+    var root = document.documentElement;
+    try {
+      var kept = JSON.parse(localStorage.getItem("songtomidi-display") || "null");
+      if (kept && !root.hasAttribute("data-served")) {
+        ["theme", "text", "motion"].forEach(function (k) { if (kept[k]) root.dataset[k] = kept[k]; });
+      }
+    } catch (e) { /* no storage: keep the defaults */ }
+    var dark = root.dataset.theme === "dark" ||
+      (root.dataset.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    root.dataset.scheme = dark ? "dark" : "light";
+    var m = root.dataset.motion;
+    root.dataset.motionEffective = m === "off" ? "off" : m === "reduced" ? "reduced" :
+      (matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduced" : "full");
+  })();
+</script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-mark" viewBox="0 0 24 24">
+    <path d="M3 10v4M6.5 7v10M10 9.5v5" />
+    <rect x="13.5" y="7" width="7.5" height="3.5" rx="1.25" />
+    <rect x="13.5" y="13.5" width="5" height="3.5" rx="1.25" />
+  </symbol>
+  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.75" cy="8.75" r="5.5" /><path d="m13 13 4 4" /></symbol>
+  <symbol id="i-file" viewBox="0 0 20 20"><path d="M11.5 2.75H5.75a1.5 1.5 0 0 0-1.5 1.5v11.5a1.5 1.5 0 0 0 1.5 1.5h8.5a1.5 1.5 0 0 0 1.5-1.5V7z" /><path d="M11.5 2.75V7h4.25" /></symbol>
+  <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.75 5.75a1.5 1.5 0 0 1 1.5-1.5h3.5l1.75 2h6.25a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5H4.25a1.5 1.5 0 0 1-1.5-1.5z" /></symbol>
+  <symbol id="i-back" viewBox="0 0 20 20"><path d="M12 4.5 6.5 10l5.5 5.5" /></symbol>
+  <symbol id="i-check" viewBox="0 0 20 20"><path d="m4.5 10.5 3.5 3.5 7.5-8" /></symbol>
+  <symbol id="i-stop" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="1.5" /></symbol>
+  <symbol id="i-display" viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7" /><circle cx="12" cy="6" r="2" /><circle cx="8" cy="14" r="2" /></symbol>
+  <symbol id="i-alert" viewBox="0 0 20 20"><path d="M10 3.25 2.75 16h14.5z" /><path d="M10 8.25v3.5M10 13.9v.1" /></symbol>
+  <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" /></symbol>
+  <symbol id="i-note" viewBox="0 0 20 20"><path d="M8 14.5V4.5l8-1.75v10" /><circle cx="5.75" cy="14.5" r="2.25" /><circle cx="13.75" cy="12.75" r="2.25" /></symbol>
+  <symbol id="i-busy" viewBox="0 0 20 20"><path d="M10 3a7 7 0 1 1-7 7" /></symbol>
+</svg>
+
+<header class="bar">
+  <a class="brand" href="#song" id="brand"><svg class="icon mark" aria-hidden="true"><use href="#i-mark" /></svg><span>SongToMIDI</span></a>
+  <nav class="steps" aria-label="Steps">
+    <ol>
+      <li><button class="step" type="button" data-step="song"><span class="step-mark"><span class="n">1</span><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span class="step-word">Song</span></button></li>
+      <li><button class="step" type="button" data-step="settings"><span class="step-mark"><span class="n">2</span><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span class="step-word">Settings</span></button></li>
+      <li><button class="step" type="button" data-step="making"><span class="step-mark"><span class="n">3</span><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span class="step-word">Make MIDI file</span></button></li>
+    </ol>
+  </nav>
+  <div class="bar-end">
+    <span class="example-tag" id="example-tag" hidden>Example data only</span>
+    <button class="btn quiet" type="button" id="display-btn" aria-expanded="false" aria-controls="display-pop"><svg class="icon" aria-hidden="true"><use href="#i-display" /></svg>Display</button>
+  </div>
+</header>
+
+<main class="stage" id="stage">
+
+  <!-- 1. Song -->
+  <section class="view" id="view-song" data-view="song" aria-labelledby="song-h">
+    <h1 id="song-h" tabindex="-1">Choose a song</h1>
+    <label class="field-label" for="q">Song name, or a YouTube or Spotify link</label>
+    <div class="search">
+      <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+      <input id="q" type="text" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list"
+        autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="For example: hotel california eagles">
+    </div>
+    <div class="search-alt">
+      <button class="btn secondary" type="button" id="open-file"><svg class="icon" aria-hidden="true"><use href="#i-file" /></svg>Open an audio file</button>
+      <p class="hint">You can also drag an audio file into this window.</p>
+    </div>
+    <div class="message" id="search-message" role="status" aria-live="polite"></div>
+    <ul class="results" id="results" role="listbox" aria-label="Songs found" hidden></ul>
+  </section>
+
+  <!-- 2. Settings -->
+  <section class="view" id="view-settings" data-view="settings" aria-labelledby="set-title" hidden>
+    <button class="btn quiet back" type="button" data-go="song"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>Choose another song</button>
+    <div class="song-head">
+      <div class="art large" id="set-art"></div>
+      <div class="song-head-text">
+        <h1 id="set-title" tabindex="-1"></h1>
+        <p class="artist" id="set-artist"></p>
+        <p class="source" id="set-source"></p>
+      </div>
+    </div>
+
+    <section class="group" aria-labelledby="g-quality">
+      <h2 id="g-quality">Instrument separation</h2>
+      <p class="group-note" id="hw-line"></p>
+      <div class="choices" role="radiogroup" aria-labelledby="g-quality" id="quality"></div>
+    </section>
+
+    <section class="group" aria-labelledby="g-keep">
+      <h2 id="g-keep">Files to keep</h2>
+      <div class="choices" role="radiogroup" aria-labelledby="g-keep" id="keep"></div>
+    </section>
+
+    <section class="group" aria-labelledby="g-folder">
+      <h2 id="g-folder">Save in</h2>
+      <div class="folder">
+        <svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>
+        <span class="folder-path" id="folder-path"></span>
+        <button class="btn secondary" type="button" id="change-folder">Change folder</button>
+      </div>
+      <div class="folder-typed" id="folder-typed" hidden>
+        <label class="field-label" for="folder-input">Folder path</label>
+        <div class="row">
+          <input class="text-field" id="folder-input" type="text" spellcheck="false" autocomplete="off">
+          <button class="btn secondary" type="button" id="folder-use">Use this folder</button>
+        </div>
+        <p class="field-help">This window cannot open a folder picker. Type or paste the full path of the folder.</p>
+      </div>
+      <p class="file-name">File name: <span id="file-name"></span></p>
+    </section>
+
+    <div class="action-bar">
+      <button class="btn primary" type="button" id="make">Make MIDI file</button>
+      <p class="action-note" id="total-time"></p>
+    </div>
+  </section>
+
+  <!-- 3. Make MIDI file (running, failed) -->
+  <section class="view" id="view-making" data-view="making" aria-labelledby="run-title" hidden>
+    <div class="song-head small">
+      <div class="art" id="run-art"></div>
+      <div class="song-head-text">
+        <h1 id="run-title" tabindex="-1"></h1>
+        <p class="artist" id="run-artist"></p>
+      </div>
+    </div>
+
+    <ol class="rail" id="rail" aria-label="Progress"></ol>
+
+    <div class="now" id="now">
+      <div class="now-text">
+        <h2 id="now-title"></h2>
+        <p class="now-explain" id="now-explain"></p>
+      </div>
+      <div class="eta" id="eta">
+        <span class="eta-value" id="eta-value"></span>
+        <span class="eta-label" id="eta-label"></span>
+      </div>
+      <div class="progress" id="progress" role="progressbar" aria-labelledby="now-title" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+      <p class="now-phase" id="now-phase"></p>
+    </div>
+
+    <div class="problem" id="problem" role="alert" hidden>
+      <div class="problem-head"><svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg><h2 id="problem-title"></h2></div>
+      <p class="problem-text" id="problem-text"></p>
+      <p class="problem-hint" id="problem-hint"></p>
+      <div class="buttons">
+        <button class="btn primary" type="button" id="retry">Try again</button>
+        <button class="btn secondary" type="button" data-go="song">Choose another song</button>
+        <button class="btn quiet" type="button" id="open-log">Open the log file</button>
+      </div>
+      <p class="action-result" id="problem-note" role="status"></p>
+    </div>
+
+    <section class="tracks" aria-labelledby="tracks-h">
+      <h2 id="tracks-h">Tracks</h2>
+      <div class="lanes" id="lanes"></div>
+    </section>
+
+    <div class="run-actions" id="run-actions">
+      <button class="btn secondary" type="button" id="stop"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg>Stop</button>
+    </div>
+  </section>
+
+  <!-- 3b. Saved -->
+  <section class="view" id="view-done" data-view="done" aria-labelledby="done-h" hidden>
+    <h1 id="done-h" tabindex="-1">MIDI file saved</h1>
+    <dl class="facts" id="facts"></dl>
+    <div class="buttons">
+      <button class="btn primary" type="button" id="show-folder"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Show in folder</button>
+      <button class="btn secondary" type="button" id="again">Convert another song</button>
+    </div>
+    <p class="action-result" id="done-note" role="status"></p>
+
+    <section class="tracks" aria-labelledby="final-h">
+      <h2 id="final-h">Tracks in the file</h2>
+      <div class="lanes" id="final-lanes"></div>
+    </section>
+
+    <details class="removed" id="removed" hidden>
+      <summary id="removed-summary"></summary>
+      <ul id="removed-list"></ul>
+    </details>
+
+    <section class="extras" id="extras" aria-labelledby="extras-h" hidden>
+      <h2 id="extras-h">Other files saved</h2>
+      <ul id="extras-list"></ul>
+    </section>
+  </section>
+</main>
+
+<div class="popover" id="display-pop" role="dialog" aria-label="Display" hidden>
+  <fieldset>
+    <legend>Text size</legend>
+    <label class="opt"><input type="radio" name="text" value="standard">Standard</label>
+    <label class="opt"><input type="radio" name="text" value="large">Large</label>
+  </fieldset>
+  <fieldset>
+    <legend>Motion</legend>
+    <label class="opt"><input type="radio" name="motion" value="system">System</label>
+    <label class="opt"><input type="radio" name="motion" value="reduced">Reduced</label>
+    <label class="opt"><input type="radio" name="motion" value="off">Off</label>
+  </fieldset>
+  <fieldset>
+    <legend>Theme</legend>
+    <label class="opt"><input type="radio" name="theme" value="system">System</label>
+    <label class="opt"><input type="radio" name="theme" value="light">Light</label>
+    <label class="opt"><input type="radio" name="theme" value="dark">Dark</label>
+  </fieldset>
+</div>
+
+<dialog class="dialog" id="stop-dialog" aria-labelledby="stop-h">
+  <h2 id="stop-h">Stop this conversion</h2>
+  <p id="stop-text">The work done so far is lost. Your choices stay as they are.</p>
+  <div class="buttons end">
+    <button class="btn secondary" type="button" id="stop-cancel">Keep converting</button>
+    <button class="btn danger" type="button" id="stop-confirm">Stop and discard</button>
+  </div>
+</dialog>
+
+<div class="drop" id="drop" hidden><p>Drop the audio file to open it</p></div>
+
+<script src="app.js"></script>
+</body>
+</html>

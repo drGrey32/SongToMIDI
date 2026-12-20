@@ -1,0 +1,708 @@
+"""The window: a small HTTP server on 127.0.0.1 that serves the page in static/ and runs the same pipeline as the
+terminal. The page opens in a native window (pywebview) when that is installed, else in a browser window.
+
+Every API request carries a random token that only the window knows, and the server answers only to 127.0.0.1, so
+other web pages and other computers cannot start, stop or read anything.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import logging
+import mimetypes
+import os
+import queue
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+log = logging.getLogger("songtomidi")
+
+STATIC = Path(__file__).resolve().parent / "static"
+AUDIO_TYPES = ("*.mp3", "*.wav", "*.flac", "*.m4a", "*.ogg", "*.opus", "*.aac", "*.aiff", "*.aif", "*.wma", "*.webm",
+               "*.mp4")
+MAX_UPLOAD = 2 * 1024 ** 3
+PREF_VALUES = {"theme": ("system", "light", "dark"), "text": ("standard", "large"), "motion": ("system", "reduced", "off")}
+KEEP = ("midi", "mp3", "all")
+
+
+class ApiError(Exception):
+    def __init__(self, message: str, hint: str = "", status: int = 400):
+        super().__init__(message)
+        self.hint, self.status = hint, status
+
+
+class Unsupported(Exception):
+    """This window has no native file or folder picker."""
+
+
+# ---- file and folder pickers -------------------------------------------------------------------------------------
+
+class NoDialogs:
+    def pick_folder(self, start: str) -> str:
+        raise Unsupported
+
+    def pick_file(self) -> str:
+        raise Unsupported
+
+
+class WebviewDialogs:
+    """The native pickers of the pywebview window. pywebview allows them from any thread but the GUI thread."""
+
+    def __init__(self, webview):
+        self.webview = webview
+        self.window = None
+
+    def _kind(self, name: str):
+        fd = getattr(self.webview, "FileDialog", None)
+        return getattr(fd, name) if fd is not None else getattr(self.webview, f"{name}_DIALOG")
+
+    @staticmethod
+    def _first(result) -> str:
+        if not result:
+            return ""
+        return result if isinstance(result, str) else str(result[0])
+
+    def pick_folder(self, start: str) -> str:
+        return self._first(self.window.create_file_dialog(self._kind("FOLDER"), directory=start or ""))
+
+    def pick_file(self) -> str:
+        types = ("Audio files (" + ";".join(AUDIO_TYPES) + ")", "All files (*.*)")
+        return self._first(self.window.create_file_dialog(self._kind("OPEN"), file_types=types))
+
+
+class MainThread:
+    """Runs functions on the main thread (Tk dialogs must run there on macOS) while the server works elsewhere."""
+
+    def __init__(self):
+        self.q: queue.Queue = queue.Queue()
+
+    def call(self, fn, timeout: float = 900):
+        box: dict = {}
+        done = threading.Event()
+        self.q.put((fn, box, done))
+        if not done.wait(timeout):
+            raise Unsupported
+        if "error" in box:
+            raise box["error"]
+        return box.get("value")
+
+    def loop(self, should_stop):
+        while not should_stop():
+            try:
+                fn, box, done = self.q.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            try:
+                box["value"] = fn()
+            except Exception as e:  # noqa: BLE001
+                box["error"] = e
+            finally:
+                done.set()
+
+
+class TkDialogs:
+    def __init__(self, main: MainThread):
+        self.main = main
+
+    def _run(self, ask):
+        def go():
+            try:
+                import tkinter as tk
+                from tkinter import filedialog
+                top = tk.Tk()
+            except Exception as e:  # noqa: BLE001  (no Tk, or no display)
+                raise Unsupported from e
+            try:
+                top.withdraw()
+                top.attributes("-topmost", True)
+                return ask(filedialog, top) or ""
+            finally:
+                top.destroy()
+        return self.main.call(go)
+
+    def pick_folder(self, start: str) -> str:
+        return self._run(lambda fd, top: fd.askdirectory(parent=top, initialdir=start or None,
+                                                         title="Choose the folder for the MIDI file"))
+
+    def pick_file(self) -> str:
+        return self._run(lambda fd, top: fd.askopenfilename(
+            parent=top, title="Open an audio file",
+            filetypes=[("Audio files", " ".join(AUDIO_TYPES)), ("All files", "*.*")]))
+
+
+# ---- the backend -------------------------------------------------------------------------------------------------
+
+def _round(values, digits: int) -> list:
+    import numpy as np
+
+    return np.round(np.asarray(values, np.float64).ravel(), digits).tolist()
+
+
+class Backend:
+    def __init__(self, log_path: str, dialogs=None, settings=None, searcher=None, detect=None):
+        from ..search import Searcher
+        from ..settings import Settings
+
+        self.log_path = log_path
+        self.dialogs = dialogs or NoDialogs()
+        self.settings = settings or Settings()
+        self.searcher = searcher or Searcher()
+        self.songs: dict[str, object] = {}
+        self.lock = threading.RLock()
+        self.state = None
+        self.song = None
+        self.worker: threading.Thread | None = None
+        self.last_seen = time.monotonic()
+        self.bye_at: float | None = None
+        self.hw = None
+        self.hw_error: Exception | None = None
+        self._hw_thread = threading.Thread(target=self._detect, args=(detect,), daemon=True)
+        self._hw_thread.start()
+
+    # -- helpers
+    def _detect(self, detect):
+        try:
+            if detect is None:
+                from ..hardware import detect
+            self.hw = detect()
+        except Exception as e:  # noqa: BLE001
+            log.exception("hardware detection failed")
+            self.hw_error = e
+
+    def _keep_song(self, song) -> dict:
+        sid = uuid.uuid4().hex[:12]
+        with self.lock:
+            self.songs[sid] = song
+            if len(self.songs) > 500:          # search results pile up while typing; keep the newest
+                for old in list(self.songs)[:250]:
+                    self.songs.pop(old, None)
+        return self.song_json(sid, song)
+
+    @staticmethod
+    def song_json(sid: str, song) -> dict:
+        return {"id": sid, "title": song.title, "artist": song.artist, "album": song.album, "seconds": song.seconds,
+                "length": song.length, "thumb": song.thumb, "path": bool(song.path)}
+
+    def _song(self, sid: str):
+        song = self.songs.get(sid or "")
+        if song is None:
+            raise ApiError("That song is no longer in the list. Search for it again.", status=404)
+        return song
+
+    def _hardware(self):
+        self._hw_thread.join(timeout=120)
+        if self.hw is None:
+            raise ApiError("PyTorch does not work on this computer, so SongToMIDI cannot separate or write notes.",
+                           "Run the installer again (see the README). The log file has the details.", status=500)
+        return self.hw
+
+    @property
+    def running(self) -> bool:
+        return self.worker is not None and self.worker.is_alive()
+
+    def prefs(self) -> dict:
+        p = dict(self.settings.data.get("window") or {})
+        for k, allowed in PREF_VALUES.items():
+            if p.get(k) not in allowed:
+                p[k] = allowed[0]
+        p["signaturePlays"] = int(p.get("signaturePlays") or 0)
+        return p
+
+    # -- API
+    def hello(self) -> dict:
+        run = self.snapshot([]) if self.state is not None and self.running else None
+        return {"prefs": self.prefs(), "run": run, "example": False}
+
+    def search(self, q: str) -> dict:
+        q = (q or "").strip()
+        if not q:
+            return {"songs": []}
+        try:
+            found = self.searcher.search(q, limit=8)
+        except Exception as e:  # noqa: BLE001
+            log.warning("search failed: %s", e)
+            raise ApiError("YouTube Music did not answer. Check the internet connection, then search again.",
+                           status=502) from e
+        return {"songs": [self._keep_song(s) for s in found]}
+
+    def resolve(self, text: str) -> dict:
+        from ..search import looks_like_file, looks_like_missing_file, looks_like_url, song_from_file, song_from_url
+
+        text = (text or "").strip()
+        try:
+            if looks_like_file(text):
+                return {"song": self._keep_song(song_from_file(text))}
+            if looks_like_missing_file(text):
+                raise ApiError("There is no audio file at that path.", "Check the path, or drag the file into the window.")
+            if looks_like_url(text):
+                return {"song": self._keep_song(song_from_url(text, self.searcher))}
+        except ValueError as e:
+            raise ApiError(str(e)) from e
+        except ApiError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not read %s: %s", text, e)
+            raise ApiError("SongToMIDI could not read that link.",
+                           "Check the internet connection, or type the song name instead.", status=502) from e
+        raise ApiError("That is not a link or an audio file. Type the song name to search for it.")
+
+    def upload(self, name: str, read, size: int) -> dict:
+        from ..search import AUDIO_EXTS, song_from_file
+        from ..settings import cache_dir
+
+        name = os.path.basename(name or "").strip() or "song"
+        if not name.lower().endswith(AUDIO_EXTS):
+            raise ApiError("SongToMIDI opens audio files only (MP3, WAV, FLAC, M4A and others).")
+        if size <= 0 or size > MAX_UPLOAD:
+            raise ApiError("The file is empty or larger than 2 GB.")
+        folder = cache_dir() / "dropped" / uuid.uuid4().hex[:8]
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name)
+        left = size
+        with open(path, "wb") as f:
+            while left > 0:
+                chunk = read(min(left, 1 << 20))
+                if not chunk:
+                    raise ApiError("The file did not arrive completely. Drag it into the window again.")
+                f.write(chunk)
+                left -= len(chunk)
+        return {"song": self._keep_song(song_from_file(str(path)))}
+
+    def pick_file(self) -> dict:
+        from ..search import song_from_file
+
+        try:
+            path = self.dialogs.pick_file()
+        except Unsupported:
+            return {"unsupported": True}
+        if not path:
+            return {"cancelled": True}
+        return {"song": self._keep_song(song_from_file(path))}
+
+    def pick_folder(self, current: str) -> dict:
+        try:
+            path = self.dialogs.pick_folder(current)
+        except Unsupported:
+            return {"unsupported": True}
+        return {"folder": str(Path(path).resolve())} if path else {"cancelled": True}
+
+    def check_folder(self, folder: str) -> dict:
+        p = Path(os.path.expandvars(os.path.expanduser((folder or "").strip().strip("'\""))))
+        if not str(p).strip() or not p.is_absolute():
+            raise ApiError("Type the full path of a folder, for example " + str(Path.home() / "Music") + ".")
+        if p.exists() and not p.is_dir():
+            raise ApiError("That path is a file. Type the path of a folder.")
+        try:
+            p.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise ApiError(f"SongToMIDI cannot use that folder ({e.strerror}). Choose another folder.") from e
+        return {"folder": str(p.resolve())}
+
+    def options(self, sid: str) -> dict:
+        from ..app import step_estimates
+        from ..audio import nice_name
+        from ..pipeline import models_folder
+        from ..separate import MODELS, needs_download
+
+        song = self._song(sid)
+        hw = self._hardware()
+        secs = song.seconds or 210
+        models_dir = models_folder()
+        qualities = []
+        for m in MODELS:
+            est = step_estimates(m, hw.device, self.settings, secs, local=bool(song.path))
+            qualities.append({"key": m.key, "label": m.label, "blurb": m.blurb,
+                              "seconds": round(sum(v for k, v in est.items() if k != "find")),
+                              "download_mb": m.download_mb if needs_download(m, models_dir) else 0})
+        if hw.device == "cuda":
+            name = f"{hw.name}" + (f" with {hw.memory_gb:.0f} GB" if hw.memory_gb else "") + ", a graphics card"
+        elif hw.device == "mps":
+            name = f"{hw.name}, an Apple chip"
+        else:
+            name = f"{hw.name}, with no graphics card that SongToMIDI can use"
+        base = nice_name(f"{song.artist} - {song.title}" if song.artist else song.title)
+        return {"hardware": {"name": name, "device": hw.device, "note": hw.note},
+                "recommended": hw.recommended_quality(), "qualities": qualities,
+                "folder": str(self.settings.last_output_dir), "file_name": base + ".mid", "song_seconds": secs}
+
+    def start(self, body: dict) -> dict:
+        from .. import pipeline
+        from ..app import step_estimates
+        from ..audio import nice_name
+        from ..separate import MODELS, model
+        from ..state import RunState
+
+        with self.lock:
+            if self.running:
+                raise ApiError("A conversion is already running.", status=409)
+            song = self._song(body.get("song"))
+            quality = body.get("quality")
+            if quality not in [m.key for m in MODELS]:
+                raise ApiError("Choose how carefully to separate the instruments.")
+            keep = body.get("keep") if body.get("keep") in KEEP else "midi"
+            folder = self.check_folder(body.get("folder") or str(self.settings.last_output_dir))["folder"]
+            hw = self._hardware()
+            name = nice_name(f"{song.artist} - {song.title}" if song.artist else song.title) + ".mid"
+            opts = pipeline.Options(song=song, quality=quality, out_dir=folder, file_name=name, keep=keep,
+                                    clean_up=True, device=hw.device)
+            state = RunState(song.label)
+            estimates = step_estimates(model(quality), hw.device, self.settings, song.seconds or 210,
+                                       local=bool(song.path))
+            for s in state.steps:
+                s.estimate = estimates.get(s.key)
+            self.state, self.song, self.sid = state, song, body.get("song")
+            self.worker = threading.Thread(target=pipeline.run, args=(state, opts, self.settings), daemon=True)
+            self.worker.start()
+        return {"ok": True}
+
+    def stop(self) -> dict:
+        if self.state is not None and self.running:
+            self.state.stop_requested = True
+        return {"ok": True}
+
+    def snapshot(self, have) -> dict:
+        from ..merge import stem_title
+        from ..state import Status
+
+        st = self.state
+        if st is None:
+            raise ApiError("No conversion has started.", status=404)
+        have = set(have or [])
+        data: dict = {}
+
+        def add(key, values, digits):
+            if values is not None and key not in have and len(values):
+                data[key] = _round(values, digits)
+
+        with st.lock:
+            alive = self.running
+            if st.finished:
+                status = "finished"
+            elif st.error:
+                status = "failed"
+            elif st.stopped or (st.stop_requested and not alive):
+                status = "stopped"
+            elif st.stop_requested:
+                status = "stopping"
+            elif not alive:
+                status = "failed"
+            else:
+                status = "running"
+            steps, remaining, after = [], None, 0.0
+            for s in st.steps:
+                steps.append({"key": s.key, "title": s.title, "doing": s.doing, "explain": s.explain,
+                              "status": s.status.value, "summary": s.summary, "phase": s.phase, "detail": s.detail,
+                              "fraction": round(s.fraction(), 4)})
+                if s.status == Status.ACTIVE:
+                    remaining = s.remaining()
+                elif s.status == Status.WAITING:
+                    after += s.estimate or 0
+            if remaining is not None:
+                remaining += after
+            add("env:song", st.song_envelope, 3)
+            stems = []
+            for k in st.stem_order:
+                stem = st.stems.get(k)
+                if stem is None:
+                    continue
+                add(f"env:{k}", stem.envelope, 3)
+                if stem.status == Status.DONE:
+                    add(f"roll:{k}", stem.roll, 3)
+                stems.append({"key": k, "title": stem_title(k), "status": stem.status.value, "notes": stem.notes,
+                              "presence": stem.presence, "skipped_reason": stem.skipped_reason,
+                              "fraction": round(stem.fraction(), 4)})
+            final = None
+            if st.finished and st.output_path:
+                lines = st.merge_lines
+                final = {"file": os.path.basename(st.output_path), "folder": os.path.dirname(st.output_path),
+                         "notes": sum(t[1] for t in st.final_tracks),
+                         "tracks": [{"name": t[0], "notes": t[1], "stem": t[3]} for t in st.final_tracks],
+                         "removed": [{"name": ln.name, "notes": ln.notes,
+                                      "reason": (f"Added to the {ln.into} track: " if ln.into else "") + ln.reason}
+                                     for ln in lines if not ln.kept and ln.notes],
+                         "extras": [{"name": os.path.basename(x), "kind": "folder" if os.path.isdir(x) else "file"}
+                                    for x in st.extras]}
+                for i, roll in enumerate(st.final_rolls):
+                    add(f"final:{i}", roll, 3)
+            end = st.step("save").ended if st.finished else None
+            error = {"message": st.error, "hint": st.error_hint} if st.error else (
+                {"message": "The conversion stopped with no report.", "hint": "The log file has the details."}
+                if status == "failed" else None)
+            return {"status": status, "steps": steps, "remaining": remaining, "stems": stems,
+                    "song": self.song_json(getattr(self, "sid", ""), self.song), "song_seconds": st.song_seconds,
+                    "elapsed": round((end or time.monotonic()) - st.started, 1), "final": final, "error": error,
+                    "data": data}
+
+    def open_folder(self) -> dict:
+        from ..app import open_folder
+
+        if self.state is None or not self.state.output_path:
+            raise ApiError("There is no saved file yet.")
+        open_folder(self.state.output_path)
+        return {"ok": True}
+
+    def open_log(self) -> dict:
+        _open_path(self.log_path)
+        return {"ok": True}
+
+    def save_prefs(self, body: dict) -> dict:
+        p = self.prefs()
+        for k, allowed in PREF_VALUES.items():
+            if body.get(k) in allowed:
+                p[k] = body[k]
+        if isinstance(body.get("signaturePlays"), int):
+            p["signaturePlays"] = max(0, min(10_000, body["signaturePlays"]))
+        self.settings.data["window"] = p
+        try:
+            self.settings.save()
+        except OSError as e:
+            log.info("could not save the display settings: %s", e)
+        return {"ok": True}
+
+
+def _open_path(path: str):
+    try:
+        if sys.platform == "win32":
+            os.startfile(path)  # noqa: S606
+        elif sys.platform == "darwin":
+            subprocess.run(["open", path], check=False)
+        else:
+            subprocess.run(["xdg-open", path], check=False)
+    except Exception as e:  # noqa: BLE001
+        log.info("could not open %s: %s", path, e)
+
+
+# ---- HTTP --------------------------------------------------------------------------------------------------------
+
+def _inline_script_hash(html: str) -> str:
+    m = re.search(r"<script>(.*?)</script>", html, re.S)
+    return "'sha256-" + base64.b64encode(hashlib.sha256(m.group(1).encode()).digest()).decode() + "'" if m else ""
+
+
+def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
+    token = secrets.token_urlsafe(24)
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    csp = ("default-src 'self'; img-src 'self' https: data:; style-src 'self'; font-src 'self'; connect-src 'self'; "
+           f"script-src 'self' {_inline_script_hash(page)}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "SongToMIDI"
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, fmt, *args):   # keep requests out of the log file
+            pass
+
+        def _send(self, status: int, body: bytes, ctype: str, extra: dict | None = None):
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _json(self, status: int, obj):
+            self._send(status, json.dumps(obj, ensure_ascii=False, allow_nan=False).encode("utf-8"),
+                       "application/json; charset=utf-8")
+
+        def _host_ok(self) -> bool:
+            port = self.server.server_address[1]
+            return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+        def _authorised(self, query: dict) -> bool:
+            given = self.headers.get("X-SongToMIDI") or (query.get("t") or [""])[0]
+            return secrets.compare_digest(given, token)
+
+        def _body(self) -> dict:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 1 << 20:
+                raise ApiError("The request is too large.")
+            raw = self.rfile.read(n) if n else b""
+            try:
+                return json.loads(raw or b"{}")
+            except ValueError as e:
+                raise ApiError("The request is not valid JSON.") from e
+
+        def do_HEAD(self):
+            self.do_GET()
+
+        def do_GET(self):
+            self._handle("GET")
+
+        def do_POST(self):
+            self._handle("POST")
+
+        def _handle(self, method: str):
+            if not self._host_ok():
+                return self._send(403, b"", "text/plain")
+            url = urlparse(self.path)
+            query = parse_qs(url.query)
+            if not url.path.startswith("/api/"):
+                return self._static(url.path) if method == "GET" else self._send(405, b"", "text/plain")
+            if not self._authorised(query):
+                return self._json(403, {"message": "Not allowed."})
+            backend.last_seen = time.monotonic()
+            try:
+                result = self._api(method, url.path[5:], query)
+            except ApiError as e:
+                return self._json(e.status, {"message": str(e), "hint": e.hint})
+            except Exception as e:  # noqa: BLE001
+                log.exception("API %s failed", url.path)
+                return self._json(500, {"message": "SongToMIDI had an internal problem.",
+                                        "hint": f"The log file has the details ({type(e).__name__})."})
+            self._json(200, result)
+
+        def _api(self, method: str, name: str, query: dict):
+            q = lambda k: (query.get(k) or [""])[0]  # noqa: E731
+            if method == "GET":
+                if name == "hello":
+                    return backend.hello()
+                if name == "search":
+                    return backend.search(q("q"))
+                if name == "options":
+                    return backend.options(q("song"))
+                if name == "run":
+                    return backend.snapshot([k for k in q("have").split(",") if k])
+            elif name == "upload":
+                return backend.upload(unquote(self.headers.get("X-File-Name") or ""), self.rfile.read,
+                                      int(self.headers.get("Content-Length") or 0))
+            elif name == "bye":
+                backend.bye_at = time.monotonic()
+                return {"ok": True}
+            else:
+                body = self._body()
+                actions = {"resolve": lambda: backend.resolve(body.get("text", "")),
+                           "pick-file": backend.pick_file,
+                           "pick-folder": lambda: backend.pick_folder(body.get("current") or ""),
+                           "check-folder": lambda: backend.check_folder(body.get("folder") or ""),
+                           "start": lambda: backend.start(body), "stop": backend.stop,
+                           "open-folder": backend.open_folder, "open-log": backend.open_log,
+                           "prefs": lambda: backend.save_prefs(body), "ping": lambda: {"ok": True}}
+                if name in actions:
+                    return actions[name]()
+            raise ApiError("Unknown request.", status=404)
+
+        def _static(self, path: str):
+            if path in ("/", "/index.html"):
+                p = backend.prefs()
+                html = page.replace('<html lang="en" data-theme="system" data-text="standard" data-motion="system">',
+                                    f'<html lang="en" data-served data-theme="{p["theme"]}" data-text="{p["text"]}" '
+                                    f'data-motion="{p["motion"]}">')
+                return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8",
+                                  {"Content-Security-Policy": csp})
+            target = (STATIC / unquote(path).lstrip("/")).resolve()
+            if not target.is_relative_to(STATIC) or not target.is_file():
+                return self._send(404, b"Not found", "text/plain")
+            ctype = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2",
+                     ".txt": "text/plain"}.get(target.suffix) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            if ctype.startswith("text/"):
+                ctype += "; charset=utf-8"
+            self._send(200, target.read_bytes(), ctype)
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.daemon_threads = True
+    server.token = token
+    return server
+
+
+# ---- the window --------------------------------------------------------------------------------------------------
+
+def _browser_window(url: str) -> bool:
+    """Open the page in a browser window with no tabs or address bar (Edge or Chrome app mode), else any browser."""
+    from ..settings import cache_dir
+
+    candidates = []
+    if sys.platform == "win32":
+        for base in (os.environ.get("PROGRAMFILES(X86)"), os.environ.get("PROGRAMFILES"), os.environ.get("LOCALAPPDATA")):
+            if base:
+                candidates += [Path(base) / "Microsoft/Edge/Application/msedge.exe",
+                               Path(base) / "Google/Chrome/Application/chrome.exe"]
+    elif sys.platform == "darwin":
+        candidates += [Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+                       Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")]
+    else:
+        candidates += [Path(p) for p in (shutil.which(n) for n in ("google-chrome", "chromium", "chromium-browser",
+                                                                    "microsoft-edge")) if p]
+    for exe in candidates:
+        if exe.is_file():
+            try:
+                subprocess.Popen([str(exe), f"--app={url}", "--window-size=1120,800",
+                                  f"--user-data-dir={cache_dir() / 'window-profile'}", "--no-first-run"])
+                return True
+            except OSError:
+                continue
+    import webbrowser
+
+    return webbrowser.open(url)
+
+
+def main(argv=None) -> int:
+    from ..cli import _clear_old_work, _quiet_libraries, _setup_logging
+    from ..settings import cache_dir
+
+    _quiet_libraries()
+    log_path = _setup_logging()
+    _clear_old_work()
+    for old in (cache_dir() / "dropped").glob("*"):
+        try:
+            if time.time() - old.stat().st_mtime > 86400:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass
+
+    backend = Backend(log_path)
+    server = make_server(backend)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/?t={server.token}"
+    log.info("window server on port %s", server.server_address[1])
+
+    try:
+        import webview
+    except ImportError:
+        webview = None
+    if webview is not None and os.environ.get("SONGTOMIDI_BROWSER") != "1":
+        try:
+            dialogs = WebviewDialogs(webview)
+            backend.dialogs = dialogs
+            dialogs.window = webview.create_window("SongToMIDI", url, width=1120, height=800, min_size=(960, 680),
+                                                   background_color="#FBFBFA", text_select=True)
+            webview.start()
+            server.shutdown()
+            return 0
+        except Exception:  # noqa: BLE001  (no GUI toolkit for pywebview on this computer)
+            log.exception("pywebview could not open a window; using a browser window")
+
+    main_thread = MainThread()
+    backend.dialogs = TkDialogs(main_thread)
+    _browser_window(url)
+
+    def should_stop() -> bool:
+        now = time.monotonic()
+        if backend.bye_at and now - backend.bye_at > 8 and backend.last_seen <= backend.bye_at and not backend.running:
+            return True
+        return now - backend.last_seen > 15 * 60 and not backend.running
+
+    try:
+        main_thread.loop(should_stop)
+    except KeyboardInterrupt:
+        pass
+    server.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

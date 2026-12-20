@@ -15,6 +15,8 @@ from typing import Callable
 
 import tqdm as _tqdm_module
 
+from .state import Stopped
+
 log = logging.getLogger("songtomidi")
 
 
@@ -36,8 +38,8 @@ MODELS = [
                "The same six tracks, quicker, but instruments bleed into each other more.", 55),
     SplitModel("fast", "Quick", 3, ("vocals", "drums", "bass", "other"), "htdemucs.yaml",
                "Four tracks: vocals, drums, bass, and everything else together.", 85),
-    SplitModel("none", "Don't separate", 1, (), None,
-               "Fastest. Writes notes from the whole song at once; instruments get mixed up much more.", 0),
+    SplitModel("none", "Do not separate", 1, (), None,
+               "Fastest. Writes notes from the whole song at once, so instruments are mixed up much more often.", 0),
 ]
 
 
@@ -89,6 +91,8 @@ class _ReportingTqdm(_tqdm_module.tqdm):
         if _Hub.callback:
             try:
                 _Hub.callback(self._kind, float(self.n), float(self.total) if self.total else None)
+            except Stopped:
+                raise
             except Exception:  # noqa: BLE001  (the screen must never break the separation)
                 pass
 

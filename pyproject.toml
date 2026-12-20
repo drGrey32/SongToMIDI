@@ -25,12 +25,19 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+window = ["pywebview>=5"]     # a native window; without it the window opens in Edge or Chrome
 
 [project.scripts]
 songtomidi = "songtomidi.cli:main"
 
+[project.gui-scripts]
+songtomidi-window = "songtomidi.gui.server:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"songtomidi.gui" = ["static/*", "static/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

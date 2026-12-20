@@ -1,4 +1,5 @@
-"""songtomidi: the command. With no arguments it asks everything; arguments answer the questions ahead of time."""
+"""songtomidi: the command. With no arguments it opens the window; --terminal asks the questions in the terminal, and
+other arguments answer them ahead of time."""
 from __future__ import annotations
 
 import argparse
@@ -57,10 +58,17 @@ def parse(argv):
     ap.add_argument("--no-clean-up", action="store_true", help="keep the leaked parts the combine step removes")
     ap.add_argument("-y", "--yes", action="store_true",
                     help="don't ask: take the first search result and the defaults for anything not given")
+    ap.add_argument("--terminal", action="store_true",
+                    help="ask the questions in this terminal instead of opening the SongToMIDI window")
     return ap.parse_args(argv)
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:     # no arguments: open the window
+        from .gui.server import main as window
+
+        return window()
     _quiet_libraries()
     if sys.platform == "win32":
         try:
@@ -68,7 +76,7 @@ def main(argv=None):
             sys.stderr.reconfigure(encoding="utf-8")
         except Exception:  # noqa: BLE001
             pass
-    args = parse(sys.argv[1:] if argv is None else argv)
+    args = parse(argv)
     log_path = _setup_logging()
     _clear_old_work()
 

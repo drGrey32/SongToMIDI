@@ -13,6 +13,10 @@ from enum import Enum
 import numpy as np
 
 
+class Stopped(Exception):
+    """The user asked to stop the run (raised from a progress callback or between steps)."""
+
+
 class Status(str, Enum):
     WAITING = "waiting"
     ACTIVE = "active"
@@ -84,6 +88,7 @@ class Stem:
     stage: int = -1                      # which of the four note-writing stages runs (0..3)
     notes: int = 0
     tracks: list = field(default_factory=list)   # [(track name, note count, density envelope)]
+    roll: np.ndarray | None = None       # (N, 3) onset s, offset s, pitch: the notes found, for the window's piano roll
     started: float | None = None
     ended: float | None = None
     estimate: float | None = None
@@ -108,18 +113,18 @@ class MergeLine:
 
 
 STEP_DEFS = [
-    ("find", "Find", "Finding the song", "Looks up the song you typed so we download the right recording."),
+    ("find", "Find", "Finding the song", "Finds the song you typed, so that the correct recording is downloaded."),
     ("download", "Download", "Getting the song",
-     "Downloads the best-quality audio and saves a high-quality MP3 of it."),
+     "Downloads the audio at the highest quality available and saves a 320 kbps MP3 of it."),
     ("split", "Separate", "Separating the instruments",
-     "An AI model listens to the song and pulls each instrument out into its own track, like taking apart a cake "
-     "into its ingredients."),
+     "A separation model splits the song into one audio track for each instrument, like a cake that is taken "
+     "apart into its ingredients."),
     ("notes", "Notes", "Writing down the notes",
-     "Listens to each instrument track and writes down every note it hears: when it starts, how long it lasts, "
-     "and how high it is."),
+     "Finds every note in each instrument track: when it starts, how long it lasts and how high it is."),
     ("combine", "Combine", "Putting it all together",
-     "Joins every instrument's notes into one MIDI file and throws away stray sounds that leaked between tracks."),
-    ("save", "Save", "Saving your MIDI file", "Writes the finished MIDI file to the folder you picked."),
+     "Puts the notes of all instruments into one MIDI file and removes stray sounds that leaked from one track "
+     "into another."),
+    ("save", "Save", "Saving the MIDI file", "Writes the MIDI file to the folder you chose."),
 ]
 
 
@@ -139,12 +144,20 @@ class RunState:
         self.merge_lines: list[MergeLine] = []
         self.output_path: str | None = None
         self.final_tracks: list = []          # [(track name, notes, density envelope, color key)]
+        self.final_rolls: list = []           # one (N, 3) note array per final track, for the window's piano roll
         self.extras: list[str] = []           # other files saved next to the MIDI
         self.error: str | None = None
         self.error_hint: str = ""
         self.finished = False
+        self.stop_requested = False
+        self.stopped = False
         self.started = time.monotonic()
         self.notes_total = 0
+
+    def check_stop(self):
+        """Called from progress callbacks and between steps: ends the run when the user asked to stop."""
+        if self.stop_requested:
+            raise Stopped()
 
     def step(self, key: str) -> Step:
         return next(s for s in self.steps if s.key == key)

@@ -1,0 +1,280 @@
+# SongToMIDI · design specification
+
+Design system: **Multitrack**. Colour themes: **Score** (light) and **Booth** (dark).
+
+This file says what the SongToMIDI window looks like and how it behaves. It follows HighBar 19.0.0
+(https://github.com/drGrey32/HighBar). It is binding for every person and agent that changes the window
+(`src/songtomidi/gui/`). The terminal interface (`songtomidi --terminal`) is not in its scope.
+
+## 1. The idea
+
+A home musician has a song in their head and wants it in their music program as notes, one track per instrument. The
+image from the domain is the **multitrack view** of a recording program: one lane per instrument, the audio drawn as a
+waveform, the MIDI drawn as note blocks. SongToMIDI does in one run what a person sees in that view: one song lane
+opens into instrument lanes, and each lane changes from sound (waveform) to notes (piano roll).
+
+**Audience:** adults of 40–60 years, mostly in Europe and North America, English first. They play an instrument or
+arrange at home, use a laptop or a desktop computer (Windows 11, macOS), and do not know the words "stem", "model" or
+"inference". Many wear reading glasses (presbyopia from about 45 years); the viewing distance is 60–70 cm. Stress
+cases: a slow processor-only computer with a 20-minute run; no internet in the middle of a download; a first run that
+downloads 700 MB of model files; 200 % text size; a long song title in a language with long words.
+
+**Citation:** SongToMIDI lets a home musician turn a song they name into a MIDI file with one track for each
+instrument, in three steps and one window. It shows honestly how long each part takes on this computer and draws the
+real sound and the real notes of the song while it works, so a slow run of twenty minutes stays easy to follow.
+
+**Personality:** patient, exact, plain.
+
+| Choose | Avoid |
+|---|---|
+| Large type and 48 px targets for readers with reading glasses | Small grey labels, icon-only buttons |
+| The real song drawn as data: waveform, instrument lanes, notes | Decoration: gradients, glow, spinning rings |
+| One question per group, with a default already chosen | Every option at once, technical words |
+| Times in minutes for this song on this computer | "Fast" and "slow" with no number |
+
+**Feeling.** In control and informed during a long wait. Never: rushed, lost, or unsure whether the computer is still
+working.
+
+**Posture:** transient for the setup (one quick task), then a status view that stays open for 1–20 minutes. No
+persistent navigation is needed; a three-step indicator shows the place in the task (SPACE-09).
+
+## 2. Principles
+
+1. Show the result of each step in its place: what is done, what runs now, what comes next (STATE-15).
+2. Every number has a unit and a source. Times are estimates and say so (DATA-35, PSY-44).
+3. One primary action per view, in the first screen (COMP-01, LAYOUT-24).
+4. Plain words: ASD-STE100, no technical word where a plain one exists (COPY-01).
+5. Motion shows a change of state; the only rich motion is the signature moment (MOT-01, TELL-66).
+6. Access is a gate: WCAG 2.2 AA, a keyboard path for every task, a text-size setting (A11Y-01).
+
+## 3. Essential journeys
+
+| # | Journey | Steps |
+|---|---|---|
+| 1 | Convert a song found by name | Type the name, choose a result, keep the defaults, Make MIDI file, Show in folder |
+| 2 | Convert an audio file | Drag the file into the window (or Open an audio file), Make MIDI file |
+| 3 | Convert from a pasted link | Paste a YouTube or Spotify link, press Enter, Make MIDI file |
+| 4 | Choose another song after a wrong pick | Settings view, Choose another song, pick again |
+| 5 | Recover from a failure | The failed step shows the reason; Try again, or Choose another song |
+| 6 | Stop a long run | Stop, confirm "Stop and discard", back on the settings view with the same choices |
+| 7 | Make the text larger | Display, Text size: Large |
+
+## 4. Foundations
+
+### 4.1 The five decisions
+
+| Decision | Value | Reason |
+|---|---|---|
+| Density | Low: 18 px body, 48 px controls, 72 px result rows | Audience of 40–60 with reading glasses; at most 7 choices in one view |
+| Colourfulness | Neutral chrome, one green accent, six instrument colours in the lanes only | Colour is reserved for the song's own tracks (TELL-93) |
+| Alignment | One left edge in an 800 px column, centred in the window | Reading order for a long form; the column keeps lines under 75 characters |
+| Shape | Radius 10 for controls and rows, 18 for floating layers, 4 for marks | Close to Windows 11 Fluent 2 (4/8) and macOS 27 controls without copying either |
+| Motion | Instant for frequent actions; 150–240 ms for view and popup changes; one 400 ms signature | MOT-03 frequency bands (table in 4.6) |
+
+### 4.2 Colour
+
+Neutral lean: hue 85°, peak chroma 0.008. Light page L 0.985: white like the paper of a printed score (COL-47); dark
+page L 0.185 (COL-08). The accent is **MIDI green** (hue 150°): recording programs draw MIDI regions in green and audio
+regions in blue, so the colour of the primary action is the colour of the result. It is 123° from the danger hue (27°).
+
+#### Colour table
+
+The ratios are WCAG 2.2 contrast and APCA Lc on the named surface, computed by `tests/test_gui_tokens.py`.
+
+| Token | Role | Score (light) | Booth (dark) | Contrast | Reason |
+|---|---|---|---|---|---|
+| `--page` | Window background | oklch(0.985 0.002 85) | oklch(0.185 0.003 85) | – | Score paper; dark page of COL-08 |
+| `--surface-1` | Lanes, action bar | oklch(0.962 0.004 85) | oklch(0.225 0.004 85) | – | One tone step over the page |
+| `--surface-2` | Hover fill | oklch(0.938 0.006 85) | oklch(0.262 0.006 85) | – | Next ramp step (COL-05) |
+| `--surface-3` | Pressed fill | oklch(0.910 0.007 85) | oklch(0.300 0.007 85) | – | Step after hover |
+| `--float` | Popover, dialog | oklch(0.995 0.001 85) | oklch(0.250 0.005 85) | – | In front by tone and ring |
+| `--line` | Dividers | oklch(0.885 0.008 85) | oklch(0.330 0.008 85) | ≥ 1.2:1 | COL-35 |
+| `--line-strong` | Control borders | oklch(0.600 0.008 85) | oklch(0.560 0.008 85) | ≥ 3:1 | WCAG 1.4.11 |
+| `--text` | Main text | oklch(0.225 0.004 85) | oklch(0.930 0.004 85) | 16.38:1 Lc 101 / 15.17:1 Lc 92 | Body at 18 px |
+| `--text-2` | Secondary text | oklch(0.470 0.008 85) | oklch(0.790 0.008 85) | 6.54:1 Lc 81 / 9.64:1 Lc 65 | Descriptions at 16 px |
+| `--accent` | Primary button fill, selection, focus | oklch(0.500 0.130 150) | oklch(0.760 0.130 150) | on-accent 5.49:1 Lc 81 / 9.20:1 Lc 64 | MIDI green |
+| `--accent-text` | Links, selected labels | oklch(0.455 0.122 150) | oklch(0.790 0.120 150) | 6.59:1 Lc 80 / 10.09:1 Lc 67 | COL-44 |
+| `--accent-wash` | Selected row background | oklch(0.945 0.028 150) | oklch(0.300 0.040 150) | text 14.70:1 / 10.92:1 | Selection style (COMP-20) |
+| `--danger` | Failed step, "Stop and discard" | oklch(0.520 0.180 27) | oklch(0.780 0.120 27) | 5.79:1 Lc 76 / 8.88:1 Lc 61 | ISO 2575 red, real failure only |
+| `--caution` | A hardware note that needs action | oklch(0.520 0.110 70) | oklch(0.800 0.120 75) | 5.41:1 Lc 75 / 9.83:1 Lc 66 | Amber, always with its icon |
+| `--vocals` … `--other` | One instrument track each | see tokens.css | see tokens.css | ≥ 3:1 on the lane | Always next to the track's name |
+
+Distance of the accent from the series: piano (210°) is 60° away and differs by L; "other" is neutral (C 0.03), because
+"everything else" is no one instrument.
+
+### 4.3 Type
+
+**Face:** Atkinson Hyperlegible Next (Braille Institute, SIL OFL 1.1, no Reserved Font Name), one variable file,
+wght 200–800, Latin subset from Fontsource 5.3.1, 34 KB. Reason: it was drawn for readers with low vision; `I l 1`,
+`0 O` and `rn m` are distinct, which matters for song titles and file names read through reading glasses.
+Measured (TYPE-25): x-height 0.496 em, cap height 0.668 em, line box 1.30 em, `tnum` and `pnum` present (proportional
+by default), no `zero`, no `case`, no `opsz`. Because the x-height is under 0.50 em, no text is under 14 px
+(TYPE-03 + 1 px). Configured settings (TELL-05): weights 400/600 and 500 for the display, `tnum` on every time and
+count, the tracking curve below, and `font-synthesis: none`.
+
+| Role | Token | Size / line | Weight | Tracking |
+|---|---|---|---|---|
+| Caption (lengths, units) | `--type-caption` | 14 / 20 px | 400 | +0.01 em |
+| Label (descriptions) | `--type-label` | 16 / 24 px | 400 | 0 |
+| Body and controls | `--type-body` | 18 / 28 px | 400; strong 600 | 0 |
+| Title 3 (groups, running step) | `--type-title-3` | 22 / 28 px | 600 | −0.005 em |
+| Title 2 (view titles) | `--type-title-2` | 28 / 36 px | 600 | −0.01 em |
+| Display (time left only) | `--type-display` | 40 / 48 px | 500 | −0.02 em |
+
+Tracking source: [Opinion], a curve that tightens 0.005 em per step above the body; Atkinson has wide sidebearings
+and no published tracking table. Title weight 600, not 700: the face's 700 fills the counters at 28 px (TELL-81).
+Body 18 px: the audience includes older adults (TYPE-12).
+
+### 4.4 Space, size, shape
+
+Space scale (4 px base): 4, 8, 12, 16, 24, 32, 48, 64. Inside a group 8–12, between groups 32–48 (SPACE-03).
+Controls 48 px high, the search field 56 px, result rows 72 px, lanes 48 px. Radius: 4 marks (lanes, swatches, the
+progress bar), 10 controls and rows, 18 floating layers (18 − 8 px padding = 10 for the rows inside, SURF-21), and a
+full round only for radio dots and step markers.
+
+### 4.5 Icons
+
+One set drawn for the app on a 20 px grid with a 1.75 px stroke (matched to 18 px text at 400), round caps, in
+`index.html` as an SVG sprite: search, file, folder, back, check, stop, display, alert, close, and the app mark. No
+emoji. Instrument tracks show a filled 12 px swatch and the word, never the colour alone.
+
+### 4.6 Motion
+
+| Action | Per day | Motion |
+|---|---|---|
+| Typing, moving through results with ↑ ↓ | 100+ | None |
+| Hover, press | 100+ | Hover colour in at once, out in 120 ms; press 0.97 in the same frame, out in 120 ms |
+| Choose a radio option | 10–99 | Colour 150 ms |
+| Open the Display popover | 1–9 | 160 ms from 0.96 at the button; out 110 ms |
+| Move to the next or previous view | 1–9 | 240 ms fade with 24 px travel in the direction of travel; old view out in 160 ms |
+| Stop dialog | rare | 220 ms fade and 0.96 scale from the centre; out 160 ms |
+| A lane changes from waveform to notes | rare (once per track per run) | 200 ms cross-fade |
+| Progress fill | – | Linear 250 ms between reports (it shows time) |
+| Signature (section 5) | rare | 400 ms spring, damping ratio 0.85, 40 ms between lanes |
+
+Curves: `--ease-out` for entrances, `--ease-in-out` for moves, `--ease-exit` for exits of 150 ms or less (MOT-04).
+Settings: Display, Motion: System (follows the system), Reduced (fades of 150 ms or less, no travel), Off (MOT-09).
+
+### 4.7 Platform floor and tokens
+
+Targets: Windows 11 26H2 (WebView2, Chromium) and macOS 27 (WKWebView), at 1280 × 720 or more; the window opens at
+1120 × 800 and has a minimum of 960 × 680. Linux and a browser tab are fallbacks. Every value is in
+`src/songtomidi/gui/static/tokens.css`. No asset comes from another host; the album art in search results is the
+user's content and comes from YouTube Music.
+
+### 4.8 Decorative effects
+
+None. The only picture is data: the song's loudness, each track's loudness and the notes found.
+
+### 4.9 Comfort
+
+The user sets the pace: nothing advances on a timer. Before a run, the button area says how long it will take. A stop
+asks once, because the lost work cannot be undone (STATE-07); the choices stay as they were.
+
+### 4.10 Structure, options and words
+
+Three views in a fixed order: **Song**, **Settings**, **Make MIDI file**, with a fourth state of the last view,
+**Saved**. The step indicator in the header shows them; a finished step can be opened again by a click, except while
+a run is busy. Options: 4 radios (separation), 3 radios (files to keep), one folder. The order of the separation
+options is fixed from best to quickest (COMP-67).
+
+### 4.12 Light, depth and background
+
+One light from above (SURF-29). Layer plan: page (0), lanes and action bar (1, tone step), popover and dialog (2,
+`--float` with a 1 px ring and the float shadow in Score; ring and tone step in Booth). No blur. The page background is
+plain and does not move.
+
+### 4.14 Settings, first use, sound and output
+
+No welcome view: the window opens on the search field (NAV-12). Display settings: Text size (Standard, Large), Motion
+(System, Reduced, Off), Theme (System, Light, Dark), all with "System" or "Standard" as the default, stored in the
+user's settings file and applied before the first paint. No sound.
+
+## 5. Signature moment
+
+**The song opens into its instruments.** When the Separate step finishes, the single "Whole song" lane opens into one
+lane per instrument: each lane moves from the place of the song lane to its own place, 40 ms after the one above, on a
+400 ms spring with damping ratio 0.85, and shows that instrument's real loudness. It is the end of the longest step and
+shows its result. It plays in full once per session; after 10 full plays (counted on this computer) it is a 150 ms
+fade. Under reduced motion it is a 150 ms fade.
+
+### Identity carriers
+
+1. The app mark: three waveform bars that become two note blocks (audio to MIDI).
+2. The multitrack view with the signature moment.
+3. MIDI green on the one primary action.
+
+## 6. Components
+
+Components (no gallery page yet; see section 14): button (primary, secondary, quiet, danger) in rest, hover, pressed,
+focus and busy; text field; radio row with a time and a description; result row; song header; step indicator; lane
+(waiting, waveform, writing, notes); progress bar; label/value grid; popover; dialog; inline message (error, caution).
+
+## 7. Layout
+
+Header 64 px: the app mark and name (link to the Song view), the step indicator, the Display button. Content: an 800 px
+column. The Settings view has an action bar fixed at the bottom of the window, so "Make MIDI file" is always in view.
+
+## 10. Voice
+
+### Voice chart
+
+| | Write | Do not write |
+|---|---|---|
+| Tone | Plain, exact, calm | Excited, cute, apologetic |
+| Times | "About 4 min on this computer (estimated)" | "Fast", "a moment" |
+| Errors | What happened, then what to do | "Oops", "Something went wrong" alone |
+| Dashes | Closed en dash for ranges only ("1–2 min"); no dash in sentences | Em dashes |
+| Case | Sentence case everywhere | Title Case |
+
+### Action-label list (COPY-46)
+
+Make MIDI file · Open an audio file · Choose another song · Change folder · Show in folder · Convert another song ·
+Stop · Stop and discard · Keep converting · Try again · Open the log file · Search again
+
+## 11. Design record
+
+### 11.1 The design plan
+
+The plan is sections 4.1–4.6 and 5. Era of each field: palette 2026 (current recording programs), face 2025
+(Atkinson Hyperlegible Next), alignment and radius from Windows 11 26H2 and macOS 27, space scale 2026, signature 2026.
+
+### 11.2 Three directions
+
+Only one direction was built, at the owner's request for a GUI in one pass. The other two were written, not drawn:
+
+| Field | A: Multitrack (built) | B: Score sheet | C: Mixing desk |
+|---|---|---|---|
+| Palette | Neutral, MIDI green | Paper white, ink black, red marks | Dark grey, amber |
+| Face | Atkinson Hyperlegible Next | A text serif for titles | A condensed sans |
+| Alignment | One column | Staff lines across the window | Vertical channel strips |
+| Signature | Song lane opens into tracks | Notes are engraved on a staff | Faders rise per track |
+
+Avoid–seek for A: avoid a step wizard of cards; seek the lane list of a recording program. **Open:** the owner chooses
+between A, B and C (TELL-63); this record does not choose for the owner.
+
+### 11.3 Twin test
+
+Not done yet: it needs current AI tools of 2 makers. Known structural match: a stepper and a centred column are also
+what a generator makes for "a 3-step converter"; the reason to keep them is the standard pattern for a linear task
+(TELL-76).
+
+## 12. Design brief for the agent instructions
+
+See `CLAUDE.md`.
+
+## 14. Deviations from HighBar
+
+- TELL-63: one direction built instead of three (see 11.2), until the owner chooses.
+- Component gallery: not built yet. Until it is, the test page (`tools/build_test_page.py`) shows each component in
+  its states along the four views.
+- MOT-06: the signature spring overshoots 3 % (damping 0.85); MOT-06 allows it on the signature moment only.
+
+## 15. Decision log
+
+| Date | Decision | Reason |
+|---|---|---|
+| 2026-12-20 | The window replaces the terminal as the default way to start SongToMIDI; `--terminal` keeps the old one | Owner request: a GUI for users of 40–60 |
+| 2026-12-20 | Song and settings are two views, not one long form | One decision per view; the song is confirmed by its art before any setting |
+| 2026-12-20 | The "Find" step is not on the progress rail | The user already did it in the Song view |
+| 2026-12-20 | No setting for "keep leaked parts" in the window | Rare; `--no-clean-up` in the terminal keeps it |

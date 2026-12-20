@@ -26,6 +26,7 @@ class Song:
     url: str | None = None        # something yt-dlp can download
     path: str | None = None       # an audio file already on this computer
     kind: str = "Song"            # "Song" or "Video" (YouTube Music result type)
+    thumb: str = ""               # album art URL, for the window
 
     @property
     def label(self) -> str:
@@ -34,6 +35,16 @@ class Song:
     @property
     def length(self) -> str:
         return clock(self.seconds) if self.seconds else ""
+
+
+def _thumb(thumbs) -> str:
+    """The album art URL at 240 px (YouTube Music gives 60 and 120 px; its image server makes any size)."""
+    if not thumbs:
+        return ""
+    url = (thumbs[-1] or {}).get("url", "") if isinstance(thumbs, list) else ""
+    if not url.startswith("https://"):
+        return ""
+    return re.sub(r"=w\d+-h\d+", "=w240-h240", url)
 
 
 def clock(seconds: float | None) -> str:
@@ -88,7 +99,7 @@ class Searcher:
             album = (r.get("album") or {}).get("name", "") if isinstance(r.get("album"), dict) else ""
             secs = r.get("duration_seconds") or _parse_duration(r.get("duration"))
             songs.append(Song(r.get("title") or "Unknown title", artists, album, secs,
-                              f"https://music.youtube.com/watch?v={vid}"))
+                              f"https://music.youtube.com/watch?v={vid}", thumb=_thumb(r.get("thumbnails"))))
         return tuple(songs[:limit])
 
 
@@ -147,8 +158,9 @@ def song_from_url(url: str, searcher: Searcher) -> Song:
         info = next(e for e in info["entries"] if e)
     artist = info.get("artist") or info.get("creator") or info.get("uploader") or ""
     artist = re.sub(r"\s*-\s*Topic$", "", artist)
+    thumb = info.get("thumbnail") or ""
     return Song(info.get("track") or info.get("title") or "Unknown title", artist, info.get("album") or "",
-                info.get("duration"), info.get("webpage_url") or url)
+                info.get("duration"), info.get("webpage_url") or url, thumb=thumb if thumb.startswith("https://") else "")
 
 
 def _song_from_spotify(url: str, searcher: Searcher) -> Song:

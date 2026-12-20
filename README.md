@@ -3,12 +3,8 @@
 Turn any song into a MIDI file, with one track per instrument.
 
 You type a song's name and pick it from the suggestions. SongToMIDI downloads it, separates the instruments, writes
-down every note each instrument plays, and saves one MIDI file in the folder you choose. While it works, the screen
-shows what it is doing right now, what it just finished and what comes next, with pictures drawn from the song itself.
-
-```
- 🔎 Find  ━━  ⬇ Download  ━━  ✂ Separate  ━━  🎼 Notes  ━━  🧩 Combine  ━━  💾 Save
-```
+down every note each instrument plays, and saves one MIDI file in the folder you choose. While it works, the window
+shows each step, the time left, and one track for each instrument: first its sound, then its notes.
 
 ## Install
 
@@ -39,7 +35,25 @@ The installer checks what the computer has and installs the matching version of 
 
 ## Use
 
-Start it and answer four questions. Each one has a sensible default, so you can just press Enter:
+Start SongToMIDI (`SongToMIDI.bat` on Windows, `./songtomidi.command` on macOS and Linux, or `songtomidi`). It opens
+in its own window:
+
+1. **Song.** Type a song name, or paste a YouTube or Spotify link, and choose a result. You can also click
+   **Open an audio file**, or drag an audio file into the window.
+2. **Settings.** Choose the instrument separation (each choice shows the time for this song on this computer), the
+   files to keep and the folder. Then click **Make MIDI file**.
+3. **Make MIDI file.** The window shows each step and the time left. Click **Stop** to stop.
+4. When the file is saved, click **Show in folder**.
+
+**Display** (top right) sets the text size, the motion and the light or dark theme.
+
+The window uses pywebview when it is installed (the installer tries to install it). If it is not installed, the window
+opens in Microsoft Edge or Google Chrome as an app window, or else in the default browser.
+
+### In the terminal
+
+`songtomidi --terminal` starts the terminal version. It asks the same four questions. Each one has a sensible default,
+so you can just press Enter:
 
 1. **Which song?** Start typing and suggestions from YouTube Music appear below. Pick one with ↑ ↓ and Enter. You can
    also paste a YouTube, YouTube Music or Spotify link, or drag an audio file from your computer into the window.
@@ -48,7 +62,7 @@ Start it and answer four questions. Each one has a sensible default, so you can 
 3. **Which files do you want to keep?** Just the MIDI file, the MIDI and the MP3, or also each instrument's audio.
 4. **Where should it be saved?** The default is the folder you used last time (the first time, `Music/SongToMIDI`).
 
-You can also give the answers ahead of time:
+You can also give the answers ahead of time. This also starts the terminal version:
 
 ```bash
 songtomidi "hotel california eagles" --quality best --out ~/Music/MIDI --keep mp3
@@ -82,7 +96,7 @@ songtomidi "C:\Music\my song.mp3" -y          # -y: take the first match and the
 | Best quality | BS-Roformer SW | vocals, drums, bass, guitar, piano, other |
 | Good quality | Demucs htdemucs_6s | the same six tracks, but less clean |
 | Quick | Demucs htdemucs | vocals, drums, bass, other |
-| Don't separate | — | the whole song goes to the note writer at once |
+| Do not separate | — | the whole song goes to the note writer at once |
 
 Each instrument is transcribed from its own track, so notes rarely end up on the wrong instrument. When everything is
 transcribed together, instruments are much more likely to get mixed up.
@@ -115,3 +129,7 @@ and why. To keep it all, use `--no-clean-up`.
 .venv/Scripts/python -m pip install -e ".[test]"     # Windows; .venv/bin/python on macOS / Linux
 .venv/Scripts/python -m pytest
 ```
+
+The window is in `src/songtomidi/gui/`: a small local web server (`server.py`) and the page (`static/`). Its design
+rules are in `DESIGN.md` (the HighBar standard). `python tools/build_test_page.py` builds
+`dist/SongToMIDI-window-test.html`: the same window with example data, to test the navigation in any browser.

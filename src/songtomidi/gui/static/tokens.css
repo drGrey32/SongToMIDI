@@ -1,0 +1,250 @@
+/* SongToMIDI design tokens: the design system "Multitrack" (DESIGN.md, section 4).
+   Every colour, size, space, radius, shadow and motion value of the window is defined here and only here.
+   Themes: "Score" (light, the default for a light system) and "Booth" (dark). Neutral lean: hue 85, peak chroma 0.008. */
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("fonts/AtkinsonHyperlegibleNext-latin-wght.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Fallback with matched metrics, so the layout does not jump when the face loads (TYPE-28). */
+@font-face {
+  font-family: "Atkinson fallback";
+  src: local("Segoe UI"), local("Helvetica Neue"), local("Arial");
+  size-adjust: 98%;
+  ascent-override: 94%;
+  descent-override: 26%;
+}
+
+:root {
+  color-scheme: light;
+
+  /* ---- Colour, theme "Score" (light) ---- */
+  --page: oklch(0.985 0.002 85);          /* window background: the white of a score page */
+  --surface-1: oklch(0.962 0.004 85);     /* lanes, the action bar, rest fill of quiet controls */
+  --surface-2: oklch(0.938 0.006 85);     /* hover fill */
+  --surface-3: oklch(0.910 0.007 85);     /* pressed fill, selected row */
+  --float: oklch(0.995 0.001 85);         /* popover and dialog body */
+  --line: oklch(0.885 0.008 85);          /* dividers, 1.2:1 or more */
+  --line-strong: oklch(0.600 0.008 85);   /* control borders, 3:1 or more */
+  --text: oklch(0.225 0.004 85);          /* main text */
+  --text-2: oklch(0.470 0.008 85);        /* secondary text */
+  --accent: oklch(0.500 0.130 150);       /* "MIDI green": the one primary action, selection, focus, links */
+  --accent-hover: oklch(0.455 0.122 150);
+  --accent-press: oklch(0.410 0.112 150);
+  --accent-text: oklch(0.455 0.122 150);  /* accent as text: links, selected labels */
+  --accent-wash: oklch(0.945 0.028 150);  /* selected row background */
+  --on-accent: oklch(0.990 0.002 85);
+  --focus: oklch(0.500 0.130 150);
+  --danger: oklch(0.520 0.180 27);        /* a step that failed; the "Stop and discard" button */
+  --danger-hover: oklch(0.470 0.170 27);
+  --on-danger: oklch(0.990 0.002 85);
+  --caution: oklch(0.520 0.110 70);       /* a note that needs attention (the installed PyTorch cannot use the card) */
+  --scrim: oklch(0.200 0.004 85 / 0.40);
+
+  /* Series colours: one per instrument track, fixed (COL-50). Always next to the track's name. */
+  --vocals: oklch(0.560 0.150 350);
+  --drums: oklch(0.600 0.140 45);
+  --bass: oklch(0.520 0.130 255);
+  --guitar: oklch(0.610 0.120 100);
+  --piano: oklch(0.600 0.100 210);
+  --other: oklch(0.560 0.030 85);
+  --song: oklch(0.470 0.008 85);
+
+  /* Floating layers only (popover, dialog). One light from above (SURF-29). */
+  --shadow-float: 0 0 0 1px oklch(0.225 0.004 85 / 0.06), 0 2px 4px oklch(0.225 0.004 85 / 0.06),
+    0 8px 16px oklch(0.225 0.004 85 / 0.07);
+  --shadow-bar: 0 -1px 0 oklch(0.225 0.004 85 / 0.08), 0 -4px 8px oklch(0.225 0.004 85 / 0.04);
+  --shadow-press: inset 0 1px 0 oklch(0.225 0.004 85 / 0.20);   /* second cue of a pressed control (SURF-30) */
+
+  /* ---- Type: one face, 5 text sizes and 1 display size, in rem (TYPE-02, TYPE-31) ---- */
+  --face: "Atkinson Hyperlegible Next", "Atkinson fallback", sans-serif;
+  --type-caption: 0.875rem;   /* 14 px: lengths, units, small labels */
+  --lh-caption: 1.25rem;
+  --track-caption: 0.01em;
+  --type-label: 1rem;         /* 16 px: descriptions, secondary lines */
+  --lh-label: 1.5rem;
+  --track-label: 0em;
+  --type-body: 1.125rem;      /* 18 px: body text and every control */
+  --lh-body: 1.75rem;
+  --track-body: 0em;
+  --type-title-3: 1.375rem;   /* 22 px: group headings, the running step */
+  --lh-title-3: 1.75rem;
+  --track-title-3: -0.005em;
+  --type-title-2: 1.75rem;    /* 28 px: view titles */
+  --lh-title-2: 2.25rem;
+  --track-title-2: -0.01em;
+  --type-display: 2.5rem;     /* 40 px: the time-left readout only */
+  --lh-display: 3rem;
+  --track-display: -0.02em;
+  --weight-text: 400;
+  --weight-strong: 600;
+  --weight-title: 600;
+  --weight-display: 500;
+
+  /* ---- Space: 4 px base, closed scale ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* ---- Size ---- */
+  --control-h: 48px;          /* every button and field: a 48 px target for this audience */
+  --field-h: 56px;            /* the song search field */
+  --row-h: 72px;              /* a search result */
+  --lane-h: 48px;             /* one track in the multitrack view */
+  --column: 800px;            /* the content column */
+  --header-h: 64px;
+
+  /* ---- Radius by role: 4 marks, 10 controls and rows, 18 floating layers (18 − 8 padding = 10) ---- */
+  --radius-mark: 4px;
+  --radius-control: 10px;
+  --radius-float: 18px;
+  --radius-round: 999px;      /* radio dots and the step markers only */
+
+  /* ---- Motion bundles by intent (MOT-46). Durations change with the motion setting below. ---- */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  --ease-time: linear;
+  /* The signature (DESIGN.md section 5): a spring with damping ratio 0.85, written as linear(). */
+  --ease-signature: linear(0, 0.2 6%, 0.53 14%, 0.8 23%, 0.95 32%, 1.02 41%, 1.03 50%, 1.015 62%, 1 78%, 1);
+  --dur-state: 150ms;         /* state-change: colour of a control, a selection */
+  --dur-hover-out: 120ms;     /* hover: fade out; the hover colour comes in at once */
+  --dur-press-out: 120ms;     /* press: return from 0.97 */
+  --dur-popup-enter: 160ms;   /* popup-enter: the Display popover, from 0.96 at its trigger */
+  --dur-popup-exit: 110ms;    /* popup-exit */
+  --dur-modal-enter: 220ms;   /* modal-enter: the stop dialog */
+  --dur-modal-exit: 160ms;
+  --dur-view-enter: 240ms;    /* view-enter: a move to the next or the previous view */
+  --dur-view-exit: 160ms;
+  --dur-lane: 200ms;          /* lane state-change: a waveform becomes notes */
+  --dur-progress: 250ms;      /* progress fill, linear: it shows time */
+  --dur-signature: 400ms;     /* the song opens into its instrument tracks */
+  --stagger-signature: 40ms;
+  --shift-view: 24px;         /* view-enter travel; view-exit travels half */
+  --scale-popup: 0.96;
+  --scale-press: 0.97;
+}
+
+/* ---- Theme "Booth" (dark): tuned by hand from the same ramp, not inverted ---- */
+:root[data-scheme="dark"] {
+  color-scheme: dark;
+  --page: oklch(0.185 0.003 85);
+  --surface-1: oklch(0.225 0.004 85);
+  --surface-2: oklch(0.262 0.006 85);
+  --surface-3: oklch(0.300 0.007 85);
+  --float: oklch(0.250 0.005 85);
+  --line: oklch(0.330 0.008 85);
+  --line-strong: oklch(0.560 0.008 85);
+  --text: oklch(0.930 0.004 85);
+  --text-2: oklch(0.790 0.008 85);
+  --accent: oklch(0.760 0.130 150);
+  --accent-hover: oklch(0.800 0.120 150);
+  --accent-press: oklch(0.720 0.120 150);
+  --accent-text: oklch(0.790 0.120 150);
+  --accent-wash: oklch(0.300 0.040 150);
+  --on-accent: oklch(0.180 0.010 150);
+  --focus: oklch(0.790 0.120 150);
+  --danger: oklch(0.780 0.120 27);
+  --danger-hover: oklch(0.820 0.100 27);
+  --on-danger: oklch(0.180 0.010 27);
+  --caution: oklch(0.800 0.120 75);
+  --scrim: oklch(0.080 0.002 85 / 0.50);
+  --vocals: oklch(0.740 0.120 350);
+  --drums: oklch(0.750 0.120 50);
+  --bass: oklch(0.720 0.110 255);
+  --guitar: oklch(0.800 0.110 100);
+  --piano: oklch(0.760 0.090 210);
+  --other: oklch(0.700 0.025 85);
+  --song: oklch(0.790 0.008 85);
+  /* Dark theme: a tone step and a ring, not a shadow (SURF-09) */
+  --shadow-float: 0 0 0 1px oklch(0.420 0.008 85), 0 8px 16px oklch(0.080 0.002 85 / 0.30);
+  --shadow-bar: 0 -1px 0 oklch(0.330 0.008 85);
+  --shadow-press: inset 0 1px 0 oklch(0.080 0.002 85 / 0.30);
+}
+
+/* Text size setting: "Large" makes every rem size 12.5 % bigger. */
+:root[data-text="large"] { font-size: 112.5%; }
+
+/* Motion setting "Reduced" (and "System" when the system asks for less motion): no travel, fades of 150 ms or less. */
+:root[data-motion-effective="reduced"] {
+  --dur-view-enter: 150ms;
+  --dur-view-exit: 100ms;
+  --dur-popup-enter: 100ms;
+  --dur-modal-enter: 150ms;
+  --dur-signature: 150ms;
+  --stagger-signature: 0ms;
+  --shift-view: 0px;
+  --scale-popup: 1;
+  --scale-press: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-motion="system"] {
+    --dur-view-enter: 150ms;
+    --dur-view-exit: 100ms;
+    --dur-popup-enter: 100ms;
+    --dur-modal-enter: 150ms;
+    --dur-signature: 150ms;
+    --stagger-signature: 0ms;
+    --shift-view: 0px;
+    --scale-popup: 1;
+    --scale-press: 1;
+  }
+}
+
+/* Motion setting "Off": every change is instant. Progress fills still move (they show time). */
+:root[data-motion-effective="off"] {
+  --dur-state: 0ms;
+  --dur-hover-out: 0ms;
+  --dur-press-out: 0ms;
+  --dur-popup-enter: 0ms;
+  --dur-popup-exit: 0ms;
+  --dur-modal-enter: 0ms;
+  --dur-modal-exit: 0ms;
+  --dur-view-enter: 0ms;
+  --dur-view-exit: 0ms;
+  --dur-lane: 0ms;
+  --dur-signature: 0ms;
+  --stagger-signature: 0ms;
+  --shift-view: 0px;
+  --scale-popup: 1;
+  --scale-press: 1;
+}
+
+/* More contrast: text and borders one step stronger, translucent fills solid (COL-19). */
+@media (prefers-contrast: more) {
+  :root {
+    --text-2: oklch(0.360 0.008 85);
+    --line: oklch(0.700 0.008 85);
+    --line-strong: oklch(0.420 0.008 85);
+    --scrim: oklch(0.200 0.004 85 / 0.50);
+  }
+  :root[data-scheme="dark"] {
+    --text-2: oklch(0.860 0.008 85);
+    --line: oklch(0.520 0.008 85);
+    --line-strong: oklch(0.760 0.008 85);
+  }
+}
+
+/* Print: the light values (COL-51). */
+@media print {
+  :root, :root[data-scheme="dark"] {
+    color-scheme: light;
+    --page: oklch(1 0 0);
+    --surface-1: oklch(0.962 0.004 85);
+    --text: oklch(0.225 0.004 85);
+    --text-2: oklch(0.470 0.008 85);
+    --line: oklch(0.885 0.008 85);
+  }
+}

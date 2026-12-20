@@ -1,0 +1,37 @@
+# SongToMIDI
+
+SongToMIDI makes one multi-track MIDI file from a song: a name, a YouTube or Spotify link, or an audio file.
+The window (`src/songtomidi/gui/`) is the default way to start it. `songtomidi --terminal` starts the terminal version.
+
+## Design brief for the window
+
+The window follows HighBar (https://github.com/drGrey32/HighBar). The full spec is `DESIGN.md`. Read it before you
+change the window. These values override your own taste.
+
+- Users: 40–60 years old, on a desktop or laptop computer, 1280 × 720 or more. One task: song in, MIDI file out.
+- Before a new screen, ask the owner at least 3 questions: who uses it, which data it shows, which task it is for.
+- Colours: only the tokens in `static/tokens.css`. Page `oklch(0.985 0.002 85)`, text `oklch(0.225 0.004 85)`,
+  accent "MIDI green" `oklch(0.500 0.130 150)`, danger `oklch(0.520 0.180 27)`, one hue per instrument
+  (`--vocals`, `--drums`, `--bass`, `--guitar`, `--piano`, `--other`). Light "Score" and dark "Booth"; System is
+  the default. No purple accent: use `--accent`. One accent fill per view: the main action only.
+- Type: Atkinson Hyperlegible Next, weights 400, 500 and 600. Sizes 14, 16, 18, 22, 28 and 40 px
+  (`--type-*` tokens); body and controls 18 px. Display, Text size, Large makes all sizes 112.5 %.
+- Space: 4, 8, 12, 16, 24, 32, 48, 64 px. One column of 800 px. Controls 48 px high, rows 72 px.
+- Radius: 4, 10 and 18 px only, and 999 px for the progress bar.
+- Motion: hover in at once, out 120 ms; state 150 ms; popover 160 ms in, 110 ms out; view 240 ms in, 160 ms out with
+  24 px travel; dialog 220 ms. Always use the `--dur-*` and `--ease-*` tokens. Reduced and Off modes must keep working.
+- Signature: when the instrument tracks are ready, the song lane opens into one lane per instrument, 400 ms, 40 ms
+  between lanes. Play it in full once per session and at most 10 times; then 150 ms or less.
+- Words: ASD-STE100. Active voice, no "we", no contractions, no "!". Name buttons with a verb and an object
+  ("Make MIDI file", "Show in folder"). Show only what the user needs for the next step.
+
+## Checks
+
+- `python -m pytest`
+- `python tests/test_gui_tokens.py` (contrast of every token pair in both themes)
+- `node <HighBar>/checks/highbar-check.mjs --root .`
+- `python tools/build_test_page.py` builds `dist/SongToMIDI-window-test.html`, the window with example data only.
+
+## Commits
+
+Make every commit with this author and committer: `drGrey32 <74193751+drGrey32@users.noreply.github.com>`.

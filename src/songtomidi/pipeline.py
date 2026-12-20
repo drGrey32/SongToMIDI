@@ -16,7 +16,7 @@ from . import audio as A
 from .merge import Part, build_midi, density, plan, stem_title
 from .search import Song, clock
 from .settings import Settings, cache_dir
-from .state import RunState, Status, Stem
+from .state import RunState, Status, Stem, Stopped
 
 log = logging.getLogger("songtomidi")
 
@@ -26,6 +26,19 @@ def models_folder() -> str:
 
 ENV_COLUMNS = 240         # loudness/density slices kept per track (the screen resamples to its width)
 QUIET_STEM = 0.03          # a separated track this quiet next to the song has no real part in it (skip writing notes)
+ROLL_MAX = 3000            # notes kept per track for the window's piano roll (the MIDI file keeps all of them)
+
+
+def roll_of(parts) -> np.ndarray:
+    """(N, 3) onset, offset, pitch of the notes in `parts` (Part objects or note arrays), thinned to ROLL_MAX."""
+    arrays = [np.asarray(getattr(p, "notes", p), np.float64) for p in parts]
+    arrays = [a[:, :3] for a in arrays if a.ndim == 2 and len(a)]
+    if not arrays:
+        return np.zeros((0, 3), np.float64)
+    notes = np.concatenate(arrays)
+    if len(notes) > ROLL_MAX:
+        notes = notes[np.linspace(0, len(notes) - 1, ROLL_MAX).astype(int)]
+    return notes
 
 
 @dataclass
@@ -54,22 +67,43 @@ def run(state: RunState, opts: Options, settings: Settings):
         A.ensure_ffmpeg_on_path()
         _find(state, opts)
         original, wav = _download(state, opts, work, settings)
+        state.check_stop()
         stems = _split(state, opts, wav, work, settings)
+        state.check_stop()
         parts = _notes(state, opts, stems, settings)
+        state.check_stop()
         pm, planned = _combine(state, opts, parts)
+        state.check_stop()
         _save(state, opts, pm, original, stems, work)
         settings.last_output_dir = opts.out_dir
         settings.save()
         state.finished = True
+    except Stopped:
+        log.info("stopped by the user")
+        _mark_stopped(state)
     except FriendlyError as e:
+        if state.stop_requested:     # a download or a model that was cut off by the stop
+            _mark_stopped(state)
+            return
         log.error("%s\n%s", e, traceback.format_exc())
         state.fail(str(e), e.hint)
     except Exception as e:  # noqa: BLE001
+        if state.stop_requested:
+            _mark_stopped(state)
+            return
         log.error("unexpected: %s\n%s", e, traceback.format_exc())
         msg, hint = _explain(e)
         state.fail(msg, hint)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _mark_stopped(state: RunState):
+    with state.lock:
+        for s in state.steps:
+            if s.status == Status.ACTIVE:
+                s.status, s.ended = Status.WAITING, time.monotonic()
+        state.stopped = True
 
 
 def _explain(e: Exception) -> tuple[str, str]:
@@ -109,6 +143,7 @@ def _download(state: RunState, opts: Options, work: Path, settings: Settings) ->
         state.start("download", 15, phase="Downloading the best-quality audio")
 
         def progress(done, total, speed):
+            state.check_stop()
             step.progress = (done / total * 0.8) if total else None
             parts = [f"{done / 1e6:.1f} MB" + (f" of {total / 1e6:.1f} MB" if total else "")]
             if speed:
@@ -118,9 +153,9 @@ def _download(state: RunState, opts: Options, work: Path, settings: Settings) ->
         try:
             got = download(s.url, str(work), progress)
         except Exception as e:  # noqa: BLE001
-            raise FriendlyError("Couldn't download this song.",
-                                "YouTube may be blocking it, or the internet is down. Try again, or pick another "
-                                f"version of the song.\n(Details: {str(e)[:200]})") from e
+            raise FriendlyError("The song could not be downloaded.",
+                                "YouTube can block some recordings, or the internet connection stopped. Try again, "
+                                f"or choose another version of the song.\n(Details: {str(e)[:200]})") from e
         original = got.path
         quality = f"{got.kbps:.0f} kbps {got.codec.split('.')[0]}" if got.kbps else (got.codec or "best available")
         step.progress, step.phase, step.detail, step.sub = 0.8, "Making a high-quality MP3 (320 kbps)", f"source: {quality}", 1
@@ -135,7 +170,7 @@ def _download(state: RunState, opts: Options, work: Path, settings: Settings) ->
     try:
         A.to_wav(original, wav)
     except Exception as e:  # noqa: BLE001
-        raise FriendlyError("This file couldn't be read as audio.", "Try a different file (MP3, WAV, FLAC or M4A).") from e
+        raise FriendlyError("This file could not be read as audio.", "Try a different file (MP3, WAV, FLAC or M4A).") from e
     x, rate = A.read_mono(wav)
     state.song_seconds = len(x) / rate
     env = A.envelope(x, ENV_COLUMNS)
@@ -172,6 +207,7 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
     t_work = [None]
 
     def progress(kind, done, total):
+        state.check_stop()
         if kind == "download":
             step.phase = "Getting the separation model (one-time download)"
             step.detail = f"{done / 1e6:.0f} MB" + (f" of {total / 1e6:.0f} MB" if total else "")
@@ -237,6 +273,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
     current: list[Stem | None] = [None]
 
     def on_stage(i):
+        state.check_stop()
         if current[0] is not None:
             current[0].stage = i
 
@@ -246,6 +283,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
     if todo:   # finished tracks count whole, the running one by its time spent / time expected
         step.progress_fn = lambda: sum(state.stems[k].fraction() for k in todo) / len(todo)
     for n, k in enumerate(todo, 1):
+        state.check_stop()
         st = state.stems[k]
         current[0] = st
         st.status, st.started, st.stage = Status.ACTIVE, time.monotonic(), 0
@@ -256,6 +294,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
         parts[k] = ps
         st.notes = sum(len(p.notes) for p in ps)
         st.tracks = [("Drums" if p.is_drum else p.name, len(p.notes), density(p.notes, secs, ENV_COLUMNS)) for p in ps]
+        st.roll = roll_of(ps)
     writer.free()
     if todo:
         settings.learn_rate(rate_key, (time.monotonic() - t_all) / len(todo), secs)
@@ -275,6 +314,7 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]]):
     secs = state.song_seconds or 1
     state.final_tracks = [(line.name, line.notes, density(p.notes, secs, ENV_COLUMNS), stem)
                           for stem, p, line in planned if line.kept]
+    state.final_rolls = [roll_of([p]) for _stem, p, line in planned if line.kept]
     kept = sum(1 for line in state.merge_lines if line.kept)
     folded = [line for line in state.merge_lines if line.into]
     removed = [line for line in state.merge_lines if not line.kept and not line.into and line.notes]

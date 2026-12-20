@@ -38,6 +38,7 @@ fi
 
 say "Installing SongToMIDI and its parts..."
 "$VPY" -m pip install -e .
+"$VPY" -m pip install --quiet "pywebview>=5" || warn "The native window part did not install; SongToMIDI opens in Chrome or your browser instead."
 "$VPY" -c "import torch; print('Graphics in use: ' + ('NVIDIA ' + torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'Apple chip' if torch.backends.mps.is_available() else 'none (processor only)'))"
 chmod +x songtomidi.command 2>/dev/null || true
 say "Done! Start it with:  ./songtomidi.command   (on a Mac you can double-click it in Finder)"
