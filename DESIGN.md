@@ -241,17 +241,23 @@ The plan is sections 4.1–4.6 and 5. Era of each field: palette 2026 (current r
 
 ### 11.2 Three directions
 
-Only one direction was built, at the owner's request for a GUI in one pass. The other two were written, not drawn:
+Direction A is built. B and C are drawn on one key screen (a conversion in progress) in `design/directions.html`, with
+their signature animations, for the owner's choice:
 
 | Field | A: Multitrack (built) | B: Score sheet | C: Mixing desk |
 |---|---|---|---|
-| Palette | Neutral, MIDI green | Paper white, ink black, red marks | Dark grey, amber |
-| Face | Atkinson Hyperlegible Next | A text serif for titles | A condensed sans |
-| Alignment | One column | Staff lines across the window | Vertical channel strips |
-| Signature | Song lane opens into tracks | Notes are engraved on a staff | Faders rise per track |
+| Palette | Neutral, MIDI green, six instrument colours | Paper oklch(0.972 0.010 90), ink oklch(0.200 0.010 260), red marks oklch(0.530 0.190 28) | Dark grey oklch(0.205 0.006 250), amber oklch(0.800 0.140 75), instrument caps |
+| Face | Atkinson Hyperlegible Next | Newsreader titles and names, Atkinson Hyperlegible Next text | Barlow Condensed names and numbers, Barlow text |
+| Alignment | One 800 px column | Full-width staves, wide margins | Seven vertical channel strips |
+| Radius | 4, 10, 18 px | 0, 2 px | 4, 6, 8 px |
+| Space | Low density | Low density | Medium density |
+| Signature | Song lane opens into tracks (400 ms) | Notes are engraved on each staff (400 ms) | Faders and tracks rise per strip (400 ms) |
+| Seen as | Near | Furthest | Further |
 
-Avoid–seek for A: avoid a step wizard of cards; seek the lane list of a recording program. **Open:** the owner chooses
-between A, B and C (TELL-63); this record does not choose for the owner.
+Avoid–seek: A avoids a step wizard of cards and seeks the lane list of a recording program. B avoids an old-paper
+texture and seeks a modern engraved score. C avoids imitation metal and glowing lights and seeks the flat strips of a
+current digital desk. **Open:** the owner chooses between A, B and C with a written reason (TELL-63); this record does
+not choose for the owner. All three come from the music domain: none is a far source (PROC-60).
 
 ### 11.3 Twin test
 

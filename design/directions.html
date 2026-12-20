@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SongToMIDI: three design directions</title>
+<meta name="claude:search" content="Three design directions for the SongToMIDI desktop window, shown side by side on the same screen: a conversion in progress with one track per instrument. Multitrack (neutral, green), Score sheet (paper, ink and red marks on music staves) and Mixing desk (dark grey, amber, channel strips). Each has a replay of its signature animation, a grayscale switch and a table that compares palette, type, layout, shape and motion. A design review or mood board.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600&family=Barlow+Condensed:wght@500;600&family=Barlow:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(oklch(0.975 0.003 85),oklch(0.175 0.003 85));
+  --card:light-dark(oklch(0.995 0.001 85),oklch(0.215 0.004 85));
+  --ink:light-dark(oklch(0.225 0.004 85),oklch(0.930 0.004 85));
+  --ink-2:light-dark(oklch(0.470 0.008 85),oklch(0.780 0.008 85));
+  --line:light-dark(oklch(0.880 0.008 85),oklch(0.330 0.008 85));
+  --mark:light-dark(oklch(0.455 0.122 150),oklch(0.790 0.120 150));}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible Next",system-ui,sans-serif;overflow-x:clip}
+html{scroll-padding-top:72px}
+main{max-width:1240px;margin:0 auto;padding:0 24px 64px}
+h1{font-size:40px;line-height:1.1;font-weight:600;letter-spacing:-0.02em;margin:40px 0 8px}
+h2{font-size:28px;line-height:1.2;font-weight:600;margin:0}
+p{margin:0}
+.lead{max-width:70ch;color:var(--ink-2)}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);margin:24px -24px 0;padding:8px 24px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+nav a{color:var(--ink);text-decoration:none;padding:10px 14px;border-radius:10px;min-height:44px;display:inline-flex;align-items:center}
+nav a:hover{background:var(--line)}
+nav label{margin-left:auto;display:inline-flex;gap:10px;align-items:center;min-height:44px;padding:0 6px;cursor:pointer}
+nav input{width:20px;height:20px;accent-color:var(--mark)}
+section{padding-top:48px}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin-bottom:6px}
+.tag{font-size:15px;color:var(--ink-2);border:1px solid var(--line);border-radius:999px;padding:2px 12px}
+.idea{max-width:75ch;margin-bottom:6px}
+.as{color:var(--ink-2);font-size:15px;margin-bottom:16px}
+.as b{color:var(--ink);font-weight:600}
+.stage{position:relative}
+.replay{position:absolute;right:12px;top:-56px;font:inherit;font-weight:600;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 18px;cursor:pointer}
+.replay:hover{background:var(--line)}
+.replay:focus-visible,nav a:focus-visible,nav input:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
+.fit{position:relative;width:100%;aspect-ratio:1040/720;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px var(--line),0 8px 24px oklch(0 0 0 / 0.08)}
+.win{position:absolute;left:0;top:0;width:1040px;height:720px;transform-origin:0 0;transform:scale(var(--k,1));overflow:hidden}
+body.gray .fit{filter:grayscale(1)}
+.note{font-size:15px;color:var(--ink-2);margin-top:8px}
+table.box{width:100%;border-collapse:collapse;margin-top:16px;font-size:16px}
+.box th,.box td{text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--line)}
+.box thead th{font-weight:600;border-bottom:2px solid var(--ink)}
+.box tbody th{font-weight:600;width:14%}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px;box-shadow:0 0 0 1px oklch(0 0 0 / 0.15)}
+.scroll{overflow-x:auto}
+.choose{margin-top:24px;max-width:75ch}
+
+/* ---------- A: Multitrack ---------- */
+.a{background:oklch(0.985 0.002 85);color:oklch(0.225 0.004 85);font-family:"Atkinson Hyperlegible Next",sans-serif;font-size:16px}
+.a .bar{height:60px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 24px}
+.a .brand{display:flex;gap:8px;align-items:center;font-weight:600}
+.a .steps{display:flex;gap:10px;align-items:center;list-style:none;margin:0;padding:0;font-size:15px;color:oklch(0.470 0.008 85)}
+.a .steps li{display:flex;gap:8px;align-items:center}
+.a .steps li+li::before{content:"";width:28px;height:1px;background:oklch(0.600 0.008 85);margin-right:2px}
+.a .dot{width:24px;height:24px;border-radius:50%;border:1.5px solid oklch(0.455 0.122 150);display:grid;place-items:center;font-size:12px;color:oklch(0.455 0.122 150)}
+.a .cur{color:oklch(0.225 0.004 85);font-weight:600}
+.a .cur .dot{background:oklch(0.225 0.004 85);border-color:oklch(0.225 0.004 85);color:#fff}
+.a .disp{justify-self:end;font-weight:600}
+.a .col{width:800px;margin:12px auto 0}
+.a .song{display:flex;gap:16px;align-items:center}
+.a .art{width:52px;height:52px;border-radius:10px;background:oklch(0.938 0.006 85);display:grid;place-items:center}
+.a .song b{display:block;font-size:24px;line-height:1.2;font-weight:600}
+.a .rail{display:grid;grid-template-columns:repeat(5,1fr);list-style:none;margin:18px 0 0;padding:0;font-size:14px}
+.a .rail li{position:relative;padding-top:28px}
+.a .rail li::before{content:"";position:absolute;left:0;top:0;width:20px;height:20px;border-radius:50%;border:1.5px solid oklch(0.600 0.008 85);background:oklch(0.985 0.002 85);z-index:1}
+.a .rail li::after{content:"";position:absolute;left:24px;right:6px;top:10px;height:1.5px;background:oklch(0.885 0.008 85)}
+.a .rail li:last-child::after{display:none}
+.a .rail .d::before{background:oklch(0.225 0.004 85);border-color:oklch(0.225 0.004 85)}
+.a .rail .d::after{background:oklch(0.225 0.004 85)}
+.a .rail .n::before{border:6px solid oklch(0.225 0.004 85)}
+.a .rail span{display:block;color:oklch(0.470 0.008 85);font-size:13px}
+.a .now{display:flex;justify-content:space-between;align-items:end;margin-top:18px}
+.a .now h3{margin:0;font-size:20px;font-weight:600}
+.a .now p{color:oklch(0.470 0.008 85);font-size:15px}
+.a .eta{text-align:right}
+.a .eta b{display:block;font-size:34px;line-height:1;font-weight:500;letter-spacing:-0.02em}
+.a .eta span{font-size:13px;color:oklch(0.470 0.008 85)}
+.a .prog{height:8px;border-radius:999px;background:oklch(0.910 0.007 85);margin-top:10px;overflow:hidden}
+.a .prog i{display:block;height:100%;width:32%;background:oklch(0.420 0.008 85)}
+.a h4{margin:18px 0 8px;font-size:18px;font-weight:600}
+.a .lanes{display:grid;gap:6px}
+.a .lane{display:grid;grid-template-columns:130px 470px 1fr;gap:16px;align-items:center;height:36px;position:relative}
+.a .lane[data-k=song]{z-index:2;background:oklch(0.985 0.002 85)}
+.a .lane .nm{display:flex;gap:8px;align-items:center;font-weight:600;font-size:15px}
+.a .lane .nm i{width:10px;height:10px;border-radius:3px}
+.a .lane canvas{width:470px;height:36px;border-radius:4px;background:oklch(0.962 0.004 85)}
+.a .lane .st{text-align:right;font-size:14px;color:oklch(0.470 0.008 85)}
+.a .lane .st b{color:oklch(0.225 0.004 85)}
+.a .stop{margin-top:16px;height:42px;padding:0 22px;border:1px solid oklch(0.600 0.008 85);border-radius:10px;display:inline-flex;align-items:center;gap:8px;font-weight:600}
+
+/* ---------- B: Score sheet ---------- */
+.b{background:oklch(0.972 0.010 90);color:oklch(0.200 0.010 260);font-family:"Atkinson Hyperlegible Next",sans-serif;font-size:16px}
+.b .bar{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 40px;border-bottom:1px solid oklch(0.200 0.010 260)}
+.b .bar .brand{font-weight:600}
+.b .steps{display:flex;gap:28px;font-size:15px;color:oklch(0.450 0.010 260)}
+.b .steps .cur{color:oklch(0.200 0.010 260);font-weight:600;text-decoration:underline 2px oklch(0.530 0.190 28);text-underline-offset:6px}
+.b .title{text-align:center;margin-top:22px}
+.b .title b{font-family:Newsreader,serif;font-weight:600;font-size:38px;line-height:1.1;display:block}
+.b .credit{display:flex;justify-content:space-between;padding:0 40px;margin-top:6px;align-items:end}
+.b .tempo{font-family:Newsreader,serif;font-style:italic;font-size:20px}
+.b .tempo em{color:oklch(0.530 0.190 28);font-style:italic}
+.b .marks{display:flex;gap:10px;padding:0 40px;margin-top:14px;font-size:14px}
+.b .marks span{border:1.5px solid oklch(0.200 0.010 260);padding:2px 10px;border-radius:2px}
+.b .marks .w{border-color:oklch(0.600 0.010 260);color:oklch(0.450 0.010 260)}
+.b .marks .n{border-color:oklch(0.530 0.190 28);color:oklch(0.530 0.190 28);font-weight:600}
+.b .system{position:relative;margin:20px 40px 0;display:grid;gap:14px}
+.b .system::before{content:"";position:absolute;left:146px;top:6px;bottom:6px;border-left:3px solid oklch(0.200 0.010 260)}
+.b .staff{display:grid;grid-template-columns:132px 700px 1fr;gap:20px;align-items:center;height:44px}
+.b .staff .nm{text-align:right;font-family:Newsreader,serif;font-size:18px}
+.b .staff canvas{width:700px;height:44px}
+.b .staff .st{font-size:14px;color:oklch(0.450 0.010 260)}
+.b .staff .st b{color:oklch(0.200 0.010 260)}
+.b .staff .st.n{color:oklch(0.530 0.190 28);font-weight:600}
+.b .stop{margin:28px 0 0 40px;height:42px;padding:0 24px;border:1.5px solid oklch(0.200 0.010 260);border-radius:2px;display:inline-flex;align-items:center;font-weight:600}
+
+/* ---------- C: Mixing desk ---------- */
+.c{background:oklch(0.205 0.006 250);color:oklch(0.930 0.005 250);font-family:Barlow,sans-serif;font-size:16px}
+.c .bar{height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:oklch(0.170 0.006 250)}
+.c .brand{font-weight:600;font-size:17px}
+.c .steps{display:flex;gap:4px}
+.c .steps span{padding:6px 14px;border-radius:6px;background:oklch(0.260 0.006 250);color:oklch(0.720 0.006 250);font-size:15px}
+.c .steps .cur{background:oklch(0.330 0.008 250);color:oklch(0.930 0.005 250);font-weight:600;box-shadow:inset 0 -2px 0 oklch(0.800 0.140 75)}
+.c .info{display:grid;grid-template-columns:1fr auto;gap:24px;padding:18px 24px 0;align-items:end}
+.c .info b{font-size:24px;font-weight:600;display:block;line-height:1.2}
+.c .info p{color:oklch(0.720 0.006 250)}
+.c .eta{text-align:right;font-family:"Barlow Condensed",sans-serif}
+.c .eta b{font-size:48px;line-height:1;color:oklch(0.800 0.140 75);font-weight:600}
+.c .eta span{display:block;font-family:Barlow,sans-serif;font-size:14px;color:oklch(0.720 0.006 250)}
+.c .scenes{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:14px 24px 0}
+.c .scenes div{background:oklch(0.260 0.006 250);border-radius:6px;padding:6px 10px;font-size:14px;display:flex;gap:8px;align-items:center;color:oklch(0.720 0.006 250)}
+.c .scenes i{width:8px;height:8px;border-radius:50%;background:oklch(0.400 0.006 250)}
+.c .scenes .d i{background:oklch(0.800 0.140 75)}
+.c .scenes .n{color:oklch(0.930 0.005 250);font-weight:600;background:oklch(0.300 0.008 250)}
+.c .scenes .n i{background:oklch(0.800 0.140 75);box-shadow:0 0 0 3px oklch(0.800 0.140 75 / 0.25)}
+.c .desk{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;padding:16px 24px 0}
+.c .strip{background:oklch(0.255 0.006 250);border-radius:8px;height:440px;display:grid;grid-template-rows:auto 1fr auto;overflow:hidden}
+.c .strip .cap{height:4px}
+.c .strip .nm{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:20px;padding:6px 12px 0}
+.c .strip .body{display:grid;grid-template-columns:1fr 26px;gap:8px;padding:10px 12px;min-height:0}
+.c .strip canvas{width:80px;height:320px;border-radius:4px;background:oklch(0.225 0.006 250)}
+.c .slot{position:relative;width:26px;height:320px}
+.c .slot::before{content:"";position:absolute;left:12px;top:0;bottom:0;width:3px;border-radius:2px;background:oklch(0.170 0.006 250)}
+.c .slot .fader{position:absolute;left:1px;width:24px;height:30px;border-radius:4px;background:oklch(0.600 0.006 250);box-shadow:inset 0 -3px 0 oklch(0.450 0.006 250)}
+.c .strip .st{padding:0 12px 12px;font-size:14px;color:oklch(0.720 0.006 250);min-height:42px}
+.c .strip .st b{color:oklch(0.930 0.005 250);font-family:"Barlow Condensed",sans-serif;font-size:20px;display:block;line-height:1.1}
+.c .stop{position:absolute;right:24px;bottom:16px;height:40px;padding:0 22px;border:1px solid oklch(0.800 0.140 75);color:oklch(0.800 0.140 75);border-radius:8px;display:inline-flex;align-items:center;font-weight:600}
+
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main>
+<h1>SongToMIDI: three design directions</h1>
+<p class="lead">Each direction shows the same screen: a conversion in progress, with one track for each instrument. Click Replay to see the signature animation of each direction. Choose one direction and give one reason.</p>
+<p class="note">Example data only. The window is 1040 × 720 px, scaled to fit this page.</p>
+
+<nav aria-label="Directions">
+  <a href="#multitrack">A Multitrack</a>
+  <a href="#score-sheet">B Score sheet</a>
+  <a href="#mixing-desk">C Mixing desk</a>
+  <a href="#compare">Compare</a>
+  <label><input type="checkbox" id="gray"> Grayscale</label>
+</nav>
+
+<section id="multitrack">
+  <div class="head"><h2>A. Multitrack</h2><span class="tag">Near: the window that is built now</span></div>
+  <p class="idea">The tracks of a recording program. The song is one lane, and that lane opens into one lane for each instrument.</p>
+  <p class="as"><b>Avoid</b> a step wizard made of cards. <b>Seek</b> the track list of a recording program.</p>
+  <div class="stage"><button class="replay" data-for="a" type="button">Replay</button><div class="fit"><div class="win a" id="win-a"></div></div></div>
+</section>
+
+<section id="score-sheet">
+  <div class="head"><h2>B. Score sheet</h2><span class="tag">Furthest: the printed page of music</span></div>
+  <p class="idea">A page of printed music. The song is a title with its composer, each instrument is a staff, and red marks show where the work is now.</p>
+  <p class="as"><b>Avoid</b> an old-paper texture or an imitation of notation software. <b>Seek</b> a modern engraved score: flat paper, black ink, red marks of the editor.</p>
+  <div class="stage"><button class="replay" data-for="b" type="button">Replay</button><div class="fit"><div class="win b" id="win-b"></div></div></div>
+</section>
+
+<section id="mixing-desk">
+  <div class="head"><h2>C. Mixing desk</h2><span class="tag">Further: the studio desk</span></div>
+  <p class="idea">A studio mixing desk. Each instrument is a channel strip, and its fader rises as its notes are written.</p>
+  <p class="as"><b>Avoid</b> imitation metal, screws or glowing lights. <b>Seek</b> the flat channel strips of a current digital desk screen.</p>
+  <div class="stage"><button class="replay" data-for="c" type="button">Replay</button><div class="fit"><div class="win c" id="win-c"></div></div></div>
+</section>
+
+<section id="compare">
+  <h2>Compare</h2>
+  <div class="scroll">
+  <table class="box">
+    <thead><tr><th>Field</th><th>A. Multitrack</th><th>B. Score sheet</th><th>C. Mixing desk</th></tr></thead>
+    <tbody>
+      <tr><th>Palette</th>
+        <td><span class="sw" style="background:oklch(0.985 0.002 85)"></span>Neutral page <span class="sw" style="background:oklch(0.500 0.130 150)"></span>MIDI green on the main action <span class="sw" style="background:oklch(0.560 0.150 350)"></span>six instrument colours in the lanes</td>
+        <td><span class="sw" style="background:oklch(0.972 0.010 90)"></span>Paper <span class="sw" style="background:oklch(0.200 0.010 260)"></span>ink <span class="sw" style="background:oklch(0.530 0.190 28)"></span>red marks for "now" only. No instrument colours</td>
+        <td><span class="sw" style="background:oklch(0.205 0.006 250)"></span>Dark grey desk <span class="sw" style="background:oklch(0.800 0.140 75)"></span>amber for time and status <span class="sw" style="background:oklch(0.720 0.130 350)"></span>instrument colours on the strip caps</td></tr>
+      <tr><th>Type</th><td>Atkinson Hyperlegible Next for all text</td><td>Newsreader (a text serif) for the title and the names; Atkinson Hyperlegible Next for the rest</td><td>Barlow Condensed for names and numbers; Barlow for the rest</td></tr>
+      <tr><th>Layout</th><td>One 800 px column; lanes run left to right</td><td>Full-width staves with wide margins, like a printed page</td><td>Seven vertical strips side by side; time runs from bottom to top</td></tr>
+      <tr><th>Shape</th><td>Radius 4, 10 and 18 px</td><td>Radius 0 and 2 px; 1.5 px ink lines</td><td>Radius 4, 6 and 8 px</td></tr>
+      <tr><th>Space</th><td>Low density: 18 px body text, 48 px controls</td><td>Low density: wide page margins, 44 px staves</td><td>Medium density: 4 px steps, 112 px strips</td></tr>
+      <tr><th>Signature</th><td>The song lane opens into the instrument lanes: 400 ms spring, 40 ms between lanes</td><td>The notes are engraved onto each staff from left to right: 400 ms, 40 ms between staves</td><td>The faders and the tracks rise per strip: 400 ms, 40 ms between strips</td></tr>
+      <tr><th>Source</th><td>Recording programs of 2026; Windows 11 and macOS controls</td><td>Engraved scores as music publishers print them today</td><td>Touch screens of current digital mixing desks</td></tr>
+      <tr><th>Risk for users of 40–60</th><td>Looks close to many other tools: the least character of the three</td><td>A user who cannot read music can think that the staves are a test of music reading</td><td>Condensed type on a dark page is harder to read; a fader can look like a control that the user must set</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="choose">To choose, tell Claude the letter and one reason, for example: "B, because the page looks like sheet music". After the choice, Claude builds the full window in that direction. The other two stay in the design record.</p>
+</section>
+</main>
+
+<script>
+{
+const W = 1040;
+const fits = document.querySelectorAll(".fit");
+const ro = new ResizeObserver((es) => { for (const e of es) e.target.firstElementChild.style.setProperty("--k", e.contentRect.width / W); });
+fits.forEach((f) => ro.observe(f));
+
+document.getElementById("gray").addEventListener("change", (e) => document.body.classList.toggle("gray", e.target.checked));
+
+// ---- Example data (the same in each direction) ----
+const TRACKS = [
+  { k: "song", name: "Whole song", state: "song", st: "6:31" },
+  { k: "vocals", name: "Vocals", state: "notes", st: "804 notes" },
+  { k: "drums", name: "Drums", state: "writing", st: "Writing notes", upTo: 0.6 },
+  { k: "bass", name: "Bass", state: "wait", st: "Waiting" },
+  { k: "guitar", name: "Guitar", state: "wait", st: "Waiting" },
+  { k: "piano", name: "Piano", state: "silent", st: "Almost silent: no notes" },
+  { k: "other", name: "Other", state: "wait", st: "Waiting" },
+];
+const COL_A = { song: "oklch(0.470 0.008 85)", vocals: "oklch(0.560 0.150 350)", drums: "oklch(0.600 0.140 45)", bass: "oklch(0.520 0.130 255)", guitar: "oklch(0.610 0.120 100)", piano: "oklch(0.600 0.100 210)", other: "oklch(0.560 0.030 85)" };
+const COL_C = { song: "oklch(0.780 0.005 250)", vocals: "oklch(0.720 0.130 350)", drums: "oklch(0.750 0.130 45)", bass: "oklch(0.700 0.110 255)", guitar: "oklch(0.780 0.120 135)", piano: "oklch(0.760 0.090 210)", other: "oklch(0.700 0.020 250)" };
+
+function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function amps(seed, n) { const r = rng(seed); let a = 0.5; const out = []; for (let i = 0; i < n; i++) { a += (r() - 0.5) * 0.25; a = Math.max(0.2, Math.min(1, a)); out.push(a * (0.7 + 0.3 * r()) * (i < n * 0.06 ? 0.25 : 1)); } return out; }
+function notes(seed, n) { const r = rng(seed); let p = 0.5; const out = []; for (let i = 0; i < n; i++) { p += (r() - 0.5) * 0.3; p = Math.max(0.05, Math.min(0.95, p)); const x = 0.04 + 0.95 * (i / n) + r() * 0.004; if (r() > 0.12) out.push({ x, w: 0.004 + r() * 0.01, p }); } return out; }
+const SEED = { song: 11, vocals: 23, drums: 37, bass: 41, guitar: 53, piano: 67, other: 79 };
+
+function canvas(w, h) { const c = document.createElement("canvas"); c.width = w * 2; c.height = h * 2; const x = c.getContext("2d"); x.scale(2, 2); return [c, x]; }
+const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+
+// Horizontal waveform and note roll (A).
+function waveH(x, w, hh, col, k, upTo = 1) { const a = amps(SEED[k], Math.floor(w / 4)); x.fillStyle = col; a.forEach((v, i) => { const X = i * 4 + 1; if (X / w > upTo) return; const bh = Math.max(1, v * (hh - 8)); x.fillRect(X, (hh - bh) / 2, 2, bh); }); }
+function rollH(x, w, hh, col, k, upTo = 1) { x.fillStyle = col; notes(SEED[k], 220).forEach((n) => { if (n.x > upTo) return; x.fillRect(n.x * w, 3 + (1 - n.p) * (hh - 9), Math.max(2, n.w * w), 3); }); }
+
+// ---- A ----
+const ICON_MARK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="oklch(0.455 0.122 150)" stroke-width="2" stroke-linecap="round"><path d="M3 9v6M7 6v12M11 10v4"/><rect x="15" y="7" width="6" height="3" rx="1" fill="oklch(0.455 0.122 150)"/><rect x="15" y="14" width="4" height="3" rx="1" fill="oklch(0.455 0.122 150)"/></svg>';
+const ICON_NOTE = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>';
+function buildA() {
+  const win = document.getElementById("win-a");
+  win.innerHTML = `
+  <div class="bar"><span class="brand">${ICON_MARK}SongToMIDI</span>
+    <ol class="steps"><li><span class="dot">✓</span>Song</li><li><span class="dot">✓</span>Settings</li><li class="cur"><span class="dot">3</span>Make MIDI file</li></ol>
+    <span class="disp">Display</span></div>
+  <div class="col">
+    <div class="song"><div class="art">${ICON_NOTE}</div><div><b>Hotel California</b>Eagles</div></div>
+    <ol class="rail"><li class="d">Download<span>Done</span></li><li class="d">Separate<span>Done</span></li><li class="n"><b>Notes</b><span>Now</span></li><li>Combine</li><li>Save</li></ol>
+    <div class="now"><div><h3>Writing down the notes</h3><p>Track 2 of 5: Drums</p></div><div class="eta"><b>3 min</b><span>left (estimated)</span></div></div>
+    <div class="prog"><i></i></div>
+    <h4>Tracks</h4><div class="lanes"></div>
+    <span class="stop">Stop</span>
+  </div>`;
+  const lanes = win.querySelector(".lanes");
+  TRACKS.forEach((t) => {
+    const row = h("div", "lane"); row.dataset.k = t.k;
+    row.append(h("span", "nm", `<i style="background:${COL_A[t.k]}"></i>${t.name}`));
+    const [c, x] = canvas(470, 36);
+    if (t.state === "notes") rollH(x, 470, 36, COL_A[t.k], t.k);
+    else if (t.state === "silent") { x.fillStyle = COL_A[t.k]; for (let X = 2; X < 468; X += 4) x.fillRect(X, 17, 2, 1.5); }
+    else if (t.state === "writing") { waveH(x, 470, 36, COL_A[t.k], t.k); }
+    else waveH(x, 470, 36, COL_A[t.k], t.k);
+    row.append(c);
+    row.append(h("span", "st", t.state === "notes" ? `<b>${t.st}</b>` : t.st));
+    lanes.append(row);
+  });
+}
+
+// ---- B ----
+function staff(x, w, hh, k, state, upTo = 1) {
+  const ink = "oklch(0.200 0.010 260)", gap = 6, top = (hh - gap * 4) / 2;
+  x.strokeStyle = "oklch(0.450 0.010 260)"; x.lineWidth = 0.8;
+  for (let i = 0; i < 5; i++) { x.beginPath(); x.moveTo(0, top + i * gap + 0.5); x.lineTo(w, top + i * gap + 0.5); x.stroke(); }
+  x.strokeStyle = ink; x.lineWidth = 1;
+  for (let b = 1; b < 8; b++) { const X = Math.round(b * w / 8) + 0.5; x.beginPath(); x.moveTo(X, top); x.lineTo(X, top + gap * 4); x.stroke(); }
+  if (state === "song") { // the audio as a thin trace on the staff
+    x.fillStyle = "oklch(0.600 0.010 260)"; amps(SEED[k], Math.floor(w / 3)).forEach((v, i) => { const bh = v * gap * 3.4; x.fillRect(i * 3, hh / 2 - bh / 2, 1.2, bh); }); return;
+  }
+  if (state === "silent") { x.fillStyle = ink; for (let b = 0; b < 8; b++) x.fillRect(b * w / 8 + w / 16 - 6, top + gap, 12, 3); return; } // whole rests
+  if (state === "wait") return;
+  let last = -99; x.fillStyle = ink;
+  notes(SEED[k], 160).forEach((n) => {
+    const X = n.x * w; if (n.x > upTo || X - last < 9) return; last = X;
+    const step = Math.round(n.p * 10), Y = top + gap * 4 - step * gap / 2;
+    x.beginPath(); x.ellipse(X, Y, 3.6, 2.6, -0.35, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.moveTo(X + 3.2, Y); x.lineTo(X + 3.2, Y - 16); x.stroke();
+    if (step < 0 || step > 8) { x.beginPath(); x.moveTo(X - 6, Y); x.lineTo(X + 6, Y); x.stroke(); }
+  });
+  if (upTo < 1) { x.fillStyle = "oklch(0.530 0.190 28)"; x.fillRect(upTo * w, top - 6, 2, gap * 4 + 12); }
+}
+function buildB() {
+  const win = document.getElementById("win-b");
+  win.innerHTML = `
+  <div class="bar"><span class="brand">SongToMIDI</span>
+    <div class="steps"><span>1 Song</span><span>2 Settings</span><span class="cur">3 Make MIDI file</span></div><span class="brand">Display</span></div>
+  <div class="title"><b>Hotel California</b></div>
+  <div class="credit"><span class="tempo">Writing down the notes. <em>About 3 min left.</em></span><span>Eagles</span></div>
+  <div class="marks"><span>1 Download</span><span>2 Separate</span><span class="n">3 Notes: track 2 of 5</span><span class="w">4 Combine</span><span class="w">5 Save</span></div>
+  <div class="system"></div>
+  <span class="stop">Stop</span>`;
+  const sys = win.querySelector(".system");
+  TRACKS.forEach((t) => {
+    const row = h("div", "staff"); row.dataset.k = t.k;
+    row.append(h("span", "nm", t.name));
+    const [c, x] = canvas(700, 44); staff(x, 700, 44, t.k, t.state, t.upTo || 1); row.append(c);
+    row.append(h("span", "st" + (t.state === "writing" ? " n" : ""), t.state === "notes" ? `<b>${t.st}</b>` : t.st));
+    sys.append(row);
+  });
+}
+
+// ---- C ----
+function waveV(x, w, hh, col, k) { const a = amps(SEED[k], Math.floor(hh / 4)); x.fillStyle = col; a.forEach((v, i) => { const bw = Math.max(1, v * (w - 10)); x.fillRect((w - bw) / 2, hh - i * 4 - 3, bw, 2); }); }
+function rollV(x, w, hh, col, k, upTo = 1) { x.fillStyle = col; notes(SEED[k], 200).forEach((n) => { if (n.x > upTo) return; x.fillRect(4 + n.p * (w - 12), hh - n.x * hh - Math.max(2, n.w * hh), 4, Math.max(2, n.w * hh)); }); }
+const LEVEL = { song: 1, notes: 1, writing: 0.6, wait: 0, silent: 0 };
+function buildC() {
+  const win = document.getElementById("win-c");
+  win.innerHTML = `
+  <div class="bar"><span class="brand">SongToMIDI</span>
+    <div class="steps"><span>Song</span><span>Settings</span><span class="cur">Make MIDI file</span></div><span class="brand">Display</span></div>
+  <div class="info"><div><b>Hotel California</b><p>Eagles. Writing down the notes: track 2 of 5, Drums.</p></div><div class="eta"><b>3 min</b><span>left (estimated)</span></div></div>
+  <div class="scenes"><div class="d"><i></i>Download</div><div class="d"><i></i>Separate</div><div class="n"><i></i>Notes</div><div><i></i>Combine</div><div><i></i>Save</div></div>
+  <div class="desk"></div>
+  <span class="stop">Stop</span>`;
+  const desk = win.querySelector(".desk");
+  TRACKS.forEach((t) => {
+    const s = h("div", "strip"); s.dataset.k = t.k;
+    const top = h("div"); top.append(h("div", "cap")); top.firstChild.style.background = COL_C[t.k]; top.append(h("div", "nm", t.name)); s.append(top);
+    const body = h("div", "body");
+    const [c, x] = canvas(80, 320);
+    if (t.state === "notes") rollV(x, 80, 320, COL_C[t.k], t.k);
+    else if (t.state === "writing") { waveV(x, 80, 320, "oklch(0.450 0.010 250)", t.k); rollV(x, 80, 320, COL_C[t.k], t.k, t.upTo); }
+    else if (t.state === "silent") { x.fillStyle = COL_C[t.k]; for (let Y = 4; Y < 318; Y += 4) x.fillRect(39, Y, 1.5, 2); }
+    else waveV(x, 80, 320, t.state === "song" ? COL_C[t.k] : "oklch(0.450 0.010 250)", t.k);
+    body.append(c);
+    const slot = h("div", "slot"); const f = h("div", "fader"); f.style.top = (1 - LEVEL[t.state]) * 290 + "px"; f.style.background = t.state === "wait" || t.state === "silent" ? "" : COL_C[t.k]; slot.append(f); body.append(slot);
+    s.append(body);
+    s.append(h("div", "st", t.state === "notes" ? `<b>804</b>notes` : t.state === "song" ? `<b>6:31</b>long` : t.state === "writing" ? `<b>60 %</b>writing notes` : t.state === "silent" ? "Almost silent: no notes" : t.st));
+    desk.append(s);
+  });
+}
+
+buildA(); buildB(); buildC();
+
+// ---- Signature animations ----
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const SPRING = "linear(0, 0.2 6%, 0.53 14%, 0.8 23%, 0.95 32%, 1.02 41%, 1.03 50%, 1.015 62%, 1 78%, 1)";
+const OUT = "cubic-bezier(0.2, 0, 0, 1)";
+function fade(els) { els.forEach((e) => e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "linear", fill: "backwards" })); }
+const play = {
+  a() {
+    const rows = [...document.querySelectorAll("#win-a .lane")].slice(1);
+    if (reduced()) return fade(rows);
+    rows.forEach((r, i) => r.animate([{ transform: `translateY(${-(i + 1) * 42}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 400, delay: i * 40, easing: SPRING, fill: "backwards" }));
+  },
+  b() {
+    const cs = [...document.querySelectorAll("#win-b .staff canvas")].slice(1);
+    if (reduced()) return fade(cs);
+    cs.forEach((c, i) => c.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }], { duration: 400, delay: i * 40, easing: OUT, fill: "backwards" }));
+  },
+  c() {
+    const strips = [...document.querySelectorAll("#win-c .strip")].slice(1);
+    if (reduced()) return fade(strips);
+    strips.forEach((s, i) => {
+      s.querySelector("canvas").animate([{ clipPath: "inset(100% 0 0 0)" }, { clipPath: "inset(0 0 0 0)" }], { duration: 400, delay: i * 40, easing: OUT, fill: "backwards" });
+      const f = s.querySelector(".fader"); const top = parseFloat(f.style.top);
+      f.animate([{ transform: `translateY(${290 - top}px)` }, { transform: "none" }], { duration: 400, delay: i * 40, easing: OUT, fill: "backwards" });
+    });
+  },
+};
+document.querySelectorAll(".replay").forEach((b) => b.addEventListener("click", () => play[b.dataset.for]()));
+}
+</script>
+</body>
+</html>
