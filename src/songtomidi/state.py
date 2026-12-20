@@ -1,0 +1,182 @@
+"""What the tool is doing right now, what it has done and what comes next.
+
+The pipeline (a worker thread) writes to one RunState; the screen (the main thread) reads it several times a second and
+draws it. Nothing here imports torch or any model code, so the screen stays responsive while the models load.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass, field
+from enum import Enum
+
+import numpy as np
+
+
+class Status(str, Enum):
+    WAITING = "waiting"
+    ACTIVE = "active"
+    DONE = "done"
+    SKIPPED = "skipped"
+    FAILED = "failed"
+
+
+@dataclass
+class Step:
+    key: str            # "find", "download", ...
+    title: str          # one word for the step rail: "Download"
+    doing: str          # what it says while it runs: "Getting the song"
+    explain: str        # one plain sentence: why this step exists
+    status: Status = Status.WAITING
+    summary: str = ""   # one line once it is done: "Downloaded 7.1 MB, 2:57 long"
+    phase: str = ""     # what part of the step is running: "Making a high-quality MP3"
+    detail: str = ""    # small live numbers: "4.2 of 7.1 MB · 2.3 MB/s"
+    sub: int = 0        # which part of the step's little flow diagram is running
+    progress: float | None = None   # 0..1 when the step can measure it, else None (the estimate is used)
+    estimate: float | None = None   # seconds this step is expected to take
+    started: float | None = None
+    ended: float | None = None
+    progress_fn: object = None      # optional () -> 0..1, for steps whose progress is worked out from parts
+
+    @property
+    def elapsed(self) -> float:
+        if self.started is None:
+            return 0.0
+        return (self.ended or time.monotonic()) - self.started
+
+    def fraction(self) -> float:
+        """How far along the step is, 0..1: measured progress when there is some, else time spent / time expected."""
+        if self.status in (Status.DONE, Status.SKIPPED):
+            return 1.0
+        if self.status == Status.ACTIVE and callable(self.progress_fn):
+            try:
+                return max(0.0, min(1.0, float(self.progress_fn())))
+            except Exception:  # noqa: BLE001
+                pass
+        if self.progress is not None:
+            return max(0.0, min(1.0, self.progress))
+        if self.estimate and self.started is not None:
+            return min(0.95, self.elapsed / self.estimate)
+        return 0.0
+
+    def remaining(self) -> float | None:
+        """Seconds left, or None when there is nothing to go on."""
+        if self.status != Status.ACTIVE:
+            return None
+        p = self.fraction() if (self.progress is not None or callable(self.progress_fn)) else None
+        if p is not None and p > 0.04:
+            return max(0.0, self.elapsed * (1 - p) / p)
+        if self.estimate:
+            return max(1.0, self.estimate - self.elapsed)
+        return None
+
+
+@dataclass
+class Stem:
+    """One separated instrument track (or the whole song, when nothing is separated)."""
+    key: str                       # "vocals", "drums", ..., or "song"
+    path: str | None = None
+    envelope: np.ndarray | None = None   # loudness over time, 0..1, for the little waveform
+    presence: float | None = None        # how loud it is next to the whole song, 0..1
+    skipped_reason: str = ""             # set when there is too little of it to write notes for
+    # note writing
+    status: Status = Status.WAITING
+    stage: int = -1                      # which of the four note-writing stages runs (0..3)
+    notes: int = 0
+    tracks: list = field(default_factory=list)   # [(track name, note count, density envelope)]
+    started: float | None = None
+    ended: float | None = None
+    estimate: float | None = None
+
+    def fraction(self) -> float:
+        """Note writing on this track: 1 when done, else time spent / time expected (held below 0.95)."""
+        if self.status == Status.DONE:
+            return 1.0
+        if self.status != Status.ACTIVE or self.started is None or not self.estimate:
+            return 0.0
+        return min(0.95, (time.monotonic() - self.started) / self.estimate)
+
+
+@dataclass
+class MergeLine:
+    stem: str
+    name: str
+    notes: int
+    kept: bool
+    reason: str = ""
+    into: str = ""      # when its notes were added to another track: that track's name
+
+
+STEP_DEFS = [
+    ("find", "Find", "Finding the song", "Looks up the song you typed so we download the right recording."),
+    ("download", "Download", "Getting the song",
+     "Downloads the best-quality audio and saves a high-quality MP3 of it."),
+    ("split", "Separate", "Separating the instruments",
+     "An AI model listens to the song and pulls each instrument out into its own track, like taking apart a cake "
+     "into its ingredients."),
+    ("notes", "Notes", "Writing down the notes",
+     "Listens to each instrument track and writes down every note it hears: when it starts, how long it lasts, "
+     "and how high it is."),
+    ("combine", "Combine", "Putting it all together",
+     "Joins every instrument's notes into one MIDI file and throws away stray sounds that leaked between tracks."),
+    ("save", "Save", "Saving your MIDI file", "Writes the finished MIDI file to the folder you picked."),
+]
+
+
+class RunState:
+    def __init__(self, song_label: str):
+        self.lock = threading.RLock()
+        self.song_label = song_label
+        self.steps = [Step(*d) for d in STEP_DEFS]
+        self.history: list[tuple[str, str, float]] = []   # (step title, what happened, seconds it took)
+        self.song_seconds: float | None = None
+        self.song_envelope: np.ndarray | None = None
+        self.song_env_scale: float = 1.0
+        self.song_rms: float = 0.0
+        self.extra_mp3: str | None = None
+        self.stems: dict[str, Stem] = {}
+        self.stem_order: list[str] = []
+        self.merge_lines: list[MergeLine] = []
+        self.output_path: str | None = None
+        self.final_tracks: list = []          # [(track name, notes, density envelope, color key)]
+        self.extras: list[str] = []           # other files saved next to the MIDI
+        self.error: str | None = None
+        self.error_hint: str = ""
+        self.finished = False
+        self.started = time.monotonic()
+        self.notes_total = 0
+
+    def step(self, key: str) -> Step:
+        return next(s for s in self.steps if s.key == key)
+
+    def start(self, key: str, estimate: float | None = None, phase: str = ""):
+        with self.lock:
+            s = self.step(key)
+            s.status, s.started, s.phase, s.progress, s.detail, s.sub = Status.ACTIVE, time.monotonic(), phase, None, "", 0
+            if estimate is not None:
+                s.estimate = estimate
+
+    def finish(self, key: str, summary: str):
+        with self.lock:
+            s = self.step(key)
+            s.status, s.ended, s.summary, s.progress = Status.DONE, time.monotonic(), summary, 1.0
+            self.history.append((s.title, summary, s.elapsed))
+
+    def skip(self, key: str, summary: str):
+        with self.lock:
+            s = self.step(key)
+            s.status, s.summary = Status.SKIPPED, summary
+            self.history.append((s.title, summary, 0.0))
+
+    def fail(self, message: str, hint: str = ""):
+        with self.lock:
+            for s in self.steps:
+                if s.status == Status.ACTIVE:
+                    s.status, s.ended = Status.FAILED, time.monotonic()
+            self.error, self.error_hint = message, hint
+
+    def active(self) -> Step | None:
+        return next((s for s in self.steps if s.status in (Status.ACTIVE, Status.FAILED)), None)
+
+    def upcoming(self) -> Step | None:
+        return next((s for s in self.steps if s.status == Status.WAITING), None)

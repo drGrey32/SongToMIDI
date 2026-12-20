@@ -1,0 +1,169 @@
+"""Separating a song into instrument tracks ("stems") with audio-separator, on the graphics card when there is one.
+
+audio-separator reports progress only through tqdm bars. While a separation runs, its tqdm is swapped for one that
+forwards every step to the screen, so the screen can show exactly how much of the song has been processed.
+"""
+from __future__ import annotations
+
+import contextlib
+import logging
+import os
+import re
+import types
+from dataclasses import dataclass
+from typing import Callable
+
+import tqdm as _tqdm_module
+
+log = logging.getLogger("songtomidi")
+
+
+@dataclass(frozen=True)
+class SplitModel:
+    key: str            # "best", "balanced", "fast", "none"
+    label: str          # menu name
+    stars: int          # 1..5, how clean the separation is
+    stems: tuple[str, ...]
+    filename: str | None
+    blurb: str          # one sentence for the menu
+    download_mb: int    # one-time model download size (approximate)
+
+
+MODELS = [
+    SplitModel("best", "Best quality", 5, ("vocals", "drums", "bass", "guitar", "piano", "other"), "BS-Roformer-SW.ckpt",
+               "Six clean tracks: vocals, drums, bass, guitar, piano and the rest. Slow without a graphics card.", 700),
+    SplitModel("balanced", "Good quality", 3, ("vocals", "drums", "bass", "guitar", "piano", "other"), "htdemucs_6s.yaml",
+               "The same six tracks, quicker, but instruments bleed into each other more.", 55),
+    SplitModel("fast", "Quick", 3, ("vocals", "drums", "bass", "other"), "htdemucs.yaml",
+               "Four tracks: vocals, drums, bass, and everything else together.", 85),
+    SplitModel("none", "Don't separate", 1, (), None,
+               "Fastest. Writes notes from the whole song at once; instruments get mixed up much more.", 0),
+]
+
+
+def model(key: str) -> SplitModel:
+    return next(m for m in MODELS if m.key == key)
+
+
+DOWNLOAD_MB_PER_S = 5.0     # a cautious guess at a home connection, for the one-time model download
+
+
+def needs_download(m: SplitModel, models_dir: str) -> bool:
+    return bool(m.filename) and not os.path.exists(os.path.join(models_dir, m.filename))
+
+
+def first_use_seconds(m: SplitModel, models_dir: str) -> float:
+    """Extra time the first run with this model takes to download it."""
+    return m.download_mb / DOWNLOAD_MB_PER_S if needs_download(m, models_dir) else 0.0
+
+
+# ---- progress ------------------------------------------------------------------------------------------------------
+
+class _Hub:
+    """Where the swapped-in tqdm bars report to. `callback(kind, done, total)`; kind is "download" or "work"."""
+    callback: Callable[[str, float, float | None], None] | None = None
+    bars_started = 0
+
+
+class _ReportingTqdm(_tqdm_module.tqdm):
+    def __init__(self, *args, **kwargs):
+        kwargs["file"] = open(os.devnull, "w")  # noqa: SIM115  (closed in close())
+        kwargs.pop("ncols", None)
+        kwargs["mininterval"] = 0
+        super().__init__(*args, **kwargs)
+        _Hub.bars_started += 1
+        self._kind = "download" if (self.unit or "").endswith("B") else "work"
+        self._report()
+
+    def __iter__(self):
+        for item in self.iterable:
+            yield item
+            self.update(1)
+
+    def update(self, n=1):
+        r = super().update(n)
+        self._report()
+        return r
+
+    def _report(self):
+        if _Hub.callback:
+            try:
+                _Hub.callback(self._kind, float(self.n), float(self.total) if self.total else None)
+            except Exception:  # noqa: BLE001  (the screen must never break the separation)
+                pass
+
+    def close(self):
+        f = self.fp
+        super().close()
+        try:
+            f.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _patch_tqdm():
+    """Point every tqdm audio-separator uses at _ReportingTqdm. Returns an undo function."""
+    import importlib
+
+    undo = []
+    targets = {
+        "audio_separator.separator.separator": "tqdm",
+        "audio_separator.separator.architectures.mdxc_separator": "tqdm",
+        "audio_separator.separator.architectures.mdx_separator": "tqdm",
+        "audio_separator.separator.architectures.vr_separator": "tqdm",
+        "audio_separator.separator.uvr_lib_v5.demucs.apply": "tqdm-module",
+        "audio_separator.separator.uvr_lib_v5.demucs.utils": "tqdm-module",
+    }
+    for modname, how in targets.items():
+        try:
+            mod = importlib.import_module(modname)
+        except Exception:  # noqa: BLE001  (a module this version does not have)
+            continue
+        old = getattr(mod, "tqdm", None)
+        if old is None:
+            continue
+        new = types.SimpleNamespace(tqdm=_ReportingTqdm) if how == "tqdm-module" else _ReportingTqdm
+        setattr(mod, "tqdm", new)
+        undo.append((mod, old))
+
+    def restore():
+        for mod, old in undo:
+            mod.tqdm = old
+    return restore
+
+
+# ---- separation ----------------------------------------------------------------------------------------------------
+
+def stem_key(path: str) -> str:
+    """'song_(Vocals)_BS-Roformer-SW.wav' -> 'vocals'."""
+    m = re.findall(r"\(([^)]+)\)", os.path.basename(path))
+    return (m[-1] if m else os.path.splitext(os.path.basename(path))[0]).strip().lower()
+
+
+def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
+             on_progress: Callable[[str, float, float | None], None]) -> dict[str, str]:
+    """Split `wav` into stems. Returns {stem key: wav path}. on_progress(kind, done, total) as in _Hub."""
+    from audio_separator.separator import Separator
+
+    os.makedirs(out_dir, exist_ok=True)
+    restore = _patch_tqdm()
+    _Hub.callback, _Hub.bars_started = on_progress, 0
+    try:
+        # Setting up prints an onnxruntime warning about CUDA DLLs to the terminal. The models used here run on
+        # PyTorch, not onnxruntime, so the warning doesn't apply; keep it off the screen.
+        with open(os.devnull, "w") as null, contextlib.redirect_stdout(null), contextlib.redirect_stderr(null):
+            sep = Separator(log_level=logging.ERROR, model_file_dir=models_dir, output_dir=out_dir,
+                            output_format="WAV", use_soundfile=True)
+        sep.load_model(model_filename=choice.filename)
+        files = sep.separate(wav)
+    finally:
+        _Hub.callback = None
+        restore()
+    stems: dict[str, str] = {}
+    for f in files:
+        path = f if os.path.isabs(f) else os.path.join(out_dir, f)
+        key = stem_key(path)
+        if key in ("instrumental", "instrum", "no vocals"):   # an everything-but-vocals mix: not a single instrument
+            continue
+        stems[key] = path
+    return stems

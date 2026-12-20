@@ -1,0 +1,278 @@
+"""The questions before the run (song, quality, what to keep, where to save) and the live screen during it."""
+from __future__ import annotations
+
+import logging
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from rich.console import Console
+from rich.panel import Panel
+from rich.text import Text
+
+from . import screen
+from .audio import nice_name
+from .hardware import Hardware
+from .search import (Searcher, Song, clock, looks_like_file, looks_like_missing_file, looks_like_url, make_completer,
+                     song_from_file, song_from_url)
+from .pipeline import models_folder
+from .separate import MODELS, first_use_seconds, model, needs_download
+from .settings import Settings
+from .state import RunState
+
+log = logging.getLogger("songtomidi")
+console = Console(highlight=False)
+
+PT_STYLE = None
+
+
+def _pt_style():
+    global PT_STYLE
+    if PT_STYLE is None:
+        from prompt_toolkit.styles import Style
+
+        PT_STYLE = Style.from_dict({
+            "": "#e0e0e0",
+            "question": "bold #5fd7ff",
+            "completion-menu.completion": "bg:#1c1c1c #d0d0d0",
+            "completion-menu.completion.current": "bg:#00afd7 #000000 bold",
+            "completion-menu.meta.completion": "bg:#1c1c1c #8a8a8a",
+            "completion-menu.meta.completion.current": "bg:#00afd7 #000000",
+            "bottom-toolbar": "bg:#262626 #bcbcbc noreverse",
+            "selected-option": "bold #5fd7ff",
+            "frame.border": "#5fd7ff",
+        })
+    return PT_STYLE
+
+
+class Quit(Exception):
+    pass
+
+
+# ---- menus -----------------------------------------------------------------------------------------------------------
+
+def menu(question: str, options: list[tuple[str, str]], default: str | None = None) -> str:
+    """Arrow keys (or the number keys) and Enter. options: [(value, label)]. Labels may hold prompt_toolkit HTML."""
+    from prompt_toolkit.formatted_text import HTML
+
+    try:
+        from prompt_toolkit.shortcuts import choice
+    except ImportError:          # older prompt_toolkit: numbered list
+        return _numbered_menu(question, options, default)
+    try:
+        return choice(message=HTML(f"<question>{question}</question>"),
+                      options=[(v, HTML(lab)) for v, lab in options],
+                      default=default if default is not None else options[0][0],
+                      style=_pt_style(),
+                      bottom_toolbar=HTML("  <b>↑ ↓</b> to move · <b>Enter</b> to choose · <b>Ctrl+C</b> to quit"))
+    except (KeyboardInterrupt, EOFError):
+        raise Quit from None
+
+
+def _numbered_menu(question, options, default):
+    import re
+
+    console.print(f"[bold bright_cyan]{question}[/]")
+    for i, (_, lab) in enumerate(options, 1):
+        console.print(f"  [bold]{i}[/]. {re.sub(r'<[^>]+>', '', lab)}")
+    d = next((i for i, (v, _) in enumerate(options, 1) if v == default), 1)
+    while True:
+        try:
+            raw = input(f"Type a number and press Enter [{d}]: ").strip()
+        except (KeyboardInterrupt, EOFError):
+            raise Quit from None
+        if not raw:
+            return options[d - 1][0]
+        if raw.isdigit() and 1 <= int(raw) <= len(options):
+            return options[int(raw) - 1][0]
+
+
+def esc(s: str) -> str:
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+# ---- 1. which song ---------------------------------------------------------------------------------------------------
+
+def ask_song(searcher: Searcher) -> Song:
+    from prompt_toolkit import PromptSession
+    from prompt_toolkit.formatted_text import HTML
+
+    chosen: dict[str, Song] = {}
+    session = PromptSession(completer=make_completer(searcher, chosen), complete_while_typing=True,
+                            style=_pt_style(), reserve_space_for_menu=9)
+    toolbar = HTML("  Start typing: suggestions appear below. <b>↑ ↓</b> to pick, <b>Enter</b> to choose.  "
+                   "You can also paste a YouTube / Spotify link, or drag in an audio file.")
+    while True:
+        try:
+            text = session.prompt(HTML("<question>🎵 Which song? </question>"), bottom_toolbar=toolbar).strip()
+        except (KeyboardInterrupt, EOFError):
+            raise Quit from None
+        if not text:
+            continue
+        if text in chosen:
+            return chosen[text]
+        try:
+            if looks_like_file(text):
+                return song_from_file(text)
+            if looks_like_missing_file(text):
+                console.print("[yellow]Can't find that file. Check the name, or drag the file into this window.[/]")
+                continue
+            if looks_like_url(text):
+                with console.status("Reading the link…"):
+                    return song_from_url(text, searcher)
+            with console.status(f"Searching YouTube Music for “{text}”…"):
+                results = searcher.search(text, limit=6)
+        except ValueError as e:
+            console.print(f"[yellow]{e}[/]")
+            continue
+        except Exception as e:  # noqa: BLE001
+            log.warning("search failed: %s", e)
+            console.print("[yellow]Couldn't reach YouTube Music. Check the internet connection and try again.[/]")
+            continue
+        if not results:
+            console.print(f"[yellow]No songs found for “{text}”. Try the song name and the artist, "
+                          f"like: hotel california eagles[/]")
+            continue
+        options = [(str(i), f"<b>{esc(s.title)}</b> — {esc(s.artist)}  <style fg='#8a8a8a'>{esc(s.album)} {s.length}</style>")
+                   for i, s in enumerate(results)]
+        options.append(("again", "<i>None of these: search again</i>"))
+        pick = menu("Which one is it?", options)
+        if pick != "again":
+            return results[int(pick)]
+
+
+def song_card(song: Song) -> Panel:
+    t = Text()
+    t.append(f"{song.title}\n", style="bold bright_white")
+    if song.artist:
+        t.append(f"{song.artist}\n", style="bright_cyan")
+    details = " · ".join(p for p in (song.album, song.length, "file on this computer" if song.path else "YouTube Music") if p)
+    t.append(details, style="grey62")
+    return Panel(t, title="[bold]🎵 Your song[/]", title_align="left", border_style="bright_cyan", padding=(0, 2),
+                 expand=False)
+
+
+# ---- 2. settings -----------------------------------------------------------------------------------------------------
+
+def ask_quality(hw: Hardware, settings: Settings, seconds: float | None) -> str:
+    secs = seconds or 210
+    rec = hw.recommended_quality()
+    models_dir = models_folder()
+    options = []
+    for m in MODELS:
+        eta = screen.about(sum(step_estimates(m, hw.device, settings, secs, local=False).values()))
+        stars = "★" * m.stars + "☆" * (5 - m.stars)
+        first = needs_download(m, models_dir)
+        rec_tag = "  <style fg='#00d75f'><b>← recommended</b></style>" if m.key == rec else ""
+        first_note = f" First use downloads {m.download_mb} MB." if first else ""
+        label = (f"<b>{m.label:<15}</b> <style fg='#ffd700'>{stars}</style>  <style fg='#5fd7ff'>{eta}</style>{rec_tag}\n"
+                 f"     <style fg='#a8a8a8'>{esc(m.blurb)}{first_note}</style>")
+        options.append((m.key, label))
+    console.print(Text(f"  Your computer: {hw.friendly}.", style="grey70"))
+    if hw.note:
+        console.print(Text(f"  Note: {hw.note}", style="yellow"))
+    console.print(Text(f"  Times below are for this {clock(secs)} song on this computer, from start to finish.",
+                       style="grey50"))
+    return menu("How carefully should the instruments be separated?", options, default=rec)
+
+
+def ask_keep() -> str:
+    return menu("Which files do you want to keep?", [
+        ("midi", "<b>Just the MIDI file</b>"),
+        ("mp3", "<b>The MIDI file and the song's MP3</b>  <style fg='#a8a8a8'>(320 kbps)</style>"),
+        ("all", "<b>MIDI, MP3, and each instrument's audio</b>  <style fg='#a8a8a8'>(a folder of WAV files)</style>"),
+    ], default="midi")
+
+
+def ask_folder(settings: Settings, file_name: str) -> Path:
+    from prompt_toolkit import PromptSession
+    from prompt_toolkit.completion import PathCompleter
+    from prompt_toolkit.formatted_text import HTML
+
+    default = str(settings.last_output_dir)
+    session = PromptSession(completer=PathCompleter(only_directories=True, expanduser=True),
+                            complete_while_typing=True, style=_pt_style())
+    toolbar = HTML(f"  The file will be called <b>{esc(file_name)}</b>.  <b>Enter</b> keeps this folder, "
+                   "or type another one (<b>Tab</b> fills in folder names). It is created if it doesn't exist.")
+    while True:
+        try:
+            raw = session.prompt(HTML("<question>📁 Save it in: </question>"), default=default,
+                                 bottom_toolbar=toolbar).strip()
+        except (KeyboardInterrupt, EOFError):
+            raise Quit from None
+        raw = raw.strip("'\"") or default
+        p = Path(os.path.expandvars(os.path.expanduser(raw)))
+        if p.exists() and not p.is_dir():
+            console.print("[yellow]That's a file, not a folder. Please type a folder.[/]")
+            continue
+        try:
+            p.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            console.print(f"[yellow]Can't use that folder ({e.strerror}). Please pick another.[/]")
+            continue
+        return p.resolve()
+
+
+# ---- the run ---------------------------------------------------------------------------------------------------------
+
+def step_estimates(m, device: str, settings: Settings, secs: float, local: bool) -> dict[str, float]:
+    """Expected seconds for each step with separation model m on this device (one-time downloads included)."""
+    split = 0.0
+    if m.filename:
+        split = settings.estimate("split", f"split:{m.key}:{device}", secs) + first_use_seconds(m, models_folder())
+    return {"find": 1, "download": 5 if local else 15, "split": split,
+            "notes": settings.estimate("notes", f"notes:{device}", secs, len(m.stems) or 1), "combine": 2, "save": 1}
+
+
+def run_with_screen(opts, settings: Settings, log_path: str) -> RunState:
+    from rich.live import Live
+
+    from . import pipeline
+
+    state = RunState(opts.song.label)
+    estimates = step_estimates(model(opts.quality), opts.device, settings, opts.song.seconds or 210,
+                               local=bool(opts.song.path))
+    for s in state.steps:
+        s.estimate = estimates.get(s.key)
+
+    worker = threading.Thread(target=pipeline.run, args=(state, opts, settings), daemon=True)
+    with Live(screen.render(state, console.width), console=console, refresh_per_second=10, transient=True,
+              redirect_stdout=True, redirect_stderr=True) as live:
+        worker.start()
+        while worker.is_alive():
+            live.update(screen.render(state, console.width))
+            time.sleep(0.1)
+    if state.finished:
+        console.print(screen.final_panel(state, min(console.width, 130)))
+    else:
+        console.print(screen.error_panel(state, log_path))
+    return state
+
+
+def open_folder(path: str):
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["explorer", "/select,", os.path.normpath(path)])
+        elif sys.platform == "darwin":
+            subprocess.run(["open", "-R", path])
+        else:
+            subprocess.run(["xdg-open", os.path.dirname(path)])
+    except Exception as e:  # noqa: BLE001
+        log.info("could not open folder: %s", e)
+
+
+def welcome():
+    t = Text()
+    t.append("Turn any song into a MIDI file, one track per instrument.\n\n", style="bold bright_white")
+    for i, (icon, what) in enumerate([("🔎", "Find the song"), ("⬇ ", "Download it"), ("✂ ", "Separate the instruments"),
+                                      ("🎼", "Write down the notes"), ("🧩", "Combine"), ("💾", "Save")]):
+        t.append(f" {icon} {what} ", style="bold")
+        if i < 5:
+            t.append("→", style="bright_cyan")
+    t.append("\n\nYou answer four quick questions, then watch it work. Press Ctrl+C at any time to quit.",
+             style="grey70")
+    console.print(Panel(t, title="[bold black on bright_cyan] ♪ SongToMIDI [/]", title_align="left",
+                        border_style="bright_cyan", padding=(1, 2)))
