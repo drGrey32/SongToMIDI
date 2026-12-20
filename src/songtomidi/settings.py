@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import threading
 from pathlib import Path
 
 from platformdirs import user_cache_dir, user_config_dir, user_music_dir
 
 APP = "SongToMIDI"
+_SAVE_LOCK = threading.Lock()       # the window saves display settings while a run saves its speeds
 
 # Seconds of work per second of audio, before any measurement. key: "<what>:<device>"
 DEFAULT_RATES = {
@@ -58,9 +61,20 @@ class Settings:
             self.data = {}
 
     def save(self):
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
-        os.replace(tmp, self.path)
+        with _SAVE_LOCK:
+            text = json.dumps(self.data, indent=2)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix="settings-", suffix=".tmp", dir=self.path.parent)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.replace(tmp, self.path)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
 
     @property
     def last_output_dir(self) -> Path:

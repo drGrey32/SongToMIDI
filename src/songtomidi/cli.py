@@ -21,6 +21,17 @@ def _quiet_libraries():
     warnings.filterwarnings("ignore")
 
 
+def _system_certificates():
+    """Use the certificates of the computer, not only Python's own list. On company and school networks that check
+    secure connections, the network's certificate is only in the computer's list."""
+    try:
+        import truststore
+
+        truststore.inject_into_ssl()
+    except Exception:  # noqa: BLE001  (not installed or not supported: Python's own list still works at home)
+        pass
+
+
 def _setup_logging() -> str:
     from .settings import cache_dir
 
@@ -70,6 +81,7 @@ def main(argv=None):
 
         return window()
     _quiet_libraries()
+    _system_certificates()
     if sys.platform == "win32":
         try:
             sys.stdout.reconfigure(encoding="utf-8")

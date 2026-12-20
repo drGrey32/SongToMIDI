@@ -7,3 +7,5 @@ dist/
 *.mid
 *.mp3
 *.wav
+.tools/
+SongToMIDI.app/

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="system" data-text="standard" data-motion="system" data-notes="blocks">
+<html lang="en" data-theme="system" data-text="standard" data-motion="system">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,7 +19,7 @@
     try {
       var kept = JSON.parse(localStorage.getItem("songtomidi-display") || "null");
       if (kept && !root.hasAttribute("data-served")) {
-        ["theme", "text", "motion", "notes"].forEach(function (k) { if (kept[k]) root.dataset[k] = kept[k]; });
+        ["theme", "text", "motion"].forEach(function (k) { if (kept[k]) root.dataset[k] = kept[k]; });
       }
     } catch (e) { /* no storage: keep the defaults */ }
     var dark = root.dataset.theme === "dark" ||
@@ -48,6 +48,7 @@
   <symbol id="i-alert" viewBox="0 0 20 20"><path d="M10 3.25 2.75 16h14.5z" /><path d="M10 8.25v3.5M10 13.9v.1" /></symbol>
   <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" /></symbol>
   <symbol id="i-note" viewBox="0 0 20 20"><path d="M8 14.5V4.5l8-1.75v10" /><circle cx="5.75" cy="14.5" r="2.25" /><circle cx="13.75" cy="12.75" r="2.25" /></symbol>
+  <symbol id="i-print" viewBox="0 0 20 20"><path d="M5.75 7.25V3.25h8.5v4M5.75 13.75h-1.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5h11.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-1.5" /><path d="M5.75 11.25h8.5v5.5h-8.5z" /></symbol>
   <symbol id="i-busy" viewBox="0 0 20 20"><path d="M10 3a7 7 0 1 1-7 7" /></symbol>
 </svg>
 
@@ -106,6 +107,18 @@
     <section class="group" aria-labelledby="g-keep">
       <h2 id="g-keep">Files to keep</h2>
       <div class="choices" role="radiogroup" aria-labelledby="g-keep" id="keep"></div>
+    </section>
+
+    <section class="group" aria-labelledby="g-score">
+      <h2 id="g-score">Score sheet</h2>
+      <label class="switch-row">
+        <span class="switch-text">
+          <span class="switch-name">Show score sheet</span>
+          <span class="switch-desc" id="score-desc">Shows the notes as printed music when the MIDI file is ready. Also saves the score as a MusicXML file, which music programs such as MuseScore can open.</span>
+        </span>
+        <input type="checkbox" role="switch" id="score-on" aria-describedby="score-desc">
+        <span class="switch" aria-hidden="true"></span>
+      </label>
     </section>
 
     <section class="group" aria-labelledby="g-folder">
@@ -172,16 +185,7 @@
     </div>
 
     <section class="tracks" aria-labelledby="tracks-h">
-      <div class="tracks-head">
-        <h2 id="tracks-h">Tracks</h2>
-        <fieldset class="seg" id="notes-making" hidden>
-          <legend>Show notes as</legend>
-          <div class="seg-options">
-            <label><input type="radio" name="notes-making" value="blocks">Blocks</label>
-            <label><input type="radio" name="notes-making" value="staff">Staff</label>
-          </div>
-        </fieldset>
-      </div>
+      <h2 id="tracks-h">Tracks</h2>
       <div class="lanes" id="lanes"></div>
     </section>
 
@@ -201,16 +205,7 @@
     <p class="action-result" id="done-note" role="status"></p>
 
     <section class="tracks" aria-labelledby="final-h">
-      <div class="tracks-head">
-        <h2 id="final-h">Tracks in the file</h2>
-        <fieldset class="seg" id="notes-done">
-          <legend>Show notes as</legend>
-          <div class="seg-options">
-            <label><input type="radio" name="notes-done" value="blocks">Blocks</label>
-            <label><input type="radio" name="notes-done" value="staff">Staff</label>
-          </div>
-        </fieldset>
-      </div>
+      <h2 id="final-h">Tracks in the file</h2>
       <div class="lanes" id="final-lanes"></div>
     </section>
 
@@ -222,6 +217,22 @@
     <section class="extras" id="extras" aria-labelledby="extras-h" hidden>
       <h2 id="extras-h">Other files saved</h2>
       <ul id="extras-list"></ul>
+    </section>
+
+    <section class="score" id="score" aria-labelledby="score-h" hidden>
+      <div class="score-head">
+        <h2 id="score-h">Score sheet</h2>
+        <button class="btn secondary" type="button" id="print-score"><svg class="icon" aria-hidden="true"><use href="#i-print" /></svg>Print score</button>
+      </div>
+      <p class="score-facts" id="score-facts"></p>
+      <p class="action-result" id="score-note" role="status"></p>
+      <div class="sheet" id="sheet">
+        <div class="sheet-head">
+          <p class="sheet-title" id="sheet-title"></p>
+          <p class="sheet-artist" id="sheet-artist"></p>
+        </div>
+        <div class="sheet-systems" id="sheet-systems" role="img"></div>
+      </div>
     </section>
   </section>
 </main>
@@ -257,6 +268,8 @@
 
 <div class="drop" id="drop" hidden><p>Drop the audio file to open it</p></div>
 
+<script src="vexflow/vexflow.js"></script>
+<script src="score.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

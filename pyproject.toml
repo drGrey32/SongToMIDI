@@ -7,7 +7,7 @@ name = "songtomidi"
 version = "0.1.0"
 description = "Turn any song into a multi-track MIDI file: find it, download it, separate the instruments, write the notes."
 readme = { file = "README.md", content-type = "text/markdown" }
-requires-python = ">=3.10,<3.14"
+requires-python = ">=3.11,<3.14"
 dependencies = [
     "dettato>=2.0.1",
     "audio-separator[cpu]>=0.49",
@@ -21,6 +21,7 @@ dependencies = [
     "numpy>=2",
     "soundfile>=0.12",
     "requests>=2",
+    "truststore>=0.10",
 ]
 
 [project.optional-dependencies]
@@ -37,7 +38,7 @@ songtomidi-window = "songtomidi.gui.server:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"songtomidi.gui" = ["static/*", "static/fonts/*"]
+"songtomidi.gui" = ["static/*", "static/fonts/*", "static/vexflow/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -450,33 +450,69 @@ strong, b { font-weight: var(--weight-strong); }
 .problem .buttons { margin-top: var(--space-5); }
 
 .tracks { margin-top: var(--space-7); }
-.tracks-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); }
-.tracks-head h2 { margin: 0; }
-
-/* Two-way switch: "Show notes as Blocks | Staff". Radio inputs in a joined pair of buttons (COMP-20 selection style). */
-.seg { display: flex; align-items: center; gap: var(--space-3); border: 0; margin: 0; padding: 0; min-width: 0; }
-.seg[hidden] { display: none; }
-.seg legend { float: left; padding: 0; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
-.seg-options { display: flex; border: 1px solid var(--line-strong); border-radius: var(--radius-control); padding: var(--space-1); gap: var(--space-1); }
-.seg label {
+/* "Show score sheet" (Settings): a switch in a row like a choice */
+.switch-row {
   position: relative;
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: center;
-  min-height: calc(var(--control-h) - 2 * var(--space-1) - 2px);
-  min-width: 96px;
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-mark);
-  font-size: var(--type-label);
-  color: var(--text-2);
+  gap: var(--space-5);
+  margin-top: var(--space-3);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-3);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
   cursor: default;
-  transition: background-color var(--dur-state) var(--ease-out), color var(--dur-state) var(--ease-out);
+  transition: background-color var(--dur-hover-out) var(--ease-out);
 }
-.seg input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: default; }
-@media (hover: hover) { .seg label:hover { background: var(--surface-2); color: var(--text); transition-duration: 0ms; } }
-.seg label:has(input:checked) { background: var(--accent-wash); color: var(--accent-text); font-weight: var(--weight-strong); }
-.seg label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.seg label:active { box-shadow: var(--shadow-press); }
+@media (hover: hover) { .switch-row:hover { background: var(--surface-1); transition-duration: 0ms; } }
+.switch-text { display: grid; gap: var(--space-1); }
+.switch-name { font-weight: var(--weight-strong); }
+.switch-desc { font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); max-width: 36em; }
+.switch-row input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: default; }
+.switch {
+  position: relative;
+  width: 56px;
+  height: 32px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  transition: background-color var(--dur-state) var(--ease-out), border-color var(--dur-state) var(--ease-out);
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-mark);
+  background: var(--text-2);
+  transition: transform var(--dur-state) var(--ease-out), background-color var(--dur-state) var(--ease-out);
+}
+.switch-row:has(input:checked) .switch { background: var(--accent); border-color: var(--accent); }
+.switch-row:has(input:checked) .switch::after { transform: translateX(24px); background: var(--on-accent); }
+.switch-row:has(input:focus-visible) .switch { outline: 2px solid var(--focus); outline-offset: 2px; }
+.switch-row:active .switch { box-shadow: var(--shadow-press); }
+
+/* The score sheet (Done view) */
+.score { margin-top: var(--space-7); }
+.score-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); }
+.score-head h2 { margin: 0; }
+.score-facts { margin-top: var(--space-1); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sheet {
+  margin-top: var(--space-4);
+  padding: var(--space-6) var(--space-5) var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--page);
+  color: var(--text);
+}
+.sheet-head { display: grid; gap: var(--space-1); margin-bottom: var(--space-4); text-align: center; }
+.sheet-title { font-size: var(--type-title-3); line-height: var(--lh-title-3); font-weight: var(--weight-strong); overflow-wrap: anywhere; }
+.sheet-artist { justify-self: end; font-size: var(--type-label); line-height: var(--lh-label); }
+.score-system { position: relative; }
+.score-system svg { display: block; overflow: visible; }
+
 .lanes { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
 .lane {
   position: relative;
@@ -646,4 +682,11 @@ strong, b { font-weight: var(--weight-strong); }
 
 @media print {
   .bar, .buttons, .run-actions, .action-bar, .back { display: none; }
+  /* "Print score": the score sheet only. The tokens switch to the light theme for print (tokens.css). */
+  body[data-print="score"] .bar, body[data-print="score"] .view > :not(#score), body[data-print="score"] .score-head,
+  body[data-print="score"] .score-facts, body[data-print="score"] .action-result { display: none; }
+  body[data-print="score"] .stage { padding: 0; max-width: none; }
+  body[data-print="score"] .score { margin: 0; }
+  body[data-print="score"] .sheet { border: 0; padding: 0; background: none; color: var(--text); }
+  .score-system { break-inside: avoid; }
 }

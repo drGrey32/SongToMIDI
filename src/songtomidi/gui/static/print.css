@@ -1,0 +1,25 @@
+/* The score sheet in the web browser, for printing (or "Save as PDF"). Light values only, A4 or Letter. */
+:root { color-scheme: light; color: var(--text); background: var(--page); font-family: var(--face); font-size: var(--type-body); line-height: var(--lh-body); }
+body { margin: 0; }
+.tools {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
+  max-width: 718px; margin: 0 auto; padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--line);
+}
+.tools p { margin: 0; }
+.tools button {
+  min-height: var(--control-h); min-width: calc(2.5 * var(--control-h)); padding: 0 var(--space-5); border: 0;
+  border-radius: var(--radius-control); background: var(--accent); color: var(--on-accent); font: inherit;
+  font-weight: var(--weight-strong);
+}
+.tools button:disabled { background: var(--surface-1); color: var(--text-2); }
+.tools button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.page { max-width: 718px; margin: 0 auto; padding: var(--space-6) var(--space-5) var(--space-8); }
+h1 { margin: 0; font-size: var(--type-title-2); line-height: var(--lh-title-2); font-weight: var(--weight-strong); text-align: center; }
+.artist { margin: var(--space-1) 0 var(--space-4); text-align: right; font-size: var(--type-label); }
+.score-system svg { display: block; overflow: visible; }
+.score-system { break-inside: avoid; }
+@page { margin: 14mm 12mm; }
+@media print {
+  .tools { display: none; }
+  .page { padding: 0; }
+}

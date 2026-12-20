@@ -48,6 +48,7 @@ class Options:
     out_dir: Path
     file_name: str                   # "Artist - Title.mid"
     keep: str = "midi"               # "midi", "mp3" (MIDI + MP3) or "all" (MIDI + MP3 + instrument tracks)
+    score: bool = False              # also save the score sheet as a MusicXML file
     clean_up: bool = True
     device: str = "cpu"
     extra: dict = field(default_factory=dict)
@@ -76,7 +77,10 @@ def run(state: RunState, opts: Options, settings: Settings):
         state.check_stop()
         _save(state, opts, pm, original, stems, work)
         settings.last_output_dir = opts.out_dir
-        settings.save()
+        try:
+            settings.save()
+        except OSError as e:          # the MIDI file is saved: a settings file that cannot be written is no failure
+            log.warning("could not save the settings: %s", e)
         state.finished = True
     except Stopped:
         log.info("stopped by the user")
@@ -109,9 +113,16 @@ def _mark_stopped(state: RunState):
 def _explain(e: Exception) -> tuple[str, str]:
     text = f"{type(e).__name__}: {e}"
     low = text.lower()
-    if "out of memory" in low:
+    if "out of memory" in low and any(w in low for w in ("cuda", "gpu", "mps", "hip")):
         return ("The graphics card ran out of memory.",
                 "Close other programs that use the graphics card (games, video editors), or pick “Good quality”.")
+    if isinstance(e, MemoryError) or any(w in low for w in ("out of memory", "not enough memory", "allocate memory",
+                                                            "memoryerror", "cannot allocate")):
+        return ("The computer ran out of memory.",
+                "Close other programs, choose “Quick”, or use a shorter song.")
+    if "certificate" in low:
+        return ("SongToMIDI could not check the security certificate of the website.",
+                "This happens on some company or school networks. Try again on another network, or ask your IT team.")
     if "no space left" in low or "errno 28" in low:
         return "The disk is full.", "Free up some space (a few GB) and try again."
     if any(w in low for w in ("connection", "timed out", "getaddrinfo", "network", "ssl", "http error")):
@@ -139,6 +150,14 @@ def _download(state: RunState, opts: Options, work: Path, settings: Settings) ->
         state.start("download", 5, phase="Reading your audio file")
         original = s.path
         summary = f"Opened {os.path.basename(original)}"
+        if opts.keep in ("mp3", "all"):            # "MIDI file and the song as MP3": also for a file of your own
+            if original.lower().endswith(".mp3"):
+                state.extra_mp3 = original
+            else:
+                step.phase = "Making an MP3 of your file (320 kbps)"
+                mp3 = str(work / "song.mp3")
+                A.to_mp3(original, mp3, {"title": s.title, "artist": s.artist, "album": s.album})
+                state.extra_mp3 = mp3
     else:
         state.start("download", 15, phase="Downloading the best-quality audio")
 
@@ -315,6 +334,7 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]]):
     state.final_tracks = [(line.name, line.notes, density(p.notes, secs, ENV_COLUMNS), stem)
                           for stem, p, line in planned if line.kept]
     state.final_rolls = [roll_of([p]) for _stem, p, line in planned if line.kept]
+    state.score = _score(opts, planned)
     kept = sum(1 for line in state.merge_lines if line.kept)
     folded = [line for line in state.merge_lines if line.into]
     removed = [line for line in state.merge_lines if not line.kept and not line.into and line.notes]
@@ -327,14 +347,46 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]]):
     return pm, planned
 
 
+def _score(opts: Options, planned) -> dict | None:
+    """The score sheet. It is extra: when it cannot be written, the MIDI file is still saved."""
+    from . import score as sc
+
+    try:
+        parts = [sc.PartIn(line.name, stem, p.is_drum, np.asarray(p.notes, np.float64), int(p.program))
+                 for stem, p, line in planned if line.kept and len(p.notes)]
+        if not parts:
+            return None
+        return sc.build(parts, opts.song.title or "", opts.song.artist or "")
+    except Exception:  # noqa: BLE001
+        log.exception("could not write the score sheet")
+        return None
+
+
 # ---- 6. save ---------------------------------------------------------------------------------------------------------
 
 def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, str], work: Path):
     state.start("save", 2, phase="Writing the MIDI file")
+    if state.score:
+        from .score import apply_to_midi
+
+        try:
+            apply_to_midi(pm, state.score)
+        except Exception:  # noqa: BLE001  (the file still plays the same with the plain 120 BPM grid)
+            log.exception("could not write the beats into the MIDI file")
     out_dir = Path(opts.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = A.unique_path(str(out_dir / opts.file_name))
-    pm.write(path)
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = A.unique_path(str(out_dir / opts.file_name))
+        pm.write(path)
+    except OSError as e:
+        # Windows "Controlled folder access", a full or removed drive: keep the work, save it in the home folder
+        log.warning("could not save in %s: %s", out_dir, e)
+        wanted, out_dir = out_dir, Path.home() / "SongToMIDI files"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = A.unique_path(str(out_dir / opts.file_name))
+        pm.write(path)
+        state.save_note = (f"SongToMIDI could not save in {wanted} ({e.strerror or e}), so it saved the files in "
+                           f"{out_dir}.")
     state.output_path = path
     base = os.path.splitext(path)[0]
     mp3 = state.extra_mp3
@@ -342,6 +394,16 @@ def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, st
         dst = A.unique_path(base + ".mp3")
         shutil.copyfile(mp3, dst)
         state.extras.append(dst)
+    if opts.score and state.score:
+        from .score import to_musicxml
+
+        try:
+            dst = A.unique_path(base + ".musicxml")
+            with open(dst, "w", encoding="utf-8", newline="\n") as f:
+                f.write(to_musicxml(state.score))
+            state.extras.append(dst)
+        except Exception:  # noqa: BLE001
+            log.exception("could not save the score sheet")
     if opts.keep == "all" and "song" not in stems:
         folder = Path(A.unique_path(base + " - instrument tracks"))
         folder.mkdir(parents=True, exist_ok=True)

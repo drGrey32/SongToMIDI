@@ -1,0 +1,4 @@
+vexflow.js is VexFlow 4.2.5 (build "vexflow-bravura.js"), https://github.com/0xfe/vexflow
+VexFlow: Copyright (c) 2010 Mohit Muthanna Cheppudira. MIT License: see LICENSE.txt in this folder.
+The music symbols in it are the Bravura font: Copyright (c) 2015, Steinberg Media Technologies GmbH.
+Bravura is licensed under the SIL Open Font License, Version 1.1 (text in ../fonts/OFL.txt).

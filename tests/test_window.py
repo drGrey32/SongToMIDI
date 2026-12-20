@@ -47,6 +47,10 @@ def fake_run(state, opts, settings):
         state.merge_lines = [MergeLine("vocals", "Vocals", 3, True), MergeLine("other", "Other · synth", 5, False, "only 5 notes")]
         state.final_tracks = [("Vocals", 3, np.zeros(240), "vocals"), ("Drums", 3, np.zeros(240), "drums")]
         state.final_rolls = [state.stems["vocals"].roll, state.stems["drums"].roll]
+        from songtomidi import score as sc
+
+        melody = np.array([[0.5 * i, 0.5 * i + 0.45, 60 + (i % 8), 80] for i in range(32)])
+        state.score = sc.build([sc.PartIn("Vocals", "vocals", False, melody, 52)], "Hotel California", "Eagles")
         state.finish("combine", "combined")
         state.start("save", 1)
         state.output_path = str(opts.out_dir) + "/Eagles - Hotel California.mid"
@@ -99,13 +103,18 @@ def test_requests_need_the_token_and_the_local_host(window):
 
 def test_page_and_static_files(window):
     _, backend, base, _ = window
-    backend.save_prefs({"theme": "dark", "text": "large", "motion": "off", "notes": "staff"})
+    backend.save_prefs({"theme": "dark", "text": "large", "motion": "off", "score": "on"})
+    assert backend.prefs()["score"] == "on"
     with urllib.request.urlopen(base + "/") as r:
         html = r.read().decode()
-        assert 'data-theme="dark" data-text="large" data-motion="off" data-notes="staff"' in html
+        assert 'data-theme="dark" data-text="large" data-motion="off">' in html
         assert "script-src 'self' 'sha256-" in r.headers["Content-Security-Policy"]
     with urllib.request.urlopen(base + "/tokens.css") as r:
         assert r.headers["Content-Type"].startswith("text/css")
+    with urllib.request.urlopen(base + "/print.html") as r:
+        assert "script-src 'self'" in r.headers["Content-Security-Policy"]
+    with urllib.request.urlopen(base + "/vexflow/vexflow.js") as r:
+        assert r.headers["Content-Type"].startswith("text/javascript")
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(base + "/%2e%2e/server.py")
     assert e.value.code == 404
@@ -139,6 +148,28 @@ def test_search_options_and_a_whole_run(window):
     assert len(have) == len(set(have))          # each array is sent once
     assert snap["final"]["file"] == "Eagles - Hotel California.mid" and snap["final"]["notes"] == 6
     assert snap["final"]["removed"] == [{"name": "Other · synth", "notes": 5, "reason": "only 5 notes"}]
+    assert snap["final"]["score"] is False and "score" not in have      # "Show score sheet" was off
+
+
+def test_a_run_with_the_score_sheet(window):
+    call, backend, _, tmp_path = window
+    song = call("/api/search?q=hotel")[1]["songs"][0]
+    call("/api/options?song=" + song["id"])
+    assert call("/api/score")[0] == 404
+    assert call("/api/start", {"song": song["id"], "quality": "best", "score": True, "folder": str(tmp_path / "out")})[0] == 200
+    have, snap, data = [], None, {}
+    for _ in range(200):
+        snap = call("/api/run?have=" + ",".join(have))[1]
+        have += list(snap["data"])
+        data.update(snap["data"])
+        if snap["status"] != "running":
+            break
+        time.sleep(0.02)
+    assert snap["final"]["score"] is True
+    view = data["score"]
+    assert view["title"] == "Hotel California" and view["time"] == [4, 4] and view["parts"][0]["name"] == "Vocals"
+    assert call("/api/run?have=" + ",".join(have))[1]["data"] == {}        # sent once
+    assert call("/api/score")[1] == view
 
 
 def test_stop(window, monkeypatch):

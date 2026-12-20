@@ -190,15 +190,32 @@ No welcome view: the window opens on the search field (NAV-12). Display settings
 (System, Reduced, Off), Theme (System, Light, Dark), all with "System" or "Standard" as the default, stored in the
 user's settings file and applied before the first paint. No sound.
 
-Next to the Tracks heading, "Show notes as" switches the notes of each track between **Blocks** (a piano roll, the
-default) and **Staff** (the same notes on a five-line staff, from direction B). The switch shows in the Make MIDI file
-view only when a track has notes, and in the Done view always. The choice is kept with the display settings.
+The tracks always show as in Multitrack: waveform, then notes as blocks (a piano roll). There is no other notes view in
+the lanes.
 
-The staff is a picture of the melody, not a full score: no clef, notes placed by letter name around the track's middle
-note, notes that start together drawn as a chord, and a note left out when it is closer than 3.4 note widths to the one
-before. Drums use cross heads at the places of a printed drum part (bass drum low, snare in the middle, hi-hat and
-cymbals above). Staff lines are `--line-strong`; the notes keep the instrument colour, so the staff stays in the
-Multitrack language.
+### 4.15 Score sheet
+
+An option for the user, off by default. Settings view, group "Score sheet": one switch, "Show score sheet", with one
+line that says what it does. The choice is kept with the display settings. When it is on, the Done view shows a
+"Score sheet" section below the tracks, with "Print score" (secondary) and one line of facts: key, time signature,
+tempo and number of bars. The file also gets a MusicXML copy.
+
+The sheet looks like an engraved score: the page colour (`--page`, paper white in Score, dark in Booth) with a 1 px
+`--line` border and `--radius-control`, title and artist centred above the first system, ink in `--text`. The
+notation follows engraving practice (Gould, *Behind Bars*):
+
+- One staff per part, sorted vocals, guitar, piano, bass, drums. Treble clef; treble 8vb for guitar and low vocals;
+  bass 8vb for bass; grand staff with a brace for piano; percussion clef for drums, hands stems up, feet stems down.
+- A bracket for the whole system, full part names on the first system, short names after. Bar numbers above the first
+  staff of each later system. Key signature on each system; time signature and tempo on the first.
+- Note values split at the strongest metric boundary in the bar and tied; whole-bar rests; triplets with a bracket;
+  beams by the beat (by the dotted quarter in compound time). Accidentals last to the end of the bar, same octave.
+- Systems are justified to the width; the last system is not stretched when it is less than 60 % full.
+- The music font is Bravura (SMuFL), drawn by VexFlow 4.2.5. Part names and bar numbers use Atkinson Hyperlegible
+  Next at 13 and 12 px: the only sizes below 14 px, inside the sheet only, as on a printed score.
+
+The window draws each system when it comes near the screen, then the rest in the background. "Print score" prints
+only the sheet (in the pywebview window it opens `print.html` in the browser).
 
 ## 5. Signature moment
 
@@ -218,7 +235,7 @@ fade. Under reduced motion it is a 150 ms fade.
 
 Components (no gallery page yet; see section 14): button (primary, secondary, quiet, danger) in rest, hover, pressed,
 focus and busy; text field; radio row with a time and a description; result row; song header; step indicator; lane
-(waiting, waveform, writing, notes as blocks, notes on a staff); two-way switch ("Show notes as"); progress bar; label/value grid; popover; dialog; inline message (error, caution).
+(waiting, waveform, writing, notes as blocks); switch ("Show score sheet"); score sheet; progress bar; label/value grid; popover; dialog; inline message (error, caution).
 
 ## 7. Layout
 
@@ -240,7 +257,7 @@ column. The Settings view has an action bar fixed at the bottom of the window, s
 ### Action-label list (COPY-46)
 
 Make MIDI file · Open an audio file · Choose another song · Change folder · Show in folder · Convert another song ·
-Stop · Stop and discard · Keep converting · Try again · Open the log file · Search again
+Stop · Stop and discard · Keep converting · Try again · Open the log file · Search again · Print score
 
 ## 11. Design record
 
@@ -298,3 +315,6 @@ See `CLAUDE.md`.
 | 2026-12-20 | No setting for "keep leaked parts" in the window | Rare; `--no-clean-up` in the terminal keeps it |
 | 2026-12-20 | Direction A, Multitrack, is the design of the window | The owner's choice from the three directions in `design/directions.html` |
 | 2026-12-20 | The staff of direction B is an option: "Show notes as Blocks or Staff" | The owner likes the score sheet as a choice for the user, in the Multitrack design language |
+| 2026-12-20 | Withdrawn: "Show notes as Blocks or Staff". The lanes show blocks only, as in Multitrack | Owner request |
+| 2026-12-20 | The score sheet is a full engraved score in the Done view, turned on by a switch in Settings | Owner request: accurate notation that looks like a professional score sheet |
+| 2026-12-20 | Part names and bar numbers at 13 and 12 px in the score sheet | Printed-score convention; they are labels on the music, not text to read |

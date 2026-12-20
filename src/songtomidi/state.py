@@ -146,6 +146,8 @@ class RunState:
         self.final_tracks: list = []          # [(track name, notes, density envelope, color key)]
         self.final_rolls: list = []           # one (N, 3) note array per final track, for the window's piano roll
         self.extras: list[str] = []           # other files saved next to the MIDI
+        self.score: dict | None = None        # the score sheet (score.build), when it could be written
+        self.save_note: str = ""              # why the files are in another folder than the one chosen
         self.error: str | None = None
         self.error_hint: str = ""
         self.finished = False

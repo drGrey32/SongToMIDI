@@ -194,6 +194,11 @@
       const base = niceName(R.song).replace(/\.mid$/, "");
       if (R.keep !== "midi") final.extras.push({ name: base + ".mp3", kind: "file" });
       if (R.keep === "all" && stemKeys.length) final.extras.push({ name: base + " - instrument tracks", kind: "folder" });
+      final.score = !!(R.score && window.SONGTOMIDI_EXAMPLE_SCORE);
+      if (final.score) {
+        final.extras.push({ name: base + ".musicxml", kind: "file" });
+        add("score", Object.assign({}, window.SONGTOMIDI_EXAMPLE_SCORE, { title: R.song.title, artist: R.song.artist || "" }));
+      }
     }
 
     const status = R.status || (R.stopAt ? "stopping" : "running");
@@ -258,7 +263,7 @@
       const env = {}, rolls = {};
       for (const k of ["song", ...m[5]]) env[k] = envelope(seed + k.length, SHAPES[k]);
       for (const k of m[5].length ? m[5] : ["song"]) rolls[k] = roll(seed, k, song.seconds);
-      run = { song, model: m, keep: job.keep, folder: job.folder, t0: performance.now(), env, rolls, status: null,
+      run = { song, model: m, keep: job.keep, folder: job.folder, score: job.score === true, t0: performance.now(), env, rolls, status: null,
         stopAt: 0, fails: song.title === FAIL[0], firstUse, estimate: estimate(m, song.seconds) };
       return { ok: true };
     },
@@ -267,6 +272,7 @@
     async openFolder() { return { note: "Example only: in the app, this opens the folder " + (run ? run.folder : folder) + " with the file selected." }; },
     async openLog() { return { note: "Example only: in the app, this opens the log file." }; },
     async savePrefs() { return { ok: true }; },
+    async printScore() { return { ok: true }; },
     async ping() { return { ok: true }; },
   };
 })();

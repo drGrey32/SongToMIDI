@@ -21,7 +21,7 @@
       let res;
       try { res = await fetch(path, init); } catch (e) { throw new ApiError("SongToMIDI stopped answering. Close this window and start SongToMIDI again.", "", true); }
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new ApiError(data.message || "The request failed (" + res.status + ").", data.hint || "");
+      if (!res.ok) throw new ApiError(data.message || "The request failed (" + res.status + ").", data.hint || "", false, res.status);
       return data;
     }
     return {
@@ -39,13 +39,14 @@
       openFolder: () => call("/api/open-folder", {}),
       openLog: () => call("/api/open-log", {}),
       savePrefs: (prefs) => call("/api/prefs", prefs),
+      printScore: () => call("/api/print-score", {}),
       ping: () => call("/api/ping", {}),
       bye: () => navigator.sendBeacon && navigator.sendBeacon("/api/bye?t=" + encodeURIComponent(token)),
     };
   }
 
   class ApiError extends Error {
-    constructor(message, hint, gone) { super(message); this.hint = hint || ""; this.gone = !!gone; }
+    constructor(message, hint, gone, status) { super(message); this.hint = hint || ""; this.gone = !!gone; this.status = status || 0; }
   }
 
   // ---- Small helpers ------------------------------------------------------------------------------------------------
@@ -137,6 +138,9 @@
     stemsShown: false,
     signaturePlays: 0,
     signatureThisSession: false,
+    scoreOn: false,      // "Show score sheet" (Settings), kept between sessions
+    native: false,       // the pywebview window, which cannot print: printing goes to the web browser
+    sheet: null,         // the drawn score sheet
   };
 
   // ---- Display settings ---------------------------------------------------------------------------------------------
@@ -158,7 +162,7 @@
   lessMotionQuery.addEventListener("change", applyDisplay);
 
   function savePrefs() {
-    const prefs = { theme: root.dataset.theme, text: root.dataset.text, motion: root.dataset.motion, notes: root.dataset.notes, signaturePlays: state.signaturePlays };
+    const prefs = { theme: root.dataset.theme, text: root.dataset.text, motion: root.dataset.motion, score: state.scoreOn ? "on" : "off", signaturePlays: state.signaturePlays };
     try { localStorage.setItem("songtomidi-display", JSON.stringify(prefs)); } catch (e) { /* no storage */ }
     api.savePrefs(prefs).catch(() => {});
   }
@@ -194,23 +198,6 @@
     savePrefs();
   });
   pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closePop(true); } });
-
-  /* Notes as blocks (a piano roll) or on a staff. The same choice in both views; kept with the display settings. */
-  const noteSwitches = [$("notes-making"), $("notes-done")];
-  function syncNotes() {
-    for (const f of noteSwitches) for (const r of f.querySelectorAll("input")) r.checked = r.value === root.dataset.notes;
-  }
-  for (const f of noteSwitches) {
-    f.addEventListener("change", (e) => {
-      root.dataset.notes = e.target.value;
-      syncNotes();
-      savePrefs();
-      redrawAll();
-      const d = ms("--dur-state");
-      if (d) for (const c of document.querySelectorAll('.lane[data-state="notes"] .roll')) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: d, easing: "linear" });
-    });
-  }
-  syncNotes();
 
   /* The header shows its hairline only while content is under it (SURF-26). */
   const bar = document.querySelector(".bar");
@@ -509,6 +496,11 @@
     } catch (e) {
       clearTimeout(wait);
       if (state.song !== song) return;
+      if (e.status === 503) {                 // PyTorch is still starting (the first start can take minutes): ask again
+        setText($("hw-line"), e.message + " " + e.hint);
+        setTimeout(() => { if (state.song === song && !state.options) loadOptions(song); }, 3000);
+        return;
+      }
       state.options = { error: e };
       renderQuality();
     }
@@ -623,6 +615,9 @@
   $("folder-use").addEventListener("click", useTypedFolder);
   $("folder-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); useTypedFolder(); } });
 
+  const scoreOn = $("score-on");
+  scoreOn.addEventListener("change", () => { state.scoreOn = scoreOn.checked; savePrefs(); });
+
   $("make").addEventListener("click", () => start());
 
   async function start() {
@@ -630,7 +625,7 @@
     const make = $("make");
     make.disabled = true;
     try {
-      await api.start({ song: state.song.id, quality: state.choice.quality, keep: state.choice.keep, folder: state.choice.folder });
+      await api.start({ song: state.song.id, quality: state.choice.quality, keep: state.choice.keep, folder: state.choice.folder, score: state.scoreOn });
     } catch (e) {
       make.disabled = false;
       $("total-time").textContent = e.message;
@@ -663,13 +658,19 @@
     poll();
   }
 
+  let pollFails = 0;
   async function poll() {
     clearTimeout(pollTimer);
     let snap;
     try {
       snap = await api.run(Array.from(state.have));
+      pollFails = 0;
     } catch (e) {
-      if (e.gone) { showProblem({ message: e.message, hint: "" }, null); state.running = false; updateSteps(); return; }
+      pollFails++;
+      if (e.gone || pollFails >= 10) {
+        showProblem({ message: e.message, hint: e.hint || "The log file has the details." }, null);
+        state.running = false; updateSteps(); return;
+      }
       pollTimer = setTimeout(poll, 1000);
       return;
     }
@@ -718,7 +719,11 @@
     const now = performance.now();
     if (now - lastEtaPaint > 1000 || !$("eta-value").textContent) {
       lastEtaPaint = now;
-      if (snap.status === "stopping") { setText($("eta-value"), ""); setText($("eta-label"), "Stopping…"); }
+      if (snap.status === "stopping") {
+        // the note writer cannot stop in the middle of a track: say so, so a long wait does not look like a fault
+        setText($("eta-value"), "");
+        setText($("eta-label"), step && step.key === "notes" ? "Stopping when this track is done…" : "Stopping…");
+      }
       else if (snap.remaining !== null && snap.remaining !== undefined) {
         setText($("eta-value"), etaValue(snap.remaining));
         setText($("eta-label"), "left (estimated)");
@@ -817,7 +822,6 @@
       updateLane(lane, item.key, stem, snap);
     }
     if (newOnes.length && !state.stemsShown) { state.stemsShown = true; signature(box, newOnes); }
-    $("notes-making").hidden = !box.querySelector('.lane[data-state="notes"]');
   }
 
   function makeLane(key, title) {
@@ -896,19 +900,14 @@
     const env = state.data["env:" + key];
     const roll = state.data["roll:" + key] || state.data["final:" + key];
     const head = lane.dataset.playhead || "";
-    const sig = [w, h, !!env, !!roll, head.slice(0, 5), root.dataset.scheme, root.dataset.notes].join("|");
+    const sig = [w, h, !!env, !!roll, head.slice(0, 5), root.dataset.scheme].join("|");
     if (!force && lane.dataset.drawn === sig) return;
     lane.dataset.drawn = sig;
     const tone = key === "song" ? "--song" : "--" + (STEMS[key] ? key : "other");
     const wave = lane.querySelector(".wave"), rc = lane.querySelector(".roll");
     for (const c of [wave, rc]) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
     drawWave(wave, env, colour(tone), head === "" ? null : parseFloat(head));
-    if (roll) drawNotes(rc, roll, colour(tone), state.run ? state.run.song_seconds : 0, key === "drums");
-  }
-
-  function drawNotes(c, roll, tone, seconds, drums) {
-    if (root.dataset.notes === "staff") drawStaff(c, roll, tone, seconds, drums);
-    else drawRoll(c, roll, tone, seconds);
+    if (roll) drawRoll(rc, roll, colour(tone), state.run ? state.run.song_seconds : 0);
   }
 
   function drawWave(c, env, tone, upto) {
@@ -954,64 +953,6 @@
     }
   }
 
-  /* The same notes on a five-line staff: a picture of the melody, not a full score. Each note is placed by its
-     letter name (C D E F G A B), centred on the track's middle note; no clef, because the lane is too small for one.
-     Drums use cross heads at the fixed places of a printed drum part. Notes too close to the one before are left out. */
-  const LETTER = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
-  // General MIDI drum note -> place on the staff, in half spaces from the middle line.
-  function drumPlace(p) {
-    if (p <= 36) return -3;                         // bass drum: bottom space
-    if (p === 38 || p === 40 || p === 37 || p === 39) return 1;   // snare: third space
-    if (p === 42 || p === 44 || p === 46) return 5;  // hi-hat: above the staff
-    if (p >= 49) return 6;                          // cymbals: above the hi-hat
-    return p < 45 ? -1 : 3;                         // low and high toms
-  }
-  function drawStaff(c, roll, tone, seconds, drums) {
-    const g = c.getContext("2d");
-    g.clearRect(0, 0, c.width, c.height);
-    if (!roll.length || !seconds) return;
-    const dpr = devicePixelRatio || 1;
-    const gap = Math.round(Math.min(c.height / 9, 6 * dpr));
-    const mid = Math.round(c.height / 2) + 0.5;
-    const line = Math.max(1, Math.round(dpr));
-    g.fillStyle = colour("--line-strong");
-    for (let k = -2; k <= 2; k++) g.fillRect(0, Math.round(mid + k * gap - line / 2), c.width, line);
-    const notes = [];
-    for (let i = 0; i < roll.length; i += 3) {
-      const p = roll[i + 2];
-      notes.push([roll[i], drums ? drumPlace(p) : Math.floor(p / 12) * 7 + LETTER[p % 12]]);
-    }
-    notes.sort((a, b) => a[0] - b[0]);
-    const byPitch = notes.map((n) => n[1]).sort((a, b) => a - b);
-    const centre = drums ? 0 : byPitch[Math.floor(byPitch.length / 2)];
-    const maxOff = Math.floor((c.height / 2 - gap * 0.6) / (gap / 2));
-    const rx = gap * 0.62, ry = gap * 0.46, minDx = rx * 3.4, stem = gap * 3;
-    g.fillStyle = tone;
-    g.strokeStyle = tone;
-    g.lineWidth = Math.max(1, dpr);
-    let last = -Infinity, lastT = -1;
-    for (const [t, step] of notes) {
-      const same = Math.abs(t - lastT) < 0.02;                      // notes that start together are drawn as a chord
-      const x = same ? last : (t / seconds) * c.width + rx;
-      if (!same && x - last < minDx) continue;
-      last = x; lastT = t;
-      const off = Math.max(-maxOff, Math.min(maxOff, step - centre));
-      const y = mid - off * gap / 2;
-      for (let k = 6; k <= Math.abs(off); k += 2) {               // ledger lines above or below the staff
-        const ly = Math.round(mid - Math.sign(off) * k * gap / 2 - line / 2);
-        g.fillStyle = colour("--line-strong"); g.fillRect(x - rx * 1.7, ly, rx * 3.4, line); g.fillStyle = tone;
-      }
-      if (drums) {
-        g.beginPath(); g.moveTo(x - rx, y - ry); g.lineTo(x + rx, y + ry); g.moveTo(x - rx, y + ry); g.lineTo(x + rx, y - ry); g.stroke();
-      } else {
-        g.beginPath(); g.ellipse(x, y, rx, ry, -0.35, 0, Math.PI * 2); g.fill();
-      }
-      const up = drums || off < 0;                                  // stems up below the middle line, down above it; drums up
-      const sx = up ? x + rx - g.lineWidth / 2 : x - rx + g.lineWidth / 2;
-      g.beginPath(); g.moveTo(sx, y); g.lineTo(sx, up ? y - stem : y + stem); g.stroke();
-    }
-  }
-
   function redrawAll() {
     for (const lane of document.querySelectorAll(".lane")) drawLane(lane, true);
   }
@@ -1040,7 +981,7 @@
     facts.replaceChildren();
     const rows = [["File", f.file], ["Folder", f.folder], ["Tracks", n((f.tracks || []).length)], ["Notes", n(f.notes || 0)], ["Time", took(snap.elapsed)]];
     for (const [k, v] of rows) facts.append(el("dt", null, k), el("dd", null, v));
-    setText($("done-note"), "");
+    setText($("done-note"), f.note || "");
     const box = $("final-lanes");
     box.replaceChildren();
     (f.tracks || []).forEach((t, i) => {
@@ -1074,7 +1015,42 @@
       xl.appendChild(li);
     }
     requestAnimationFrame(redrawAll);
+    renderScore(f);
   }
+
+  // The score sheet, when "Show score sheet" was on for this run.
+  function renderScore(f) {
+    const box = $("score"), view = state.data.score;
+    if (state.sheet) { state.sheet.destroy(); state.sheet = null; }
+    box.hidden = !(f.score && view);
+    setText($("score-note"), "");
+    if (box.hidden) return;
+    setText($("sheet-title"), view.title || "");
+    setText($("sheet-artist"), view.artist || "");
+    $("sheet-artist").hidden = !view.artist;
+    const facts = window.SongToMIDIScore ? window.SongToMIDIScore.describe(view) : "";
+    setText($("score-facts"), facts);
+    $("sheet-systems").setAttribute("aria-label", "Score sheet: " + facts);
+    requestAnimationFrame(() => {
+      if (!window.SongToMIDIScore) { setText($("score-note"), "The score sheet cannot be shown: the notation part of SongToMIDI did not load."); return; }
+      state.sheet = window.SongToMIDIScore.render($("sheet-systems"), view);
+    });
+  }
+
+  $("print-score").addEventListener("click", async () => {
+    setText($("score-note"), "");
+    if (state.native) {
+      try { await api.printScore(); setText($("score-note"), "The score opens in your web browser. Print it from there."); }
+      catch (e) { setText($("score-note"), e.message + (e.hint ? " " + e.hint : "")); }
+      return;
+    }
+    if (state.sheet) state.sheet.drawAll();
+    document.body.dataset.print = "score";
+    const done = () => { delete document.body.dataset.print; window.removeEventListener("afterprint", done); };
+    window.addEventListener("afterprint", done);
+    window.print();
+    setTimeout(done, 1000);
+  });
 
   // Final lanes take their colour and roll from the track, not from a stem key.
   const baseDraw = drawLane;
@@ -1084,13 +1060,13 @@
     if (!size || !size[0] || !state.run || !state.run.final) return;
     const i = Number(lane.dataset.stem.slice(6)), t = state.run.final.tracks[i];
     const roll = state.data["final:" + i];
-    const sig = size.join("|") + "|" + root.dataset.scheme + "|" + root.dataset.notes + "|" + !!roll;
+    const sig = size.join("|") + "|" + root.dataset.scheme + "|" + !!roll;
     if (!force && lane.dataset.drawn === sig) return;
     lane.dataset.drawn = sig;
     const rc = lane.querySelector(".roll");
     if (rc.width !== size[0] || rc.height !== size[1]) { rc.width = size[0]; rc.height = size[1]; }
     const tone = t.stem === "song" ? "--song" : "--" + (STEMS[t.stem] ? t.stem : "other");
-    if (roll) drawNotes(rc, roll, colour(tone), state.run.song_seconds, t.stem === "drums");
+    if (roll) drawRoll(rc, roll, colour(tone), state.run.song_seconds);
   };
 
   $("show-folder").addEventListener("click", () => api.openFolder().then((r) => setText($("done-note"), (r && r.note) || ""), (e) => setText($("done-note"), e.message)));
@@ -1108,6 +1084,8 @@
     try {
       const h = await api.hello();
       if (h.prefs && typeof h.prefs.signaturePlays === "number") state.signaturePlays = h.prefs.signaturePlays;
+      if (h.prefs) { state.scoreOn = h.prefs.score === "on"; scoreOn.checked = state.scoreOn; }
+      state.native = !!h.native;
       if (h.example) $("example-tag").hidden = false;
       if (h.run && (h.run.status === "running" || h.run.status === "stopping")) {
         // The window was opened again while a run was busy: show it.

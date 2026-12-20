@@ -144,6 +144,19 @@ def stem_key(path: str) -> str:
     return (m[-1] if m else os.path.splitext(os.path.basename(path))[0]).strip().lower()
 
 
+def _free_memory():
+    import gc
+
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
              on_progress: Callable[[str, float, float | None], None]) -> dict[str, str]:
     """Split `wav` into stems. Returns {stem key: wav path}. on_progress(kind, done, total) as in _Hub."""
@@ -160,9 +173,11 @@ def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
                             output_format="WAV", use_soundfile=True)
         sep.load_model(model_filename=choice.filename)
         files = sep.separate(wav)
+        del sep
     finally:
         _Hub.callback = None
         restore()
+        _free_memory()          # the note writer needs the graphics memory next (4–6 GB cards)
     stems: dict[str, str] = {}
     for f in files:
         path = f if os.path.isabs(f) else os.path.join(out_dir, f)

@@ -32,7 +32,7 @@ AUDIO_TYPES = ("*.mp3", "*.wav", "*.flac", "*.m4a", "*.ogg", "*.opus", "*.aac", 
                "*.mp4")
 MAX_UPLOAD = 2 * 1024 ** 3
 PREF_VALUES = {"theme": ("system", "light", "dark"), "text": ("standard", "large"), "motion": ("system", "reduced", "off"),
-               "notes": ("blocks", "staff")}
+               "score": ("off", "on")}
 KEEP = ("midi", "mp3", "all")
 
 
@@ -146,7 +146,8 @@ class TkDialogs:
 def _round(values, digits: int) -> list:
     import numpy as np
 
-    return np.round(np.asarray(values, np.float64).ravel(), digits).tolist()
+    v = np.nan_to_num(np.asarray(values, np.float64).ravel(), nan=0.0, posinf=0.0, neginf=0.0)  # JSON has no NaN
+    return np.round(v, digits).tolist()
 
 
 class Backend:
@@ -165,6 +166,10 @@ class Backend:
         self.worker: threading.Thread | None = None
         self.last_seen = time.monotonic()
         self.bye_at: float | None = None
+        self.url = ""                         # the window's address, with the token
+        self.native = False                   # True in the pywebview window, which cannot print
+        self.score_view = None
+        self.want_score = False
         self.hw = None
         self.hw_error: Exception | None = None
         self._hw_thread = threading.Thread(target=self._detect, args=(detect,), daemon=True)
@@ -201,7 +206,10 @@ class Backend:
         return song
 
     def _hardware(self):
-        self._hw_thread.join(timeout=120)
+        self._hw_thread.join(timeout=20)
+        if self.hw is None and self._hw_thread.is_alive():   # the first start of PyTorch can take minutes
+            raise ApiError("SongToMIDI is still checking what this computer can do.",
+                           "The first start can take a minute or two.", status=503)
         if self.hw is None:
             raise ApiError("PyTorch does not work on this computer, so SongToMIDI cannot separate or write notes.",
                            "Run the installer again (see the README). The log file has the details.", status=500)
@@ -222,7 +230,7 @@ class Backend:
     # -- API
     def hello(self) -> dict:
         run = self.snapshot([]) if self.state is not None and self.running else None
-        return {"prefs": self.prefs(), "run": run, "example": False}
+        return {"prefs": self.prefs(), "run": run, "example": False, "native": self.native}
 
     def search(self, q: str) -> dict:
         q = (q or "").strip()
@@ -305,8 +313,13 @@ class Backend:
             raise ApiError("That path is a file. Type the path of a folder.")
         try:
             p.mkdir(parents=True, exist_ok=True)
+            probe = p / f".songtomidi-{uuid.uuid4().hex[:8]}.tmp"      # can SongToMIDI really save files here?
+            probe.write_bytes(b"")
+            probe.unlink()
         except OSError as e:
-            raise ApiError(f"SongToMIDI cannot use that folder ({e.strerror}). Choose another folder.") from e
+            raise ApiError(f"SongToMIDI cannot save files in that folder ({e.strerror or e}). Choose another folder.",
+                           "On Windows, “Controlled folder access” can block new programs from Documents, Music and "
+                           "Desktop. Choose another folder, or allow SongToMIDI in Windows Security.") from e
         return {"folder": str(p.resolve())}
 
     def options(self, sid: str) -> dict:
@@ -354,14 +367,16 @@ class Backend:
             folder = self.check_folder(body.get("folder") or str(self.settings.last_output_dir))["folder"]
             hw = self._hardware()
             name = nice_name(f"{song.artist} - {song.title}" if song.artist else song.title) + ".mid"
+            score = body.get("score") is True
             opts = pipeline.Options(song=song, quality=quality, out_dir=folder, file_name=name, keep=keep,
-                                    clean_up=True, device=hw.device)
+                                    clean_up=True, device=hw.device, score=score)
             state = RunState(song.label)
             estimates = step_estimates(model(quality), hw.device, self.settings, song.seconds or 210,
                                        local=bool(song.path))
             for s in state.steps:
                 s.estimate = estimates.get(s.key)
-            self.state, self.song, self.sid = state, song, body.get("song")
+            self.state, self.song, self.sid, self.score_view = state, song, body.get("song"), None
+            self.want_score = score
             self.worker = threading.Thread(target=pipeline.run, args=(state, opts, self.settings), daemon=True)
             self.worker.start()
         return {"ok": True}
@@ -432,9 +447,13 @@ class Backend:
                                       "reason": (f"Added to the {ln.into} track: " if ln.into else "") + ln.reason}
                                      for ln in lines if not ln.kept and ln.notes],
                          "extras": [{"name": os.path.basename(x), "kind": "folder" if os.path.isdir(x) else "file"}
-                                    for x in st.extras]}
+                                    for x in st.extras],
+                         "note": st.save_note}
                 for i, roll in enumerate(st.final_rolls):
                     add(f"final:{i}", roll, 3)
+                final["score"] = st.score is not None and self.want_score
+                if final["score"] and "score" not in have:
+                    data["score"] = self.score()
             end = st.step("save").ended if st.finished else None
             error = {"message": st.error, "hint": st.error_hint} if st.error else (
                 {"message": "The conversion stopped with no report.", "hint": "The log file has the details."}
@@ -443,6 +462,27 @@ class Backend:
                     "song": self.song_json(getattr(self, "sid", ""), self.song), "song_seconds": st.song_seconds,
                     "elapsed": round((end or time.monotonic()) - st.started, 1), "final": final, "error": error,
                     "data": data}
+
+    def score(self) -> dict:
+        """The score sheet of the last finished run, ready for the window."""
+        from ..score import to_view
+
+        st = self.state
+        if st is None or st.score is None:
+            raise ApiError("There is no score sheet yet.", status=404)
+        if getattr(self, "score_view", None) is None:
+            self.score_view = to_view(st.score)
+        return self.score_view
+
+    def print_score(self) -> dict:
+        """Opens the score sheet in the web browser, where it prints on every system (and saves as PDF)."""
+        import webbrowser
+
+        self.score()
+        if not self.url or not webbrowser.open(self.url.replace("/?t=", "/print.html?t=")):
+            raise ApiError("SongToMIDI could not open the web browser to print the score.",
+                           "Open the MusicXML file in a music program and print it from there.")
+        return {"ok": True}
 
     def open_folder(self) -> dict:
         from ..app import open_folder
@@ -560,6 +600,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
             try:
                 result = self._api(method, url.path[5:], query)
             except ApiError as e:
+                if method == "POST":
+                    self.close_connection = True      # the request body may be unread: do not read it as a request
                 return self._json(e.status, {"message": str(e), "hint": e.hint})
             except Exception as e:  # noqa: BLE001
                 log.exception("API %s failed", url.path)
@@ -578,6 +620,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                     return backend.options(q("song"))
                 if name == "run":
                     return backend.snapshot([k for k in q("have").split(",") if k])
+                if name == "score":
+                    return backend.score()
             elif name == "upload":
                 return backend.upload(unquote(self.headers.get("X-File-Name") or ""), self.rfile.read,
                                       int(self.headers.get("Content-Length") or 0))
@@ -592,6 +636,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                            "check-folder": lambda: backend.check_folder(body.get("folder") or ""),
                            "start": lambda: backend.start(body), "stop": backend.stop,
                            "open-folder": backend.open_folder, "open-log": backend.open_log,
+                           "print-score": backend.print_score,
                            "prefs": lambda: backend.save_prefs(body), "ping": lambda: {"ok": True}}
                 if name in actions:
                     return actions[name]()
@@ -600,9 +645,9 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
         def _static(self, path: str):
             if path in ("/", "/index.html"):
                 p = backend.prefs()
-                html = page.replace('<html lang="en" data-theme="system" data-text="standard" data-motion="system" data-notes="blocks">',
+                html = page.replace('<html lang="en" data-theme="system" data-text="standard" data-motion="system">',
                                     f'<html lang="en" data-served data-theme="{p["theme"]}" data-text="{p["text"]}" '
-                                    f'data-motion="{p["motion"]}" data-notes="{p["notes"]}">')
+                                    f'data-motion="{p["motion"]}">')
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8",
                                   {"Content-Security-Policy": csp})
             target = (STATIC / unquote(path).lstrip("/")).resolve()
@@ -612,7 +657,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                      ".txt": "text/plain"}.get(target.suffix) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
             if ctype.startswith("text/"):
                 ctype += "; charset=utf-8"
-            self._send(200, target.read_bytes(), ctype)
+            self._send(200, target.read_bytes(), ctype,
+                       {"Content-Security-Policy": csp} if target.suffix == ".html" else None)
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
@@ -651,12 +697,66 @@ def _browser_window(url: str) -> bool:
     return webbrowser.open(url)
 
 
+def _already_open() -> str:
+    """The address of a SongToMIDI window that is open already (started before, still answering), else ""."""
+    import urllib.request
+
+    from ..settings import cache_dir
+
+    try:
+        info = json.loads((cache_dir() / "window.json").read_text(encoding="utf-8"))
+        url, token = info["url"], info["token"]
+        req = urllib.request.Request(url.split("/?")[0] + "/api/ping", data=b"{}", method="POST",
+                                     headers={"X-SongToMIDI": token, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=2) as r:
+            return url if r.status == 200 else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _tell(message: str):
+    """A message box, for a problem before the window is open (pythonw has no console to print to)."""
+    try:
+        import tkinter
+        from tkinter import messagebox
+
+        root = tkinter.Tk()
+        root.withdraw()
+        messagebox.showerror("SongToMIDI", message)
+        root.destroy()
+    except Exception:  # noqa: BLE001
+        print(message, file=sys.stderr)
+
+
 def main(argv=None) -> int:
-    from ..cli import _clear_old_work, _quiet_libraries, _setup_logging
+    for name in ("stdout", "stderr"):            # pythonw.exe: no console, and some libraries write to it
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115
+    log_path = ""
+    try:
+        from ..cli import _setup_logging
+
+        log_path = _setup_logging()
+        return _main(log_path)
+    except Exception as e:  # noqa: BLE001
+        log.exception("the window could not start")
+        _tell("SongToMIDI could not start.\n\n"
+              f"{type(e).__name__}: {str(e)[:300]}\n\n"
+              "Run the installer again. If that does not help, the details are in this file:\n" + (log_path or "(no log file)"))
+        return 1
+
+
+def _main(log_path: str) -> int:
+    from ..cli import _clear_old_work, _quiet_libraries, _system_certificates
     from ..settings import cache_dir
 
     _quiet_libraries()
-    log_path = _setup_logging()
+    _system_certificates()
+    open_url = _already_open()
+    if open_url:                                   # started a second time: show the window that is open
+        log.info("SongToMIDI is open already; showing it")
+        _browser_window(open_url)
+        return 0
     _clear_old_work()
     for old in (cache_dir() / "dropped").glob("*"):
         try:
@@ -669,8 +769,25 @@ def main(argv=None) -> int:
     server = make_server(backend)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/?t={server.token}"
+    backend.url = url
     log.info("window server on port %s", server.server_address[1])
+    marker = cache_dir() / "window.json"
+    try:
+        marker.write_text(json.dumps({"url": url, "token": server.token}), encoding="utf-8")
+    except OSError:
+        pass
 
+    try:
+        return _show(backend, server, url)
+    finally:
+        try:
+            marker.unlink()
+        except OSError:
+            pass
+        server.shutdown()
+
+
+def _show(backend: Backend, server, url: str) -> int:
     try:
         import webview
     except ImportError:
@@ -679,17 +796,21 @@ def main(argv=None) -> int:
         try:
             dialogs = WebviewDialogs(webview)
             backend.dialogs = dialogs
+            backend.native = True
             dialogs.window = webview.create_window("SongToMIDI", url, width=1120, height=800, min_size=(960, 680),
                                                    background_color="#FBFBFA", text_select=True)
             webview.start()
-            server.shutdown()
             return 0
         except Exception:  # noqa: BLE001  (no GUI toolkit for pywebview on this computer)
             log.exception("pywebview could not open a window; using a browser window")
+            backend.native = False
 
     main_thread = MainThread()
     backend.dialogs = TkDialogs(main_thread)
-    _browser_window(url)
+    if not _browser_window(url):
+        _tell("SongToMIDI could not open a window: no web browser was found.\n\n"
+              "Install Microsoft Edge, Google Chrome or Firefox, then start SongToMIDI again.")
+        return 1
 
     def should_stop() -> bool:
         now = time.monotonic()
@@ -701,7 +822,6 @@ def main(argv=None) -> int:
         main_thread.loop(should_stop)
     except KeyboardInterrupt:
         pass
-    server.shutdown()
     return 0
 
 

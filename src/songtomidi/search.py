@@ -152,10 +152,16 @@ def song_from_url(url: str, searcher: Searcher) -> Song:
         return _song_from_spotify(url, searcher)
     from yt_dlp import YoutubeDL
 
-    with YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True}) as ydl:
+    # A playlist link: read only its first song (reading every song of a long playlist takes minutes).
+    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True,
+            "extract_flat": "in_playlist", "playlist_items": "1"}
+    with YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
-    if info.get("_type") == "playlist" and info.get("entries"):
-        info = next(e for e in info["entries"] if e)
+        if info.get("_type") == "playlist":
+            first = next((e for e in info.get("entries") or [] if e), None)
+            if first is None:
+                raise ValueError("The playlist has no songs.")
+            info = ydl.extract_info(first.get("url") or first.get("webpage_url") or first["id"], download=False)
     artist = info.get("artist") or info.get("creator") or info.get("uploader") or ""
     artist = re.sub(r"\s*-\s*Topic$", "", artist)
     thumb = info.get("thumbnail") or ""

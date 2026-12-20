@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Score sheet – SongToMIDI</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="print.css">
+</head>
+<body>
+<header class="tools">
+  <p id="status" role="status">Preparing the score sheet…</p>
+  <button type="button" id="print" disabled>Print score</button>
+</header>
+<main class="page">
+  <h1 id="title"></h1>
+  <p class="artist" id="artist"></p>
+  <div id="systems" role="img"></div>
+</main>
+<script src="vexflow/vexflow.js"></script>
+<script src="score.js"></script>
+<script src="print.js"></script>
+</body>
+</html>
