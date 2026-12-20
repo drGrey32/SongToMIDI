@@ -1,0 +1,56 @@
+# Removes SongToMIDI from this computer. Windows runs this file from Settings, Apps, Installed apps, SongToMIDI,
+# Uninstall. Your MIDI files stay where they are.
+$ErrorActionPreference = "Continue"
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+try { $Host.UI.RawUI.WindowTitle = "Remove SongToMIDI" } catch {}
+function Say($text, $color = "Cyan") { Write-Host "  $text" -ForegroundColor $color }
+
+$appHome = $PSScriptRoot
+$data = Join-Path $env:LOCALAPPDATA "SongToMIDI"
+Write-Host ""
+Say "Remove SongToMIDI" "White"
+Say "Program folder: $appHome" "Gray"
+Write-Host ""
+$answer = Read-Host "  Remove SongToMIDI from this computer? Your MIDI files stay. Type Y, then press Enter"
+if ($answer -notmatch '^\s*[YyJj]') { Say "Nothing was removed."; Start-Sleep -Seconds 2; exit 0 }
+$all = Read-Host "  Also remove the downloaded models and your settings (about 1 to 2 GB)? Type Y or N, then press Enter"
+
+# Close SongToMIDI when it is open (every program that runs from the program folder)
+try {
+    Get-CimInstance Win32_Process -ErrorAction Stop |
+        Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($appHome, [StringComparison]::OrdinalIgnoreCase) } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 1
+} catch {}
+
+# The icons (only those that start this copy) and the entry in the list of installed apps
+$shell = New-Object -ComObject WScript.Shell
+foreach ($dir in @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs"))) {
+    $lnk = Join-Path $dir "SongToMIDI.lnk"
+    if (Test-Path $lnk) {
+        try { if ($shell.CreateShortcut($lnk).Arguments -like "*$appHome*") { Remove-Item $lnk -Force } } catch {}
+    }
+}
+Remove-Item "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SongToMIDI" -Recurse -Force -ErrorAction SilentlyContinue
+
+Set-Location $env:TEMP
+$left = $false
+for ($i = 0; $i -lt 10 -and (Test-Path $appHome); $i++) {
+    Remove-Item -Recurse -Force $appHome -ErrorAction SilentlyContinue
+    if (Test-Path $appHome) { Start-Sleep -Seconds 1 }
+}
+if (Test-Path $appHome) { $left = $true }
+if ($all -match '^\s*[YyJj]') {
+    Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
+    Get-ChildItem (Join-Path $env:USERPROFILE ".cache\huggingface\hub") -Directory -Filter "models--kobimusic--dettato*" -ErrorAction SilentlyContinue |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+}
+Write-Host ""
+if ($left) {
+    Say "Some files could not be removed: $appHome" "Yellow"
+    Say "Restart the computer, then delete that folder." "Yellow"
+} else {
+    Say "SongToMIDI is removed." "Green"
+}
+Write-Host ""
+Read-Host "  Press Enter to close this window" | Out-Null

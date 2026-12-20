@@ -1,0 +1,317 @@
+"""How SongToMIDI behaves as a program on this computer: one copy at a time, logs that survive a crash, no sleep in
+the middle of a conversion, and clean-up of what a crash or a power cut left behind.
+
+Nothing here imports PyTorch or the models.
+"""
+from __future__ import annotations
+
+import contextlib
+import faulthandler
+import logging
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import __version__
+
+log = logging.getLogger("songtomidi")
+
+APP_ROOT = Path(__file__).resolve().parents[2]      # the folder with start.pyw (src/songtomidi/system.py -> ../..)
+LOG_KEEP = 3                                          # older log files kept: songtomidi.1.log ... songtomidi.3.log
+_crash_file = None
+
+
+# ---- processes ---------------------------------------------------------------------------------------------------
+
+def pid_alive(pid: int | None) -> bool:
+    """True when a process with this id runs now."""
+    if not pid or pid <= 0:
+        return False
+    if pid == os.getpid():
+        return True
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        handle = k32.OpenProcess(0x1000, False, int(pid))          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5                    # access denied: it exists
+        try:
+            code = wintypes.DWORD()
+            if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == 259                               # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def end_process(pid: int, wait: float = 5.0) -> bool:
+    """Ends a process (first politely, then by force). True when it is gone."""
+    import signal
+
+    if not pid_alive(pid):
+        return True
+    try:
+        os.kill(pid, signal.SIGTERM)          # on Windows this is TerminateProcess
+    except OSError:
+        pass
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if not pid_alive(pid):
+            return True
+        time.sleep(0.1)
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+        time.sleep(0.3)
+    return not pid_alive(pid)
+
+
+# ---- one copy at a time --------------------------------------------------------------------------------------------
+
+class InstanceLock:
+    """An operating-system lock on a file. The system releases it when the process ends in any way (also after a
+    crash or when the process is ended by force), so a lock is never left behind."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self._f = None
+
+    def acquire(self) -> bool:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        f = open(self.path, "a+b")  # noqa: SIM115  (kept open while the lock is held)
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            return False
+        self._f = f
+        return True
+
+    def wait(self, seconds: float) -> bool:
+        deadline = time.monotonic() + seconds
+        while True:
+            if self.acquire():
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.25)
+
+    def release(self):
+        f, self._f = self._f, None
+        if f is None:
+            return
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        f.close()
+
+    @property
+    def held(self) -> bool:
+        return self._f is not None
+
+
+# ---- keep the computer awake during a conversion -----------------------------------------------------------------
+
+@contextlib.contextmanager
+def keep_awake(reason: str = "SongToMIDI is converting a song"):
+    """Stops the computer from going to sleep while the block runs. The screen can still turn off.
+
+    A conversion on the processor can take an hour; a laptop that goes to sleep after 15 minutes would stop it."""
+    helper = None
+    win = False
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            # ES_CONTINUOUS | ES_SYSTEM_REQUIRED, for this thread until it is reset
+            win = bool(ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001))
+        elif sys.platform == "darwin" and shutil.which("caffeinate"):
+            helper = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())],
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif shutil.which("systemd-inhibit"):
+            helper = subprocess.Popen(
+                ["systemd-inhibit", "--what=sleep:idle", "--who=SongToMIDI", f"--why={reason}", "--mode=block",
+                 "sh", "-c", f"while kill -0 {os.getpid()} 2>/dev/null; do sleep 10; done"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e:  # noqa: BLE001  (no way to stop sleep: the conversion still runs)
+        log.info("could not keep the computer awake: %s", e)
+    try:
+        yield
+    finally:
+        if win:
+            try:
+                import ctypes
+
+                ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
+            except Exception:  # noqa: BLE001
+                pass
+        if helper is not None:
+            try:
+                helper.terminate()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+# ---- logs and crashes ----------------------------------------------------------------------------------------------
+
+def rotate_logs(path: Path, keep: int = LOG_KEEP):
+    """songtomidi.log -> songtomidi.1.log -> ... so the log of a run that crashed is still there after the next start."""
+    path = Path(path)
+    stem, suffix = path.stem, path.suffix
+    for i in range(keep, 0, -1):
+        older = path.with_name(f"{stem}.{i}{suffix}")
+        newer = path if i == 1 else path.with_name(f"{stem}.{i - 1}{suffix}")
+        try:
+            if newer.exists():
+                os.replace(newer, older)
+        except OSError:
+            pass
+
+
+def describe_computer() -> str:
+    """One line for the top of the log: which SongToMIDI, which system, which Python."""
+    return (f"SongToMIDI {__version__} · {platform.system()} {platform.release()} ({platform.machine()}) · "
+            f"Python {platform.python_version()} · {sys.executable} · program folder {APP_ROOT}")
+
+
+def setup_logging(log_path: Path, append: bool = False) -> str:
+    """Log to log_path. The window and the terminal start a new log (the old ones are kept); a conversion process
+    adds to the log of the window that started it."""
+    log_path = Path(log_path)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    if not append:
+        rotate_logs(log_path)
+    handler = logging.FileHandler(log_path, mode="a" if append else "w", encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(process)d %(levelname)s %(name)s: %(message)s"))
+    root = logging.getLogger()
+    root.handlers[:] = [handler]
+    root.setLevel(logging.INFO)
+    logging.captureWarnings(True)
+    if not append:
+        log.info(describe_computer())
+    return str(log_path)
+
+
+def catch_crashes(crash_path: Path):
+    """Writes every crash to the log: Python errors that nothing caught, in any thread, and hard crashes inside
+    PyTorch or a driver (those go to crash.log, because the log handler cannot run any more)."""
+    global _crash_file
+
+    def hook(kind, value, tb):
+        if issubclass(kind, KeyboardInterrupt):
+            return sys.__excepthook__(kind, value, tb)
+        log.critical("an error that nothing caught", exc_info=(kind, value, tb))
+
+    def thread_hook(args):
+        if args.exc_type is SystemExit:
+            return
+        log.critical("an error that nothing caught in thread %s", getattr(args.thread, "name", "?"),
+                     exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+
+    sys.excepthook = hook
+    threading.excepthook = thread_hook
+    try:
+        crash_path = Path(crash_path)
+        if crash_path.exists() and crash_path.stat().st_size > 2_000_000:
+            crash_path.unlink()
+        _crash_file = open(crash_path, "a", encoding="utf-8")  # noqa: SIM115  (open for the life of the process)
+        _crash_file.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} process {os.getpid()}: {describe_computer()}\n")
+        _crash_file.flush()
+        faulthandler.enable(file=_crash_file, all_threads=True)
+    except Exception as e:  # noqa: BLE001
+        log.info("no crash file: %s", e)
+
+
+# ---- clean-up of what a crash or a power cut left behind ------------------------------------------------------------
+
+WORK_PREFIX = "songtomidi-"
+
+
+def work_folder_owner(name: str) -> int | None:
+    """'songtomidi-1234-abcd' -> 1234 (the process that made the work folder)."""
+    m = re.match(rf"{WORK_PREFIX}(\d+)-", name)
+    return int(m.group(1)) if m else None
+
+
+def clear_leftovers(cache: Path, models: Path | None = None, max_age: float = 86400):
+    """Removes work folders and half-downloaded model files of processes that do not run any more, and dropped files
+    and update downloads older than a day. Call it only while the instance lock is held."""
+    now = time.time()
+
+    def old(p: Path) -> bool:
+        try:
+            return now - p.stat().st_mtime > max_age
+        except OSError:
+            return False
+
+    for p in Path(cache).glob(WORK_PREFIX + "*"):
+        owner = work_folder_owner(p.name)
+        if (owner is not None and not pid_alive(owner)) or (owner is None and old(p)):
+            shutil.rmtree(p, ignore_errors=True)
+    if models is not None and Path(models).is_dir():
+        for p in Path(models).glob("*.partial"):
+            m = re.search(r"\.(\d+)\.partial$", p.name)
+            if (m and not pid_alive(int(m.group(1)))) or old(p):
+                with contextlib.suppress(OSError):
+                    p.unlink()
+    for sub in ("dropped", "update"):
+        for p in (Path(cache) / sub).glob("*"):
+            if old(p):
+                if p.is_dir():
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    with contextlib.suppress(OSError):
+                        p.unlink()
+
+
+def free_bytes(path: Path) -> int | None:
+    """Free space on the disk that holds path (or its nearest folder that exists)."""
+    p = Path(path)
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    try:
+        return shutil.disk_usage(p).free
+    except OSError:
+        return None
+
+
+def installed_copy() -> bool:
+    """True when this is the copy the installer made (it has install.json), not a downloaded or developer folder."""
+    return (APP_ROOT / "install.json").is_file()

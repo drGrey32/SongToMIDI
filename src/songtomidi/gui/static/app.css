@@ -627,6 +627,39 @@ strong, b { font-weight: var(--weight-strong); }
 @media (hover: hover) { .opt:hover { background: var(--surface-2); transition-duration: 0ms; } }
 .opt input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 
+.pop-about { clear: both; margin-top: var(--space-2); padding: var(--space-3) var(--space-2) 0; border-top: 1px solid var(--line); }
+.pop-label { font-size: var(--type-label); line-height: var(--lh-label); font-weight: var(--weight-body); color: var(--text-2); }
+.pop-version { margin-top: var(--space-1); font-variant-numeric: tabular-nums; }
+.pop-update { margin-top: var(--space-1); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.pop-update:empty { display: none; }
+.pop-about .btn { margin-top: var(--space-3); width: 100%; }
+
+/* ---- Notices on the first view: an update, a conversion that a crash stopped ---------------------------------- */
+.notice {
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+}
+.notice .buttons { margin-top: var(--space-3); }
+.now-note { grid-column: 1 / -1; display: flex; gap: var(--space-2); color: var(--text-2); }
+.now-note .icon { margin-top: 2px; color: var(--caution); }
+
+/* ---- After "Stop and close" or an update, in a browser window that stays open ---------------------------------- */
+.closed {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background: var(--page);
+  font-size: var(--type-title-3);
+  line-height: var(--lh-title-3);
+  text-align: center;
+}
+
 /* ---- Stop dialog ---------------------------------------------------------------------------------------------- */
 .dialog {
   width: min(480px, calc(100vw - 2 * var(--space-5)));

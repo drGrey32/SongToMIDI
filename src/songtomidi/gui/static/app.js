@@ -41,6 +41,10 @@
       savePrefs: (prefs) => call("/api/prefs", prefs),
       printScore: () => call("/api/print-score", {}),
       ping: () => call("/api/ping", {}),
+      update: () => call("/api/update"),
+      checkUpdate: () => call("/api/update-check", { force: true }),
+      installUpdate: () => call("/api/update-install", {}),
+      quit: () => call("/api/quit", {}),
       bye: () => navigator.sendBeacon && navigator.sendBeacon("/api/bye?t=" + encodeURIComponent(token)),
     };
   }
@@ -141,6 +145,7 @@
     scoreOn: false,      // "Show score sheet" (Settings), kept between sessions
     native: false,       // the pywebview window, which cannot print: printing goes to the web browser
     sheet: null,         // the drawn score sheet
+    closed: false,       // SongToMIDI was closed (Stop and close, or an update): the page waits to be closed
   };
 
   // ---- Display settings ---------------------------------------------------------------------------------------------
@@ -509,6 +514,7 @@
   function renderQuality() {
     const box = $("quality"), hw = $("hw-line"), o = state.options;
     box.replaceChildren();
+    for (const old of hw.parentNode.querySelectorAll(".group-note.extra")) old.remove();
     hw.className = "group-note";
     hw.replaceChildren();
     if (!o) {
@@ -524,11 +530,11 @@
       return;
     }
     hw.textContent = "This computer: " + o.hardware.name + ". Times are for this " + clock(o.song_seconds) + " song from start to end.";
-    if (o.hardware.note) {
-      const note = el("p", "group-note caution");
-      note.append(icon("alert"), el("span", null, o.hardware.note));
+    for (const text of [o.length_note, o.hardware.note]) {
+      if (!text) continue;
+      const note = el("p", "group-note caution extra");
+      note.append(icon("alert"), el("span", null, text));
       hw.after(note);
-      box.dataset.note = "1";
     }
     for (const m of o.qualities) {
       const label = el("label", "choice");
@@ -640,6 +646,7 @@
   function beginRun() {
     state.run = { status: "running", steps: [], stems: [] };
     state.running = true;
+    renderUpdate();
     state.have = new Set();
     state.data = {};
     state.stemsShown = false;
@@ -666,6 +673,7 @@
       snap = await api.run(Array.from(state.have));
       pollFails = 0;
     } catch (e) {
+      if (state.closed) return;
       pollFails++;
       if (e.gone || pollFails >= 10) {
         showProblem({ message: e.message, hint: e.hint || "The log file has the details." }, null);
@@ -683,6 +691,7 @@
 
   function finishRun(snap) {
     state.running = false;
+    renderUpdate();
     if (snap.status === "finished") { renderDone(snap); show("done"); }
     else if (snap.status === "stopped") { state.run = null; show("settings"); }
     else if (snap.status === "failed") { showProblem(snap.error, snap); updateSteps(); }
@@ -728,6 +737,16 @@
         setText($("eta-value"), etaValue(snap.remaining));
         setText($("eta-label"), "left (estimated)");
       } else { setText($("eta-value"), ""); setText($("eta-label"), ""); }
+    }
+    const note = $("now-note");
+    const noteText = snap.status !== "running" ? "" : snap.silent
+      ? "SongToMIDI has not reported progress for more than a minute. If nothing changes in a few minutes, click Stop."
+      : snap.slow ? "This step takes longer than expected. The computer can be busy with other programs. You can keep waiting." : "";
+    if (note.dataset.v !== noteText) {
+      note.dataset.v = noteText;
+      note.replaceChildren();
+      if (noteText) note.append(icon("alert"), el("span", null, noteText));
+      note.hidden = !noteText;
     }
     renderLanes(snap, $("lanes"), false);
   }
@@ -777,18 +796,20 @@
 
   // Stop, with one question: the work done cannot come back (STATE-07).
   const stopDialog = $("stop-dialog");
-  $("stop").addEventListener("click", () => {
-    if (!state.running) return;
-    stopDialog.classList.add("entering");
-    stopDialog.showModal();
-    stopDialog.getBoundingClientRect();
-    stopDialog.classList.remove("entering");
-    $("stop-cancel").focus();
-  });
-  function closeDialog() {
-    stopDialog.classList.add("leaving");
-    setTimeout(() => { stopDialog.close(); stopDialog.classList.remove("leaving"); }, ms("--dur-modal-exit"));
+  function openModal(d, focus) {
+    if (d.open) return;
+    d.classList.add("entering");
+    d.showModal();
+    d.getBoundingClientRect();
+    d.classList.remove("entering");
+    focus.focus();
   }
+  function closeModal(d) {
+    d.classList.add("leaving");
+    setTimeout(() => { d.close(); d.classList.remove("leaving"); }, ms("--dur-modal-exit"));
+  }
+  $("stop").addEventListener("click", () => { if (state.running) openModal(stopDialog, $("stop-cancel")); });
+  const closeDialog = () => closeModal(stopDialog);
   $("stop-cancel").addEventListener("click", () => { closeDialog(); $("stop").focus(); });
   stopDialog.addEventListener("cancel", (e) => { e.preventDefault(); closeDialog(); $("stop").focus(); });
   $("stop-confirm").addEventListener("click", async () => {
@@ -1079,6 +1100,95 @@
     show("song", { focus: q });
   });
 
+  // ---- Version, updates, notices from the last session, closing --------------------------------------------------------
+  let updateInfo = null, updateTimer = 0;
+  function renderUpdate(info, version) {
+    if (info) updateInfo = info;
+    const u = updateInfo;
+    if (!u) { if (version) setText($("version"), "SongToMIDI " + version); return; }
+    setText($("version"), "SongToMIDI " + u.current);
+    const line = $("update-line"), btn = $("update-btn");
+    let text = "", label = "Check for updates", busy = false, hide = false;
+    if (u.state === "checking") { text = "Checking for updates…"; busy = true; }
+    else if (u.state === "available" && !u.canInstall) { text = "Version " + u.latest + " is ready on GitHub. The README tells how to get it."; hide = true; }
+    else if (u.state === "available") {
+      label = "Install update";
+      text = state.running ? "Version " + u.latest + " is ready. Install it when the MIDI file is made."
+        : "Version " + u.latest + " is ready. SongToMIDI closes for a moment to install it.";
+    }
+    else if (u.state === "downloading") { label = "Install update"; busy = true; text = "Downloading the update" + (typeof u.progress === "number" ? ": " + Math.round(u.progress * 100) + " %" : "…"); }
+    else if (u.state === "starting") { label = "Install update"; busy = true; text = "SongToMIDI closes now and opens again when the update is installed."; }
+    else if (u.state === "current") text = "This is the newest version.";
+    else if (u.state === "failed") text = u.message || "";
+    setText(line, text);
+    setText(btn, label);
+    btn.hidden = hide;
+    btn.disabled = busy || (label === "Install update" && state.running);
+    if (busy) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy");
+  }
+  async function installUpdate() {
+    try { renderUpdate(await api.installUpdate()); watchUpdate(); }
+    catch (e) { renderUpdate(Object.assign({}, updateInfo, { state: "failed", message: e.message })); }
+  }
+  $("update-btn").addEventListener("click", async () => {
+    const u = updateInfo;
+    if (u && u.state === "available" && u.canInstall) return installUpdate();
+    renderUpdate(Object.assign({}, u, { state: "checking" }));
+    try { renderUpdate(await api.checkUpdate()); }
+    catch (e) { renderUpdate(Object.assign({}, u, { state: "failed", message: e.message })); }
+    // The button was disabled while it checked, so the focus left it: give it back while the popover is open.
+    if (!pop.hidden && (document.activeElement === document.body || !document.activeElement)) $("update-btn").focus();
+  });
+  function watchUpdate() {
+    clearTimeout(updateTimer);
+    const bye = () => closedScreen("SongToMIDI is being updated. It opens again by itself when the update is installed.");
+    api.update().then((u) => {
+      renderUpdate(u);
+      if (u.state === "downloading") updateTimer = setTimeout(watchUpdate, 500);
+      else if (u.state === "starting") bye();
+    }, bye);
+  }
+
+  function notice(text, action) {
+    $("notice").hidden = !text;
+    setText($("notice-text"), text || "");
+    const b = $("notice-action");
+    b.hidden = !action;
+    if (action) { setText(b, action.label); b.onclick = () => { notice(""); action.run(); }; }
+  }
+  $("notice-close").addEventListener("click", () => { notice(""); q.focus(); });
+  function showStartNotice(h) {
+    if (h.updated) {
+      notice(h.updated.ok ? "SongToMIDI is updated to version " + h.updated.version + "."
+        : "The update did not finish: " + (h.updated.message || "the installer stopped.") + " This is still version " + h.version + ".");
+    } else if (h.interrupted) {
+      const it = h.interrupted, name = "“" + it.title + "”";
+      if (it.song) notice("SongToMIDI closed before the MIDI file for " + name + " was finished. Nothing was saved.", { label: "Make it again", run: () => choose(it.song) });
+      else notice("SongToMIDI closed before the MIDI file for " + name + " was finished. Nothing was saved, and the audio file is not in its folder any more.");
+    } else if (h.update && h.update.state === "available" && h.update.canInstall) {
+      notice("Version " + h.update.latest + " of SongToMIDI is ready. SongToMIDI closes for a moment to install it.", { label: "Install update", run: installUpdate });
+    }
+  }
+
+  function closedScreen(text) {
+    state.closed = true;
+    clearTimeout(pollTimer);
+    setText($("closed-text"), text);
+    $("closed").hidden = false;
+  }
+  // The native window asks before it closes during a conversion (server.py calls this).
+  const closeAsk = $("close-dialog");
+  window.SongToMIDIAskClose = () => openModal(closeAsk, $("close-cancel"));
+  $("close-cancel").addEventListener("click", () => closeModal(closeAsk));
+  closeAsk.addEventListener("cancel", (e) => { e.preventDefault(); closeModal(closeAsk); });
+  $("close-confirm").addEventListener("click", async () => {
+    closeModal(closeAsk);
+    closedScreen("SongToMIDI is closed. You can close this window.");
+    try { await api.quit(); } catch (e) { /* closed already */ }
+  });
+  // A browser window: the browser asks before it closes during a conversion.
+  window.addEventListener("beforeunload", (e) => { if (state.running && !state.native && !state.closed) { e.preventDefault(); e.returnValue = ""; } });
+
   // ---- Start --------------------------------------------------------------------------------------------------------
   async function hello() {
     try {
@@ -1087,6 +1197,8 @@
       if (h.prefs) { state.scoreOn = h.prefs.score === "on"; scoreOn.checked = state.scoreOn; }
       state.native = !!h.native;
       if (h.example) $("example-tag").hidden = false;
+      renderUpdate(h.update, h.version);
+      showStartNotice(h);
       if (h.run && (h.run.status === "running" || h.run.status === "stopping")) {
         // The window was opened again while a run was busy: show it.
         state.song = h.run.song;
@@ -1097,6 +1209,15 @@
         state.running = true;
         show("making", { replace: true });
         poll();
+      } else if (h.run && h.run.status === "finished") {
+        // The MIDI file was finished while the window was closed: show it.
+        state.song = h.run.song;
+        state.have = new Set();
+        state.data = {};
+        for (const [k, v] of Object.entries(h.run.data || {})) { state.data[k] = v; state.have.add(k); }
+        state.run = h.run;
+        renderDone(h.run);
+        show("done", { replace: true });
       }
     } catch (e) { message("error", e.message); }
   }
@@ -1106,5 +1227,6 @@
   q.focus();
   hello();
   window.addEventListener("pagehide", () => { if (api.bye) api.bye(); });
-  setInterval(() => { if (!state.running && api.ping) api.ping().catch(() => {}); }, 60000);
+  // An open page says so every 20 s, so a second start can tell whether this window is still open.
+  setInterval(() => { if (!state.running && !state.closed && api.ping) api.ping().catch(() => {}); }, 20000);
 })();

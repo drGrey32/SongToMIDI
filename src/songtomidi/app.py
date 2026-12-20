@@ -14,7 +14,6 @@ from rich.panel import Panel
 from rich.text import Text
 
 from . import screen
-from .audio import nice_name
 from .hardware import Hardware
 from .search import (Searcher, Song, clock, looks_like_file, looks_like_missing_file, looks_like_url, make_completer,
                      song_from_file, song_from_url)

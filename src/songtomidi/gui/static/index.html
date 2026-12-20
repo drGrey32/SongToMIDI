@@ -72,6 +72,13 @@
   <!-- 1. Song -->
   <section class="view" id="view-song" data-view="song" aria-labelledby="song-h">
     <h1 id="song-h" tabindex="-1">Choose a song</h1>
+    <div class="notice" id="notice" role="status" hidden>
+      <p class="notice-text" id="notice-text"></p>
+      <div class="buttons">
+        <button class="btn secondary" type="button" id="notice-action" hidden>Make it again</button>
+        <button class="btn quiet" type="button" id="notice-close">Close</button>
+      </div>
+    </div>
     <label class="field-label" for="q">Song name, or a YouTube or Spotify link</label>
     <div class="search">
       <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
@@ -170,6 +177,7 @@
         <div class="progress-fill" id="progress-fill"></div>
       </div>
       <p class="now-phase" id="now-phase"></p>
+      <p class="now-note" id="now-note" role="status" hidden></p>
     </div>
 
     <div class="problem" id="problem" role="alert" hidden>
@@ -255,6 +263,12 @@
     <label class="opt"><input type="radio" name="theme" value="light">Light</label>
     <label class="opt"><input type="radio" name="theme" value="dark">Dark</label>
   </fieldset>
+  <section class="pop-about" aria-labelledby="about-h">
+    <h2 class="pop-label" id="about-h">Version</h2>
+    <p class="pop-version" id="version">SongToMIDI</p>
+    <p class="pop-update" id="update-line" role="status"></p>
+    <button class="btn secondary" type="button" id="update-btn">Check for updates</button>
+  </section>
 </div>
 
 <dialog class="dialog" id="stop-dialog" aria-labelledby="stop-h">
@@ -265,6 +279,17 @@
     <button class="btn danger" type="button" id="stop-confirm">Stop and discard</button>
   </div>
 </dialog>
+
+<dialog class="dialog" id="close-dialog" aria-labelledby="close-h">
+  <h2 id="close-h">Close SongToMIDI</h2>
+  <p>The MIDI file is not finished. If you close SongToMIDI now, the conversion stops and the work done so far is lost.</p>
+  <div class="buttons end">
+    <button class="btn secondary" type="button" id="close-cancel">Keep converting</button>
+    <button class="btn danger" type="button" id="close-confirm">Stop and close</button>
+  </div>
+</dialog>
+
+<div class="closed" id="closed" hidden><p id="closed-text">SongToMIDI is closed. You can close this window.</p></div>
 
 <div class="drop" id="drop" hidden><p>Drop the audio file to open it</p></div>
 

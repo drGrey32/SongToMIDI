@@ -53,21 +53,69 @@ def default_output_dir() -> Path:
 
 
 class Settings:
+    """settings.json. The window and a conversion process can both change it: save() writes only the keys that this
+    copy changed, on top of what is on the disk now, so one never removes what the other saved."""
+
     def __init__(self, path: Path | None = None):
-        self.path = path or (config_dir() / "settings.json")
+        self.path = Path(path) if path else (config_dir() / "settings.json")
+        self.data = self._read()
+        self._base = self._copy(self.data)        # as last read or saved: a key that differs was changed here
+        self._changed: set[str] = set()
+
+    @staticmethod
+    def _copy(data: dict) -> dict:
         try:
-            self.data = json.loads(self.path.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001  (missing or damaged: start fresh)
-            self.data = {}
+            return json.loads(json.dumps(data))
+        except (TypeError, ValueError):
+            return dict(data)
+
+    def _mine(self) -> set[str]:
+        return self._changed | {k for k, v in self.data.items() if self._base.get(k, object()) != v}
+
+    def _read(self) -> dict:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except FileNotFoundError:
+            return {}
+        except Exception:  # noqa: BLE001  (damaged: keep a copy for the log, then start fresh)
+            try:
+                os.replace(self.path, self.path.with_suffix(".damaged.json"))
+            except OSError:
+                pass
+        return {}
+
+    def set(self, key: str, value):
+        self.data[key] = value
+        self._changed.add(key)
+
+    def reload(self):
+        """Take what another process saved, but keep the changes of this copy that are not saved yet."""
+        with _SAVE_LOCK:
+            disk = self._read()
+            mine = self._mine()
+            base = self._copy(disk)
+            for k in mine:
+                if k in self.data:
+                    disk[k] = self.data[k]
+            self.data, self._base, self._changed = disk, base, mine
 
     def save(self):
         with _SAVE_LOCK:
-            text = json.dumps(self.data, indent=2)
+            disk = self._read()
+            for k in self._mine():
+                if k in self.data:
+                    disk[k] = self.data[k]
+            self.data = disk
+            text = json.dumps(disk, indent=2)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd, tmp = tempfile.mkstemp(prefix="settings-", suffix=".tmp", dir=self.path.parent)
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(text)
+                    f.flush()
+                    os.fsync(f.fileno())
                 os.replace(tmp, self.path)
             except BaseException:
                 try:
@@ -75,6 +123,8 @@ class Settings:
                 except OSError:
                     pass
                 raise
+            self._changed.clear()
+            self._base = self._copy(disk)
 
     @property
     def last_output_dir(self) -> Path:
@@ -83,19 +133,23 @@ class Settings:
 
     @last_output_dir.setter
     def last_output_dir(self, value: Path):
-        self.data["last_output_dir"] = str(value)
+        self.set("last_output_dir", str(value))
 
     def rate(self, key: str) -> float:
-        return float(self.data.get("rates", {}).get(key, DEFAULT_RATES.get(key, 1.0)))
+        try:
+            return float((self.data.get("rates") or {}).get(key, DEFAULT_RATES.get(key, 1.0)))
+        except (TypeError, ValueError):
+            return DEFAULT_RATES.get(key, 1.0)
 
     def learn_rate(self, key: str, work_seconds: float, audio_seconds: float):
         """Blend one measured speed into the stored one (new runs count for half)."""
         if audio_seconds <= 1 or work_seconds <= 0:
             return
         measured = work_seconds / audio_seconds
-        rates = self.data.setdefault("rates", {})
+        rates = dict(self.data.get("rates") or {})
         old = rates.get(key)
         rates[key] = measured if old is None else 0.5 * old + 0.5 * measured
+        self.set("rates", rates)
 
     def estimate(self, kind: str, key: str, audio_seconds: float, count: int = 1) -> float:
         """Expected seconds for `count` runs of `kind` ("split" / "notes") on audio this long."""

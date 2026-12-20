@@ -67,15 +67,16 @@ def fake_run(state, opts, settings):
 def window(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    from songtomidi import pipeline
     from songtomidi.gui import server as srv
     from songtomidi.settings import Settings
+    from songtomidi.update import Updater
 
-    monkeypatch.setattr(pipeline, "run", fake_run)
     settings = Settings(tmp_path / "settings.json")
     settings.last_output_dir = tmp_path / "out"
     backend = srv.Backend(str(tmp_path / "log.txt"), settings=settings, searcher=FakeSearcher(),
-                          detect=lambda: Hardware("cuda", "Test card", 8.0))
+                          detect=lambda: Hardware("cuda", "Test card", 8.0), run_target=fake_run,
+                          updater=Updater(settings, can_install=False, fetch=lambda: "0.0.1"),
+                          journal=tmp_path / "run.json")
     server = srv.make_server(backend)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"

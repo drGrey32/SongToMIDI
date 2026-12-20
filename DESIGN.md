@@ -237,6 +237,19 @@ Components (no gallery page yet; see section 14): button (primary, secondary, qu
 focus and busy; text field; radio row with a time and a description; result row; song header; step indicator; lane
 (waiting, waveform, writing, notes as blocks); switch ("Show score sheet"); score sheet; progress bar; label/value grid; popover; dialog; inline message (error, caution).
 
+Added for crash safety and updates:
+
+- **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One sentence and at
+  most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
+  shows one time and has **Close**.
+- **Version and update** (Display popover, last group): "SongToMIDI 0.2.0", one status line, and one secondary button
+  (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
+- **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
+  is the danger button.
+- **Now note** (Making view, under the step): a caution line when a step sends no report for 60 s or takes 2.5 times
+  its estimate. It tells the user to wait, and when to click **Stop**.
+- **Closed screen**: the page after the app closed in a browser tab. One sentence: "SongToMIDI is closed. You can close this window."
+
 ## 7. Layout
 
 Header 64 px: the app mark and name (link to the Song view), the step indicator, the Display button. Content: an 800 px
@@ -318,3 +331,6 @@ See `CLAUDE.md`.
 | 2026-12-20 | Withdrawn: "Show notes as Blocks or Staff". The lanes show blocks only, as in Multitrack | Owner request |
 | 2026-12-20 | The score sheet is a full engraved score in the Done view, turned on by a switch in Settings | Owner request: accurate notation that looks like a professional score sheet |
 | 2026-12-20 | Part names and bar numbers at 13 and 12 px in the score sheet | Printed-score convention; they are labels on the music, not text to read |
+| 2026-12-20 | The version and the update button are in the Display popover | One place that the user already knows; the header keeps only the step indicator |
+| 2026-12-20 | A closed or crashed conversion shows one notice at the next start, with "Make it again" | The user must not lose the song choice; the notice shows one time only |
+| 2026-12-20 | Close during a conversion asks first; the default is "Keep converting" | A conversion takes minutes; one wrong click must not lose it |

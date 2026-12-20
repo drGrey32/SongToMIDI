@@ -298,7 +298,7 @@ def _now_combine(state: RunState, s: Step, width: int) -> list:
             out.append(Text.assemble(("  ✗ ", "bold red3"), (f"{line.name:<34}", "grey58 strike"),
                                      (f"{line.notes:>6,} notes", DIM), (f"  {line.reason}", "grey58")))
     if state.merge_lines:
-        out.append(Text(f"     ↓\n  🎼 one MIDI file", style="bold bright_white"))
+        out.append(Text("     ↓\n  🎼 one MIDI file", style="bold bright_white"))
     else:
         out.append(Text(f"{spinner()} {s.phase}", style="bold bright_white"))
     return out

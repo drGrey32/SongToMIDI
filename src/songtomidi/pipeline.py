@@ -17,6 +17,7 @@ from .merge import Part, build_midi, density, plan, stem_title
 from .search import Song, clock
 from .settings import Settings, cache_dir
 from .state import RunState, Status, Stem, Stopped
+from .system import WORK_PREFIX, free_bytes
 
 log = logging.getLogger("songtomidi")
 
@@ -27,6 +28,23 @@ def models_folder() -> str:
 ENV_COLUMNS = 240         # loudness/density slices kept per track (the screen resamples to its width)
 QUIET_STEM = 0.03          # a separated track this quiet next to the song has no real part in it (skip writing notes)
 ROLL_MAX = 3000            # notes kept per track for the window's piano roll (the MIDI file keeps all of them)
+MAX_SECONDS = 2 * 3600     # longer recordings need more memory than most computers have
+LONG_SECONDS = 15 * 60     # from this length the window says that it takes long
+
+
+def work_bytes(seconds: float, tracks: int) -> int:
+    """Disk space a conversion needs in the work folder: the song and every instrument track as 44.1 kHz stereo WAV,
+    plus room for the downloaded original."""
+    wav = seconds * 44100 * 2 * 2
+    return int(wav * (tracks + 2) + 300e6)
+
+
+def check_space(folder, need: int, what: str):
+    free = free_bytes(Path(folder))
+    if free is not None and free < need:
+        raise FriendlyError(f"The disk is almost full. {what} needs about {need / 1e9:.1f} GB, and the disk has "
+                            f"{free / 1e9:.1f} GB free.",
+                            "Delete files that you do not need (or empty the Recycle Bin), then try again.")
 
 
 def roll_of(parts) -> np.ndarray:
@@ -62,7 +80,8 @@ class FriendlyError(Exception):
 
 def run(state: RunState, opts: Options, settings: Settings):
     """Runs every step. Errors end up in state.error (in plain words) and in the log file."""
-    work = Path(tempfile.mkdtemp(prefix="songtomidi-", dir=cache_dir()))
+    # the process id in the name tells the next start whether this folder still belongs to a running conversion
+    work = Path(tempfile.mkdtemp(prefix=f"{WORK_PREFIX}{os.getpid()}-", dir=cache_dir()))
     log.info("work folder %s, options %s", work, opts)
     try:
         A.ensure_ffmpeg_on_path()
@@ -126,7 +145,7 @@ def _explain(e: Exception) -> tuple[str, str]:
     if "no space left" in low or "errno 28" in low:
         return "The disk is full.", "Free up some space (a few GB) and try again."
     if any(w in low for w in ("connection", "timed out", "getaddrinfo", "network", "ssl", "http error")):
-        return "The internet connection dropped.", "Check that you're online, then try again."
+        return "The internet connection dropped.", "Check that the computer is online, then try again."
     return f"Something went wrong: {text[:300]}", "The full details are in the log file shown below."
 
 
@@ -192,6 +211,12 @@ def _download(state: RunState, opts: Options, work: Path, settings: Settings) ->
         raise FriendlyError("This file could not be read as audio.", "Try a different file (MP3, WAV, FLAC or M4A).") from e
     x, rate = A.read_mono(wav)
     state.song_seconds = len(x) / rate
+    if state.song_seconds > MAX_SECONDS:
+        raise FriendlyError(f"This recording is {clock(state.song_seconds)} long. SongToMIDI accepts recordings of up "
+                            "to 2 hours.", "Cut the recording into shorter parts with an audio program, then open "
+                            "each part.")
+    if state.song_seconds < 1:
+        raise FriendlyError("This file has no sound in it.", "Try a different file.")
     env = A.envelope(x, ENV_COLUMNS)
     state.song_env_scale = max(1e-9, float(np.percentile(env, 99)))
     state.song_envelope = np.clip(env / state.song_env_scale, 0, 1)
@@ -213,6 +238,7 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
         state.skip("split", "Skipped: the whole song goes to the note writer at once")
         return {"song": wav}
 
+    check_space(work, work_bytes(secs, len(choice.stems)), "Separating the instruments")
     for k in choice.stems:
         state.stems[k] = Stem(k)
     state.stem_order = list(choice.stems)
@@ -364,6 +390,21 @@ def _score(opts: Options, planned) -> dict | None:
 
 # ---- 6. save ---------------------------------------------------------------------------------------------------------
 
+def _write_whole(dst: str, write):
+    """write(tmp) to a temporary file beside dst, then put it in place in one step: a crash or a full disk never
+    leaves half a file under the real name."""
+    tmp = f"{dst}.{os.getpid()}.part"
+    try:
+        write(tmp)
+        os.replace(tmp, dst)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, str], work: Path):
     state.start("save", 2, phase="Writing the MIDI file")
     if state.score:
@@ -377,38 +418,54 @@ def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, st
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
         path = A.unique_path(str(out_dir / opts.file_name))
-        pm.write(path)
+        _write_whole(path, pm.write)
     except OSError as e:
         # Windows "Controlled folder access", a full or removed drive: keep the work, save it in the home folder
         log.warning("could not save in %s: %s", out_dir, e)
         wanted, out_dir = out_dir, Path.home() / "SongToMIDI files"
         out_dir.mkdir(parents=True, exist_ok=True)
         path = A.unique_path(str(out_dir / opts.file_name))
-        pm.write(path)
+        _write_whole(path, pm.write)
         state.save_note = (f"SongToMIDI could not save in {wanted} ({e.strerror or e}), so it saved the files in "
                            f"{out_dir}.")
     state.output_path = path
     base = os.path.splitext(path)[0]
     mp3 = state.extra_mp3
     if opts.keep in ("mp3", "all") and mp3 and os.path.exists(mp3):
-        dst = A.unique_path(base + ".mp3")
-        shutil.copyfile(mp3, dst)
-        state.extras.append(dst)
+        try:
+            dst = A.unique_path(base + ".mp3")
+            _write_whole(dst, lambda tmp: shutil.copyfile(mp3, tmp))
+            state.extras.append(dst)
+        except OSError as e:          # the MIDI file is saved: a missing MP3 is no failure
+            log.warning("could not save the MP3: %s", e)
+            state.save_note = (state.save_note + " " if state.save_note else "") + \
+                f"The MP3 file could not be saved ({e.strerror or e})."
     if opts.score and state.score:
         from .score import to_musicxml
 
         try:
             dst = A.unique_path(base + ".musicxml")
-            with open(dst, "w", encoding="utf-8", newline="\n") as f:
-                f.write(to_musicxml(state.score))
+            text = to_musicxml(state.score)
+
+            def write_xml(tmp):
+                with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(text)
+            _write_whole(dst, write_xml)
             state.extras.append(dst)
         except Exception:  # noqa: BLE001
             log.exception("could not save the score sheet")
     if opts.keep == "all" and "song" not in stems:
         folder = Path(A.unique_path(base + " - instrument tracks"))
-        folder.mkdir(parents=True, exist_ok=True)
-        for k, p in stems.items():
-            dst = folder / f"{stem_title(k)}.wav"
-            shutil.copyfile(p, dst)
-        state.extras.append(str(folder))
+        partial = Path(f"{folder}.{os.getpid()}.part")
+        try:
+            partial.mkdir(parents=True, exist_ok=True)
+            for k, p in stems.items():
+                shutil.copyfile(p, partial / f"{stem_title(k)}.wav")
+            os.replace(partial, folder)
+            state.extras.append(str(folder))
+        except OSError as e:          # the MIDI file is saved: missing instrument tracks are no failure
+            log.warning("could not save the instrument tracks: %s", e)
+            shutil.rmtree(partial, ignore_errors=True)
+            state.save_note = (state.save_note + " " if state.save_note else "") + \
+                f"The instrument tracks could not be saved ({e.strerror or e})."
     state.finish("save", f"Saved {os.path.basename(path)}")

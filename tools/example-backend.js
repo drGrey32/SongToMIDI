@@ -40,6 +40,9 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
 
+  const VERSION = "0.2.0";
+  const update = { state: "idle" };
+  const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
   let nextId = 1, firstUse = true, folder = "C:\\Users\\You\\Music\\SongToMIDI", run = null;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -218,7 +221,7 @@
   }
 
   window.SONGTOMIDI_EXAMPLE = {
-    async hello() { return { prefs: prefs(), run: null, example: true }; },
+    async hello() { return { prefs: prefs(), run: null, example: true, version: VERSION, update: updateInfo(), interrupted: null, updated: null }; },
     async search(q) {
       await wait(250 + Math.random() * 300);
       const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -255,6 +258,7 @@
         recommended: "best",
         qualities: MODELS.map((m) => ({ key: m[0], label: m[1], blurb: m[2], seconds: estimate(m, secs), download_mb: m[0] === "best" && firstUse ? m[3] : 0 })),
         folder, file_name: niceName(song), song_seconds: secs,
+        length_note: secs > 900 ? "This recording is " + Math.round(secs / 60) + " minutes long. A long recording takes much more time and memory than a song." : "",
       };
     },
     async start(job) {
@@ -274,5 +278,9 @@
     async savePrefs() { return { ok: true }; },
     async printScore() { return { ok: true }; },
     async ping() { return { ok: true }; },
+    async update() { return updateInfo(); },
+    async checkUpdate() { await wait(900); update.state = "current"; return updateInfo(); },
+    async installUpdate() { fail("Example only: the test page cannot install updates."); },
+    async quit() { return { ok: true }; },
   };
 })();

@@ -27,6 +27,15 @@ change the window. These values override your own taste.
 - Words: ASD-STE100. Active voice, no "we", no contractions, no "!". Name buttons with a verb and an object
   ("Make MIDI file", "Show in folder"). Show only what the user needs for the next step.
 
+## Architecture
+
+- `installer.py` (standard library only) installs, updates and repairs into a per-user program folder
+  (`installer.app_home()`). `install.ps1` and `install.sh` only find or get a Python, then run it. Settings and models
+  stay in the platformdirs folders, so an update never moves or downloads them again.
+- The conversion runs in a child process (`worker.ProcessRun`). The window process never imports torch.
+- `system.py`: the single-instance lock, crash logs, leftovers clean-up, keep-awake. `update.py`: the update check and
+  the in-app update. The version is in `src/songtomidi/__init__.py` only.
+
 ## Checks
 
 - `python -m pytest`

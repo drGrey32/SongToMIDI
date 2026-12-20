@@ -28,28 +28,27 @@ that SongToMIDI needs.
 
 1. Download SongToMIDI: [SongToMIDI-main.zip](https://github.com/drGrey32/SongToMIDI/archive/refs/heads/main.zip).
 2. Open your **Downloads** folder. Right-click **SongToMIDI-main.zip** and click **Extract All…**, then **Extract**.
-   Optional: move the extracted folder to a place where it can stay, for example your **Documents** folder.
 3. Open the extracted folder and double-click **SongToMIDI.bat**.
    - If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**.
 4. A black window shows the installation. When it is complete, the SongToMIDI window opens.
 
-The installer puts a **SongToMIDI** icon on your desktop and in the Start menu. Use this icon from now on.
+The installer puts a **SongToMIDI** icon on your desktop and in the Start menu. Use this icon from now on. You can
+delete the downloaded ZIP file and the extracted folder.
 
 ### Mac
 
 1. Download SongToMIDI: [SongToMIDI-main.zip](https://github.com/drGrey32/SongToMIDI/archive/refs/heads/main.zip).
    Safari usually opens the ZIP file for you. If it does not, double-click the ZIP file in your **Downloads** folder.
-2. Optional: move the **SongToMIDI-main** folder to a place where it can stay, for example your **Documents** folder.
-3. Open the folder. Right-click (or Control-click) **SongToMIDI.command** and click **Open**. Then click **Open** again.
+2. Open the **SongToMIDI-main** folder. Right-click (or Control-click) **SongToMIDI.command** and click **Open**. Then click **Open** again.
    - If the Mac says that it cannot open the file: open **System Settings**, click **Privacy & Security**, scroll down
-     and click **Open Anyway** next to "SongToMIDI.command". Then do step 3 again.
-4. A Terminal window shows the installation.
+     and click **Open Anyway** next to "SongToMIDI.command". Then do step 2 again.
+3. A Terminal window shows the installation.
    - The Mac can ask you to install the "command line developer tools". Click **Install** and wait until that is
      complete. The SongToMIDI installer then continues.
-5. When the installation is complete, the SongToMIDI window opens.
+4. When the installation is complete, the SongToMIDI window opens.
 
 The installer puts **SongToMIDI** in the **Applications** folder of your user account. Use it from now on: drag it to
-the Dock to keep it there.
+the Dock to keep it there. You can delete the downloaded ZIP file and the folder.
 
 ### Linux
 
@@ -78,7 +77,8 @@ the Dock to keep it there.
 4. **Done.** Click **Show in folder** to see the MIDI file. Open it in a music program, for example GarageBand,
    MuseScore, Logic, Cubase or FL Studio.
 
-**Display** (at the top right) changes the text size, the motion and the light or dark colours.
+**Display** (at the top right) changes the text size, the motion and the light or dark colours. It also shows the
+version of SongToMIDI and has the **Check for updates** button.
 
 ## The score sheet
 
@@ -106,18 +106,53 @@ it.
 | Problem | What to do |
 |---|---|
 | "SongToMIDI cannot start from inside the ZIP file" | Right-click the ZIP file, click **Extract All…**, and start SongToMIDI from the extracted folder. |
-| The installation stopped | Usually the internet connection stopped. Start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) again. The installer continues. |
-| "SongToMIDI needs about 8 GB of free disk space" | Delete files that you do not need, or move the SongToMIDI folder to a disk with more space. |
+| The installation stopped | Usually the internet connection stopped. Start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) again. The installer continues. It does not download again the parts that it already has. |
+| "SongToMIDI needs about 8 GB of free disk space" | Delete files that you do not need, then start the installer again. |
+| SongToMIDI does not start, or it starts with an error | Download SongToMIDI again and start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac). The installer repairs the installed copy. Your settings and the downloaded models stay. |
 | It is very slow | Computers without a graphics card take 20 minutes or more for a song. In **Settings**, choose **Quick**. |
 | "There is not enough memory" | Close other programs, then try again. Or choose **Quick** in **Settings**. |
 | The file cannot be saved in your folder | SongToMIDI saves it in the **SongToMIDI files** folder in your home folder instead, and tells you so. On Windows, the "Controlled folder access" protection can block a folder. |
 | A song is not found | Type the artist and the song name, for example "hotel california eagles", or paste a YouTube link. |
+| The window shows "SongToMIDI has not reported progress for more than a minute" | A long step can be silent for some time. Wait some minutes. If nothing changes, click **Stop**, then try again. |
+| SongToMIDI or the computer stopped during a conversion | Start SongToMIDI again. It tells you that the last conversion did not finish. Click **Make it again**. |
+| SongToMIDI is already open | When you start it a second time, the open window comes to the front. SongToMIDI does not open two copies. |
 | Something else | The window tells you what happened. Click **Open the log file** and send that file when you ask for help. |
 
-**Update SongToMIDI:** download the new ZIP file and install it again, as above. Your settings stay.
+## Update SongToMIDI
 
-**Remove SongToMIDI:** delete the SongToMIDI folder and the SongToMIDI icon (Windows: on the desktop and in the Start
-menu; Mac: in Applications in your home folder).
+SongToMIDI looks for a new version one time each day. When there is one, **Display** shows **Install update**. Click
+it: SongToMIDI downloads the new version, closes, updates itself and opens again. You can also download the new ZIP
+file and start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) in it. Both ways update the installed copy.
+
+An update keeps your settings, your MIDI files and the downloaded models. It does not download PyTorch and the models
+again, unless the new version needs a different part. If an update fails, the version that you had before starts
+again.
+
+The in-app update and the download link above need the GitHub page of SongToMIDI to be public.
+
+## Where SongToMIDI keeps its files
+
+| What | Windows | Mac | Linux |
+|---|---|---|---|
+| The program (about 3–5 GB) | `%LOCALAPPDATA%\Programs\SongToMIDI` | `~/Library/Application Support/SongToMIDI/App` | `~/.local/share/SongToMIDI/app` |
+| Settings | `%LOCALAPPDATA%\SongToMIDI` | `~/Library/Application Support/SongToMIDI` | `~/.config/SongToMIDI` |
+| Separation models, log files | `%LOCALAPPDATA%\SongToMIDI\Cache` | `~/Library/Caches/SongToMIDI` | `~/.cache/SongToMIDI` |
+| Note-writer models | `%USERPROFILE%\.cache\huggingface` | `~/.cache/huggingface` | `~/.cache/huggingface` |
+| Your MIDI files | The folder that you choose in **Settings** | | |
+
+Each model downloads one time only. A new version of SongToMIDI uses the same models: it does not copy them and it does
+not download them again.
+
+## Remove SongToMIDI
+
+- **Windows:** open **Settings** > **Apps** > **Installed apps**, find **SongToMIDI** and click **Uninstall**.
+- **Mac and Linux:** open a terminal and type the command below. On Linux, use `~/.local/share/SongToMIDI/app`.
+
+  ```bash
+  bash ~/Library/Application\ Support/SongToMIDI/App/uninstall.sh
+  ```
+
+The uninstaller asks if it must also remove your settings and the downloaded models. Your MIDI files stay.
 
 Only use music that you have the right to use.
 
@@ -154,14 +189,23 @@ Only use music that you have the right to use.
   line of fifths, a 16th-note or triplet grid, and note values split at the strongest metric position (Gould,
   *Behind Bars*). The window draws the score with [VexFlow](https://github.com/0xfe/vexflow) and the Bravura font.
 - Models download one time on first use (up to 1 GB) to the user cache folder. Time estimates improve after each run.
+- The conversion runs in its own process. **Stop** asks the process to stop and ends it after 4 s. A crash of the
+  process shows its exit code. A step that sends no report for 60 s, or that takes 2.5 times its estimate, shows a
+  note. A journal (`run.json`) tells the next start that a conversion did not finish.
+- One copy runs at a time (an OS file lock on `instance.lock`). Files are written to a temporary name and then
+  renamed, so a crash never leaves half a MIDI file. Settings are merged on save. Work folders and half-downloaded
+  models of a crashed run are removed at the next start. `crash.log` keeps the stack of a hard crash.
+- `installer.py` (standard library only) installs, updates and repairs. It moves an install in the old place (the
+  `.venv` in the download folder) to the program folder, and skips the package install when the dependencies did
+  not change. `python installer.py where` shows the folders. `SONGTOMIDI_HOME` changes the program folder.
 - The installer picks the PyTorch build for the computer: CUDA for NVIDIA cards (cu126 for GTX 900 and 1000 series),
   the standard build on Apple chips, and the processor build in all other cases. If no Python 3.11–3.13 is found, it
   installs a private Python with [uv](https://github.com/astral-sh/uv) in `.tools`.
 
 ### Terminal
 
-`SongToMIDI.bat --terminal` (Windows) or `./SongToMIDI.command --terminal` (Mac, Linux) asks the questions in the
-terminal. You can also give the answers:
+`SongToMIDI.bat --terminal` (Windows) or `./SongToMIDI.command --terminal` (Mac, Linux) in the program folder asks
+the questions in the terminal. `--version` shows the version. You can also give the answers:
 
 ```bash
 ./SongToMIDI.command "hotel california eagles" --quality best --out ~/Music/MIDI --keep mp3

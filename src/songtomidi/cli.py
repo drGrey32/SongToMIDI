@@ -5,10 +5,8 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-import shutil
 import sys
 import threading
-import time
 import warnings
 
 
@@ -32,32 +30,64 @@ def _system_certificates():
         pass
 
 
-def _setup_logging() -> str:
+def _setup_logging(append: bool = False) -> str:
     from .settings import cache_dir
+    from .system import catch_crashes, setup_logging
 
-    path = str(cache_dir() / "songtomidi.log")
-    handler = logging.FileHandler(path, mode="w", encoding="utf-8")
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-    root = logging.getLogger()
-    root.handlers[:] = [handler]
-    root.setLevel(logging.INFO)
-    logging.captureWarnings(True)
+    path = setup_logging(cache_dir() / "songtomidi.log", append=append)
+    catch_crashes(cache_dir() / "crash.log")
     return path
 
 
 def _clear_old_work():
-    """Work folders left behind by a run that was closed mid-way (older than a day)."""
+    """Work folders and half-done downloads that a run left behind when it was closed mid-way or crashed."""
     from .settings import cache_dir
+    from .system import clear_leftovers
 
-    for p in cache_dir().glob("songtomidi-*"):
+    try:
+        clear_leftovers(cache_dir(), cache_dir() / "separation-models")
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger("songtomidi").info("clean-up skipped: %s", e)
+
+
+SELF_TEST_MODULES = ("numpy", "soundfile", "torch", "audio_separator.separator", "dettato", "yt_dlp", "ytmusicapi",
+                     "pretty_midi", "imageio_ffmpeg", "platformdirs", "rich", "prompt_toolkit", "requests")
+
+
+def self_test() -> int:
+    """Checks that every part SongToMIDI needs can load. The installer runs this; it prints one line of JSON."""
+    import importlib
+    import json
+
+    from . import __version__
+
+    missing, gpu = [], "none"
+    for name in SELF_TEST_MODULES:
         try:
-            if time.time() - p.stat().st_mtime > 86400:
-                shutil.rmtree(p, ignore_errors=True)
-        except OSError:
-            pass
+            importlib.import_module(name)
+        except Exception as e:  # noqa: BLE001
+            missing.append(f"{name}: {type(e).__name__}: {str(e)[:200]}")
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            gpu = "NVIDIA " + torch.cuda.get_device_name(0)
+        elif getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+            gpu = "Apple chip"
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import webview  # noqa: F401,F811
+
+        window = "native"
+    except Exception:  # noqa: BLE001
+        window = "browser"
+    print(json.dumps({"ok": not missing, "version": __version__, "missing": missing, "gpu": gpu, "window": window}))
+    return 0 if not missing else 1
 
 
 def parse(argv):
+    from . import __version__
     from .separate import MODELS
 
     ap = argparse.ArgumentParser(prog="songtomidi", description="Turn a song into a multi-track MIDI file.")
@@ -71,6 +101,8 @@ def parse(argv):
                     help="don't ask: take the first search result and the defaults for anything not given")
     ap.add_argument("--terminal", action="store_true",
                     help="ask the questions in this terminal instead of opening the SongToMIDI window")
+    ap.add_argument("--version", action="version", version=f"SongToMIDI {__version__}")
+    ap.add_argument("--self-test", action="store_true", help="check that every part of SongToMIDI can load, then quit")
     return ap.parse_args(argv)
 
 
@@ -88,7 +120,11 @@ def main(argv=None):
             sys.stderr.reconfigure(encoding="utf-8")
         except Exception:  # noqa: BLE001
             pass
+    if argv == ["--self-test"]:          # before anything else: the installer needs a plain answer
+        return self_test()
     args = parse(argv)
+    if args.self_test:
+        return self_test()
     log_path = _setup_logging()
     _clear_old_work()
 

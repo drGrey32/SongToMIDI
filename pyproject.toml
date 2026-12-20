@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "songtomidi"
-version = "0.1.0"
+dynamic = ["version"]          # from src/songtomidi/__init__.py, the one place for the version
 description = "Turn any song into a multi-track MIDI file: find it, download it, separate the instruments, write the notes."
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.11,<3.14"
@@ -33,6 +33,9 @@ songtomidi = "songtomidi.cli:main"
 
 [project.gui-scripts]
 songtomidi-window = "songtomidi.gui.server:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "songtomidi.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

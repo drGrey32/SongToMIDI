@@ -58,9 +58,9 @@ def test_settings_can_be_saved_from_two_threads(tmp_path):
 
 
 def test_the_window_never_sends_nan():
-    from songtomidi.gui.server import _round
+    from songtomidi.worker import _plain
 
-    assert _round(np.array([np.nan, 0.5, np.inf]), 2) == [0.0, 0.5, 0.0]
+    assert _plain(np.array([np.nan, 0.5, np.inf])) == [0.0, 0.5, 0.0]
 
 
 def test_a_card_too_old_for_pytorch_falls_back_to_the_processor(monkeypatch):

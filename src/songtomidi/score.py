@@ -930,7 +930,6 @@ def _drum_pitches(part: dict) -> set[int]:
 def _xml_bar(bar, vbar, part, st, staff, voice_no, pid, fifths, mode, bar_ticks, vi) -> list[str]:
     out = []
     pos = 0
-    tup_open = None
     groups: dict[int, list[int]] = {}
     for i, ev in enumerate(bar):
         if ev.tup >= 0:
