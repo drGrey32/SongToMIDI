@@ -103,7 +103,7 @@ def ask_song(searcher: Searcher) -> Song:
     session = PromptSession(completer=make_completer(searcher, chosen), complete_while_typing=True,
                             style=_pt_style(), reserve_space_for_menu=9)
     toolbar = HTML("  Start typing: suggestions appear below. <b>↑ ↓</b> to pick, <b>Enter</b> to choose.  "
-                   "You can also paste a YouTube / Spotify link, or drag in an audio file.")
+                   "You can also paste a link to the song, or drag in an audio file.")
     while True:
         try:
             text = session.prompt(HTML("<question>🎵 Which song? </question>"), bottom_toolbar=toolbar).strip()
@@ -122,18 +122,20 @@ def ask_song(searcher: Searcher) -> Song:
             if looks_like_url(text):
                 with console.status("Reading the link…"):
                     return song_from_url(text, searcher)
-            with console.status(f"Searching YouTube Music for “{text}”…"):
+            with console.status(f"Searching for “{text}”…"):
                 results = searcher.search(text, limit=6)
         except ValueError as e:
             console.print(f"[yellow]{e}[/]")
             continue
         except Exception as e:  # noqa: BLE001
             log.warning("search failed: %s", e)
-            console.print("[yellow]Couldn't reach YouTube Music. Check the internet connection and try again.[/]")
+            console.print("[yellow]SongToMIDI cannot reach YouTube Music. Check the internet connection, then try again.[/]")
             continue
         if not results:
-            console.print(f"[yellow]No songs found for “{text}”. Try the song name and the artist, "
-                          f"like: hotel california eagles[/]")
+            tips = searcher.suggestions(text) if hasattr(searcher, "suggestions") else []
+            console.print(f"[yellow]SongToMIDI found no song for “{text}”. Check the spelling, or type fewer words."
+                          + (f" Try: {', '.join(tips)}." if tips else "")
+                          + " You can also paste a link to the song, or drag in an audio file.[/]")
             continue
         options = [(str(i), f"<b>{esc(s.title)}</b> — {esc(s.artist)}  <style fg='#8a8a8a'>{esc(s.album)} {s.length}</style>")
                    for i, s in enumerate(results)]

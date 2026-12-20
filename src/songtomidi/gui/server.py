@@ -180,6 +180,8 @@ class Backend:
         self.hw_error: Exception | None = None
         self._hw_thread = threading.Thread(target=self._detect, args=(detect,), daemon=True, name="hardware check")
         self._hw_thread.start()
+        if hasattr(self.searcher, "warm"):        # the first search is then as fast as the next ones
+            threading.Thread(target=self.searcher.warm, daemon=True, name="search warm-up").start()
 
     # -- helpers
     def _detect(self, detect):
@@ -204,7 +206,8 @@ class Backend:
     @staticmethod
     def song_json(sid: str, song) -> dict:
         return {"id": sid, "title": song.title, "artist": song.artist, "album": song.album, "seconds": song.seconds,
-                "length": song.length, "thumb": song.thumb, "path": bool(song.path)}
+                "length": song.length, "thumb": song.thumb, "path": bool(song.path),
+                "kind": getattr(song, "kind", "Song"), "source": getattr(song, "source", "")}
 
     def _song(self, sid: str):
         song = self.songs.get(sid or "")
@@ -302,20 +305,32 @@ class Backend:
         return {"prefs": self.prefs(), "run": run, "example": False, "native": self.native, "version": __version__,
                 "update": self.updater.info(), "interrupted": interrupted, "updated": updated}
 
-    def search(self, q: str) -> dict:
+    def search(self, q: str, wide: bool = False) -> dict:
+        """The quick search (YouTube Music), or with wide the search of all of YouTube and SoundCloud too."""
+        from ..search import Found, is_network_error
+
         q = (q or "").strip()
         if not q:
-            return {"songs": []}
+            return {"songs": [], "artist": "", "weak": False, "wide": wide, "suggestions": []}
         if len(q) > 300:
             raise ApiError("That text is too long for a search. Type the song name and the artist.")
         try:
-            found = self.searcher.search(q, limit=8)
+            if hasattr(self.searcher, "find"):
+                found = self.searcher.find_wide(q, 8, patience=0.6) if wide else self.searcher.find(q, 8)
+                if not wide and (found.weak or not found.songs):
+                    self.searcher.prefetch_wide(q)        # the window asks for the wide search next
+            else:                                   # a simple searcher (the tests)
+                found = Found(self.searcher.search(q, limit=8), wide=wide)
         except Exception as e:  # noqa: BLE001
             log.warning("search failed: %s", e)
             self._refresh_downloader_later()
-            raise ApiError("YouTube Music did not answer. Check the internet connection, then search again.",
-                           status=502) from e
-        return {"songs": [self._keep_song(s) for s in found]}
+            if is_network_error(e):
+                raise ApiError("SongToMIDI cannot reach the internet.",
+                               "Check the internet connection, then search again.", status=502) from e
+            raise ApiError("YouTube Music did not answer.", "Search again in a minute. You can also paste a link "
+                           "to the song, or open an audio file.", status=502) from e
+        return {"songs": [self._keep_song(s) for s in found.songs], "artist": found.artist, "weak": found.weak,
+                "wide": found.wide, "pending": getattr(found, "pending", False), "suggestions": found.suggestions}
 
     def resolve(self, text: str) -> dict:
         from ..search import looks_like_file, looks_like_missing_file, looks_like_url, song_from_file, song_from_url
@@ -333,10 +348,15 @@ class Backend:
         except ApiError:
             raise
         except Exception as e:  # noqa: BLE001
+            from ..search import is_network_error
+
             log.warning("could not read %s: %s", text, e)
+            if is_network_error(e):
+                raise ApiError("SongToMIDI cannot reach the internet.",
+                               "Check the internet connection, then press Enter again.", status=502) from e
             raise ApiError("SongToMIDI could not read that link.",
-                           "Check the internet connection, or type the song name instead.", status=502) from e
-        raise ApiError("That is not a link or an audio file. Type the song name to search for it.")
+                           "Type the song name and the artist instead, or open an audio file.", status=502) from e
+        raise ApiError("That is not a link or an audio file.", "Type the song name to search for it.")
 
     def upload(self, name: str, read, size: int) -> dict:
         from ..search import AUDIO_EXTS, song_from_file
@@ -773,7 +793,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 if name == "hello":
                     return backend.hello()
                 if name == "search":
-                    return backend.search(q("q"))
+                    return backend.search(q("q"), wide=q("wide") == "1")
                 if name == "options":
                     return backend.options(q("song"))
                 if name == "run":

@@ -79,7 +79,7 @@
         <button class="btn quiet" type="button" id="notice-close">Close</button>
       </div>
     </div>
-    <label class="field-label" for="q">Song name, or a YouTube or Spotify link</label>
+    <label class="field-label" for="q">Song name and artist, or a link to the song</label>
     <div class="search">
       <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
       <input id="q" type="text" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list"
@@ -91,6 +91,7 @@
     </div>
     <div class="message" id="search-message" role="status" aria-live="polite"></div>
     <ul class="results" id="results" role="listbox" aria-label="Songs found" hidden></ul>
+    <div class="search-more" id="search-more" hidden></div>
   </section>
 
   <!-- 2. Settings -->

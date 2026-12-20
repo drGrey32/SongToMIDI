@@ -154,15 +154,13 @@ def _explain(e: Exception) -> tuple[str, str]:
 def _find(state: RunState, opts: Options):
     s = opts.song
     state.start("find")
-    where = "your computer" if s.path else "YouTube Music"
+    where = "your computer" if s.path else (s.source or "YouTube Music")
     state.finish("find", f"“{s.title}”" + (f" by {s.artist}" if s.artist else "") + f" ({s.length or '?'}) from {where}")
 
 
 # ---- 2. download -----------------------------------------------------------------------------------------------------
 
 def _download(state: RunState, opts: Options, work: Path, settings: Settings) -> tuple[str, str]:
-    from .download import download
-
     s = opts.song
     step = state.step("download")
     if s.path:
@@ -188,19 +186,18 @@ def _download(state: RunState, opts: Options, work: Path, settings: Settings) ->
                 parts.append(f"{speed / 1e6:.1f} MB/s")
             step.detail = " · ".join(parts)
 
-        try:
-            got = download(s.url, str(work), progress)
-        except Exception as e:  # noqa: BLE001
-            raise FriendlyError("The song could not be downloaded.",
-                                "YouTube can block some recordings, or the internet connection stopped. Try again, "
-                                f"or choose another version of the song.\n(Details: {str(e)[:200]})") from e
+        got, used, note = _download_some_copy(state, s, work, progress, opts.extra.get("searcher"))
+        if used is not s:            # the Done view says where the song came from
+            state.save_note = (f"The chosen recording could not be downloaded, so SongToMIDI used another copy of the "
+                               f"song: “{used.title}”" + (f" by {used.artist}" if used.artist else "")
+                               + f" from {used.source or 'the internet'}.")
         original = got.path
         quality = f"{got.kbps:.0f} kbps {got.codec.split('.')[0]}" if got.kbps else (got.codec or "best available")
         step.progress, step.phase, step.detail, step.sub = 0.8, "Making a high-quality MP3 (320 kbps)", f"source: {quality}", 1
         mp3 = str(work / "song.mp3")
         A.to_mp3(original, mp3, {"title": s.title, "artist": s.artist, "album": s.album})
         state.extra_mp3 = mp3
-        summary = f"Downloaded the best audio ({quality}) and saved a 320 kbps MP3"
+        summary = f"Downloaded the best audio ({quality}) and saved a 320 kbps MP3" + note
 
     step.phase, step.sub = "Getting the audio ready for the next step", 2
     step.progress = 0.92 if step.progress is not None else None
@@ -223,6 +220,59 @@ def _download(state: RunState, opts: Options, work: Path, settings: Settings) ->
     state.song_rms = A.rms(x)
     state.finish("download", f"{summary} · {clock(state.song_seconds)} long")
     return original, wav
+
+
+MAX_OTHER_COPIES = 3       # after a failed download: how many other copies of the same song to try
+
+
+def _download_some_copy(state: RunState, s: Song, work: Path, progress, searcher=None):
+    """Download the chosen recording. When that does not work (YouTube blocks it, it was removed, it is not available
+    in this country), download the same song from another copy: YouTube Music, YouTube, then SoundCloud. Only copies
+    with the same title, artist and length (within 3 %) are used. Returns (Downloaded, the Song used, a note)."""
+    from .download import PROBLEMS, download, problem
+
+    step = state.step("download")
+    try:
+        return download(s.url, str(work), progress), s, ""
+    except Stopped:
+        raise
+    except Exception as e:  # noqa: BLE001
+        first = problem(e)
+        log.warning("download failed (%s): %s", first, e)
+        state.check_stop()
+        if first in ("network", "disk") or not s.title:
+            msg, hint = PROBLEMS[first]
+            raise FriendlyError(msg, f"{hint}\n(Details: {str(e)[:200]})") from e
+        details = str(e)
+    step.phase, step.detail, step.progress = "Looking for another copy of the song", "", None
+    try:
+        from .search import Searcher
+
+        others = (searcher or Searcher()).match(s.title, s.artist, s.seconds or state.song_seconds or None,
+                                                 exclude={s.url}, wide=True)[:MAX_OTHER_COPIES]
+    except Exception as e:  # noqa: BLE001
+        log.info("no other copy: %s", e)
+        others = []
+    kinds = [first]
+    for n, other in enumerate(others, 1):
+        state.check_stop()
+        where = other.source or "the internet"
+        step.phase = f"Downloading another copy of the song from {where}"
+        log.info("trying another copy: %s (%s)", other.label, other.url)
+        try:
+            got = download(other.url, str(work), progress, name=f"original-{n}")
+        except Stopped:
+            raise
+        except Exception as e:  # noqa: BLE001
+            kinds.append(problem(e))
+            log.warning("the other copy did not download either (%s): %s", kinds[-1], e)
+            if kinds[-1] in ("network", "disk"):
+                break
+            continue
+        return got, other, f" (from {where}: the first copy was not available)"
+    worst = next((k for k in ("disk", "network") if k in kinds), first)
+    msg, hint = PROBLEMS[worst]
+    raise FriendlyError(msg, f"{hint}\n(Details: {details[:200]})")
 
 
 # ---- 3. split --------------------------------------------------------------------------------------------------------
@@ -426,8 +476,8 @@ def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, st
         out_dir.mkdir(parents=True, exist_ok=True)
         path = A.unique_path(str(out_dir / opts.file_name))
         _write_whole(path, pm.write)
-        state.save_note = (f"SongToMIDI could not save in {wanted} ({e.strerror or e}), so it saved the files in "
-                           f"{out_dir}.")
+        state.save_note = (state.save_note + " " if state.save_note else "") + \
+            f"SongToMIDI could not save in {wanted} ({e.strerror or e}), so it saved the files in {out_dir}."
     state.output_path = path
     base = os.path.splitext(path)[0]
     mp3 = state.extra_mp3

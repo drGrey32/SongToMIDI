@@ -14,19 +14,22 @@
 
   function httpApi() {
     const token = new URLSearchParams(location.search).get("t") || "";
-    async function call(path, body, raw) {
-      const init = { method: body === undefined ? "GET" : "POST", headers: { "X-SongToMIDI": token } };
+    async function call(path, body, raw, signal) {
+      const init = { method: body === undefined ? "GET" : "POST", headers: { "X-SongToMIDI": token }, signal };
       if (raw) { init.body = raw.data; init.headers["Content-Type"] = "application/octet-stream"; init.headers["X-File-Name"] = encodeURIComponent(raw.name); }
       else if (body !== undefined) { init.body = JSON.stringify(body); init.headers["Content-Type"] = "application/json"; }
       let res;
-      try { res = await fetch(path, init); } catch (e) { throw new ApiError("SongToMIDI stopped answering. Close this window and start SongToMIDI again.", "", true); }
+      try { res = await fetch(path, init); } catch (e) {
+        if (e && e.name === "AbortError") throw e;
+        throw new ApiError("SongToMIDI stopped answering. Close this window and start SongToMIDI again.", "", true);
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new ApiError(data.message || "The request failed (" + res.status + ").", data.hint || "", false, res.status);
       return data;
     }
     return {
       hello: () => call("/api/hello"),
-      search: (q) => call("/api/search?q=" + encodeURIComponent(q)),
+      search: (q, wide, signal) => call("/api/search?q=" + encodeURIComponent(q) + (wide ? "&wide=1" : ""), undefined, null, signal),
       resolve: (text) => call("/api/resolve", { text }),
       upload: (file) => call("/api/upload", null, { name: file.name, data: file }),
       pickFile: () => call("/api/pick-file", {}),
@@ -312,6 +315,7 @@
   function message(kind, text, action) {
     msg.replaceChildren();
     if (!text) return;
+    const actions = Array.isArray(action) ? action : action ? [action] : [];
     if (kind === "error") {
       const line = el("p", "error-line");
       line.append(icon("alert"), el("span", null, text));
@@ -319,17 +323,33 @@
     } else {
       msg.appendChild(el("p", null, text));
     }
-    if (action) {
+    if (actions.length) {
       const row = el("div", "buttons");
-      const b = el("button", "btn secondary", action.label);
-      b.type = "button";
-      b.addEventListener("click", action.run);
-      row.appendChild(b);
+      for (const a of actions) {
+        const b = el("button", "btn " + (a.quiet ? "quiet" : "secondary"), a.label);
+        b.type = "button";
+        b.addEventListener("click", a.run);
+        row.appendChild(b);
+      }
       msg.appendChild(row);
     }
   }
 
+  // Under the results: a way to search more places when the song is not in the list.
+  const more = $("search-more");
+  function moreButton(text) {
+    more.replaceChildren();
+    if (!text) { more.hidden = true; return; }
+    const b = el("button", "btn quiet", "Search more places");
+    b.type = "button";
+    b.addEventListener("click", () => runSearch(text, true));
+    more.append(el("p", "hint", "Is your song not in the list?"), b);
+    more.hidden = false;
+  }
+
   function showResults(list) {
+    // A refresh of the same search (SoundCloud answered) keeps the row that the user selected with the arrow keys.
+    const was = active >= 0 && found[active] ? found[active].title + "\n" + found[active].artist : null;
     found = list;
     active = -1;
     results.replaceChildren();
@@ -343,7 +363,13 @@
       const text = el("div");
       text.append(el("div", "result-title", s.title));
       const sub = [s.artist, s.album].filter(Boolean).join(", ");
-      if (sub) text.append(el("div", "result-sub", sub));
+      const kind = s.kind === "Video" ? "Video" : s.kind === "SoundCloud" ? "SoundCloud" : "";
+      if (sub || kind) {
+        const line = el("div", "result-sub");
+        if (kind) line.append(el("span", "tag", kind));
+        if (sub) line.append(document.createTextNode(sub));
+        text.append(line);
+      }
       const len = el("div", "result-len", s.length || "");
       if (s.length) len.setAttribute("aria-label", "Length " + s.length);
       li.append(art, text, len);
@@ -354,6 +380,10 @@
     results.hidden = list.length === 0;
     q.setAttribute("aria-expanded", String(list.length > 0));
     q.removeAttribute("aria-activedescendant");
+    if (was) {
+      const i = list.findIndex((s) => s.title + "\n" + s.artist === was);
+      if (i >= 0) setActive(i, false);
+    }
   }
 
   function setActive(i, scroll) {
@@ -370,22 +400,54 @@
     }
   }
 
-  async function runSearch(text) {
+  let searchAbort = null;
+
+  // The quick search first (YouTube Music, about half a second). When nothing matches the words well, the wide search
+  // follows at once (all of YouTube and SoundCloud too). There is always a next step: other spellings, a link or a file.
+  async function runSearch(text, wide, again) {
     const seq = ++searchSeq;
+    if (searchAbort) searchAbort.abort();
+    const abort = typeof AbortController === "function" ? new AbortController() : null;
+    searchAbort = abort;
     clearTimeout(slowTimer);
-    slowTimer = setTimeout(() => { if (seq === searchSeq) message("info", "Searching YouTube Music…"); }, 600);
+    slowTimer = again ? 0 : setTimeout(() => {
+      if (seq !== searchSeq) return;
+      message("info", wide ? "Searching YouTube Music, YouTube and SoundCloud…" : "Searching…");
+      slowTimer = setTimeout(() => { if (seq === searchSeq) message("info", "The search takes longer than usual. SongToMIDI waits for the answer."); }, 7000);
+    }, wide ? 0 : 600);
+    if (wide && !again) moreButton("");
     try {
-      const list = await api.search(text);
+      const r = await api.search(text, !!wide, abort ? abort.signal : undefined);
       if (seq !== searchSeq) return;
       clearTimeout(slowTimer);
-      showResults(list.songs || []);
-      if (!list.songs || !list.songs.length) message("info", "No songs found for “" + text + "”. Type the song name and the artist, for example: hotel california eagles.");
+      const list = r.songs || [];
+      if (!r.wide && (!list.length || r.weak)) {
+        if (list.length) showResults(list);
+        runSearch(text, true);
+        return;
+      }
+      showResults(list);
+      if (r.pending) {           // SoundCloud is slower: show what there is, then ask again
+        message("info", list.length ? "SongToMIDI still searches SoundCloud…" : "Searching SoundCloud…");
+        setTimeout(() => { if (seq === searchSeq) runSearch(text, true, true); }, 800);
+        return;
+      }
+      if (!list.length) {
+        const tries = (r.suggestions || []).map((t) => ({ label: "Search for “" + t + "”", run: () => { q.value = t; runSearch(t); q.focus(); } }));
+        message("info", "SongToMIDI found no song for “" + text + "”. Check the spelling, or type fewer words. You can also paste a link to the song, or open an audio file.", tries);
+        moreButton("");
+        return;
+      }
+      if (r.weak) message("info", "These are the closest results. If your song is not here, paste a link to the song, or open an audio file.");
+      else if (r.artist) message("info", "Songs by " + r.artist);
       else message("", "");
+      moreButton(r.wide ? "" : text);
     } catch (e) {
-      if (seq !== searchSeq) return;
+      if (seq !== searchSeq || (e && e.name === "AbortError")) return;
       clearTimeout(slowTimer);
       showResults([]);
-      message("error", e.message, { label: "Search again", run: () => runSearch(text) });
+      moreButton("");
+      message("error", e.message + (e.hint ? " " + e.hint : ""), { label: "Search again", run: () => runSearch(text, wide) });
     }
   }
 
@@ -394,12 +456,14 @@
     const text = q.value.trim();
     if (text.length < 3 || looksLikeLink(text) || looksLikePath(text)) {
       searchSeq++;
+      if (searchAbort) searchAbort.abort();
       clearTimeout(slowTimer);
       showResults([]);
+      moreButton("");
       message("info", looksLikeLink(text) ? "Press Enter to open this link." : looksLikePath(text) ? "Press Enter to open this file." : "");
       return;
     }
-    searchTimer = setTimeout(() => runSearch(text), 350);
+    searchTimer = setTimeout(() => runSearch(text), 250);
   });
 
   q.addEventListener("keydown", (e) => {
@@ -419,6 +483,8 @@
 
   async function resolveText(text) {
     const seq = ++searchSeq;
+    if (searchAbort) searchAbort.abort();
+    moreButton("");
     message("info", looksLikeLink(text) ? "Reading the link…" : "Opening the file…");
     try {
       const r = await api.resolve(text);

@@ -21,6 +21,10 @@
     ["Superstition", "Stevie Wonder", "Talking Book", 266],
     ["Englishman in New York", "Sting", "...Nothing Like the Sun", 265],
   ];
+  const WIDE = [
+    ["Rats Song - Jerma985", "Schmerbe Productions", "", 17, false, "Video"],
+    ["Hotel California (Unplugged cover)", "Garage demo band", "", 402, false, "SoundCloud"],
+  ];
   const FAIL = ["Blocked recording (example of a failed download)", "Example artist", "", 200];
   const MODELS = [
     ["best", "Best quality", "Six clean tracks: vocals, drums, bass, guitar, piano and the rest. Slow without a graphics card.", 700, 0.20, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
@@ -40,7 +44,7 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
 
-  const VERSION = "0.2.0";
+  const VERSION = "0.3.0";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -49,7 +53,7 @@
 
   function keep(s) {
     const id = "ex" + nextId++;
-    const song = { id, title: s[0], artist: s[1], album: s[2], seconds: s[3], length: clock(s[3]), thumb: "", path: !!s[4] };
+    const song = { id, title: s[0], artist: s[1], album: s[2], seconds: s[3], length: clock(s[3]), thumb: "", path: !!s[4], kind: s[5] || "Song" };
     songs.set(id, song);
     return song;
   }
@@ -211,7 +215,7 @@
       remaining, stems, final,
       song: R.song, song_seconds: secs,
       elapsed: Math.min(t, at) * scale,
-      error: status === "failed" ? { message: "The song could not be downloaded.", hint: "YouTube can block some recordings, or the internet connection stopped. Try again, or choose another version of the song.\n(Details: this is an example failure.)" } : null,
+      error: status === "failed" ? { message: "YouTube did not let SongToMIDI download this song, and SongToMIDI found no other copy.", hint: "This can happen on a VPN or on a shared network. Wait a few minutes, then try again. You can also open an audio file of the song.\n(Details: this is an example failure.)" } : null,
       data,
     };
   }
@@ -222,14 +226,20 @@
 
   window.SONGTOMIDI_EXAMPLE = {
     async hello() { return { prefs: prefs(), run: null, example: true, version: VERSION, update: updateInfo(), interrupted: null, updated: null }; },
-    async search(q) {
-      await wait(250 + Math.random() * 300);
+    async search(q, wide) {
+      // Like the real search: the quick search, then the wide search when nothing matches well. "jerma rats" is found
+      // only by the wide search (a video); words that match nothing give spelling suggestions.
+      await wait(wide ? 900 + Math.random() * 600 : 250 + Math.random() * 300);
       const words = q.toLowerCase().split(/\s+/).filter(Boolean);
       const hit = (s) => words.every((w) => (s[0] + " " + s[1] + " " + s[2]).toLowerCase().includes(w));
-      let list = CATALOGUE.filter(hit);
-      if (!list.length) list = CATALOGUE.filter((s) => words.some((w) => w.length > 2 && (s[0] + " " + s[1]).toLowerCase().includes(w)));
+      const pool = wide ? CATALOGUE.concat(WIDE) : CATALOGUE;
+      let list = pool.filter(hit);
+      const weak = !list.length;
+      if (!list.length) list = pool.filter((s) => words.some((w) => w.length > 2 && (s[0] + " " + s[1]).toLowerCase().includes(w)));
       if (/fail|error/.test(q.toLowerCase())) list = [FAIL, ...list];
-      return { songs: list.slice(0, 8).map(keep) };
+      const artist = (CATALOGUE.find((s) => s[1].toLowerCase() === q.trim().toLowerCase()) || [])[1] || "";
+      const suggestions = wide && !list.length ? ["hotel california eagles", "hotel california"] : [];
+      return { songs: list.slice(0, 8).map(keep), artist, weak: weak && list.length > 0 || (!wide && !list.length), wide: !!wide, suggestions };
     },
     async resolve(text) {
       await wait(500);

@@ -3,7 +3,8 @@
 SongToMIDI makes a MIDI file from a song. The MIDI file has one track for each instrument: vocals, drums, bass,
 guitar, piano and the other sounds. If you want, SongToMIDI also shows the notes as a score sheet that you can print.
 
-You give it a song name, a YouTube or Spotify link, or an audio file from your computer. SongToMIDI does the rest.
+You give it a song name, an artist, a link to the song (YouTube, Spotify, Apple Music, Deezer, SoundCloud and more),
+or an audio file from your computer. SongToMIDI does the rest.
 
 ## What you need
 
@@ -14,7 +15,7 @@ You give it a song name, a YouTube or Spotify link, or an audio file from your c
 | **Linux** | A 64-bit Linux with a desktop |
 | **Memory** | 8 GB or more (16 GB is better) |
 | **Disk space** | 8 GB free |
-| **Internet** | Necessary for the installation and to get songs from YouTube or Spotify |
+| **Internet** | Necessary for the installation and to find and download songs |
 
 A graphics card is not necessary. With an NVIDIA graphics card or an Apple chip, SongToMIDI is much faster.
 
@@ -69,8 +70,9 @@ the Dock to keep it there. You can delete the downloaded ZIP file and the folder
 
 ## Make a MIDI file
 
-1. **Choose a song.** Type the name of the song and the artist, and click the correct result. You can also paste a
-   YouTube or Spotify link, click **Open an audio file**, or drag an audio file into the window.
+1. **Choose a song.** Type the name of the song, the artist, or both, and click the correct result. The results show
+   while you type. Type only an artist's name to see the best-known songs of that artist. You can also paste a link
+   to the song, click **Open an audio file**, or drag an audio file into the window.
 2. **Settings.** Choose how carefully to separate the instruments. Each choice shows how long it takes for this song
    on your computer. Choose the files to keep and the folder. Then click **Make MIDI file**.
 3. **Wait.** The window shows each step and the time that is left. To stop, click **Stop**.
@@ -112,11 +114,22 @@ it.
 | It is very slow | Computers without a graphics card take 20 minutes or more for a song. In **Settings**, choose **Quick**. |
 | "There is not enough memory" | Close other programs, then try again. Or choose **Quick** in **Settings**. |
 | The file cannot be saved in your folder | SongToMIDI saves it in the **SongToMIDI files** folder in your home folder instead, and tells you so. On Windows, the "Controlled folder access" protection can block a folder. |
-| A song is not found | Type the artist and the song name, for example "hotel california eagles", or paste a YouTube link. |
+| A song is not in the list | Click **Search more places** under the results: SongToMIDI also searches all of YouTube and SoundCloud. If there is still no result, the window shows other spellings to try. You can also paste a link to the song (from YouTube, SoundCloud, Bandcamp, Spotify, Apple Music or Deezer), or open an audio file. |
+| "SongToMIDI found no other copy" | YouTube did not let SongToMIDI download the song, and SongToMIDI found no other copy with the same title, artist and length. Wait some minutes and try again, choose another version of the song, or open an audio file. On a VPN, turn the VPN off. |
 | The window shows "SongToMIDI has not reported progress for more than a minute" | A long step can be silent for some time. Wait some minutes. If nothing changes, click **Stop**, then try again. |
 | SongToMIDI or the computer stopped during a conversion | Start SongToMIDI again. It tells you that the last conversion did not finish. Click **Make it again**. |
 | SongToMIDI is already open | When you start it a second time, the open window comes to the front. SongToMIDI does not open two copies. |
 | Something else | The window tells you what happened. Click **Open the log file** and send that file when you ask for help. |
+
+## Sound quality
+
+SongToMIDI downloads the best audio that the site gives: on YouTube, Opus at about 130 to 160 kbps. It does not use
+a dubbed language track or a compressed ("DRC") copy. For the best sound, open your own file: a FLAC or WAV file
+from a CD or from a music shop gives the cleanest instrument tracks.
+
+If the chosen recording cannot be downloaded, SongToMIDI downloads the same song from another copy on YouTube Music,
+YouTube or SoundCloud. It uses only a copy with the same title, artist and length, and the Done view tells you where
+the song came from.
 
 ## Update SongToMIDI
 
@@ -164,7 +177,7 @@ Only use music that you have the right to use.
 
 | Step | What happens | Made with |
 |---|---|---|
-| Find | Searches YouTube Music, or reads the link or file | [ytmusicapi](https://github.com/sigma67/ytmusicapi) |
+| Find | Searches YouTube Music (and YouTube and SoundCloud when nothing matches well), or reads the link or file | [ytmusicapi](https://github.com/sigma67/ytmusicapi), yt-dlp |
 | Download | Downloads the best audio stream and saves a 320 kbps MP3 of it | [yt-dlp](https://github.com/yt-dlp/yt-dlp), ffmpeg |
 | Separate | Splits the song into vocals, drums, bass, guitar, piano and other | [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) |
 | Notes | Writes down the notes of each instrument from its own track | [dettato](https://github.com/kobimusic/dettato) |
@@ -195,6 +208,22 @@ Only use music that you have the right to use.
 - One copy runs at a time (an OS file lock on `instance.lock`). Files are written to a temporary name and then
   renamed, so a crash never leaves half a MIDI file. Settings are merged on save. Work folders and half-downloaded
   models of a crashed run are removed at the next start. `crash.log` keeps the stack of a hard crash.
+- **Search:** one search asks three YouTube Music lists at the same time (songs, the unfiltered list for the "top
+  result", and videos), about 0.4 s in all, with a 5 s connect and 10 s read time-out and one retry. The results are
+  ranked by how well they match the words (typing errors and unfinished words count), with official recordings first
+  and karaoke, "8D", "slowed" and 1-hour versions last. When the top result is an artist with that name, that
+  artist's most-played songs come first. When nothing matches well, the wide search adds YouTube (`ytsearch`) and
+  SoundCloud (`scsearch`, without 30-second previews); the window shows the YouTube results first and the SoundCloud
+  results when they arrive. When YouTube Music does not answer, the search uses YouTube. Results stay in a cache for
+  the session. A Spotify, Apple Music or Deezer link gives the title, the artist and the length, and the search finds
+  the same recording.
+- **Download:** yt-dlp with Deno (installed with SongToMIDI) for the full YouTube format list and full speed; Node.js
+  is used when Deno is not available. The format order is original language, YouTube's quality mark (no DRC), then
+  the bit rate, in 10 MB parts. After a failed download, up to 3 other copies are tried (YouTube Music, YouTube,
+  SoundCloud) with the same title, artist and a length within 3 %; not after a network or disk problem.
+- **YouTube Music Premium (256 kbps):** export the cookies of a browser that is signed in to YouTube Music Premium to
+  a `cookies.txt` file (Netscape format), and put it in the settings folder. SongToMIDI then downloads the 256 kbps
+  formats. Keep this file private: it gives access to your account.
 - `installer.py` (standard library only) installs, updates and repairs. It moves an install in the old place (the
   `.venv` in the download folder) to the program folder, and skips the package install when the dependencies did
   not change. `python installer.py where` shows the folders. `SONGTOMIDI_HOME` changes the program folder.

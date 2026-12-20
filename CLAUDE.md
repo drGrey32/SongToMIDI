@@ -33,6 +33,9 @@ change the window. These values override your own taste.
   (`installer.app_home()`). `install.ps1` and `install.sh` only find or get a Python, then run it. Settings and models
   stay in the platformdirs folders, so an update never moves or downloads them again.
 - The conversion runs in a child process (`worker.ProcessRun`). The window process never imports torch.
+- `search.py`: one search asks three YouTube Music lists in parallel and ranks them by the words (`match()`); the wide
+  search adds YouTube and SoundCloud through yt-dlp. `download.py` picks the stream (`FORMAT`, `FORMAT_SORT`) and
+  classifies errors (`problem()`); `pipeline._download_some_copy` tries other copies after a failed download.
 - `system.py`: the single-instance lock, crash logs, leftovers clean-up, keep-awake. `update.py`: the update check and
   the in-app update. The version is in `src/songtomidi/__init__.py` only.
 

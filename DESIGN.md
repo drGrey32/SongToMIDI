@@ -53,7 +53,8 @@ persistent navigation is needed; a three-step indicator shows the place in the t
 |---|---|---|
 | 1 | Convert a song found by name | Type the name, choose a result, keep the defaults, Make MIDI file, Show in folder |
 | 2 | Convert an audio file | Drag the file into the window (or Open an audio file), Make MIDI file |
-| 3 | Convert from a pasted link | Paste a YouTube or Spotify link, press Enter, Make MIDI file |
+| 3 | Convert from a pasted link | Paste a link (YouTube, Spotify, Apple Music, Deezer, SoundCloud, ...), press Enter, Make MIDI file |
+| 3a | Find a niche song | Type the words; when nothing matches well, the wide search starts by itself; or click Search more places |
 | 4 | Choose another song after a wrong pick | Settings view, Choose another song, pick again |
 | 5 | Recover from a failure | The failed step shows the reason; Try again, or Choose another song |
 | 6 | Stop a long run | Stop, confirm "Stop and discard", back on the settings view with the same choices |
@@ -242,13 +243,27 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Display popover, last group): "SongToMIDI 0.2.0", one status line, and one secondary button
+- **Version and update** (Display popover, last group): "SongToMIDI 0.3.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
 - **Now note** (Making view, under the step): a caution line when a step sends no report for 60 s or takes 2.5 times
   its estimate. It tells the user to wait, and when to click **Stop**.
 - **Closed screen**: the page after the app closed in a browser tab. One sentence: "SongToMIDI is closed. You can close this window."
+
+Added for the search:
+
+- **Search states** (Song view, the message line above the results): nothing while results come in under 600 ms;
+  "Searching…" after 600 ms; "The search takes longer than usual. SongToMIDI waits for the answer." after 7.6 s.
+  Typing waits 250 ms before a search; a new search cancels the request of the one before.
+- **Artist line**: "Songs by <artist>" when the words are an artist's name.
+- **Source tag** (result row, before the artist): "Video" or "SoundCloud", 1 px `--line-strong` border,
+  `--radius-mark`, label size. An official recording has no tag.
+- **Search more places** (under the results, quiet button, with "Is your song not in the list?"): the wide search of
+  YouTube and SoundCloud. When the quick search matches nothing well, the wide search starts by itself.
+- **No match** (message line): "SongToMIDI found no song for “<words>”." with what to do next, and up to 3 quiet
+  buttons "Search for “<other spelling>”". Close matches only: "These are the closest results. If your song is not
+  here, paste a link to the song, or open an audio file." A result that matches no word is not shown.
 
 ## 7. Layout
 
@@ -270,7 +285,8 @@ column. The Settings view has an action bar fixed at the bottom of the window, s
 ### Action-label list (COPY-46)
 
 Make MIDI file · Open an audio file · Choose another song · Change folder · Show in folder · Convert another song ·
-Stop · Stop and discard · Keep converting · Try again · Open the log file · Search again · Print score
+Stop · Stop and discard · Keep converting · Try again · Open the log file · Search again · Print score ·
+Search more places · Search for “<words>”
 
 ## 11. Design record
 
@@ -334,3 +350,6 @@ See `CLAUDE.md`.
 | 2026-12-20 | The version and the update button are in the Display popover | One place that the user already knows; the header keeps only the step indicator |
 | 2026-12-20 | A closed or crashed conversion shows one notice at the next start, with "Make it again" | The user must not lose the song choice; the notice shows one time only |
 | 2026-12-20 | Close during a conversion asks first; the default is "Keep converting" | A conversion takes minutes; one wrong click must not lose it |
+| 2026-12-20 | The search asks three YouTube Music lists at the same time and ranks them by the words | The owner: the search was slow, did not know artists and missed niche songs. Measured: 0.4–0.9 s; band names that are also song titles ("Chicago") now list the band |
+| 2026-12-20 | A search never ends with an empty view: the wide search, other spellings, a link or a file | The owner: a search with no result does not give confidence |
+| 2026-12-20 | A failed download tries up to 3 other copies with the same title, artist and length, and the Done view says so | The user must know where the song came from; a wrong song is worse than a clear failure |

@@ -1,0 +1,329 @@
+"""The song search, link reading and download fallback, with fake services (no internet needed)."""
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+import pytest
+
+from songtomidi import search as S
+from songtomidi.search import Searcher, Song
+
+
+def song(title, artist, secs=200, vid=None, rtype="song", views=None, vtype=None, album=None):
+    vid = vid or (title + artist).replace(" ", "")[:11]
+    r = {"resultType": rtype, "title": title, "videoId": vid, "artists": [{"name": artist, "id": "x"}],
+         "duration_seconds": secs, "isAvailable": True,
+         "videoType": vtype or ("MUSIC_VIDEO_TYPE_ATV" if rtype == "song" else "MUSIC_VIDEO_TYPE_UGC")}
+    if views:
+        r["views"] = views
+    if album:
+        r["album"] = {"name": album}
+    return r
+
+
+class FakeYTM:
+    def __init__(self, songs=(), top=(), videos=(), fail=None, suggestions=()):
+        self.data = {"songs": list(songs), None: list(top), "videos": list(videos)}
+        self.fail = fail
+        self.calls = []
+        self.sugg = list(suggestions)
+        self.lock = threading.Lock()
+
+    def search(self, q, filter=None, limit=20):
+        with self.lock:
+            self.calls.append((q, filter))
+        if self.fail:
+            raise self.fail
+        return self.data[filter]
+
+    def get_search_suggestions(self, q):
+        return self.sugg
+
+
+def wide_none(prefix, q, n):
+    return []
+
+
+def test_artist_name_that_is_also_a_song_title():
+    ytm = FakeYTM(songs=[song("Chicago", "Michael Jackson", views="348M"),
+                         song("Colour My World", "Chicago", views="13M"),
+                         song("If You Leave Me Now", "Chicago", views="200M")],
+                  top=[{"category": "Top result", "resultType": "artist", "artists": [{"name": "Chicago"}]}])
+    found = Searcher(ytm, wide_none).find("chicago")
+    assert found.artist == "Chicago"
+    assert [s.artist for s in found.songs[:2]] == ["Chicago", "Chicago"]
+    assert found.songs[0].title == "If You Leave Me Now"        # the best-known song first
+    assert found.songs[-1].artist == "Michael Jackson"
+
+
+def test_artist_hint_with_more_words_is_not_artist_mode():
+    ytm = FakeYTM(songs=[song("Hotel California", "Eagles")],
+                  top=[{"category": "Top result", "resultType": "artist", "artists": [{"name": "Eagles"}]}])
+    found = Searcher(ytm, wide_none).find("eagles hotel")
+    assert found.artist == "" and found.songs[0].title == "Hotel California"
+
+
+def test_typing_errors_and_unfinished_words_still_match():
+    assert S.match(S.words("hotle califrnia"), "Hotel California Eagles") >= 0.8
+    assert S.match(S.words("hotel calif"), "Hotel California") >= 0.9
+    assert S.match(S.words("metalica"), "Enter Sandman Metallica") >= 0.8
+    assert S.match(S.words("jerma rats"), "Rats Song - Jerma985") >= 0.9
+    assert S.match(S.words("竹内まりや"), "Plastic Love 竹内 まりや") >= 0.9
+    assert S.match(S.words("beatles"), "Bohemian Rhapsody Queen") == 0
+
+
+def test_videos_find_what_the_songs_list_does_not_have():
+    ytm = FakeYTM(songs=[song("Thunder", "Imagine Dragons"), song("Axel F", "Crazy Frog")],
+                  videos=[song("Rats Song - Jerma985", "Schmerbe Productions", 17, rtype="video")])
+    found = Searcher(ytm, wide_none).find("jerma rats song")
+    assert [s.title for s in found.songs] == ["Rats Song - Jerma985"]      # unrelated songs are not shown
+    assert found.songs[0].kind == "Video" and not found.weak
+
+
+def test_no_match_is_weak_and_the_wide_search_gives_suggestions():
+    ytm = FakeYTM(songs=[song("Thunder", "Imagine Dragons")], suggestions=["hotel california", "qwzxv"])
+    found = Searcher(ytm, wide_none).find("qwzxv plorkington")
+    assert found.songs == [] and found.weak
+    wide = Searcher(ytm, wide_none).find_wide("qwzxv plorkington")
+    assert wide.wide and wide.songs == [] and wide.suggestions == ["hotel california", "qwzxv"]
+
+
+def test_wide_search_adds_youtube_and_soundcloud_but_not_previews():
+    def wide(prefix, q, n):
+        if prefix == "ytsearch":
+            return [{"url": "https://www.youtube.com/watch?v=abc", "title": "Garage demo 2009", "duration": 200,
+                     "channel": "Local Band - Topic"}]
+        return [{"webpage_url": "https://soundcloud.com/a/b", "title": "Garage demo 2009", "duration": 30.0,
+                 "uploader": "x"},
+                {"webpage_url": "https://soundcloud.com/a/c", "title": "Garage demo (full)", "duration": 241.5,
+                 "uploader": "Local Band", "thumbnails": [{"url": "https://i1.sndcdn.com/a-original.jpg"}]}]
+
+    found = Searcher(FakeYTM(), wide).find_wide("garage demo")
+    assert [s.source for s in found.songs] == ["YouTube", "SoundCloud"]
+    assert found.songs[0].artist == "Local Band"
+    assert found.songs[1].thumb.endswith("-t300x300.jpg")
+    assert all(s.seconds != 30.0 for s in found.songs)
+
+
+def test_repeats_and_unwanted_versions():
+    ytm = FakeYTM(songs=[song("Hotel California (Karaoke Version)", "Sing It", 390, vid="k"),
+                         song("Hotel California", "Eagles", 391, vid="a"),
+                         song("Hotel California (2013 Remaster)", "Eagles", 392, vid="b"),
+                         song("Hotel California (Live)", "Eagles", 433, vid="c")])
+    titles = [s.title for s in Searcher(ytm, wide_none).find("hotel california").songs]
+    assert titles[0] == "Hotel California"
+    assert "Hotel California (2013 Remaster)" not in titles         # the same recording again
+    assert titles[-1] == "Hotel California (Karaoke Version)"
+    assert "Hotel California (Live)" in titles
+
+
+def test_cache_and_clean_words():
+    ytm = FakeYTM(songs=[song("Hotel California", "Eagles")])
+    s = Searcher(ytm, wide_none)
+    s.find("Hotel California")
+    s.find("  hotel   california ")
+    assert len(ytm.calls) == 3                                   # three lists, asked once
+    assert S.clean_query('"Hotel California" by Eagles lyrics') == "Hotel California Eagles"
+
+
+def test_youtube_music_broken_uses_youtube():
+    def wide(prefix, q, n):
+        assert prefix == "ytsearch"
+        return [{"url": "https://www.youtube.com/watch?v=abc", "title": "Eagles - Hotel California", "duration": 391,
+                 "channel": "Eagles"}]
+
+    found = Searcher(FakeYTM(fail=KeyError("contents")), wide).find("hotel california")
+    assert found.songs[0].source == "YouTube"
+
+
+def test_no_internet_is_an_error():
+    with pytest.raises(ConnectionError):
+        Searcher(FakeYTM(fail=ConnectionError("Failed to resolve")), wide_none).find("hotel california")
+
+
+def test_match_uses_title_artist_and_length():
+    ytm = FakeYTM(songs=[song("Hotel California", "Eagles", 391, vid="a"),
+                         song("Hotel California", "Gipsy Kings", 300, vid="b"),
+                         song("Hotel California (2013 Remaster)", "Eagles", 600, vid="c")])
+    s = Searcher(ytm, wide_none)
+    got = s.match("Hotel California", "Eagles", 390)
+    assert [x.url[-1] for x in got] == ["a"]
+    assert s.match("Hotel California", "Eagles", 390, exclude={got[0].url}) == []
+
+
+class Page:
+    def __init__(self, text="", data=None, url=""):
+        self.text, self._data, self.url = text, data, url
+
+    def json(self):
+        return self._data
+
+
+def test_spotify_apple_and_deezer_links(monkeypatch):
+    ytm = FakeYTM(songs=[song("Hotel California - 2013 Remaster", "Eagles", 391, vid="eagles"),
+                         song("Hotel California", "Cover Band", 391, vid="cover")])
+    s = Searcher(ytm, wide_none)
+    spotify = ('<meta property="og:title" content="Hotel California - 2013 Remaster" />'
+               '<meta property="og:description" content="Eagles · Hotel California · Song · 1976" />'
+               '<meta name="music:duration" content="391" />')
+    pages = {
+        "https://open.spotify.com/track/40riOy7x9W7GXjyGp4pjAv": Page(spotify),
+        "https://itunes.apple.com/lookup?id=635770202": Page(data={"results": [
+            {"wrapperType": "track", "trackName": "Hotel California", "artistName": "Eagles", "trackTimeMillis": 391000}]}),
+        "https://api.deezer.com/track/3135556": Page(data={"title": "Hotel California", "duration": 391,
+                                                           "artist": {"name": "Eagles"}}),
+        "https://spotify.link/abc": Page(url="https://open.spotify.com/track/40riOy7x9W7GXjyGp4pjAv?si=1"),
+    }
+    monkeypatch.setattr(S, "_get", lambda url, **kw: pages[url])
+    for link in ("https://open.spotify.com/track/40riOy7x9W7GXjyGp4pjAv?si=x",
+                 "spotify:track:40riOy7x9W7GXjyGp4pjAv",
+                 "https://spotify.link/abc",
+                 "https://music.apple.com/us/album/hotel-california/635770080?i=635770202",
+                 "https://www.deezer.com/en/track/3135556"):
+        assert S.looks_like_url(link), link
+        got = S.song_from_url(link, s)
+        assert got.artist == "Eagles", link
+
+
+def test_spotify_podcast_is_refused(monkeypatch):
+    with pytest.raises(ValueError, match="not a song"):
+        S.song_from_url("https://open.spotify.com/episode/abc", Searcher(FakeYTM(), wide_none))
+
+
+def test_download_problems_in_one_word():
+    from songtomidi.download import PROBLEMS, problem
+
+    assert problem(Exception("ERROR: Sign in to confirm you’re not a bot")) == "blocked"
+    assert problem(Exception("Sign in to confirm your age")) == "age"
+    assert problem(Exception("Video unavailable. This video is private")) == "gone"
+    assert problem(Exception("The uploader has not made this video available in your country")) == "region"
+    assert problem(Exception("[Errno 28] No space left on device")) == "disk"
+    assert problem(Exception("<urlopen error [Errno -3] Temporary failure in name resolution>")) == "network"
+    assert problem(Exception("something new")) == "other"
+    for msg, hint in PROBLEMS.values():
+        assert "!" not in msg + hint and "n't" not in msg + hint
+
+
+class FakeState:
+    def __init__(self):
+        self.stop_requested = False
+        self.song_seconds = None
+        self._step = type("Step", (), {"phase": "", "detail": "", "progress": None})()
+
+    def step(self, key):
+        return self._step
+
+    def check_stop(self):
+        pass
+
+
+def test_failed_download_uses_another_copy(monkeypatch, tmp_path: Path):
+    from songtomidi import download as D
+    from songtomidi import pipeline as P
+
+    tried = []
+
+    def fake_download(url, folder, progress, name="original"):
+        tried.append((url, name))
+        if "blocked" in url:
+            raise Exception("ERROR: Sign in to confirm you’re not a bot")
+        return D.Downloaded(str(tmp_path / f"{name}.webm"), "opus", 135.0, 1000)
+
+    class Other:
+        def match(self, title, artist, seconds, exclude=(), wide=False):
+            assert wide and "https://music.youtube.com/watch?v=blocked" in exclude
+            return [Song(title, artist, "", 200, "https://music.youtube.com/watch?v=blocked2", source="YouTube Music"),
+                    Song(title, artist, "", 200, "https://soundcloud.com/x/y", kind="SoundCloud", source="SoundCloud")]
+
+    monkeypatch.setattr(D, "download", fake_download)
+    s = Song("Song", "Artist", "", 200, "https://music.youtube.com/watch?v=blocked")
+    got, used, note = P._download_some_copy(FakeState(), s, tmp_path, lambda *a: None, Other())
+    assert used.source == "SoundCloud" and "SoundCloud" in note
+    assert [n for _, n in tried] == ["original", "original-1", "original-2"]
+
+
+def test_no_internet_does_not_try_other_copies(monkeypatch, tmp_path: Path):
+    from songtomidi import download as D
+    from songtomidi import pipeline as P
+
+    def fake_download(url, folder, progress, name="original"):
+        raise Exception("Temporary failure in name resolution")
+
+    class Other:
+        def match(self, *a, **kw):
+            raise AssertionError("no search without internet")
+
+    monkeypatch.setattr(D, "download", fake_download)
+    with pytest.raises(P.FriendlyError, match="internet connection"):
+        P._download_some_copy(FakeState(), Song("A", "B", "", 200, "https://x/y"), tmp_path, lambda *a: None, Other())
+
+
+def test_no_other_copy_gives_a_clear_message(monkeypatch, tmp_path: Path):
+    from songtomidi import download as D
+    from songtomidi import pipeline as P
+
+    def fake_download(url, folder, progress, name="original"):
+        raise Exception("Video unavailable")
+
+    class Other:
+        def match(self, *a, **kw):
+            return []
+
+    monkeypatch.setattr(D, "download", fake_download)
+    with pytest.raises(P.FriendlyError, match="not available any more") as e:
+        P._download_some_copy(FakeState(), Song("A", "B", "", 200, "https://x/y"), tmp_path, lambda *a: None, Other())
+    assert "open an audio file" in e.value.hint
+
+
+def test_download_options_choose_the_best_stream(monkeypatch, tmp_path: Path):
+    from songtomidi import download as D
+
+    monkeypatch.setattr(D, "cookies_file", lambda: None)
+    opts = D.options(str(tmp_path), "original", lambda d: None)
+    assert opts["format_sort"][:2] == ["lang", "quality"] and "drc" in opts["format"]
+    assert "deno" in opts["js_runtimes"] and "cookiefile" not in opts
+    monkeypatch.setattr(D, "cookies_file", lambda: "/x/cookies.txt")
+    assert D.options(str(tmp_path), "original", lambda d: None)["cookiefile"] == "/x/cookies.txt"
+
+
+def test_window_search_quick_then_wide(tmp_path: Path):
+    from songtomidi.gui import server as srv
+    from songtomidi.hardware import Hardware
+    from songtomidi.settings import Settings
+
+    ytm = FakeYTM(songs=[song("Thunder", "Imagine Dragons")],
+                  videos=[song("Rats Song - Jerma985", "Schmerbe", 17, rtype="video")], suggestions=["rats song"])
+    b = srv.Backend(str(tmp_path / "log"), settings=Settings(tmp_path / "s.json"), searcher=Searcher(ytm, wide_none),
+                    detect=lambda: Hardware("cpu", "4 cores", None))
+    quick = b.search("jerma rats")
+    assert quick["songs"][0]["kind"] == "Video" and not quick["weak"] and not quick["wide"]
+    none = b.search("qwzxv plorkington", wide=True)
+    assert none["songs"] == [] and none["wide"] and none["suggestions"] == ["rats song"]
+
+    b.searcher = Searcher(FakeYTM(fail=ConnectionError("Failed to resolve")), wide_none)
+    with pytest.raises(srv.ApiError, match="cannot reach the internet"):
+        b.search("hotel california")
+    b.searcher = Searcher(FakeYTM(fail=KeyError("contents")), lambda *a: (_ for _ in ()).throw(KeyError("x")))
+    with pytest.raises(srv.ApiError, match="YouTube Music did not answer"):
+        b.search("hotel california")
+
+
+def test_wide_search_does_not_wait_for_soundcloud():
+    gate = threading.Event()
+
+    def wide(prefix, q, n):
+        if prefix == "scsearch":
+            gate.wait(5)
+            return [{"webpage_url": "https://soundcloud.com/a/c", "title": "Garage demo", "duration": 241,
+                     "uploader": "Local Band"}]
+        return [{"url": "https://www.youtube.com/watch?v=abc", "title": "Garage demo", "duration": 200,
+                 "channel": "Local Band"}]
+
+    s = Searcher(FakeYTM(), wide)
+    s.prefetch_wide("garage demo")
+    first = s.find_wide("garage demo", patience=0.05)
+    assert first.pending and [x.source for x in first.songs] == ["YouTube"]
+    gate.set()
+    second = s.find_wide("garage demo", patience=2)
+    assert not second.pending and {x.source for x in second.songs} == {"YouTube", "SoundCloud"}

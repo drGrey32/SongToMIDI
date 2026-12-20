@@ -171,7 +171,8 @@ def main(argv=None):
                     else:
                         found = searcher.search(query, limit=6)
                         if not found:
-                            console.print(f"[red]No songs found for “{query}”.[/]")
+                            console.print(f"[red]SongToMIDI found no song for “{query}”. Check the spelling, "
+                                          "or paste a link to the song.[/]")
                             return 1
                         song = found[0]
                 if not args.yes:
