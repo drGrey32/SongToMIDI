@@ -809,6 +809,12 @@ def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, st
             partial.mkdir(parents=True, exist_ok=True)
             for k, p in stems.items():
                 _copy_audio(p, str(partial / f"{stem_title(k)}.wav"), state.audio_shift)
+                # the audio of each part: "Vocals - lead.wav", "Vocals - backing.wav", "Guitar - left.wav", ...
+                # (melody and chords are one audio track: they are split by the notes, not by the sound)
+                st = state.stems.get(k)
+                for group, sub in (st.subs if st else []):
+                    if group and sub and os.path.exists(sub):
+                        _copy_audio(sub, str(partial / f"{stem_title(k)} - {group}.wav"), state.audio_shift)
             _replace(partial, folder)
             state.extras.append(str(folder))
         except OSError as e:          # the MIDI file is saved: missing instrument tracks are no failure

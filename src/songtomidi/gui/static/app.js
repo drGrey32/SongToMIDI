@@ -562,7 +562,7 @@
   const KEEP = [
     ["midi", "Only the MIDI file", []],
     ["mp3", "The MIDI file and the song as MP3 (320 kbps)", ["the song as MP3"]],
-    ["all", "MIDI, MP3 and a WAV file for each instrument", ["the song as MP3", "a WAV file for each instrument"]],
+    ["all", "MIDI, MP3 and a WAV file for each instrument and part", ["the song as MP3", "a WAV file for each instrument and part"]],
   ];
 
   function choose(song) {

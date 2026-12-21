@@ -114,7 +114,9 @@ When a song has two parts of one instrument, SongToMIDI makes a track for each p
 **Settings** (the button at the top right) has all the settings in one place:
 
 - **Save MIDI files in**: the folder for the MIDI files. Click **Change folder** to choose another folder.
-- **Files to keep**: only the MIDI file, or also the song as MP3, or also one WAV file for each instrument.
+- **Files to keep**: only the MIDI file, or also the song as MP3, or also one WAV file for each instrument and part.
+  With the last choice, a split track also gets one WAV file for each part, for example `Vocals - lead.wav` and
+  `Vocals - backing.wav`, next to `Vocals.wav`. Melody and chords have no separate audio: they come from the same sound.
 - **Show score sheet**: shows the notes as printed music (see below).
 - **Split instruments into parts**: makes two tracks from one instrument when the song has two parts (see above). It
   is on at the start.

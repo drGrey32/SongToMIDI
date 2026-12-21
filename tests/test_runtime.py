@@ -422,3 +422,23 @@ def test_the_note_writer_skips_silence_and_puts_the_notes_back_in_place():
     # the added silence is dropped
     # a track with sound nearly all the time is sent whole
     assert sound_spans(np.full(60 * rate, 0.5, np.float32), rate) is None
+
+
+def test_keep_all_saves_the_audio_of_each_part(tmp_path):
+    import pretty_midi
+    import soundfile as sf
+
+    x = np.zeros((4410, 2), np.float32)
+    for name in ("vocals", "lead", "backing", "guitar", "left", "right", "bass"):
+        sf.write(tmp_path / f"{name}.wav", x, 44100, subtype="PCM_16")
+    state = _state_with_stems(["vocals", "guitar", "bass"])
+    state.stems["vocals"].subs = [("lead", str(tmp_path / "lead.wav")), ("backing", str(tmp_path / "backing.wav"))]
+    state.stems["guitar"].subs = [("left", str(tmp_path / "left.wav")), ("right", str(tmp_path / "right.wav"))]
+    opts = pipeline.Options(song=Song("Song", "Band", "", 1.0, ""), quality="best", out_dir=tmp_path / "out",
+                            file_name="Band - Song.mid", keep="all")
+    stems = {k: str(tmp_path / f"{k}.wav") for k in ("vocals", "guitar", "bass")}
+    pipeline._save(state, opts, pretty_midi.PrettyMIDI(), "", stems, tmp_path)
+    folder = tmp_path / "out" / "Band - Song - instrument tracks"
+    assert sorted(p.name for p in folder.iterdir()) == [
+        "Bass.wav", "Guitar - left.wav", "Guitar - right.wav", "Guitar.wav",
+        "Vocals - backing.wav", "Vocals - lead.wav", "Vocals.wav"]

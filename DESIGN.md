@@ -202,7 +202,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
 1. **Save MIDI files in**: the folder and **Change folder**. The Quality view repeats the folder next to Make MIDI file
    with its own **Change folder** (a link row to the same setting).
 2. **Files to keep**: Only the MIDI file (default), the MIDI file and the song as MP3 (320 kbps), MIDI, MP3 and a WAV
-   file for each instrument.
+   file for each instrument and part ("Vocals - lead.wav", "Guitar - left.wav"; melody and chords share one sound).
 3. **Show score sheet** (switch, section 4.15).
 4. **Split instruments into parts** (switch, on by default): "Gives an instrument two tracks when the song has two
    parts: lead and backing vocals, left and right guitar, or melody and chords." The Quality view shows the
@@ -210,7 +210,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    conversion in progress uses the new value in the steps that did not start yet.
 5. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-6. **Version**: "SongToMIDI 0.5.1", **Check for updates** or **Install update**, the update line, and **Repair
+6. **Version**: "SongToMIDI 0.5.2", **Check for updates** or **Install update**, the update line, and **Repair
    SongToMIDI** in an installed copy.
 
 No sound.
@@ -282,7 +282,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.5.1", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.5.2", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -427,3 +427,4 @@ See `CLAUDE.md`.
 | 2026-12-20 | A failed download tries up to 3 other copies with the same title, artist and length, and the Done view says so | The user must know where the song came from; a wrong song is worse than a clear failure |
 | 2026-12-21 | The Quality view stays, with the automatic choice selected: the best quality that finishes in 5 × the song's length (20 min for 4 min) | The owner: the users do not change settings and need the best quality in the shortest time; the owner chose 20 minutes and to keep the step |
 | 2026-12-21 | The note writer skips the silent parts of each track | The same notes in less time; the note writer takes the same time for silence as for music |
+| 2026-12-21 | "Keep all" also saves the audio of each part (lead and backing vocals, left and right guitar) as WAV | The owner asked for it; WAV keeps the exact audio and timing in every music program |

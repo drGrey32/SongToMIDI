@@ -184,7 +184,7 @@ def ask_keep() -> str:
     return menu("Which files do you want to keep?", [
         ("midi", "<b>Just the MIDI file</b>"),
         ("mp3", "<b>The MIDI file and the song's MP3</b>  <style fg='#a8a8a8'>(320 kbps)</style>"),
-        ("all", "<b>MIDI, MP3, and each instrument's audio</b>  <style fg='#a8a8a8'>(a folder of WAV files)</style>"),
+        ("all", "<b>MIDI, MP3, and each instrument's audio</b>  <style fg='#a8a8a8'>(a folder of WAV files, one for each instrument and part)</style>"),
     ], default="midi")
 
 
