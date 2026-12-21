@@ -141,9 +141,9 @@ def _state_with_stems(keys, paths=None):
     return state
 
 
-def _opts(tmp_path, device="cpu"):
+def _opts(tmp_path, device="cpu", split=True):
     return pipeline.Options(song=Song("Song", "Artist", "", 10.0, ""), quality="fast", out_dir=tmp_path,
-                            file_name="Artist - Song.mid", device=device)
+                            file_name="Artist - Song.mid", device=device, split=split)
 
 
 class FakeWriter:
@@ -233,8 +233,13 @@ def test_the_separation_bar_never_goes_back(tmp_path, monkeypatch):
     monkeypatch.setattr(sep, "needs_download", lambda m, d: False)
     state = RunState("Song")
     state.song_seconds, state.song_rms, state.song_env_scale = 0.1, 0.1, 1.0
-    pipeline._split(state, _opts(tmp_path), "song.wav", tmp_path, Settings(tmp_path / "s.json"))
+    pipeline._split(state, _opts(tmp_path, split=False), "song.wav", tmp_path, Settings(tmp_path / "s.json"))
     assert seen == sorted(seen) and seen[-1] == 1.0 and 0.45 < seen[10] < 0.55
+    seen.clear()                    # with the voices split to come, the separation fills only its part of the bar
+    state = RunState("Song")
+    state.song_seconds, state.song_rms, state.song_env_scale = 0.1, 0.1, 1.0
+    pipeline._split(state, _opts(tmp_path), "song.wav", tmp_path, Settings(tmp_path / "s.json"))
+    assert seen == sorted(seen) and 0.3 < seen[-1] < 0.7
 
 
 def test_a_full_graphics_card_moves_the_separation_to_the_processor(tmp_path, monkeypatch):
@@ -275,3 +280,84 @@ def test_a_save_that_fails_everywhere_says_so(tmp_path, monkeypatch):
 def test_unexpected_errors_keep_the_details_in_the_log():
     msg, hint = pipeline._explain(KeyError("tracks"))
     assert "KeyError" not in msg + hint and "unexpected" in msg
+
+
+# ---- split instruments into parts ---------------------------------------------------------------------------------
+
+def _wav(path, left, right=None, rate=8000):
+    import soundfile as sf
+
+    x = left if right is None else np.stack([left, right], 1)
+    sf.write(str(path), np.asarray(x, np.float32), rate, subtype="PCM_16")
+    return str(path)
+
+
+def _split_state(tmp_path, keys):
+    state = RunState("Song")
+    state.song_seconds = 2.0
+    t = np.arange(16000) / 8000
+    for k in keys:
+        state.stems[k] = Stem(k, _wav(tmp_path / f"{k}.wav", 0.3 * np.sin(2 * np.pi * 220 * t)))
+    state.stem_order = list(keys)
+    state.start("split", 10)
+    return state
+
+
+def test_the_vocals_split_into_lead_and_backing_only_when_there_are_backing_vocals(tmp_path, monkeypatch):
+    from songtomidi import separate as sep
+
+    t = np.arange(16000) / 8000
+    loud = {"backing": 0.1}
+
+    def fake_split(vocals, out_dir, choice, models_dir, progress, device=""):
+        progress("work", 1, 2)
+        os.makedirs(out_dir, exist_ok=True)
+        return (_wav(os.path.join(out_dir, "lead.wav"), 0.3 * np.sin(2 * np.pi * 220 * t)),
+                _wav(os.path.join(out_dir, "backing.wav"), loud["backing"] * np.sin(2 * np.pi * 330 * t)))
+
+    monkeypatch.setattr(sep, "split_voices", fake_split)
+    monkeypatch.setattr(sep, "needs_download", lambda m, d: False)
+    settings = Settings(tmp_path / "s.json")
+    state = _split_state(tmp_path, ["vocals", "bass"])
+    done = pipeline._split_parts(state, sep.model("fast"), tmp_path, settings, "cpu", 0.5)
+    assert done == ["lead and backing vocals"] and [g for g, _ in state.stems["vocals"].subs] == ["lead", "backing"]
+    assert state.step("split").progress > 0.5
+    loud["backing"] = 0.02                         # the model's noise, not backing vocals: the Vocals track stays one
+    state = _split_state(tmp_path, ["vocals"])
+    assert pipeline._split_parts(state, sep.model("fast"), tmp_path, settings, "cpu", 0.5) == []
+    assert state.stems["vocals"].subs == []
+
+    def broken(*a, **k):
+        raise RuntimeError("a model error")
+    monkeypatch.setattr(sep, "split_voices", broken)
+    state = _split_state(tmp_path, ["vocals"])
+    assert pipeline._split_parts(state, sep.model("fast"), tmp_path, settings, "cpu", 0.5) == []
+    assert "so they are one part" in state.save_note       # one part, and the run goes on
+
+
+def test_two_guitars_panned_apart_are_split_into_left_and_right(tmp_path, monkeypatch):
+    from songtomidi import separate as sep
+
+    monkeypatch.setattr(sep, "split_voices", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no vocals")))
+    t = np.arange(16000) / 8000
+    a, b = np.sin(2 * np.pi * 196 * t), np.sign(np.sin(2 * np.pi * 247 * t)) * 0.5
+    state = _split_state(tmp_path, ["guitar"])
+    state.stems["guitar"].path = _wav(tmp_path / "g2.wav", 0.4 * a, 0.4 * b)
+    assert pipeline._split_parts(state, sep.model("best"), tmp_path, Settings(tmp_path / "s.json"), "cpu", 1.0) \
+        == ["the left and right guitar"]
+    left, right = (p for _, p in state.stems["guitar"].subs)
+    import soundfile as sf
+    assert np.allclose(sf.read(left)[0], 0.4 * a, atol=1e-3) and np.allclose(sf.read(right)[0], 0.4 * b, atol=1e-3)
+    state = _split_state(tmp_path, ["guitar"])                 # one guitar in the middle (a little reverb apart)
+    state.stems["guitar"].path = _wav(tmp_path / "g1.wav", 0.4 * a, 0.38 * a + 0.02 * b)
+    assert pipeline._split_parts(state, sep.model("best"), tmp_path, Settings(tmp_path / "s.json"), "cpu", 1.0) == []
+
+
+def test_each_part_of_a_split_track_gets_its_own_notes(tmp_path, fake_writer):
+    state = _state_with_stems(["vocals", "bass"])
+    state.stems["vocals"].subs = [("lead", "lead.wav"), ("backing", "backing.wav")]
+    parts = pipeline._notes(state, _opts(tmp_path), {"vocals": "vocals.wav", "bass": "bass.wav"},
+                            Settings(tmp_path / "s.json"))
+    assert [p.group for p in parts["vocals"]] == ["lead", "backing"] and [p.group for p in parts["bass"]] == [""]
+    assert state.stems["vocals"].notes == 2 and [t[0] for t in state.stems["vocals"].tracks] == \
+        ["lead · piano", "backing · piano"]

@@ -23,6 +23,10 @@ DEFAULT_RATES = {
     "split:balanced:cuda": 0.06, "split:balanced:mps": 0.35, "split:balanced:cpu": 1.2,
     "split:fast:cuda": 0.04, "split:fast:mps": 0.25, "split:fast:cpu": 0.8,
     "notes:cuda": 0.08, "notes:mps": 0.35, "notes:cpu": 4.0,
+    # the Vocals track split into lead and backing vocals (Roformer for Best, a VR model for the others)
+    "voices:best:cuda": 0.20, "voices:best:mps": 0.9, "voices:best:cpu": 3.5,
+    "voices:balanced:cuda": 0.05, "voices:balanced:mps": 0.3, "voices:balanced:cpu": 1.0,
+    "voices:fast:cuda": 0.05, "voices:fast:mps": 0.3, "voices:fast:cpu": 1.0,
 }
 # Fixed seconds on top (loading a model, reading files)
 DEFAULT_OVERHEAD = {"split": 8.0, "notes": 10.0}

@@ -27,7 +27,8 @@ change the window. These values override your own taste.
   between lanes. Play it in full once per session and at most 10 times; then 150 ms or less.
 - Tracks: the lanes show the waveform, then the notes as blocks. "Show score sheet" (a switch in Settings, off by
   default) adds an engraved score to the Done view and a MusicXML file, with the parts that the user chooses
-  (DESIGN.md 4.15).
+  (DESIGN.md 4.15). "Split instruments into parts" (Settings, on by default) makes "Vocals · lead" / "Vocals · backing",
+  "Guitar · left" / "Guitar · right" and "Guitar · melody" / "Guitar · chords" (`merge.plan`, `pipeline._split_parts`).
 - MIDI file: bar 1 at 0 s and the song's tempo first (BandLab reads only the first tempo); see `score.apply_to_midi`.
 - Words: ASD-STE100. Active voice, no "we", no contractions, no "!". Name buttons with a verb and an object
   ("Make MIDI file", "Show in folder"). Show only what the user needs for the next step.

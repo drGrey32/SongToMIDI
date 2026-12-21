@@ -177,6 +177,9 @@ class ThreadRun:
     def set_score(self, on: bool):
         self.opts.score = bool(on)
 
+    def set_split(self, on: bool):
+        self.opts.split = bool(on)
+
     def end(self, wait: float = 0):
         self.state.stop_requested = True
         self.thread.join(wait)
@@ -234,6 +237,8 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
                 state.stop_requested = True
             elif isinstance(msg, tuple) and msg[:1] == ("score",):
                 opts.score = bool(msg[1])     # "Show score sheet" changed in the run: the save step reads it
+            elif isinstance(msg, tuple) and msg[:1] == ("split",):
+                opts.split = bool(msg[1])     # "Split instruments into parts": the steps not yet started read it
 
     def reporter():
         while not done.wait(SEND_EVERY):
@@ -377,6 +382,15 @@ class ProcessRun:
         try:
             self.conn.send(("score", bool(on)))
         except Exception:  # noqa: BLE001  (the window process saves the file after the run when it is needed)
+            pass
+
+    def set_split(self, on: bool):
+        """ "Split instruments into parts" changed in the run: the steps that did not start yet follow it."""
+        if not self.alive:
+            return
+        try:
+            self.conn.send(("split", bool(on)))
+        except Exception:  # noqa: BLE001
             pass
 
     def stop(self):

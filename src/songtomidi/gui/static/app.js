@@ -158,7 +158,8 @@
     signaturePlays: 0,
     signatureThisSession: false,
     scoreOn: false,      // "Show score sheet" (Settings), kept between sessions
-    scoreHide: new Set(), // the parts left out of the score sheet (stem keys), kept between sessions
+    scoreHide: new Set(), // the parts left out of the score sheet (part names: "Drums"), kept between sessions
+    splitOn: true,       // "Split instruments into parts" (Settings), kept between sessions
     native: false,       // the pywebview window, which cannot print: printing goes to the web browser
     sheet: null,         // the drawn score sheet
     closed: false,       // SongToMIDI was closed (Stop and close, or an update): the page waits to be closed
@@ -184,7 +185,7 @@
 
   function savePrefs() {
     const prefs = { theme: root.dataset.theme, text: root.dataset.text, motion: root.dataset.motion, score: state.scoreOn ? "on" : "off",
-      scoreHide: Array.from(state.scoreHide), keep: state.choice.keep, signaturePlays: state.signaturePlays };
+      split: state.splitOn ? "on" : "off", scoreHide: Array.from(state.scoreHide), keep: state.choice.keep, signaturePlays: state.signaturePlays };
     try { localStorage.setItem("songtomidi-display", JSON.stringify(prefs)); } catch (e) { /* no storage */ }
     return api.savePrefs(prefs).catch(() => {});
   }
@@ -198,6 +199,7 @@
     }
     $("text-large").checked = root.dataset.text === "large";
     scoreOn.checked = state.scoreOn;
+    splitOn.checked = state.splitOn;
     renderKeep();
     renderFolder();
   }
@@ -674,8 +676,10 @@
         tag.append(icon("check"), el("span", null, "Recommended"));
         name.append(tag);
       }
-      head.append(name, el("span", "choice-time", about(m.seconds)));
-      body.append(head, el("span", "choice-desc", m.blurb + (m.download_mb ? " The first use downloads " + n(m.download_mb) + "\u00a0MB." : "")));
+      // "Split instruments into parts" adds the voices model (one-time download) and the time to split the vocals.
+      const mb = (m.download_mb || 0) + (state.splitOn ? m.voices_mb || 0 : 0);
+      head.append(name, el("span", "choice-time", about(state.splitOn || m.seconds_one == null ? m.seconds : m.seconds_one)));
+      body.append(head, el("span", "choice-desc", m.blurb + (mb ? " The first use downloads " + n(mb) + "\u00a0MB." : "")));
       label.append(input, body);
       box.appendChild(label);
     }
@@ -777,6 +781,15 @@
     if (!$("score").hidden) goToScore(false);
   });
 
+  const splitOn = $("split-on");
+  /* "Split instruments into parts" applies at once (COMP-28): the Quality view shows the new times and downloads, and a
+     conversion that runs now uses it in the steps that did not start yet. */
+  splitOn.addEventListener("change", async () => {
+    state.splitOn = splitOn.checked;
+    if (state.options && !state.options.error) renderQuality();
+    await savePrefs();
+  });
+
   /* After a change in the Done view (score sheet on or off, the parts): get the result again, because SongToMIDI saved
      or wrote the MusicXML file again. -> true when the Done view shows the new result. */
   async function refreshDone() {
@@ -815,7 +828,7 @@
     const make = $("make");
     make.disabled = true;
     try {
-      await api.start({ song: state.song.id, quality: state.choice.quality, keep: state.choice.keep, folder: state.choice.folder, score: state.scoreOn });
+      await api.start({ song: state.song.id, quality: state.choice.quality, keep: state.choice.keep, folder: state.choice.folder, score: state.scoreOn, split: state.splitOn });
     } catch (e) {
       make.disabled = false;
       if (e.code === "running") { resumeRun(); return; }      // it runs already (a second click): show it
@@ -1290,7 +1303,7 @@
 
   // The parts that the score sheet shows: all but the parts left out (all, when that leaves none of this song).
   function chosenParts(view) {
-    const parts = view.parts.filter((p) => !state.scoreHide.has(p.stem));
+    const parts = view.parts.filter((p) => !state.scoreHide.has(p.name));
     return parts.length ? parts : view.parts;
   }
 
@@ -1303,7 +1316,7 @@
       const label = el("label", "opt part-opt");
       const input = el("input");
       input.type = "checkbox";
-      input.value = part.stem;
+      input.value = part.name;
       input.checked = shown.has(part);
       const sw = el("span", "swatch");
       sw.style.setProperty("--c", "var(--" + (STEMS[part.stem] ? part.stem : "other") + ")");
@@ -1548,6 +1561,7 @@
       if (h.prefs && typeof h.prefs.signaturePlays === "number") state.signaturePlays = h.prefs.signaturePlays;
       if (h.prefs) {
         state.scoreOn = h.prefs.score === "on";
+        state.splitOn = h.prefs.split !== "off";
         state.scoreHide = new Set(Array.isArray(h.prefs.scoreHide) ? h.prefs.scoreHide : []);
         if (KEEP.some((k) => k[0] === h.prefs.keep)) state.choice.keep = h.prefs.keep;
       }

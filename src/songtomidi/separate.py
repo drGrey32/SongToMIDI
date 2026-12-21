@@ -29,15 +29,28 @@ class SplitModel:
     filename: str | None
     blurb: str          # one sentence for the menu
     download_mb: int    # one-time model download size (approximate)
+    voices: str | None = None   # the model that splits the Vocals track into lead and backing vocals
+    voices_mb: int = 0          # its one-time download size
+
+
+@dataclass(frozen=True)
+class _Voices:
+    """The lead-and-backing-vocals model as a model that can be downloaded and loaded on its own."""
+    filename: str
+    download_mb: int
 
 
 MODELS = [
     SplitModel("best", "Best quality", 5, ("vocals", "drums", "bass", "guitar", "piano", "other"), "BS-Roformer-SW.ckpt",
-               "Six clean tracks: vocals, drums, bass, guitar, piano and the rest.", 700),
+               "Six clean tracks: vocals, drums, bass, guitar, piano and the rest.", 700,
+               # lead vocals vs. the rest: median 8.4 dB SDR on audio-separator's test set (6_HP: 4.6 dB)
+               "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt", 913),
     SplitModel("balanced", "Good quality", 3, ("vocals", "drums", "bass", "guitar", "piano", "other"), "htdemucs_6s.yaml",
-               "The same six tracks, quicker, but instruments bleed into each other more.", 55),
+               "The same six tracks, quicker, but instruments bleed into each other more.", 55,
+               "6_HP-Karaoke-UVR.pth", 127),
     SplitModel("fast", "Quick", 3, ("vocals", "drums", "bass", "other"), "htdemucs.yaml",
-               "Four tracks: vocals, drums, bass, and everything else together.", 84),
+               "Four tracks: vocals, drums, bass, and everything else together.", 84,
+               "6_HP-Karaoke-UVR.pth", 127),
     SplitModel("none", "Do not separate", 1, (), None,
                "Fastest. Writes notes from the whole song at once, so instruments are mixed up much more often.", 0),
 ]
@@ -50,7 +63,11 @@ def model(key: str) -> SplitModel:
 DOWNLOAD_MB_PER_S = 5.0     # a cautious guess at a home connection, for the one-time model download
 
 
-def needs_download(m: SplitModel, models_dir: str) -> bool:
+def voices_model(m: SplitModel) -> _Voices | None:
+    return _Voices(m.voices, m.voices_mb) if m.voices else None
+
+
+def needs_download(m: SplitModel | _Voices, models_dir: str) -> bool:
     """True when a file of this model is not on this computer yet. A Roformer model is a .ckpt and a .yaml file; a
     Demucs model is a .yaml file that names its .th files ("models: ['955717e8']" -> 955717e8-8726e21a.th)."""
     if not m.filename:
@@ -60,7 +77,8 @@ def needs_download(m: SplitModel, models_dir: str) -> bool:
         return True
     try:
         if m.filename.endswith(".ckpt"):
-            return not os.path.exists(os.path.splitext(path)[0] + ".yaml")
+            stem = os.path.splitext(path)[0]       # "X.yaml" or "X_config.yaml", as the model list names it
+            return not (os.path.exists(stem + ".yaml") or os.path.exists(stem + "_config.yaml"))
         if m.filename.endswith(".yaml"):
             with open(path, encoding="utf-8", errors="replace") as f:
                 signatures = re.findall(r"\b[0-9a-f]{8}\b", f.read())
@@ -77,7 +95,17 @@ def passes(m: SplitModel) -> int:
     return 2 if (m.filename or "").endswith(".yaml") else 1
 
 
-def first_use_seconds(m: SplitModel, models_dir: str) -> float:
+def first_download_mb(m: SplitModel, models_dir: str, split: bool = True) -> int:
+    """MB that the first use of quality m downloads: the separation model, and with "Split instruments into parts"
+    the voices model. 0 when both are on this computer."""
+    mb = m.download_mb if needs_download(m, models_dir) else 0
+    voices = voices_model(m) if split else None
+    if voices and needs_download(voices, models_dir):
+        mb += voices.download_mb
+    return mb
+
+
+def first_use_seconds(m: SplitModel | _Voices, models_dir: str) -> float:
     """Extra time the first run with this model takes to download it."""
     return m.download_mb / DOWNLOAD_MB_PER_S if needs_download(m, models_dir) else 0.0
 
@@ -232,3 +260,37 @@ def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
             continue
         stems[key] = path
     return stems
+
+
+def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str,
+                 on_progress: Callable[[str, float, float | None], None], device: str = "") -> tuple[str, str]:
+    """Split the Vocals track into the lead voice and the backing voices. -> (lead wav, backing wav).
+
+    A karaoke model takes the lead voice out of a mix and leaves the rest: given only the Vocals track, the rest is the
+    backing vocals."""
+    from audio_separator.separator import Separator
+
+    os.makedirs(out_dir, exist_ok=True)
+    restore = _patch_tqdm()
+    _Hub.callback, _Hub.bars_started = on_progress, 0
+    try:
+        with _processor_only(device):
+            with open(os.devnull, "w") as null, contextlib.redirect_stdout(null), contextlib.redirect_stderr(null):
+                sep = Separator(log_level=logging.ERROR, model_file_dir=models_dir, output_dir=out_dir,
+                                output_format="WAV", use_soundfile=True)
+            sep.load_model(model_filename=choice.voices)
+            files = sep.separate(vocals)
+            del sep
+    finally:
+        _Hub.callback = None
+        restore()
+        _free_memory()
+    found = {}
+    for f in files:
+        path = f if os.path.isabs(f) else os.path.join(out_dir, f)
+        found[stem_key(path)] = path
+    lead = found.get("vocals")
+    backing = found.get("instrumental") or found.get("karaoke") or found.get("other")
+    if not lead or not backing:
+        raise RuntimeError(f"the voices model gave {sorted(found)}, not vocals and the rest")
+    return lead, backing

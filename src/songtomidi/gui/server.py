@@ -32,14 +32,15 @@ AUDIO_TYPES = ("*.mp3", "*.wav", "*.flac", "*.m4a", "*.ogg", "*.opus", "*.aac", 
                "*.mp4")
 MAX_UPLOAD = 2 * 1024 ** 3
 def _stems(value) -> list[str]:
-    """The parts left out of the score sheet: stem keys ("drums"), from the window or the settings file."""
+    """The parts left out of the score sheet: part names ("Drums", "Vocals · backing"), from the window or the
+    settings file."""
     if not isinstance(value, list):
         return []
-    return sorted({v for v in value if isinstance(v, str) and re.fullmatch(r"[a-z_]{1,24}", v)})[:16]
+    return sorted({v for v in value if isinstance(v, str) and re.fullmatch(r"[^\x00-\x1f\x7f]{1,80}", v)})[:32]
 
 
 PREF_VALUES = {"theme": ("system", "light", "dark"), "text": ("standard", "large"), "motion": ("system", "reduced", "off"),
-               "score": ("off", "on"), "keep": ("midi", "mp3", "all")}
+               "score": ("off", "on"), "keep": ("midi", "mp3", "all"), "split": ("on", "off")}
 KEEP = ("midi", "mp3", "all")
 
 
@@ -498,7 +499,7 @@ class Backend:
         from ..app import step_estimates
         from ..audio import nice_name
         from ..pipeline import LONG_SECONDS, MAX_SECONDS, models_folder
-        from ..separate import MODELS, needs_download
+        from ..separate import MODELS, needs_download, voices_model
 
         song = self._song(sid)
         hw = self._hardware()
@@ -508,9 +509,14 @@ class Backend:
         qualities = []
         for m in MODELS:
             est = step_estimates(m, hw.device, self.settings, secs, local=bool(song.path))
+            one = step_estimates(m, hw.device, self.settings, secs, local=bool(song.path), split=False)
+            voices = voices_model(m)
+            # "seconds" and "voices_mb" with "Split instruments into parts" on; "seconds_one" with it off
             qualities.append({"key": m.key, "label": m.label, "blurb": m.blurb,
                               "seconds": round(sum(v for k, v in est.items() if k != "find")),
-                              "download_mb": m.download_mb if needs_download(m, models_dir) else 0})
+                              "seconds_one": round(sum(v for k, v in one.items() if k != "find")),
+                              "download_mb": m.download_mb if needs_download(m, models_dir) else 0,
+                              "voices_mb": voices.download_mb if voices and needs_download(voices, models_dir) else 0})
         if hw.device == "cuda":
             name = f"{hw.name}" + (f" with {hw.memory_gb:.0f} GB" if hw.memory_gb else "") + ", a graphics card"
         elif hw.device == "mps":
@@ -534,7 +540,7 @@ class Backend:
         from .. import pipeline
         from ..app import step_estimates
         from ..audio import nice_name
-        from ..separate import MODELS, model, needs_download
+        from ..separate import MODELS, first_download_mb, model
         from ..settings import cache_dir
         from ..state import RunState
         from ..system import free_bytes
@@ -563,9 +569,10 @@ class Backend:
             hw = self._hardware()
             choice = model(quality)
             secs = song.seconds or 300
-            need = pipeline.work_bytes(secs, len(choice.stems))
-            if needs_download(choice, pipeline.models_folder()):
-                need += choice.download_mb * 1_000_000
+            split = body.get("split") is not False
+            # with "Split instruments into parts": lead, backing, left and right guitar are 4 more tracks
+            need = pipeline.work_bytes(secs, len(choice.stems) + (4 if split and choice.stems else 0))
+            need += first_download_mb(choice, pipeline.models_folder(), split) * 1_000_000
             free = free_bytes(cache_dir())
             if free is not None and free < need:
                 raise ApiError(f"The disk is almost full. This conversion needs about {need / 1e9:.1f} GB, and the "
@@ -574,8 +581,9 @@ class Backend:
             name = nice_name(f"{song.artist} - {song.title}" if song.artist else song.title) + ".mid"
             score = body.get("score") is True
             opts = pipeline.Options(song=song, quality=quality, out_dir=folder, file_name=name, keep=keep,
-                                    clean_up=True, device=hw.device, score=score)
-            estimates = step_estimates(choice, hw.device, self.settings, song.seconds or 210, local=bool(song.path))
+                                    clean_up=True, split=split, device=hw.device, score=score)
+            estimates = step_estimates(choice, hw.device, self.settings, song.seconds or 210, local=bool(song.path),
+                                       split=split)
             blank = RunState(song.label)
             for s in blank.steps:
                 s.estimate = estimates.get(s.key)
@@ -661,7 +669,7 @@ class Backend:
     def _chosen(self, raw: dict) -> dict:
         """The score with only the parts chosen in the Score sheet section (all parts when none of them is chosen)."""
         hide = set(self.prefs()["scoreHide"])
-        parts = [p for p in raw.get("parts") or [] if p.get("stem") not in hide]
+        parts = [p for p in raw.get("parts") or [] if p.get("name") not in hide]
         return dict(raw, parts=parts) if parts else raw
 
     def _sync_score_file(self, final: dict, data: dict):
@@ -752,6 +760,8 @@ class Backend:
         if isinstance(body.get("signaturePlays"), int):
             p["signaturePlays"] = max(0, min(10_000, body["signaturePlays"]))
         self.settings.set("window", p)
+        if body.get("split") in ("on", "off") and self.running:
+            self.run.set_split(body["split"] == "on")       # the steps that did not start yet follow it (COMP-28)
         if body.get("score") in ("on", "off"):
             # "Show score sheet" applies at once (COMP-28): to the conversion that runs now, and to the last result.
             self.want_score = body["score"] == "on"

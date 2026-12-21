@@ -1,6 +1,7 @@
 """The window's server: the token and host checks, the page, and a whole run (with a fake pipeline: the real one needs
 PyTorch and the models). The page itself is tested in a browser with tools/build_test_page.py."""
 import json
+import sys
 import threading
 import time
 import urllib.error
@@ -20,6 +21,9 @@ class FakeSearcher:
             raise OSError("no network")
         return [Song("Hotel California", "Eagles", "Hotel California", 391.0, "https://music.youtube.com/watch?v=x",
                      thumb="https://lh3.googleusercontent.com/a=w240-h240")][:limit]
+
+
+SCORE_PARTS = []          # the parts of the fake score (set before the run, so the finished run has them at once)
 
 
 def fake_run(state, opts, settings):
@@ -50,7 +54,8 @@ def fake_run(state, opts, settings):
         from songtomidi import score as sc
 
         melody = np.array([[0.5 * i, 0.5 * i + 0.45, 60 + (i % 8), 80] for i in range(32)])
-        state.score = sc.build([sc.PartIn("Vocals", "vocals", False, melody, 52)], "Hotel California", "Eagles")
+        state.score = sc.build(SCORE_PARTS or [sc.PartIn("Vocals", "vocals", False, melody, 52)], "Hotel California",
+                               "Eagles")
         state.finish("combine", "combined")
         state.start("save", 1)
         state.output_path = str(opts.out_dir) + "/Eagles - Hotel California.mid"
@@ -231,19 +236,15 @@ def test_show_score_sheet_applies_at_once(window, monkeypatch):
     call("/api/stop", {})
 
 
-def test_the_parts_in_the_score(window):
+def test_the_parts_in_the_score(window, monkeypatch):
     """"Parts in the score": the MusicXML file and the print page have only the parts chosen; the choice is kept."""
     call, backend, _, tmp_path = window
     from songtomidi import score as sc
 
-    def two_parts(state, opts, settings):
-        fake_run(state, opts, settings)
-        melody = np.array([[0.5 * i, 0.5 * i + 0.45, 60 + (i % 8), 80] for i in range(32)])
-        bass = np.array([[1.0 * i, 1.0 * i + 0.9, 40 + (i % 4), 80] for i in range(16)])
-        state.score = sc.build([sc.PartIn("Vocals", "vocals", False, melody, 52),
-                                sc.PartIn("Bass", "bass", False, bass, 33)], "Hotel California", "Eagles")
-
-    backend.run_target = two_parts
+    melody = np.array([[0.5 * i, 0.5 * i + 0.45, 60 + (i % 8), 80] for i in range(32)])
+    bass = np.array([[1.0 * i, 1.0 * i + 0.9, 40 + (i % 4), 80] for i in range(16)])
+    monkeypatch.setattr(sys.modules[__name__], "SCORE_PARTS", [sc.PartIn("Vocals", "vocals", False, melody, 52),
+                                                              sc.PartIn("Bass", "bass", False, bass, 33)])
     song = call("/api/search?q=hotel")[1]["songs"][0]
     call("/api/options?song=" + song["id"])
     out = tmp_path / "out"
@@ -261,15 +262,15 @@ def test_the_parts_in_the_score(window):
     assert xml.read_text(encoding="utf-8").count("<part id=") == 2
     assert [p["stem"] for p in call("/api/score")[1]["parts"]] == ["vocals", "bass"]
 
-    call("/api/prefs", {"scoreHide": ["vocals", "BAD key", 3]})
-    assert backend.prefs()["scoreHide"] == ["vocals"]
+    call("/api/prefs", {"scoreHide": ["Vocals", "BAD\nname", "x" * 81, 3]})
+    assert backend.prefs()["scoreHide"] == ["Vocals"]
     call("/api/run?have=" + ",".join(have))
     text = xml.read_text(encoding="utf-8")
     assert text.count("<part id=") == 1 and "<part-name>Bass</part-name>" in text and "<metronome" in text
     assert [p["stem"] for p in call("/api/score")[1]["parts"]] == ["bass"]
     assert len(list(out.glob("*.musicxml"))) == 1                          # the same file, written again
 
-    call("/api/prefs", {"scoreHide": ["vocals", "bass"]})                  # none left: all parts
+    call("/api/prefs", {"scoreHide": ["Vocals", "Bass"]})                  # none left: all parts
     call("/api/run?have=" + ",".join(have))
     assert xml.read_text(encoding="utf-8").count("<part id=") == 2
 
@@ -301,3 +302,36 @@ def test_folder_check(window):
     status, body, _ = call("/api/check-folder", {"folder": str(tmp_path / "new" / "folder")})
     assert status == 200 and (tmp_path / "new" / "folder").is_dir()
     assert call("/api/pick-folder", {"current": ""})[1] == {"unsupported": True}
+
+
+def test_split_instruments_into_parts(window):
+    """"Split instruments into parts" is on by default, goes to the conversion, and the Quality view gets the times and
+    the downloads for both values."""
+    call, backend, _, tmp_path = window
+    assert backend.prefs()["split"] == "on"
+    seen = []
+
+    def remember(state, opts, settings):
+        seen.append(opts.split)
+        fake_run(state, opts, settings)
+
+    backend.run_target = remember
+    song = call("/api/search?q=hotel")[1]["songs"][0]
+    options = call("/api/options?song=" + song["id"])[1]
+    best = next(q for q in options["qualities"] if q["key"] == "best")
+    assert best["voices_mb"] == 913 and best["seconds"] > best["seconds_one"]
+    assert next(q for q in options["qualities"] if q["key"] == "none")["voices_mb"] == 0
+    for split in (None, False):
+        body = {"song": song["id"], "quality": "fast", "folder": str(tmp_path / "o")}
+        if split is not None:
+            body["split"] = split
+        assert call("/api/start", body)[0] == 200
+        for _ in range(200):
+            if call("/api/run")[1]["status"] != "running":
+                break
+            time.sleep(0.02)
+    assert seen == [True, False]
+    call("/api/prefs", {"split": "off"})
+    assert backend.prefs()["split"] == "off"
+    call("/api/prefs", {"split": "maybe"})
+    assert backend.prefs()["split"] == "off"

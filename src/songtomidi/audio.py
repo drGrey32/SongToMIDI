@@ -124,6 +124,29 @@ def read_mono(path: str) -> tuple[np.ndarray, int]:
     return x.mean(1), int(rate)
 
 
+def stereo_spread(path: str) -> float:
+    """How different the left and the right channel are: RMS of the side signal / RMS of the mid signal. 0 for a
+    sound in the middle; about 1 when the two channels hold two different sounds (two guitars panned apart)."""
+    import soundfile as sf
+
+    x, _ = sf.read(path, dtype="float32", always_2d=True)
+    if x.shape[1] < 2 or not len(x):
+        return 0.0
+    left, right = x[:, 0].astype(np.float64), x[:, 1].astype(np.float64)
+    mid = rms((left + right) / 2)
+    return rms((left - right) / 2) / mid if mid > 1e-6 else 0.0
+
+
+def write_channels(path: str, left_path: str, right_path: str):
+    """The left and the right channel of a stereo file as two mono files (same rate and sample format)."""
+    import soundfile as sf
+
+    info = sf.info(path)
+    x, rate = sf.read(path, dtype="float32", always_2d=True)
+    for i, dst in ((0, left_path), (1, right_path)):
+        sf.write(dst, x[:, min(i, x.shape[1] - 1)], rate, subtype=info.subtype, format="WAV")
+
+
 def envelope(x: np.ndarray, columns: int) -> np.ndarray:
     """Loudness (RMS) in `columns` equal slices of x, not yet normalised."""
     if len(x) == 0:

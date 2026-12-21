@@ -84,6 +84,21 @@ the Dock to keep it there. You can delete the downloaded ZIP file and the folder
 The window uses all of its width. In a window of 1200 pixels or wider, the song and its buttons are on the left, and
 the tracks and the score sheet use the rest of the width. In a narrower window, everything is in one column.
 
+### Two parts of one instrument
+
+When a song has two parts of one instrument, SongToMIDI makes a track for each part:
+
+| Tracks | When |
+|---|---|
+| **Vocals · lead** and **Vocals · backing** | The song has backing vocals. SongToMIDI separates the Vocals track again. |
+| **Guitar · left** and **Guitar · right** | The song has two guitars that play different notes, one on the left and one on the right. |
+| **Guitar · melody** and **Guitar · chords** (or Piano) | One guitar or piano plays chords and single notes. |
+
+- When the two guitars play the same notes, they stay one track.
+- The vocal split needs a second model, a one-time download: 127 MB for Good quality and Quick, 913 MB for Best
+  quality. The vocal split also adds time; the Quality step shows the times with the split.
+- To keep each instrument as one track, click **Settings** and turn off **Split instruments into parts**.
+
 ### The MIDI file in a music program
 
 - Bar 1 of the MIDI file starts at the start of the file, and the file has the tempo of the song. So the bar lines
@@ -100,6 +115,8 @@ the tracks and the score sheet use the rest of the width. In a narrower window, 
 - **Save MIDI files in**: the folder for the MIDI files. Click **Change folder** to choose another folder.
 - **Files to keep**: only the MIDI file, or also the song as MP3, or also one WAV file for each instrument.
 - **Show score sheet**: shows the notes as printed music (see below).
+- **Split instruments into parts**: makes two tracks from one instrument when the song has two parts (see above). It
+  is on at the start.
 - **Display**: **Large text**, light or dark **Colours**, and less **Motion**.
 - **Version**: the version of SongToMIDI, **Check for updates** and **Repair SongToMIDI**.
 
@@ -196,7 +213,7 @@ not download them again.
   bash ~/Library/Application\ Support/SongToMIDI/App/uninstall.sh
   ```
 
-The uninstaller always removes the program and its parts (about 3 to 5 GB). It asks if it must also remove the downloaded models (about 1 GB) and your settings. Your MIDI files stay.
+The uninstaller always removes the program and its parts (about 3 to 5 GB). It asks if it must also remove the downloaded models (about 1 to 2 GB) and your settings. Your MIDI files stay.
 
 Only use music that you have the right to use.
 
@@ -212,7 +229,8 @@ Only use music that you have the right to use.
 | Download | Downloads the best audio stream and saves a 320 kbps MP3 of it | [yt-dlp](https://github.com/yt-dlp/yt-dlp), ffmpeg |
 | Separate | Splits the song into vocals, drums, bass, guitar, piano and other | [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) |
 | Notes | Writes down the notes of each instrument from its own track | [dettato](https://github.com/kobimusic/dettato) |
-| Combine | Puts the tracks into one MIDI file and removes sounds that leaked between tracks | pretty_midi |
+| Split | Separates the Vocals track into lead and backing vocals; reads the two channels of the Guitar track | audio-separator |
+| Combine | Puts the tracks into one MIDI file, removes sounds that leaked between tracks, and splits melody from chords | pretty_midi |
 | Score | Finds the beats, the bars, the time signature and the key; writes the score sheet and MusicXML | `score.py` |
 | Save | Writes the files to the folder | |
 
@@ -228,13 +246,21 @@ Only use music that you have the right to use.
   (the slope of a straight line through the beats); a song that changes speed gets a tempo map from the beats,
   smoothed over 9 beats. The file also has the time signature and the key.
 - **Leak clean-up:** drum hits come only from the Drums track. When a song has no drums, the Vocals and Guitar
-  tracks get no drum parts: the note writer hears consonants and strums as drum hits, so SongToMIDI removes them. Parts with fewer than 8 notes are removed. The window
-  lists everything that was removed. To keep everything, use `--no-clean-up`.
+  tracks get no drum parts: the note writer hears consonants and strums as drum hits, so SongToMIDI removes them.
+  Parts with fewer than 8 notes are removed. The window lists everything that was removed. To keep everything, use
+  `--no-clean-up`.
 - **Score engine:** beat tracking from the note onsets (autocorrelation tempo, dynamic-programming beats, half-time
   check from kick and snare), metre from the accents on the beats, key by Krumhansl–Kessler profiles, spelling on the
   line of fifths, a 16th-note or triplet grid, and note values split at the strongest metric position (Gould,
   *Behind Bars*). The window draws the score with [VexFlow](https://github.com/0xfe/vexflow) and the Bravura font.
-- Models download one time on first use (up to 1 GB) to the user cache folder. Time estimates improve after each run.
+- **Split into parts:** the Vocals track goes through a karaoke model (Mel-Roformer karaoke for Best quality, VR
+  6_HP-Karaoke for the others); its "rest" is the backing vocals, used when it is at least 0.18 of the Vocals track
+  (RMS). The Guitar track is split by channel when the side signal is at least 0.5 of the mid signal (RMS); notes in
+  both channels (same pitch, start within 60 ms) stay in the louder channel, and when 50 % or more of the notes of
+  the smaller side are in both, the two become one part. Melody and chords: 3 or more notes that start within 50 ms
+  are a chord; each side needs 20 % of the notes and at least 30 notes. Use `--no-split` to turn it off.
+- Models download one time on first use (up to 1.6 GB for Best quality with the vocal split) to the user cache
+  folder. Time estimates improve after each run.
 - The conversion runs in its own process. **Stop** asks the process to stop and ends it after 4 s. A crash of the
   process shows its exit code. A step that sends no report for 60 s, or that takes 2.5 times its estimate, shows a
   note. A journal (`run.json`) tells the next start that a conversion did not finish.
@@ -285,6 +311,7 @@ the questions in the terminal. `--version` shows the version. You can also give 
 | `--keep midi\|mp3\|all` | Other files to keep next to the MIDI file |
 | `--device cuda\|mps\|cpu` | Use the graphics card or the processor |
 | `--no-clean-up` | Keep the leaked parts that the Combine step removes |
+| `--no-split` | Keep each instrument as one track (no lead and backing vocals, left and right guitar, melody and chords) |
 | `-y, --yes` | Use the first result and the defaults, ask nothing |
 
 ### Develop

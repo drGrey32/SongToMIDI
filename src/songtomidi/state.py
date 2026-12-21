@@ -83,6 +83,7 @@ class Stem:
     envelope: np.ndarray | None = None   # loudness over time, 0..1, for the little waveform
     presence: float | None = None        # how loud it is next to the whole song, 0..1
     skipped_reason: str = ""             # set when there is too little of it to write notes for
+    subs: list = field(default_factory=list)     # [(part, wav)]: "lead"/"backing" vocals, "left"/"right" guitar
     # note writing
     status: Status = Status.WAITING
     stage: int = -1                      # which of the four note-writing stages runs (0..3)

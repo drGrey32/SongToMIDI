@@ -44,7 +44,7 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
 
-  const VERSION = "0.3.6";
+  const VERSION = "0.4.0";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -106,10 +106,11 @@
     return notes.map((v, i) => (i % 3 === 2 ? v : Math.round(v * 1000) / 1000));
   }
 
-  function estimate(m, secs) {
-    const split = m[0] === "none" ? 0 : 8 + m[4] * secs + (m[0] === "best" && firstUse ? 140 : 0);
-    const notes = 10 + 0.08 * secs * (m[5].length || 1);
-    return Math.round(15 + split + notes + 3);
+  function estimate(m, secs, split) {
+    const voices = split === false || m[0] === "none" ? 0 : 8 + (m[0] === "best" ? 0.2 : 0.05) * secs + (m[0] === "best" && firstUse ? 180 : 0);
+    const sep = m[0] === "none" ? 0 : 8 + m[4] * secs + (m[0] === "best" && firstUse ? 140 : 0);
+    const notes = 10 + 0.08 * secs * ((m[5].length || 1) + (voices ? 1 : 0));
+    return Math.round(15 + sep + voices + notes + 3);
   }
 
   function snapshot(have) {
@@ -189,11 +190,20 @@
       const keys = stemKeys.length ? stemKeys.filter((k) => k !== "piano") : ["song"];
       final = { file: niceName(R.song), folder: R.folder, notes: 0, tracks: [], removed: [], extras: [],
         music: "96 BPM, 4/4 time, G major" };          // the same as the example score sheet
-      keys.forEach((k, i) => {
+      keys.forEach((k) => {
         const count = R.rolls[k].length / 3;
-        final.tracks.push({ name: k === "song" ? "Song" : TITLES[k], notes: count, stem: k });
+        if (k === "vocals" && R.split) {
+          // "Split instruments into parts": the example splits the Vocals track into lead and backing vocals
+          const lead = [], backing = [];
+          for (let j = 0; j < R.rolls[k].length; j += 3) (j / 3 % 3 === 2 ? backing : lead).push(...R.rolls[k].slice(j, j + 3));
+          final.tracks.push({ name: "Vocals · lead", notes: lead.length / 3, stem: k }, { name: "Vocals · backing", notes: backing.length / 3, stem: k });
+          add("final:" + (final.tracks.length - 2), lead);
+          add("final:" + (final.tracks.length - 1), backing);
+        } else {
+          final.tracks.push({ name: k === "song" ? "Song" : TITLES[k], notes: count, stem: k });
+          add("final:" + (final.tracks.length - 1), R.rolls[k]);
+        }
         final.notes += count;
-        add("final:" + i, R.rolls[k]);
       });
       if (stemKeys.length) {
         final.removed.push({ name: "Vocals · Drums", notes: 51, reason: "drum sounds that leaked in; the Drums track has the real ones" });
@@ -269,7 +279,8 @@
       return {
         hardware: { name: "NVIDIA GeForce RTX 3060 with 12 GB, a graphics card", device: "cuda", note: "" },
         recommended: "best",
-        qualities: MODELS.map((m) => ({ key: m[0], label: m[1], blurb: m[2], seconds: estimate(m, secs), download_mb: m[0] === "best" && firstUse ? m[3] : 0 })),
+        qualities: MODELS.map((m) => ({ key: m[0], label: m[1], blurb: m[2], seconds: estimate(m, secs), seconds_one: estimate(m, secs, false),
+          download_mb: m[0] === "best" && firstUse ? m[3] : 0, voices_mb: m[0] === "best" && firstUse ? 913 : 0 })),
         folder, file_name: niceName(song), song_seconds: secs,
         length_note: secs > 900 ? "This recording is " + Math.round(secs / 60) + " minutes long. A long recording takes much more time and memory than a song." : "",
       };
@@ -280,8 +291,8 @@
       const env = {}, rolls = {};
       for (const k of ["song", ...m[5]]) env[k] = envelope(seed + k.length, SHAPES[k]);
       for (const k of m[5].length ? m[5] : ["song"]) rolls[k] = roll(seed, k, song.seconds);
-      run = { song, model: m, keep: job.keep, folder: job.folder, score: job.score === true, t0: performance.now(), env, rolls, status: null,
-        stopAt: 0, fails: song.title === FAIL[0], firstUse, estimate: estimate(m, song.seconds) };
+      run = { song, model: m, keep: job.keep, folder: job.folder, score: job.score === true, split: job.split !== false && m[0] !== "none", t0: performance.now(), env, rolls, status: null,
+        stopAt: 0, fails: song.title === FAIL[0], firstUse, estimate: estimate(m, song.seconds, job.split !== false) };
       return { ok: true };
     },
     async run(have) { await wait(20); const s = snapshot(have); if (s.status === "finished" && run.model[0] === "best") firstUse = false; return s; },

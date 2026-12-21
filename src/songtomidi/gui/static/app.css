@@ -570,6 +570,10 @@ strong, b { font-weight: var(--weight-strong); }
 @container (max-width: 640px) {
   .lane { grid-template-columns: 104px minmax(0, 1fr) 112px; gap: var(--space-3); }
 }
+/* A wide track list: room for a part name on one line ("Vocals · backing", "Guitar · melody"). */
+@container (min-width: 720px) {
+  .lane { grid-template-columns: 176px minmax(0, 1fr) 168px; }
+}
 .lane-bar { display: block; height: 4px; margin-top: var(--space-1); border-radius: var(--radius-mark); background: var(--surface-3); overflow: hidden; }
 .lane-bar i { display: block; height: 100%; background: var(--text-2); transform-origin: left center; transition: transform var(--dur-progress) var(--ease-time); }
 

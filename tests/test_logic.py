@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from songtomidi.audio import envelope, nice_name, unique_path
-from songtomidi.merge import Part, build_midi, density, plan, track_name
+from songtomidi.merge import Part, build_midi, chord_mask, density, plan, track_name
 from songtomidi.search import clean_input, clock, looks_like_url
 from songtomidi.separate import model, stem_key
 from songtomidi.settings import Settings
@@ -134,3 +134,60 @@ def test_settings_learn_and_estimate(tmp_path):
     assert s.rate("notes:cuda") == pytest.approx(0.2)
     s.save()
     assert Settings(tmp_path / "s.json").rate("notes:cuda") == pytest.approx(0.2)
+
+
+def _chords(n, start=0.0, step=1.0):
+    return np.array([[start + i * step + 0.01 * k, start + i * step + 0.9, p, 80]
+                     for i in range(n) for k, p in enumerate((48, 52, 55, 60))], np.float64)
+
+
+def _melody(n, start=0.5, step=0.42, pitch=72):
+    return np.array([[start + i * step, start + i * step + 0.3, pitch + i % 5, 90] for i in range(n)], np.float64)
+
+
+def test_lead_and_backing_vocals_are_two_parts():
+    planned = plan({"vocals": [Part("voice", 52, notes(200), group="lead"),
+                               Part("voice", 53, notes(80, start=0.25, pitch=55), group="backing")]}, split=True)
+    assert [(line.name, line.kept) for _, _, line in planned] == [("Vocals · lead", True), ("Vocals · backing", True)]
+    planned = plan({"vocals": [Part("voice", 52, notes(200), group="lead"),
+                               Part("voice", 53, notes(5), group="backing")]}, split=True)
+    assert [(line.name, line.kept) for _, _, line in planned] == [("Vocals", True), ("Vocals · backing", False)]
+
+
+def test_left_and_right_guitar_are_two_parts_only_when_they_play_different_notes():
+    one = notes(200)
+    quieter = one[:180].copy()
+    quieter[:, 3] = 60
+    planned = plan({"guitar": [Part("acoustic guitar", 25, one, group="left"),
+                               Part("acoustic guitar", 25, quieter, group="right")]}, split=True)
+    lines = [line for _, _, line in planned]
+    assert [(line.name, line.kept, line.notes) for line in lines][0] == ("Guitar", True, 200)
+    assert lines[1].into == "Guitar" and "both channels" in lines[1].reason
+    chords, solo = _chords(60), _melody(150, start=0.25, step=0.4, pitch=70)
+    leak = chords[::5].copy()
+    leak[:, 3] = 30                                       # the left guitar, heard quietly in the right channel
+    right = np.concatenate([solo, leak])
+    planned = plan({"guitar": [Part("electric guitar", 27, chords, group="left"),
+                               Part("electric guitar", 29, right[np.argsort(right[:, 0])], group="right")]}, split=True)
+    kept = {line.name: line.notes for _, _, line in planned if line.kept}
+    assert kept == {"Guitar · left": 240, "Guitar · right": 150}      # the leaked notes stay on the left only
+
+
+def test_melody_and_chords_of_one_part_become_two_parts():
+    mix = np.concatenate([_chords(50), _melody(120)])
+    mix = mix[np.argsort(mix[:, 0])]
+    planned = plan({"piano": [Part("piano", 0, mix)]}, split=True)
+    kept = [(line.name, line.notes) for _, _, line in planned if line.kept]
+    assert [k[0] for k in kept] == ["Piano · melody", "Piano · chords"]
+    assert kept[0][1] >= 110 and kept[0][1] + kept[1][1] == len(mix)  # a melody note on a chord's beat joins the chord
+    assert [i.name for i in build_midi(planned).instruments] == ["Piano · melody", "Piano · chords"]
+    assert [line.name for _, _, line in plan({"piano": [Part("piano", 0, mix)]})] == ["Piano"]   # split off
+    only_chords = plan({"guitar": [Part("acoustic guitar", 25, _chords(80))]}, split=True)
+    assert [line.name for _, _, line in only_chords] == ["Guitar"]   # nothing to split
+
+
+def test_a_missed_string_is_still_part_of_the_strum_but_a_high_note_is_melody():
+    strums = _chords(4)
+    gap = np.array([[1.5, 1.8, 52, 70], [2.5, 2.8, 79, 90]], np.float64)  # a two-string strum, then a high note
+    mask = chord_mask(np.concatenate([strums, gap]))
+    assert mask[:16].all() and mask[16] and not mask[17]

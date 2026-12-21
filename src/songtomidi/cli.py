@@ -97,6 +97,8 @@ def parse(argv):
     ap.add_argument("--keep", choices=["midi", "mp3", "all"], help="extra files to keep next to the MIDI file")
     ap.add_argument("--device", choices=["cuda", "mps", "cpu"], help="force the graphics card or the processor")
     ap.add_argument("--no-clean-up", action="store_true", help="keep the leaked parts the combine step removes")
+    ap.add_argument("--no-split", action="store_true",
+                    help="keep each instrument as one part (no lead/backing vocals, left/right guitar, melody/chords)")
     ap.add_argument("-y", "--yes", action="store_true",
                     help="ask nothing: use the first search result and the defaults for each thing that is not given")
     ap.add_argument("--terminal", action="store_true",
@@ -206,7 +208,8 @@ def main(argv=None):
             hw = hw_box["hw"]
             if args.device:
                 hw.device = args.device
-            quality = args.quality or (hw.recommended_quality() if args.yes else app.ask_quality(hw, settings, song.seconds))
+            quality = args.quality or (hw.recommended_quality() if args.yes else app.ask_quality(hw, settings, song.seconds,
+                                                                                         split=not args.no_split))
             keep = args.keep or ("midi" if args.yes else app.ask_keep())
             name = nice_name(f"{song.artist} - {song.title}" if song.artist else song.title) + ".mid"
             if args.out:
@@ -219,7 +222,7 @@ def main(argv=None):
                 out_dir = str(app.ask_folder(settings, name))
 
             opts = Options(song=song, quality=quality, out_dir=out_dir, file_name=name, keep=keep,
-                           clean_up=not args.no_clean_up, device=hw.device)
+                           clean_up=not args.no_clean_up, split=not args.no_split, device=hw.device)
             state = app.run_with_screen(opts, settings, log_path)
 
             if args.yes or args.song:

@@ -12,6 +12,14 @@ each track holds, so with clean-up on (the default):
 * a part with only a handful of notes left is a leak, not a real part.
 
 With clean-up off, every part the note writer found goes into the file as it is.
+
+With "Split instruments into parts" on (the default), a track can become two parts:
+
+* lead and backing vocals: the Vocals track was separated again into two sounds (parts of group "lead"/"backing");
+* left and right guitar: the guitars of the Guitar track were panned apart, and each channel got its own notes (group
+  "left"/"right"). Notes that both channels have are the same guitar heard in both: they stay in the louder channel.
+  When most notes are in both channels, it is one guitar (or one part played twice), and the two become one part again;
+* melody and chords: one Guitar or Piano part that plays chords and single notes becomes two parts.
 """
 from __future__ import annotations
 
@@ -41,6 +49,17 @@ class Part:
     program: int        # General MIDI program
     notes: np.ndarray   # (N, 4) onset s, offset s, pitch, velocity
     is_drum: bool = False
+    group: str = ""     # the part of a split track: "lead", "backing", "left", "right", "melody", "chords"
+
+
+SAME_ONSET = 0.06       # s: notes of the same pitch that start this close together are the same note
+SAME_PART = 0.5         # this part of the notes of the smaller side also in the other side: one guitar, not two
+MIN_SIDE = 0.15         # a side with less than this part of the notes is crosstalk, not a second guitar
+CHORD_GAP = 0.05        # s: notes that start this close together are played together
+CHORD_NOTES = 3         # played together, this many notes make a chord
+MIN_SHARE = 0.2         # melody and chords each need this part of the notes...
+MIN_SPLIT_NOTES = 30    # ... and this many notes, or the part stays one part
+SPLIT_STEMS = ("guitar", "piano")
 
 
 def stem_title(key: str) -> str:
@@ -53,6 +72,8 @@ def track_name(stem: str, part: Part, alone: bool = False) -> str:
     if stem == "song":
         return inst[:1].upper() + inst[1:]
     title = stem_title(stem)
+    if part.group and not part.is_drum and not alone:
+        return f"{title} · {part.group}"
     if alone or inst.lower() == title.lower() or (part.is_drum and stem == "drums"):
         return title
     return f"{title} · {inst}"
@@ -79,9 +100,11 @@ def fold(host: np.ndarray, extra: np.ndarray) -> tuple[np.ndarray, int]:
     return out[np.argsort(out[:, 0], kind="stable")], len(keep)
 
 
-def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True) -> list[tuple[str, Part, MergeLine]]:
+def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True,
+         split: bool = False) -> list[tuple[str, Part, MergeLine]]:
     """Decide what goes into the file. -> [(stem, part, line)]: every part found, with line.kept telling whether it
-    became a track (with any folded-in notes added to it) and line.reason / line.into saying why not."""
+    became a track (with any folded-in notes added to it) and line.reason / line.into saying why not. split: make
+    melody and chords parts (lead/backing and left/right parts come in already split)."""
     has_drum_stem = "drums" in parts_by_stem
     out: list[tuple[str, Part, MergeLine]] = []
     for stem, parts in parts_by_stem.items():
@@ -97,10 +120,13 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True) -> list[tu
                 elif not p.is_drum and stem == "drums" and has_drum_stem:
                     line.kept, line.reason = False, "ringing drums heard as notes"
             if stem in FAMILIES:
-                rows = _fold_strangers(stem, rows)
+                rows = [r for g in _groups(rows) for r in _fold_strangers(stem, g)]
+            rows = _join_sides(stem, rows)
             for p, line in rows:
                 if line.kept and len(p.notes) < MIN_NOTES:
                     line.kept, line.reason = False, f"only {len(p.notes)} notes: a leak, not a real part"
+            if split and stem in SPLIT_STEMS:
+                rows = _split_chords(stem, rows)
         for p, line in rows:
             if len(p.notes) == 0 and not line.into:
                 line.kept, line.reason = False, "no notes"
@@ -110,6 +136,136 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True) -> list[tu
             line.notes = int(len(p.notes)) if line.kept else line.notes
             out.append((stem, p, line))
     return out
+
+
+def _groups(rows):
+    """rows in groups of the same Part.group, in the order of first appearance."""
+    order: dict[str, list] = {}
+    for r in rows:
+        order.setdefault(r[0].group, []).append(r)
+    return list(order.values())
+
+
+def same_notes(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """For each note of a: True when b has a note of the same pitch that starts within SAME_ONSET."""
+    a = np.asarray(a, np.float64).reshape(-1, 4)
+    b = np.asarray(b, np.float64).reshape(-1, 4)
+    out = np.zeros(len(a), bool)
+    if not len(a) or not len(b):
+        return out
+    for pitch in np.unique(a[:, 2]):
+        on_b = np.sort(b[b[:, 2] == pitch, 0])
+        if not len(on_b):
+            continue
+        idx = np.flatnonzero(a[:, 2] == pitch)
+        on_a = a[idx, 0]
+        j = np.clip(np.searchsorted(on_b, on_a), 1, len(on_b)) - 1
+        near = np.minimum(np.abs(on_b[j] - on_a), np.abs(on_b[np.minimum(j + 1, len(on_b) - 1)] - on_a))
+        out[idx] = near <= SAME_ONSET
+    return out
+
+
+def _join_sides(stem: str, rows):
+    """Left and right guitar: notes in both channels stay in the louder one. Mostly the same notes, or one side with
+    almost nothing: one guitar, so the two sides become one part again."""
+    left = [r for r in rows if r[0].group == "left" and r[1].kept and not r[0].is_drum]
+    right = [r for r in rows if r[0].group == "right" and r[1].kept and not r[0].is_drum]
+    if not left or not right:
+        return [(replace(p, group="") if p.group in ("left", "right") else p, line) for p, line in rows]
+    (lp, ll), (rp, rl) = (max(side, key=lambda r: len(r[0].notes)) for side in (left, right))
+    a, b = np.asarray(lp.notes, np.float64), np.asarray(rp.notes, np.float64)
+    a_in_b, b_in_a = same_notes(a, b), same_notes(b, a)        # per note of a / of b: the other side has it too
+    total = len(a) + len(b) - int(a_in_b.sum())
+    smaller = min(len(a), len(b))
+    shared = max(int(a_in_b.sum()), int(b_in_a.sum())) / smaller if smaller else 1.0
+    rows = list(rows)
+    if shared >= SAME_PART or smaller < MIN_SIDE * max(1, total):
+        notes, _added = fold(a if len(a) >= len(b) else b, b if len(a) >= len(b) else a)
+        host, other = (ll, rl) if len(a) >= len(b) else (rl, ll)
+        other.kept, other.into = False, stem_title(stem)
+        other.reason = (f"the same guitar in both channels: {shared:.0%} of the notes are in both" if shared >= SAME_PART
+                        else "only a few notes in this channel: the same guitar heard on the other side")
+        for i, (p, line) in enumerate(rows):
+            if line is host:
+                rows[i] = (replace(p, notes=notes, group=""), line)
+            elif p.group in ("left", "right") and line.kept:
+                rows[i] = (replace(p, group=""), line)
+        return rows
+    # two guitars: a note heard in both channels belongs to the side where it is louder
+    keep_b = ~(b_in_a & (_velocity_at(a, b) >= b[:, 3]))       # louder (or as loud) on the left: stays left
+    keep_a = ~(a_in_b & (_velocity_at(b, a) > a[:, 3]))
+    for i, (p, line) in enumerate(rows):
+        if line is ll:
+            rows[i] = (replace(p, notes=a[keep_a]), line)
+        elif line is rl:
+            rows[i] = (replace(p, notes=b[keep_b]), line)
+    return rows
+
+
+def _velocity_at(where: np.ndarray, notes: np.ndarray) -> np.ndarray:
+    """For each note: the velocity of the same note (pitch, onset within SAME_ONSET) in `where`, 0 when none."""
+    out = np.zeros(len(notes))
+    for pitch in np.unique(notes[:, 2]) if len(notes) else []:
+        w = where[where[:, 2] == pitch]
+        if not len(w):
+            continue
+        for i in np.flatnonzero(notes[:, 2] == pitch):
+            d = np.abs(w[:, 0] - notes[i, 0])
+            k = int(np.argmin(d))
+            if d[k] <= SAME_ONSET:
+                out[i] = w[k, 3]
+    return out
+
+
+def chord_mask(notes: np.ndarray) -> np.ndarray:
+    """True for the notes that are part of a chord: CHORD_NOTES or more notes that start within CHORD_GAP. One or two
+    notes between chords less than 0.6 s away on both sides, and not above the top notes of those chords, are a chord
+    with notes not heard (a strum that missed strings); a note above them is the melody."""
+    notes = np.asarray(notes, np.float64).reshape(-1, 4)
+    n = len(notes)
+    if not n:
+        return np.zeros(0, bool)
+    order = np.argsort(notes[:, 0], kind="stable")
+    on = notes[order, 0]
+    clusters, start = [], 0
+    for i in range(1, n + 1):
+        if i == n or on[i] - on[start] > CHORD_GAP:
+            clusters.append((start, i))
+            start = i
+    big = [e - s >= CHORD_NOTES for s, e in clusters]
+    pitch = notes[order, 2]
+    chord_on = np.array([on[s] for (s, _), b in zip(clusters, big) if b])
+    chord_top = np.array([pitch[s:e].max() for (s, e), b in zip(clusters, big) if b])
+    mask_sorted = np.zeros(n, bool)
+    for (s, e), b in zip(clusters, big):
+        if not b and len(chord_on) and e - s <= 2:
+            k = int(np.searchsorted(chord_on, on[s]))
+            if 0 < k < len(chord_on):
+                b = (on[s] - chord_on[k - 1] <= 0.6 and chord_on[k] - on[s] <= 0.6
+                     and pitch[s:e].max() <= min(chord_top[k - 1], chord_top[k]))
+        mask_sorted[s:e] = b
+    mask = np.zeros(n, bool)
+    mask[order] = mask_sorted
+    return mask
+
+
+def _split_chords(stem: str, rows):
+    """One Guitar or Piano part that plays both chords and single notes -> a melody part and a chords part."""
+    pitched = [r for r in rows if r[1].kept and not r[0].is_drum]
+    if len(pitched) != 1 or pitched[0][0].group:
+        return rows
+    p, line = pitched[0]
+    notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
+    mask = chord_mask(notes)
+    n_chords, n_melody = int(mask.sum()), int((~mask).sum())
+    if min(n_chords, n_melody) < max(MIN_SPLIT_NOTES, MIN_SHARE * len(notes)):
+        return rows
+    i = next(k for k, r in enumerate(rows) if r[1] is line)
+    melody = replace(p, notes=notes[~mask], group="melody")
+    chords = replace(p, notes=notes[mask], group="chords")
+    line.notes = n_melody
+    extra = MergeLine(stem, "", n_chords, True)
+    return rows[:i] + [(melody, line), (chords, extra)] + rows[i + 1:]
 
 
 def _fold_strangers(stem: str, rows: list[tuple[Part, MergeLine]]) -> list[tuple[Part, MergeLine]]:

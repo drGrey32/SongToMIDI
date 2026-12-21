@@ -18,7 +18,7 @@ from .hardware import Hardware
 from .search import (Searcher, Song, clock, looks_like_file, looks_like_missing_file, looks_like_url, make_completer,
                      song_from_file, song_from_url)
 from .pipeline import models_folder
-from .separate import MODELS, first_use_seconds, model, needs_download
+from .separate import MODELS, first_download_mb, first_use_seconds, model, voices_model
 from .settings import Settings
 from .state import RunState
 
@@ -158,17 +158,17 @@ def song_card(song: Song) -> Panel:
 
 # ---- 2. settings -----------------------------------------------------------------------------------------------------
 
-def ask_quality(hw: Hardware, settings: Settings, seconds: float | None) -> str:
+def ask_quality(hw: Hardware, settings: Settings, seconds: float | None, split: bool = True) -> str:
     secs = seconds or 210
     rec = hw.recommended_quality()
     models_dir = models_folder()
     options = []
     for m in MODELS:
-        eta = screen.about(sum(step_estimates(m, hw.device, settings, secs, local=False).values()))
+        eta = screen.about(sum(step_estimates(m, hw.device, settings, secs, local=False, split=split).values()))
         stars = "★" * m.stars + "☆" * (5 - m.stars)
-        first = needs_download(m, models_dir)
+        mb = first_download_mb(m, models_dir, split)
         rec_tag = "  <style fg='#00d75f'><b>← recommended</b></style>" if m.key == rec else ""
-        first_note = f" First use downloads {m.download_mb} MB." if first else ""
+        first_note = f" First use downloads {mb} MB." if mb else ""
         label = (f"<b>{m.label:<15}</b> <style fg='#ffd700'>{stars}</style>  <style fg='#5fd7ff'>{eta}</style>{rec_tag}\n"
                  f"     <style fg='#a8a8a8'>{esc(m.blurb)}{first_note}</style>")
         options.append((m.key, label))
@@ -219,13 +219,19 @@ def ask_folder(settings: Settings, file_name: str) -> Path:
 
 # ---- the run ---------------------------------------------------------------------------------------------------------
 
-def step_estimates(m, device: str, settings: Settings, secs: float, local: bool) -> dict[str, float]:
-    """Expected seconds for each step with separation model m on this device (one-time downloads included)."""
-    split = 0.0
+def step_estimates(m, device: str, settings: Settings, secs: float, local: bool,
+                   split: bool = True) -> dict[str, float]:
+    """Expected seconds for each step with separation model m on this device (one-time downloads included). split:
+    "Split instruments into parts" (the Vocals track is separated again and gets notes twice)."""
+    sep, runs = 0.0, len(m.stems) or 1
     if m.filename:
-        split = settings.estimate("split", f"split:{m.key}:{device}", secs) + first_use_seconds(m, models_folder())
-    return {"find": 1, "download": 5 if local else 15, "split": split,
-            "notes": settings.estimate("notes", f"notes:{device}", secs, len(m.stems) or 1), "combine": 2, "save": 1}
+        sep = settings.estimate("split", f"split:{m.key}:{device}", secs) + first_use_seconds(m, models_folder())
+        voices = voices_model(m) if split else None
+        if voices:
+            sep += settings.estimate("split", f"voices:{m.key}:{device}", secs) + first_use_seconds(voices, models_folder())
+            runs += 1
+    return {"find": 1, "download": 5 if local else 15, "split": sep,
+            "notes": settings.estimate("notes", f"notes:{device}", secs, runs), "combine": 2, "save": 1}
 
 
 def run_with_screen(opts, settings: Settings, log_path: str) -> RunState:
@@ -235,7 +241,7 @@ def run_with_screen(opts, settings: Settings, log_path: str) -> RunState:
 
     state = RunState(opts.song.label)
     estimates = step_estimates(model(opts.quality), opts.device, settings, opts.song.seconds or 210,
-                               local=bool(opts.song.path))
+                               local=bool(opts.song.path), split=opts.split)
     for s in state.steps:
         s.estimate = estimates.get(s.key)
 
