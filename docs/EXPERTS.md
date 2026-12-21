@@ -1,0 +1,153 @@
+# SongToMIDI for experts
+
+How SongToMIDI works, the terminal version, and how to develop it. For normal use, read the [README](../README.md).
+
+## How it works
+
+| Step | What happens | Made with |
+|---|---|---|
+| Find | Searches YouTube Music (and YouTube and SoundCloud when nothing matches well), or reads the link or file | [ytmusicapi](https://github.com/sigma67/ytmusicapi), yt-dlp |
+| Download | Downloads the best audio stream and saves a 320 kbps MP3 of it | [yt-dlp](https://github.com/yt-dlp/yt-dlp), ffmpeg |
+| Separate | Splits the song into vocals, drums, bass, guitar, piano and other | [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) |
+| Notes | Writes down the notes of each instrument from its own track | [dettato](https://github.com/kobimusic/dettato) |
+| Split | Separates the Vocals track into lead and backing vocals; reads the two channels of the Guitar track | audio-separator |
+| Combine | Puts the tracks into one MIDI file, removes sounds that leaked between tracks, and splits melody from chords | pretty_midi |
+| Score | Finds the beats, the bars, the time signature and the key; writes the score sheet and MusicXML | `score.py` |
+| Save | Writes the files to the folder | |
+
+| Separation setting | Model | Tracks |
+|---|---|---|
+| Best quality | BS-Roformer SW | vocals, drums, bass, guitar, piano, other |
+| Good quality | Demucs htdemucs_6s | the same six tracks, less clean |
+| Quick | Demucs htdemucs | vocals, drums, bass, other |
+| Do not separate | — | the whole song goes to the note writer |
+
+- The notes keep the timing of the recording, so the MIDI file plays back like the song. Bar 1 starts at 0 s, so the
+  notes move later by less than one bar (the saved MP3 and WAV files move with them). A steady song gets one tempo
+  (the slope of a straight line through the beats); a song that changes speed gets a tempo map from the beats,
+  smoothed over 9 beats. A steady song that slows down only in its last 16 beats (by 3 % or more) gets one tempo,
+  then the beats of the ending; faster last beats are a mistake of the beat tracker, so the song keeps one tempo. Past the last beat found, the beats go on at the median step of the last 4 beats. The file also has
+  the time signature and the key.
+- **Velocities** (`dynamics.py`): the note writer's velocity is its confidence, not the loudness. Each pitched note
+  gets the level of its track (RMS in 50 ms pieces, the loudest piece in the first 120 ms of the note) next to the
+  95th percentile of the track: velocity = 100 × 10^(dB / 40), from 1 to 127. Drum hits keep the drum writer's
+  velocity.
+- **Fade-out:** the level of the instrument tracks without the Vocals track (or of the song, when it is not
+  separated) is measured in 50 ms pieces (median over 1 s): a singer who stops before the end is not a fade. A fade
+  starts where the level was last within 3 dB of the song's own level (the median from 40 s to 8 s before the end of the sound) and falls by 12 dB or
+  more over 3 to 30 s, by at least 0.3 dB in each second (one second can be an exception). Each track whose share of
+  the mix stays within 12 dB in the fade is turned up again for the note writer (40 dB at most, and never above the
+  track's own loud parts), so the notes of the fade are written. The fade goes into the file as controller 11 on each pitched track (value 127 × 10^(−dB / 40),
+  a step every 0.1 s), because a velocity cannot turn down a held note; in the fade, the velocities use the level
+  before the fade. Drum velocities go down by the same dB.
+- **Last notes:** the notes that end within 0.3 s of the last note end of a part ring on while the track holds their
+  pitch (measured every 0.1 s, like the leak check): until 30 dB under their start, 10 s at most, never past the end
+  of the song.
+- **Leak clean-up:** drum hits come only from the Drums track. When a song has no drums, the Vocals and Guitar
+  tracks get no drum parts: the note writer hears consonants and strums as drum hits, so SongToMIDI removes them.
+  Parts with fewer than 8 notes are removed.
+- **Notes from another track:** when two tracks have a note of the same pitch that starts within 60 ms, SongToMIDI
+  measures that pitch in the separated audio of both tracks (FFT, first 4 harmonics, 10 ms after the start). When one
+  track is at least 4 times louder (12 dB), the note in the quieter track is the other instrument heard there, and
+  SongToMIDI removes it. A guitar that really plays the same notes as the voice is about as loud, so it stays.
+- **Ghost notes:** a pitched note shorter than 80 ms, with a confidence under 40 % of the median of its part, and with
+  no other note of its part within 1 s, is removed. Drum ghost notes stay: they are music.
+- The window lists everything that was removed under **Left out of the file**. To keep everything, use
+  `--no-clean-up`.
+- **Score engine:** beat tracking from the note onsets (autocorrelation tempo, dynamic-programming beats, half-time
+  check from kick and snare), metre from the accents on the beats, key by Krumhansl–Kessler profiles, spelling on the
+  line of fifths, a 16th-note or triplet grid, and note values split at the strongest metric position (Gould,
+  *Behind Bars*). The window draws the score with [VexFlow](https://github.com/0xfe/vexflow) and the Bravura font.
+- **Split into parts:** the Vocals track goes through a karaoke model (Mel-Roformer karaoke for Best quality, VR
+  6_HP-Karaoke for the others); its "rest" is the backing vocals, used when it is at least 0.18 of the Vocals track
+  (RMS). A backing note of the same pitch that starts while a lead note sounds, or up to 0.3 s after it, is the lead
+  again (a double or an echo): when 50 % or more of the backing notes are like this, the two become one part;
+  otherwise these notes leave the backing part unless they are louder there. The Guitar track is split by channel when the side signal is at least 0.5 of the mid signal (RMS); notes in
+  both channels (same pitch, start within 60 ms) stay in the louder channel, and when 50 % or more of the notes of
+  the smaller side are in both, the two become one part. Melody and chords: 3 or more notes that start within 50 ms
+  are a chord; each side needs 20 % of the notes and at least 30 notes. Use `--no-split` to turn it off.
+- **Automatic quality** (`app.auto_quality`): the first of Best, Good and Quick whose expected time for the song is at
+  most 5 times its length (the speeds measured on this computer, downloads not counted), else the quickest. Best needs
+  5.5 GB on an NVIDIA card. `--yes` uses this choice.
+- **Silence skip:** the note writer gets only the parts of a track with sound: 50 ms pieces more than 45 dB under the
+  track's 95th percentile are silence; 0.5 s stays before and after each part with sound, silences under 3 s stay,
+  and 1 s of silence joins the parts. The note times are moved back. Nothing is skipped when this saves under 15 %.
+- Models download one time on first use (up to 1.6 GB for Best quality with the vocal split) to the user cache
+  folder. Time estimates improve after each run.
+- The conversion runs in its own process. **Stop** asks the process to stop and ends it after 4 s. A crash of the
+  process shows its exit code. A step that sends no report for 60 s, or that takes 2.5 times its estimate, shows a
+  note. A journal (`run.json`) tells the next start that a conversion did not finish.
+- One copy runs at a time (an OS file lock on `instance.lock`). Files are written to a temporary name and then
+  renamed, so a crash never leaves half a MIDI file. Settings are merged on save. Work folders and half-downloaded
+  models of a crashed run are removed at the next start. `crash.log` keeps the stack of a hard crash.
+- **Quick list:** after each key (60 ms), the window asks for the songs that YouTube Music shows under its own search
+  field (`music/get_search_suggestions`, one request, about 0.1 s). They have no lengths. After a 300 ms pause in the
+  typing, the full search replaces them. A song chosen from the quick list gets its length from the full list.
+- **Listen:** yt-dlp finds the audio stream of the result (M4A/AAC first, which every window engine plays; 2 to 5 s,
+  started already when the pointer stays 300 ms on **Listen**). The window's own server passes the stream on part by
+  part (HTTP Range), so the page loads sound only from its own server. A source with no single stream (SoundCloud HLS)
+  is downloaded to `<cache>/preview` first; these files are deleted when the window closes. An expired stream address
+  is found again once.
+- **Search:** one search asks three YouTube Music lists at the same time (songs, the unfiltered list for the "top
+  result", and videos), about 0.4 s in all, with a 5 s connect and 10 s read time-out and one retry. The results are
+  ranked by how well they match the words (typing errors and unfinished words count), with official recordings first
+  and karaoke, "8D", "slowed" and 1-hour versions last. When the top result is an artist with that name, that
+  artist's most-played songs come first. When nothing matches well, the wide search adds YouTube (`ytsearch`) and
+  SoundCloud (`scsearch`, without 30-second previews); the window shows the YouTube results first and the SoundCloud
+  results when they arrive. When YouTube Music does not answer, the search uses YouTube. Results stay in a cache for
+  the session. A Spotify, Apple Music or Deezer link gives the title, the artist and the length, and the search finds
+  the same recording.
+- **Download:** yt-dlp with Deno (installed with SongToMIDI) for the full YouTube format list and full speed; Node.js
+  is used when Deno is not available. The format order is original language, YouTube's quality mark (no DRC), then
+  the bit rate, in 10 MB parts. After a failed download, up to 3 other copies are tried (YouTube Music, YouTube,
+  SoundCloud) with the same title, artist and a length within 3 %; not after a network or disk problem.
+- **YouTube Music Premium (256 kbps):** export the cookies of a browser that is signed in to YouTube Music Premium to
+  a `cookies.txt` file (Netscape format), and put it in the settings folder. SongToMIDI then downloads the 256 kbps
+  formats. Keep this file private: it gives access to your account. SongToMIDI makes the file readable for you only,
+  and gives yt-dlp a private copy for each run (yt-dlp writes the file back when it ends).
+- `installer.py` (standard library only) installs, updates and repairs. It moves an install in the old place (the
+  `.venv` in the download folder) to the program folder, and skips the package install when the dependencies did
+  not change. `python installer.py where` shows the folders. `SONGTOMIDI_HOME` changes the program folder: give a
+  full path to a new or empty folder, or to a SongToMIDI program folder.
+- The installer picks the PyTorch build for the computer. NVIDIA: it reads the card, its generation and the driver's
+  CUDA version (nvidia-smi, else Windows or `/proc`), reads the CUDA builds for this Python from the PyTorch server,
+  and tries up to 3 of them (the newest PyTorch that the driver runs, cu126, then one the driver runs without minor
+  version compatibility). A build counts only when a test calculation on the card works. If none works, it installs
+  the processor build and keeps the reason in `install.json` (`gpu_setup`); it tries again when the driver changes,
+  or with `installer.py install --gpu` (the window's **Use graphics card**). The standard build on Apple chips, and
+  the processor build in all other cases. If no Python 3.11–3.13 is found, it
+  installs a private Python with [uv](https://github.com/astral-sh/uv) in `.tools` (one pinned uv version, checked
+  with SHA-256).
+- Safety: signed updates (`sign.py`, `tools/release.py`, signed on GitHub by `.github/workflows/sign-release.yml`), pinned model files (`notes.PINS`), links to public hosts only
+  (`netguard.py`), a log with no user name (`system.private`). The details are in [SECURITY.md](../SECURITY.md).
+
+## Terminal
+
+`SongToMIDI.bat --terminal` (Windows) or `./SongToMIDI.command --terminal` (Mac, Linux) in the program folder asks
+the questions in the terminal. `--version` shows the version. You can also give the answers:
+
+```bash
+./SongToMIDI.command "hotel california eagles" --quality best --out ~/Music/MIDI --keep mp3
+```
+
+| Option | Meaning |
+|---|---|
+| `-q, --quality best\|balanced\|fast\|none` | How carefully to separate the instruments |
+| `-o, --out FOLDER` | The folder for the MIDI file |
+| `--keep midi\|mp3\|all` | Other files to keep next to the MIDI file |
+| `--device cuda\|mps\|cpu` | Use the graphics card or the processor |
+| `--no-clean-up` | Keep the leaked parts that the Combine step removes |
+| `--no-split` | Keep each instrument as one track (no lead and backing vocals, left and right guitar, melody and chords) |
+| `-y, --yes` | Use the first result and the defaults, ask nothing |
+
+## Develop
+
+```bash
+python -m venv .venv && .venv/bin/python -m pip install -e ".[test]"
+.venv/bin/python -m pytest
+```
+
+The window is in `src/songtomidi/gui/`: a small local web server (`server.py`) and the page (`static/`). The design
+rules are in `DESIGN.md` (the [HighBar](https://github.com/drGrey32/HighBar) standard).
+`python tools/build_test_page.py` builds `dist/SongToMIDI-window-test.html`, the window with example data, to test it in
+a browser.

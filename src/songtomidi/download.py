@@ -60,7 +60,7 @@ class Downloaded:
 
 
 def cookies_file() -> str | None:
-    """settings folder/cookies.txt, when the user put one there (for experts; see the README)."""
+    """settings folder/cookies.txt, when the user put one there (for experts; see docs/EXPERTS.md)."""
     try:
         from .settings import config_dir
 
