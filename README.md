@@ -247,7 +247,14 @@ Only use music that you have the right to use.
   smoothed over 9 beats. The file also has the time signature and the key.
 - **Leak clean-up:** drum hits come only from the Drums track. When a song has no drums, the Vocals and Guitar
   tracks get no drum parts: the note writer hears consonants and strums as drum hits, so SongToMIDI removes them.
-  Parts with fewer than 8 notes are removed. The window lists everything that was removed. To keep everything, use
+  Parts with fewer than 8 notes are removed.
+- **Notes from another track:** when two tracks have a note of the same pitch that starts within 60 ms, SongToMIDI
+  measures that pitch in the separated audio of both tracks (FFT, first 4 harmonics, 10 ms after the start). When one
+  track is at least 4 times louder (12 dB), the note in the quieter track is the other instrument heard there, and
+  SongToMIDI removes it. A guitar that really plays the same notes as the voice is about as loud, so it stays.
+- **Ghost notes:** a pitched note shorter than 80 ms, with a confidence under 40 % of the median of its part, and with
+  no other note of its part within 1 s, is removed. Drum ghost notes stay: they are music.
+- The window lists everything that was removed under **Left out of the file**. To keep everything, use
   `--no-clean-up`.
 - **Score engine:** beat tracking from the note onsets (autocorrelation tempo, dynamic-programming beats, half-time
   check from kick and snare), metre from the accents on the beats, key by Krumhansl–Kessler profiles, spelling on the

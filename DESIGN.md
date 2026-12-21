@@ -208,7 +208,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    conversion in progress uses the new value in the steps that did not start yet.
 5. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-6. **Version**: "SongToMIDI 0.4.0", **Check for updates** or **Install update**, the update line, and **Repair
+6. **Version**: "SongToMIDI 0.5.0", **Check for updates** or **Install update**, the update line, and **Repair
    SongToMIDI** in an installed copy.
 
 No sound.
@@ -280,7 +280,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.4.0", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.5.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -311,7 +311,7 @@ The layout grid (LAYOUT-23). Page margin 24 px (16 px under 1024 px), 8 px unit,
 | Window width | Frame | Song | Quality | Making | Saved |
 |---|---|---|---|---|---|
 | under 1200 px | One 800 px column, centred | Title, search, results | Song row, Quality | Song row, rail, progress, lanes | Facts, buttons, other files, tracks, score |
-| 1200 px and wider | Side pane 360 px + main pane (the rest) | Side: title. Main (≤ 880 px): search, results | Side: picture 128 px, title, way back. Main (≤ 880 px): Quality | Side: picture, title, Stop, the rail as a list. Main: progress, lanes | Side: facts, buttons, other files. Main: tracks, parts left out, score |
+| 1200 px and wider | Side pane 360 px + main pane (the rest) | Side: title. Main (≤ 880 px): search, results | Side: picture 128 px, title, way back. Main (≤ 880 px): Quality | Side: picture, title, Stop, the rail as a list. Main: progress, lanes | Side: facts, buttons, other files. Main: tracks, notes left out, score |
 
 The side pane is the same in every step: the song and its state, and the buttons for it. The main pane holds the work.
 The tracks and the score sheet take the full main width (LAYOUT-19): at 1920 px a lane plot is about 1100 px wide and
@@ -415,6 +415,7 @@ See `CLAUDE.md`.
 | 2026-12-21 | Withdrawn: the Display popover. A **Settings** button opens a drawer (COMP-13) with the folder, the files to keep, the score sheet, the display and the version; step 2 is now **Quality** | Owner audit: the user could not find the settings; the popover was cut off in a short window; step 2 needed 2 to 3 screens of scrolling |
 | 2026-12-21 | "Show score sheet" applies at once, also after the conversion; "Go to score sheet" in the Done view | Owner report: the switch did nothing. It changed only the next conversion, and the sheet was out of view below the tracks |
 | 2026-12-21 | "Split instruments into parts", on by default: lead and backing vocals, left and right guitar, melody and chords. Track names "Vocals · lead"; the score parts are chosen by name | Owner request: one song gave "Vocals · Drums" and "Guitar · Drums" tracks, and two guitars or two vocals were one track |
+| 2026-12-21 | Two more clean-ups: a note that another track has at least 12 dB louder at the same pitch and time (measured in the audio), and ghost notes (under 80 ms, unsure, alone for 1 s). The Done view heading is "Left out of the file (N notes)" | Owner request: stray notes and notes of another instrument in a track. Strict limits, because a removed correct note is worse than a kept wrong one; each removal is listed |
 | 2026-12-21 | Lane name column 176 px when the track list is 720 px or wider | "Vocals · backing" on one line |
 | 2026-12-21 | Each view fits in 1280 × 720 with no scrolling; lanes 40 px; the Saved view shows only the file and the folder | Owner audit: minimize scrolling, remove repeated information |
 | 2026-12-20 | A closed or crashed conversion shows one notice at the next start, with "Make it again" | The user must not lose the song choice; the notice shows one time only |

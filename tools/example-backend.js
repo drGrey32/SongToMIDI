@@ -44,7 +44,7 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
 
-  const VERSION = "0.4.0";
+  const VERSION = "0.5.0";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -208,6 +208,8 @@
       if (stemKeys.length) {
         final.removed.push({ name: "Vocals · Drums", notes: 51, reason: "drum sounds that leaked in; the Drums track has the real ones" });
         final.removed.push({ name: "Other · synth lead", notes: 5, reason: "only 5 notes: a leak, not a real part" });
+        final.removed.push({ name: "Guitar", notes: 14, reason: "notes of the Vocals track heard in this track: the same notes are at least 4 times louder there" });
+        final.removed.push({ name: "Bass", notes: 3, reason: "ghost notes: very short, unsure and with no other notes near them" });
       }
       const base = niceName(R.song).replace(/\.mid$/, "");
       if (R.keep !== "midi") final.extras.push({ name: base + ".mp3", kind: "file" });

@@ -191,3 +191,37 @@ def test_a_missed_string_is_still_part_of_the_strum_but_a_high_note_is_melody():
     gap = np.array([[1.5, 1.8, 52, 70], [2.5, 2.8, 79, 90]], np.float64)  # a two-string strum, then a high note
     mask = chord_mask(np.concatenate([strums, gap]))
     assert mask[:16].all() and mask[16] and not mask[17]
+
+
+def test_a_note_of_another_track_heard_here_is_left_out():
+    vocal = notes(40, pitch=67)                                   # the singer: pitches 67..71
+    guitar = np.concatenate([notes(40, start=0.25, pitch=48), vocal[:10]])   # 10 vocal notes leaked into the guitar
+    guitar = guitar[np.argsort(guitar[:, 0])]
+    loud = {"vocals": 10.0, "guitar": 1.0}                        # the guitar track has the vocal notes 20 dB quieter
+
+    def level(stem, group, onset, pitch):
+        return loud[stem] if pitch >= 67 else (5.0 if stem == "guitar" else 0.1)
+
+    planned = plan({"vocals": [Part("voice", 52, vocal)], "guitar": [Part("acoustic guitar", 25, guitar)]},
+                   level=level)
+    lines = [(line.name, line.notes, line.kept) for _, _, line in planned]
+    assert lines == [("Vocals", 40, True), ("Guitar", 40, True), ("Guitar", 10, False)]
+    assert "Vocals track" in planned[2][2].reason
+    loud["guitar"] = 6.0                                         # a guitar that really doubles the voice: it stays
+    planned = plan({"vocals": [Part("voice", 52, vocal)], "guitar": [Part("acoustic guitar", 25, guitar)]},
+                   level=level)
+    assert [line.notes for _, _, line in planned] == [40, 50]
+    planned = plan({"vocals": [Part("voice", 52, vocal)], "guitar": [Part("acoustic guitar", 25, guitar)]})
+    assert [line.notes for _, _, line in planned] == [40, 50]      # no audio: no leak check
+
+
+def test_ghost_notes_are_left_out_but_real_short_notes_stay():
+    part = notes(30)                                              # 0 .. 14.9 s, velocity 90
+    ghost = np.array([[30.0, 30.04, 64, 20]])                     # 40 ms, unsure, 15 s from the others
+    short_near = np.array([[15.2, 15.24, 65, 20]])                # as short and unsure, but next to the others
+    sure_alone = np.array([[40.0, 40.04, 64, 90]])                # alone and short, but sure
+    planned = plan({"piano": [Part("piano", 0, np.concatenate([part, ghost, short_near, sure_alone]))]})
+    lines = [(line.notes, line.kept) for _, _, line in planned]
+    assert lines == [(32, True), (1, False)] and "ghost" in planned[1][2].reason
+    drums = np.concatenate([notes(30, pitch=38), [[30.0, 30.04, 38, 10]]])
+    assert plan({"drums": [Part("Drums", 0, drums, is_drum=True)]})[0][2].notes == 31   # drum ghost notes are music

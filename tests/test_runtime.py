@@ -361,3 +361,25 @@ def test_each_part_of_a_split_track_gets_its_own_notes(tmp_path, fake_writer):
     assert [p.group for p in parts["vocals"]] == ["lead", "backing"] and [p.group for p in parts["bass"]] == [""]
     assert state.stems["vocals"].notes == 2 and [t[0] for t in state.stems["vocals"].tracks] == \
         ["lead · piano", "backing · piano"]
+
+
+def test_pitch_levels_hear_a_note_in_each_track(tmp_path):
+    from songtomidi.audio import PitchLevels
+
+    rate = 44100
+    t = np.arange(rate * 2) / rate
+
+    def tone(midi, amp):
+        f = 440 * 2 ** ((midi - 69) / 12)
+        return sum(amp / h * np.sin(2 * np.pi * h * f * t) for h in range(1, 5))
+
+    _wav(tmp_path / "v.wav", tone(69, 0.5), rate=rate)
+    _wav(tmp_path / "g.wav", tone(69, 0.05) + tone(52, 0.4), rate=rate)   # the voice 20 dB quieter, and its own E3
+    lv = PitchLevels({("vocals", ""): str(tmp_path / "v.wav"), ("guitar", ""): str(tmp_path / "g.wav")})
+    try:
+        here, there = lv("guitar", "", 0.5, 69), lv("vocals", "", 0.5, 69)
+        assert here < 0.25 * there and 0.05 < here / there < 0.2
+        assert lv("guitar", "left", 0.5, 52) > 10 * lv("vocals", "", 0.5, 52)     # group without a file: the stem's
+        assert lv("piano", "", 0.5, 69) is None and lv("vocals", "", 5.0, 69) is None
+    finally:
+        lv.close()

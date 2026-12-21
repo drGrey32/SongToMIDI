@@ -1276,7 +1276,8 @@
     const removed = f.removed || [];
     $("removed").hidden = !removed.length;
     $("removed").open = false;
-    setText($("removed-summary"), "Parts left out of the file (" + removed.length + ")");
+    // Whole parts (leaks, ringing drums) and single notes (heard from another track, ghost notes): count the notes.
+    setText($("removed-summary"), "Left out of the file (" + n(removed.reduce((a, r) => a + (r.notes || 0), 0)) + " notes)");
     const ul = $("removed-list");
     ul.replaceChildren();
     for (const r of removed) {

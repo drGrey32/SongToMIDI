@@ -646,7 +646,18 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
 
 def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]]):
     state.start("combine", 2, phase="Joining the tracks and removing leaks")
-    planned = plan(parts, opts.clean_up, opts.split)
+    # The leak check between tracks listens to the separated audio of each track (and of each part of a split track).
+    paths = {}
+    for k, st in state.stems.items():
+        if st.path and k != "song":
+            paths[(k, "")] = st.path
+            for group, sub in st.subs:
+                paths[(k, group)] = sub
+    levels = A.PitchLevels(paths)
+    try:
+        planned = plan(parts, opts.clean_up, opts.split, level=levels if len(paths) > 1 else None)
+    finally:
+        levels.close()
     state.merge_lines = [line for _, _, line in planned]
     pm = build_midi(planned)
     secs = state.song_seconds or 1

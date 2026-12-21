@@ -9,7 +9,11 @@ each track holds, so with clean-up on (the default):
   found in the Drums track are ringing drums;
 * a track made for one instrument (Vocals, Bass, Guitar, Piano) only holds that instrument. A part the note writer
   named as something else is added to that track's main part (notes it already has are not added twice);
-* a part with only a handful of notes left is a leak, not a real part.
+* a part with only a handful of notes left is a leak, not a real part;
+* a single note that another track plays at the same pitch and time, where the audio of that other track is at least
+  4 times louder at that pitch (12 dB), is that other instrument heard in this track: it is removed (needs `level`);
+* a ghost note is removed: very short (under 80 ms), much less sure than the other notes of its part (under 40 % of
+  their median confidence), and alone (no other note of its part within 1 s).
 
 With clean-up off, every part the note writer found goes into the file as it is.
 
@@ -60,6 +64,10 @@ CHORD_NOTES = 3         # played together, this many notes make a chord
 MIN_SHARE = 0.2         # melody and chords each need this part of the notes...
 MIN_SPLIT_NOTES = 30    # ... and this many notes, or the part stays one part
 SPLIT_STEMS = ("guitar", "piano")
+LEAK_RATIO = 0.25       # the note's pitch in this track's audio at most this part of the louder track's: a leak (-12 dB)
+GHOST_S = 0.08          # s: a ghost note is shorter than this...
+GHOST_SURE = 0.4        # ... its confidence (dettato's velocity) under this part of its part's median...
+GHOST_ALONE = 1.0       # ... and no other note of its part starts within this many seconds
 
 
 def stem_title(key: str) -> str:
@@ -100,13 +108,17 @@ def fold(host: np.ndarray, extra: np.ndarray) -> tuple[np.ndarray, int]:
     return out[np.argsort(out[:, 0], kind="stable")], len(keep)
 
 
-def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True,
-         split: bool = False) -> list[tuple[str, Part, MergeLine]]:
+def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: bool = False,
+         level=None) -> list[tuple[str, Part, MergeLine]]:
     """Decide what goes into the file. -> [(stem, part, line)]: every part found, with line.kept telling whether it
-    became a track (with any folded-in notes added to it) and line.reason / line.into saying why not. split: make
-    melody and chords parts (lead/backing and left/right parts come in already split)."""
+    became a track (with any folded-in notes added to it) and line.reason / line.into saying why not. Single notes
+    taken out of a kept part come as extra lines (kept False) after it. split: make melody and chords parts
+    (lead/backing and left/right parts come in already split). level(stem, group, onset, pitch) -> how loud that pitch
+    is in that track's audio just after onset (None: not known); without it, there is no leak check between tracks."""
     has_drum_stem = "drums" in parts_by_stem
     out: list[tuple[str, Part, MergeLine]] = []
+    by_stem: dict[str, list] = {}
+    removed: list[tuple[MergeLine, np.ndarray, str]] = []      # (the part's line, notes taken out, why)
     for stem, parts in parts_by_stem.items():
         rows = [(p, MergeLine(stem, "", int(len(p.notes)), True)) for p in parts]
         if clean_up and stem != "song":
@@ -122,11 +134,16 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True,
             if stem in FAMILIES:
                 rows = [r for g in _groups(rows) for r in _fold_strangers(stem, g)]
             rows = _join_sides(stem, rows)
+            rows = _drop_ghosts(rows, removed)
             for p, line in rows:
                 if line.kept and len(p.notes) < MIN_NOTES:
                     line.kept, line.reason = False, f"only {len(p.notes)} notes: a leak, not a real part"
             if split and stem in SPLIT_STEMS:
                 rows = _split_chords(stem, rows)
+        by_stem[stem] = rows
+    if clean_up and level is not None and len(by_stem) > 1:
+        by_stem = _drop_leaks(by_stem, level, removed)
+    for stem, rows in by_stem.items():
         for p, line in rows:
             if len(p.notes) == 0 and not line.into:
                 line.kept, line.reason = False, "no notes"
@@ -135,7 +152,66 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True,
             line.name = line.name or track_name(stem, p, alone=line.kept and len(kept_here) == 1)
             line.notes = int(len(p.notes)) if line.kept else line.notes
             out.append((stem, p, line))
+            for host, notes, why in removed:
+                if host is line and line.kept and len(notes):
+                    out.append((stem, Part(p.name, p.program, notes, p.is_drum, p.group),
+                                MergeLine(stem, line.name, int(len(notes)), False, why)))
     return out
+
+
+def _drop_ghosts(rows, removed):
+    """Ghost notes out of each pitched part: very short, much less sure than the part's other notes, and alone."""
+    out = []
+    for p, line in rows:
+        notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
+        if not line.kept or p.is_drum or len(notes) < MIN_NOTES:
+            out.append((p, line))
+            continue
+        on = notes[:, 0]
+        order = np.argsort(on, kind="stable")
+        s = on[order]
+        gap_before = np.diff(s, prepend=-np.inf)
+        gap_after = np.diff(s, append=np.inf)
+        alone = np.zeros(len(notes), bool)
+        alone[order] = (gap_before > GHOST_ALONE) & (gap_after > GHOST_ALONE)
+        ghost = alone & (notes[:, 1] - notes[:, 0] < GHOST_S) & (notes[:, 3] < GHOST_SURE * np.median(notes[:, 3]))
+        if ghost.any():
+            removed.append((line, notes[ghost], "ghost notes: very short, unsure and with no other notes near them"))
+            p = replace(p, notes=notes[~ghost])
+        out.append((p, line))
+    return out
+
+
+def _drop_leaks(by_stem: dict, level, removed) -> dict:
+    """A note that another track plays at the same pitch and time, much louder, is that track's instrument heard here.
+    All decisions are made first, then applied, so the order of the tracks does not matter."""
+    pitched = [(stem, i, p) for stem, rows in by_stem.items() if stem not in ("drums", "song")
+               for i, (p, line) in enumerate(rows) if line.kept and not p.is_drum and len(p.notes)]
+    cut: dict[tuple[str, int], tuple[np.ndarray, set]] = {}
+    for stem, i, p in pitched:
+        a = np.asarray(p.notes, np.float64).reshape(-1, 4)
+        drop = np.zeros(len(a), bool)
+        sources: set[str] = set()
+        for other, _j, q in pitched:
+            if other == stem:                           # lead/backing, left/right: their own checks
+                continue
+            b = np.asarray(q.notes, np.float64).reshape(-1, 4)
+            for k in np.flatnonzero(same_notes(a, b) & ~drop):
+                on, pitch = a[k, 0], int(a[k, 2])
+                here, there = level(stem, p.group, on, pitch), level(other, q.group, on, pitch)
+                if here is not None and there and here <= LEAK_RATIO * there:
+                    drop[k] = True
+                    sources.add(stem_title(other))
+        if drop.any():
+            cut[(stem, i)] = (drop, sources)
+    for (stem, i), (drop, sources) in cut.items():
+        p, line = by_stem[stem][i]
+        notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
+        names = " and ".join(sorted(sources))
+        removed.append((line, notes[drop], f"notes of the {names} track heard in this track: the same notes are at "
+                                           f"least 4 times louder there"))
+        by_stem[stem][i] = (replace(p, notes=notes[~drop]), line)
+    return by_stem
 
 
 def _groups(rows):

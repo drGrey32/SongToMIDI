@@ -147,6 +147,76 @@ def write_channels(path: str, left_path: str, right_path: str):
         sf.write(dst, x[:, min(i, x.shape[1] - 1)], rate, subtype=info.subtype, format="WAV")
 
 
+class PitchLevels:
+    """How loud one pitch is in a track's audio just after a time: the sum of the strongest bin near each of its first 4
+    harmonics (within 3 %), from a Hann-windowed FFT that starts 10 ms after the onset. The files stay open, and each
+    call reads only the window it needs, so a long song does not fill the memory. paths: {(stem, group): wav path};
+    a group without its own file uses the file of group "". Call close() at the end."""
+    HARMONICS = 4
+    TOLERANCE = 0.03
+
+    def __init__(self, paths: dict):
+        self.paths = dict(paths)
+        self._files: dict = {}
+        self._seen: dict = {}       # a note that matches notes of several tracks is measured once
+
+    def _file(self, stem: str, group: str):
+        path = self.paths.get((stem, group)) or self.paths.get((stem, ""))
+        if not path:
+            return None
+        if path not in self._files:
+            import soundfile as sf
+
+            try:
+                self._files[path] = sf.SoundFile(path)
+            except Exception:  # noqa: BLE001
+                self._files[path] = None
+        return self._files[path]
+
+    def __call__(self, stem: str, group: str, onset: float, pitch: int) -> float | None:
+        key = (stem, group, round(float(onset), 3), int(pitch))
+        if key not in self._seen:
+            self._seen[key] = self._measure(stem, group, onset, pitch)
+        return self._seen[key]
+
+    def _measure(self, stem: str, group: str, onset: float, pitch: int) -> float | None:
+        f = self._file(stem, group)
+        if f is None:
+            return None
+        try:
+            rate = f.samplerate
+            n = 8192 if pitch < 48 else 4096       # low notes need finer frequency steps (C3 and below)
+            n = int(n * rate / 44100) or 1024
+            start = max(0, int((onset + 0.01) * rate))
+            if start >= f.frames:
+                return None
+            f.seek(start)
+            x = f.read(n, dtype="float32", always_2d=True).mean(1)
+            if len(x) < n:
+                x = np.pad(x, (0, n - len(x)))
+            mag = np.abs(np.fft.rfft(x * np.hanning(n)))
+            f0 = 440.0 * 2 ** ((pitch - 69) / 12)
+            total = 0.0
+            for h in range(1, self.HARMONICS + 1):
+                lo = int(np.floor(h * f0 * (1 - self.TOLERANCE) * n / rate))
+                hi = int(np.ceil(h * f0 * (1 + self.TOLERANCE) * n / rate)) + 1
+                if lo >= len(mag):
+                    break
+                total += float(mag[max(0, lo):min(len(mag), hi)].max())
+            return total
+        except Exception:  # noqa: BLE001  (a file that cannot be read: no leak check for this note)
+            return None
+
+    def close(self):
+        for f in self._files.values():
+            try:
+                if f is not None:
+                    f.close()
+            except Exception:  # noqa: BLE001
+                pass
+        self._files.clear()
+
+
 def envelope(x: np.ndarray, columns: int) -> np.ndarray:
     """Loudness (RMS) in `columns` equal slices of x, not yet normalised."""
     if len(x) == 0:
