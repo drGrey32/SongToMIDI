@@ -69,7 +69,7 @@ persistent navigation is needed; a three-step indicator shows the place in the t
 |---|---|---|
 | Density | Low: 18 px body, 48 px controls, 72 px result rows | Audience of 40–60 with reading glasses; at most 7 choices in one view |
 | Colourfulness | Neutral chrome, one green accent, six instrument colours in the lanes only | Colour is reserved for the song's own tracks (TELL-93) |
-| Alignment | One left edge in an 800 px column, centred in the window | Reading order for a long form; the column keeps lines under 75 characters |
+| Alignment | Narrower than 1200 px: one 800 px column, centred. 1200 px and wider: a 360 px side pane on the left edge and a main pane with the rest of the width (section 7) | A wide or full-screen window shows more of the music (LAYOUT-01, LAYOUT-19); lists of text keep lines under 75 characters |
 | Shape | Radius 10 for controls and rows, 18 for floating layers, 4 for marks | Close to Windows 11 Fluent 2 (4/8) and macOS 27 controls without copying either |
 | Motion | Instant for frequent actions; 150–240 ms for view and popup changes; one 400 ms signature | MOT-03 frequency bands (table in 4.6) |
 
@@ -180,8 +180,8 @@ Three views in a fixed order: **Song**, **Quality**, **Make MIDI file**, with a 
 a run is busy. The Quality view has one question: 4 radios (separation), fixed from best to quickest (COMP-67). The
 settings that a user sets one time are in **Settings** (section 4.14), not in the steps.
 
-Each view fits in a 1280 × 720 window at the standard text size with no scrolling (measured with the test page: Song,
-Quality, Making with 7 lanes, Saved without the score sheet). Large text can scroll; the action bar stays in view.
+Each view fits in a 1280 × 720 window with no scrolling, at the standard and at the large text size (measured with
+the test page: Song, Quality, Making with 7 lanes, Saved without the score sheet). The action bar stays in view.
 
 ### 4.12 Light, depth and background
 
@@ -204,7 +204,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
 3. **Show score sheet** (switch, section 4.15).
 4. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-5. **Version**: "SongToMIDI 0.3.4", **Check for updates** or **Install update**, the update line, and **Repair
+5. **Version**: "SongToMIDI 0.3.5", **Check for updates** or **Install update**, the update line, and **Repair
    SongToMIDI** in an installed copy.
 
 No sound.
@@ -218,6 +218,11 @@ An option for the user, off by default. Settings: one switch, "Show score sheet"
 does. The choice is kept with the display settings. When it is on, the Done view shows a
 "Score sheet" section below the tracks, with "Print score" (secondary) and one line of facts: key, time signature,
 tempo and number of bars. The file also gets a MusicXML copy.
+
+**Parts in the score**: one checkbox for each part of the song, with the swatch of its lane, under the facts (shown
+when the song has 2 parts or more). The sheet, "Print score" and the MusicXML file have the parts that are checked;
+the choice applies at once and is kept for the next song (the stems that are left out). The last checked part cannot
+be cleared: "Keep at least one part in the score." When none of the parts of a song is chosen, all are shown.
 
 The switch applies at once (COMP-28). In the Done view, "on" shows the sheet of that song, saves its MusicXML file if
 it is not saved yet (one time), and scrolls the sheet into view behind the drawer; "off" hides the sheet and keeps the
@@ -240,8 +245,10 @@ notation follows engraving practice (Gould, *Behind Bars*):
 - The music font is Bravura (SMuFL), drawn by VexFlow 4.2.5. Part names and bar numbers use Atkinson Hyperlegible
   Next at 13 and 12 px: the only sizes below 14 px, inside the sheet only, as on a printed score.
 
-The window draws each system when it comes near the screen, then the rest in the background. "Print score" prints
-only the sheet (in the pywebview window it opens `print.html` in the browser).
+The window draws each system when it comes near the screen, then the rest in the background. The systems take the
+width of the sheet: a wider window gets more bars on each line, and a new window size draws them again (200 ms after
+the size stops changing). "Print score" prints only the sheet, drawn at the width of the paper (670 px; in the
+pywebview window it opens `print.html` in the browser).
 
 ## 5. Signature moment
 
@@ -269,7 +276,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.3.4", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.3.5", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -293,15 +300,30 @@ Added for the search:
 
 ## 7. Layout
 
-Header 64 px: the app mark and name (link to the Song view), the step indicator, the Settings button. Content: an 800 px
-column. The song header has the way back (Quality view) or Stop (Making view) at the end of its row, so no row is
-spent on it. The Quality view has an action bar fixed at the bottom of the window: **Make MIDI file**, one line that
+Header 64 px: the app mark and name (link to the Song view), the step indicator, the Settings button.
+
+The layout grid (LAYOUT-23). Page margin 24 px (16 px under 1024 px), 8 px unit, 48 px gutter between the panes.
+
+| Window width | Frame | Song | Quality | Making | Saved |
+|---|---|---|---|---|---|
+| under 1200 px | One 800 px column, centred | Title, search, results | Song row, Quality | Song row, rail, progress, lanes | Facts, buttons, other files, tracks, score |
+| 1200 px and wider | Side pane 360 px + main pane (the rest) | Side: title. Main (≤ 880 px): search, results | Side: picture 128 px, title, way back. Main (≤ 880 px): Quality | Side: picture, title, Stop, the rail as a list. Main: progress, lanes | Side: facts, buttons, other files. Main: tracks, parts left out, score |
+
+The side pane is the same in every step: the song and its state, and the buttons for it. The main pane holds the work.
+The tracks and the score sheet take the full main width (LAYOUT-19): at 1920 px a lane plot is about 1100 px wide and
+a line of the score has 6–9 bars. Lists of text stop at 880 px (TYPE-19). The track list sizes its columns by its own
+width (container query, LAYOUT-29): under 640 px, names 104 px and values 112 px. Tested at 853 × 480, 1024 × 576,
+1280 × 720, 1366 × 768, 1920 × 1080 and 2560 × 1440 with no sideways scroll.
+
+The song header has the way back (Quality view) or Stop (Making view) at the end of its row (in the side pane: under
+the title), so no row is spent on it. The Quality view has an action bar fixed at the bottom of the window: **Make MIDI file**, one line that
 says which files are saved and in which folder, and **Change folder** (quiet), so the main action is always in view.
 
 The Making view shows no text that repeats another part: the step title, the time left, the progress bar and one line
 of detail; "Done" and "Now" on the rail are for screen readers only (the marks show the state). After a failure before
 the audio is downloaded, the lanes are hidden. The Saved view shows the file and the folder only; the tracks and
-their note counts are in the lanes.
+their note counts are in the lanes. "Tempo and key" gives the tempo, the time signature and the key as the MIDI file
+has them, for a music program that does not read them from the file.
 
 ## 10. Voice
 
@@ -373,6 +395,9 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-21 | Two panes from 1200 px: the song and its state on the left, the work on the right; tracks and score take the full width | Owner request: the window must use a full screen and a narrow window, not stay in the middle (LAYOUT-01, LAYOUT-19) |
+| 2026-12-21 | "Parts in the score": checkboxes under the score facts; the sheet, the print and the MusicXML file follow them | Owner request: choose which instruments are in the score sheet |
+| 2026-12-21 | The MIDI file starts with bar 1 at 0 s and the song's tempo; one tempo for a steady song, a smoothed tempo map for a song that changes speed; the saved MP3 and WAV files move with the notes | Owner report: BandLab read a tempo far too high (it reads only the first tempo of the file, which was the squeezed lead-in) |
 | 2026-12-20 | The window replaces the terminal as the default way to start SongToMIDI; `--terminal` keeps the old one | Owner request: a GUI for users of 40–60 |
 | 2026-12-20 | Song and settings are two views, not one long form | One decision per view; the song is confirmed by its art before any setting |
 | 2026-12-20 | The "Find" step is not on the progress rail | The user already did it in the Song view |

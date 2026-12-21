@@ -231,6 +231,49 @@ def test_show_score_sheet_applies_at_once(window, monkeypatch):
     call("/api/stop", {})
 
 
+def test_the_parts_in_the_score(window):
+    """"Parts in the score": the MusicXML file and the print page have only the parts chosen; the choice is kept."""
+    call, backend, _, tmp_path = window
+    from songtomidi import score as sc
+
+    def two_parts(state, opts, settings):
+        fake_run(state, opts, settings)
+        melody = np.array([[0.5 * i, 0.5 * i + 0.45, 60 + (i % 8), 80] for i in range(32)])
+        bass = np.array([[1.0 * i, 1.0 * i + 0.9, 40 + (i % 4), 80] for i in range(16)])
+        state.score = sc.build([sc.PartIn("Vocals", "vocals", False, melody, 52),
+                                sc.PartIn("Bass", "bass", False, bass, 33)], "Hotel California", "Eagles")
+
+    backend.run_target = two_parts
+    song = call("/api/search?q=hotel")[1]["songs"][0]
+    call("/api/options?song=" + song["id"])
+    out = tmp_path / "out"
+    call("/api/prefs", {"score": "on"})
+    assert call("/api/start", {"song": song["id"], "quality": "best", "score": True, "folder": str(out)})[0] == 200
+    have, snap = [], None
+    for _ in range(200):
+        snap = call("/api/run?have=" + ",".join(have))[1]
+        have += list(snap["data"])
+        if snap["status"] != "running":
+            break
+        time.sleep(0.02)
+    assert "score_raw" not in have                                          # the page never gets the raw score
+    xml = out / "Eagles - Hotel California.musicxml"
+    assert xml.read_text(encoding="utf-8").count("<part id=") == 2
+    assert [p["stem"] for p in call("/api/score")[1]["parts"]] == ["vocals", "bass"]
+
+    call("/api/prefs", {"scoreHide": ["vocals", "BAD key", 3]})
+    assert backend.prefs()["scoreHide"] == ["vocals"]
+    call("/api/run?have=" + ",".join(have))
+    text = xml.read_text(encoding="utf-8")
+    assert text.count("<part id=") == 1 and "<part-name>Bass</part-name>" in text and "<metronome" in text
+    assert [p["stem"] for p in call("/api/score")[1]["parts"]] == ["bass"]
+    assert len(list(out.glob("*.musicxml"))) == 1                          # the same file, written again
+
+    call("/api/prefs", {"scoreHide": ["vocals", "bass"]})                  # none left: all parts
+    call("/api/run?have=" + ",".join(have))
+    assert xml.read_text(encoding="utf-8").count("<part id=") == 2
+
+
 def test_stop(window, monkeypatch):
     call, backend, _, tmp_path = window
     from songtomidi import pipeline

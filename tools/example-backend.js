@@ -44,7 +44,7 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
 
-  const VERSION = "0.3.4";
+  const VERSION = "0.3.5";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -187,7 +187,8 @@
     let final = null;
     if (R.status === "finished") {
       const keys = stemKeys.length ? stemKeys.filter((k) => k !== "piano") : ["song"];
-      final = { file: niceName(R.song), folder: R.folder, notes: 0, tracks: [], removed: [], extras: [] };
+      final = { file: niceName(R.song), folder: R.folder, notes: 0, tracks: [], removed: [], extras: [],
+        music: "96 BPM, 4/4 time, G major" };          // the same as the example score sheet
       keys.forEach((k, i) => {
         const count = R.rolls[k].length / 3;
         final.tracks.push({ name: k === "song" ? "Song" : TITLES[k], notes: count, stem: k });

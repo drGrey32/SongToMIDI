@@ -71,6 +71,7 @@
 
   <!-- 1. Song -->
   <section class="view" id="view-song" data-view="song" aria-labelledby="song-h">
+    <div class="side">
     <h1 id="song-h" tabindex="-1">Choose a song</h1>
     <div class="notice" id="notice" role="status" hidden>
       <p class="notice-text" id="notice-text"></p>
@@ -79,6 +80,8 @@
         <button class="btn quiet" type="button" id="notice-close">Close</button>
       </div>
     </div>
+    </div>
+    <div class="main">
     <label class="field-label" for="q">Song name and artist, or a link to the song</label>
     <div class="search">
       <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
@@ -92,10 +95,12 @@
     <div class="message" id="search-message" role="status" aria-live="polite"></div>
     <ul class="results" id="results" role="listbox" aria-label="Songs found" hidden></ul>
     <div class="search-more" id="search-more" hidden></div>
+    </div>
   </section>
 
   <!-- 2. Quality -->
   <section class="view" id="view-quality" data-view="quality" aria-labelledby="set-title" hidden>
+    <div class="side">
     <div class="song-head">
       <div class="art" id="set-art"></div>
       <div class="song-head-text">
@@ -104,8 +109,9 @@
       </div>
       <button class="btn quiet head-end" type="button" data-go="song"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>Choose another song</button>
     </div>
+    </div>
 
-    <section class="group" aria-labelledby="g-quality">
+    <section class="group main" aria-labelledby="g-quality">
       <h2 id="g-quality">Quality</h2>
       <p class="group-note" id="hw-line"></p>
       <div class="choices" role="radiogroup" aria-labelledby="g-quality" id="quality"></div>
@@ -120,6 +126,7 @@
 
   <!-- 3. Make MIDI file (running, failed) -->
   <section class="view" id="view-making" data-view="making" aria-labelledby="run-title" hidden>
+    <div class="side">
     <div class="song-head">
       <div class="art" id="run-art"></div>
       <div class="song-head-text">
@@ -132,7 +139,9 @@
     </div>
 
     <ol class="rail" id="rail" aria-label="Progress"></ol>
+    </div>
 
+    <div class="main">
     <div class="now" id="now">
       <div class="now-text">
         <h2 id="now-title"></h2>
@@ -166,10 +175,12 @@
       <h2 class="vh" id="tracks-h">Tracks</h2>
       <div class="lanes" id="lanes"></div>
     </section>
+    </div>
   </section>
 
   <!-- 3b. Saved -->
   <section class="view" id="view-done" data-view="done" aria-labelledby="done-h" hidden>
+    <div class="side">
     <h1 id="done-h" tabindex="-1">MIDI file saved</h1>
     <dl class="facts" id="facts"></dl>
     <div class="buttons">
@@ -180,6 +191,13 @@
     <p class="action-result" id="show-folder-note" role="status"></p>
     <p class="action-result" id="done-note" role="status"></p>
 
+    <section class="extras" id="extras" aria-labelledby="extras-h" hidden>
+      <h2 id="extras-h">Other files saved</h2>
+      <ul id="extras-list"></ul>
+    </section>
+    </div>
+
+    <div class="main">
     <section class="tracks" aria-labelledby="final-h">
       <h2 id="final-h">Tracks in the file</h2>
       <div class="lanes" id="final-lanes"></div>
@@ -190,17 +208,17 @@
       <ul id="removed-list"></ul>
     </details>
 
-    <section class="extras" id="extras" aria-labelledby="extras-h" hidden>
-      <h2 id="extras-h">Other files saved</h2>
-      <ul id="extras-list"></ul>
-    </section>
-
     <section class="score" id="score" aria-labelledby="score-h" hidden>
       <div class="score-head">
         <h2 id="score-h" tabindex="-1">Score sheet</h2>
         <button class="btn secondary" type="button" id="print-score"><svg class="icon" aria-hidden="true"><use href="#i-print" /></svg>Print score</button>
       </div>
       <p class="score-facts" id="score-facts"></p>
+      <fieldset class="parts" id="score-parts">
+        <legend>Parts in the score</legend>
+        <div class="parts-list" id="score-parts-list"></div>
+        <p class="parts-help" id="parts-help">Print score and the MusicXML file have the same parts.</p>
+      </fieldset>
       <p class="action-result" id="score-note" role="status"></p>
       <div class="sheet" id="sheet">
         <div class="sheet-head">
@@ -210,6 +228,7 @@
         <div class="sheet-systems" id="sheet-systems" role="img"></div>
       </div>
     </section>
+    </div>
   </section>
 </main>
 

@@ -622,13 +622,28 @@ def _write_whole(dst: str, write):
         raise
 
 
+def _copy_audio(src: str, dst: str, shift: float):
+    """A copy of an audio file that lines up with the MIDI file: it starts `shift` seconds later, as the notes do."""
+    if abs(shift) < 0.0005:
+        shutil.copyfile(src, dst)
+        return
+    try:
+        A.shifted(src, dst, shift)
+    except RuntimeError as e:          # ffmpeg failed: a copy that does not line up is better than no copy
+        log.warning("could not move the start of %s by %.3f s: %s", src, shift, e)
+        shutil.copyfile(src, dst)
+
+
 def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, str], work: Path):
     state.start("save", 2, phase="Writing the MIDI file")
     if state.score:
         from .score import apply_to_midi
 
         try:
-            apply_to_midi(pm, state.score)
+            state.audio_shift = apply_to_midi(pm, state.score)
+            scales = getattr(pm, "_tick_scales", None) or []
+            if scales:
+                state.midi_tempo = (60.0 / (scales[0][1] * pm.resolution), len(scales) > 1)
         except Exception:  # noqa: BLE001  (the file still plays the same with the plain 120 BPM grid)
             log.exception("could not write the beats into the MIDI file")
     out_dir = Path(opts.out_dir)
@@ -666,7 +681,7 @@ def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, st
     if opts.keep in ("mp3", "all") and mp3 and os.path.exists(mp3):
         try:
             dst = A.unique_path(base + ".mp3")
-            _write_whole(dst, lambda tmp: shutil.copyfile(mp3, tmp))
+            _write_whole(dst, lambda tmp: _copy_audio(mp3, tmp, state.audio_shift))
             state.extras.append(dst)
         except OSError as e:          # the MIDI file is saved: a missing MP3 is no failure
             log.warning("could not save the MP3: %s", e)
@@ -693,7 +708,7 @@ def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, st
         try:
             partial.mkdir(parents=True, exist_ok=True)
             for k, p in stems.items():
-                shutil.copyfile(p, partial / f"{stem_title(k)}.wav")
+                _copy_audio(p, str(partial / f"{stem_title(k)}.wav"), state.audio_shift)
             _replace(partial, folder)
             state.extras.append(str(folder))
         except OSError as e:          # the MIDI file is saved: missing instrument tracks are no failure

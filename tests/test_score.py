@@ -218,17 +218,80 @@ def test_the_midi_file_gets_the_beats_and_still_sounds_the_same(tmp_path):
         ins = pretty_midi.Instrument(program=0, is_drum=p.is_drum, name=p.name)
         ins.notes = [pretty_midi.Note(int(v), int(pi), float(a), float(b)) for a, b, pi, v in p.notes]
         pm.instruments.append(ins)
-    S.apply_to_midi(pm, sc)
+    want = sorted(n.start for i in pm.instruments for n in i.notes)
+    shift = S.apply_to_midi(pm, sc)
+    assert 0 <= shift < 4 * 0.6 * 1.1                                            # less than one bar of silence
     path = tmp_path / "t.mid"
     pm.write(str(path))
     back = pretty_midi.PrettyMIDI(str(path))
-    want = sorted(n.start for i in pm.instruments for n in i.notes)
     got = sorted(n.start for i in back.instruments for n in i.notes)
-    assert np.max(np.abs(np.array(want) - np.array(got))) < 0.01                 # same times in seconds
+    assert np.max(np.abs(np.array(want) + shift - np.array(got))) < 0.01         # the same timing, moved by `shift`
     assert back.time_signature_changes[0].numerator == 4
     assert pretty_midi.key_number_to_key_name(back.key_signature_changes[0].key_number) == "F Major"
     # the first bar of the score starts on a bar line of the MIDI file
     downbeats = back.get_downbeats()
     beats = np.asarray(sc["beat_times"])
-    start = beats[sc["downbeat"] + sc["first_bar"] * sc["beats"]]
-    assert np.min(np.abs(downbeats - start)) < 0.01
+    start = beats[sc["downbeat"] + sc["first_bar"] * sc["beats"]] + shift
+    assert np.min(np.abs(downbeats - start)) < 0.03
+
+
+@pytest.mark.parametrize("bpm, start, beats, drift", [(100, 1.37, 4, 0), (100, 0.2, 4, 0), (128, 0.0, 4, 0),
+                                                      (140, 0.6, 3, 0), (76, 2.9, 4, 0), (90, 0.4, 4, 0.08)])
+def test_a_daw_gets_the_tempo_of_the_song(tmp_path, bpm, start, beats, drift):
+    """BandLab and GarageBand read only the first tempo of a MIDI file: it must be the tempo of the song, bar 1 must
+    start at 0 s, and the drum hits must fall on the beats of the file."""
+    import mido
+    import pretty_midi
+
+    parts = band(bpm=bpm, start=start, beats=beats, drift=drift)
+    sc = S.build(parts, "Test", "")
+    pm = pretty_midi.PrettyMIDI(initial_tempo=120.0)
+    for p in parts:
+        ins = pretty_midi.Instrument(program=0, is_drum=p.is_drum, name=p.name)
+        ins.notes = [pretty_midi.Note(int(v), int(pi), float(a), float(b)) for a, b, pi, v in p.notes]
+        pm.instruments.append(ins)
+    S.apply_to_midi(pm, sc)
+    pm.write(str(tmp_path / "t.mid"))
+    tempos = [mido.tempo2bpm(e.tempo) for e in mido.MidiFile(str(tmp_path / "t.mid")).tracks[0] if e.type == "set_tempo"]
+    if drift:
+        assert abs(tempos[0] - bpm) < 2.5 and len(tempos) > 10                  # a tempo map that follows the song
+    else:
+        assert len(tempos) == 1 and abs(tempos[0] - bpm) < 0.5                  # one tempo: the song's
+    back = pretty_midi.PrettyMIDI(str(tmp_path / "t.mid"))
+    kicks = [back.time_to_tick(n.start) / back.resolution for i in back.instruments if i.is_drum
+             for n in i.notes if n.pitch == 36]
+    assert max(abs(k - round(k)) for k in kicks) < 0.05                        # on the beats
+    assert min(kicks) % beats < 0.05                                           # the first kick on a bar line
+
+
+def test_the_saved_audio_lines_up_with_the_midi_file(tmp_path):
+    """"Files to keep": the MP3 and the instrument WAV files move by the same time as the notes."""
+    import pretty_midi
+    import soundfile as sf
+
+    from songtomidi import audio as A
+    from songtomidi import pipeline
+    from songtomidi.search import Song
+    from songtomidi.state import RunState
+
+    parts = band(bpm=100, start=0.2)
+    state = RunState("Song")
+    state.score = S.build(parts, "Test", "")
+    pm = pretty_midi.PrettyMIDI(initial_tempo=120.0)
+    for p in parts:
+        ins = pretty_midi.Instrument(program=0, is_drum=p.is_drum, name=p.name)
+        ins.notes = [pretty_midi.Note(int(v), int(pi), float(a), float(b)) for a, b, pi, v in p.notes]
+        pm.instruments.append(ins)
+    x = np.zeros((44100 * 3, 2), np.float32)
+    x[44100:44150] = 0.9                                                  # a click at 1.0 s
+    sf.write(tmp_path / "drums.wav", x, 44100, subtype="PCM_16")
+    A.to_mp3(str(tmp_path / "drums.wav"), str(tmp_path / "song.mp3"))
+    state.extra_mp3 = str(tmp_path / "song.mp3")
+    opts = pipeline.Options(song=Song("Song", "Band", "", 100.0, ""), quality="fast", out_dir=tmp_path / "out",
+                            file_name="Band - Song.mid", keep="all")
+    pipeline._save(state, opts, pm, "", {"drums": str(tmp_path / "drums.wav")}, tmp_path)
+    shift = state.audio_shift
+    assert 2.0 < shift < 2.4                               # the first bar line (0.2 s) moves to the start of bar 2
+    for f in (tmp_path / "out" / "Band - Song.mp3", tmp_path / "out" / "Band - Song - instrument tracks" / "Drums.wav"):
+        y, rate = sf.read(f, always_2d=True)
+        assert abs(np.argmax(np.abs(y[:, 0]) > 0.5) / rate - (1.0 + shift)) < 0.005

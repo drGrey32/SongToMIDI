@@ -340,7 +340,7 @@ def find_key(parts: list[PartIn]) -> tuple[int, str]:
 def key_name(fifths: int, mode: str) -> str:
     q = fifths if mode == "major" else fifths + 3
     letter, alter = _from_fifths(q)
-    return f"{letter}{'' if alter == 0 else ('#' if alter > 0 else 'b') * abs(alter)} {mode}"
+    return f"{letter}{'' if alter == 0 else ('♯' if alter > 0 else '♭') * abs(alter)} {mode}"
 
 
 def _from_fifths(q: int) -> tuple[str, int]:
@@ -693,40 +693,83 @@ def build(parts: list[PartIn], title: str = "", artist: str = "") -> dict:
 
 # ---- 7. the beat grid in the MIDI file ---------------------------------------------------------------------------
 
-def apply_to_midi(pm, score: dict) -> None:
-    """Writes the beats as a tempo map, with the time signature and the key, into a pretty_midi.PrettyMIDI.
+STEADY = 0.04          # seconds: beats this close to one straight line get one tempo for the whole file
+SMOOTH = 4             # beats on each side: the tempo map follows real tempo changes, not the jitter of the tracker
 
-    The notes keep their times in seconds, so the file sounds the same. A notation or music program that opens it now
-    finds the bar lines where the song has them, instead of at a fixed 120 BPM."""
+
+def beat_grid(score: dict):
+    """-> (time of beat k, one tempo or None). The beats found, smoothed; past both ends, straight lines.
+
+    A steady song (most studio recordings) gets one straight line: one tempo. A song that changes its speed (a live
+    recording) gets the beats, smoothed over 9 beats: the 10 ms steps of the beat tracker are not tempo changes."""
+    beats = np.asarray(score.get("beat_times") or [], np.float64)
+    n = len(beats)
+    k = np.arange(n, dtype=np.float64)
+    slope, base = np.polyfit(k, beats, 1)
+    sm = np.array([beats[max(0, i - h): i + h + 1].mean() for i, h in ((i, min(SMOOTH, i, n - 1 - i)) for i in range(n))])
+    if float(np.max(np.abs(sm - (base + slope * k)))) < STEADY:
+        return (lambda j: base + slope * j), float(slope)
+    h = min(2 * SMOOTH, n - 1)
+    head, tail = (sm[h] - sm[0]) / h, (sm[-1] - sm[-1 - h]) / h
+
+    def at(j):
+        if j < 0:
+            return sm[0] + j * head
+        if j >= n:
+            return sm[-1] + (j - n + 1) * tail
+        return sm[int(j)]
+    return at, None
+
+
+def apply_to_midi(pm, score: dict) -> float:
+    """Writes the beats as the tempo, with the time signature and the key, into a pretty_midi.PrettyMIDI. -> the
+    seconds that the notes moved (0 to one bar; at most 0.05 s to the front).
+
+    Bar 1 starts at the start of the file, at the tempo of the song: a program that reads only the first tempo (BandLab,
+    GarageBand) gets the correct BPM, and the bar lines of every music program fall where the song has them. So that the
+    first bar line is at 0 s, all notes move later by less than one bar (silence before the song). The notes keep their
+    times relative to each other, so the file sounds the same; the audio files saved with it move by the same time."""
     import pretty_midi
 
     beats = np.asarray(score.get("beat_times") or [], np.float64)
-    if len(beats) < 3:
-        return
+    notes = [nt for ins in pm.instruments for nt in ins.notes]
+    if len(beats) < 3 or not notes:
+        return 0.0
+    at, steady = beat_grid(score)
+    m = int(score["beats"])
     per_beat = pm.resolution * (1.5 if score["compound"] else 1.0)          # ticks in one beat
-    m = score["beats"]
-    bar = per_beat * m
-    a = int(np.searchsorted(beats, 0.01))                                   # the first beat after the start
-    if a >= len(beats) - 1:
-        return
-    # ticks of beat k: anchor + (k - a) * per_beat. A downbeat (k = downbeat + n * m) must fall on a whole bar.
-    want = (a - score["downbeat"]) % m * per_beat
-    ideal = beats[a] / float(np.median(np.diff(beats))) * per_beat
-    anchor = want + bar * max(0, round((ideal - want) / bar))
-    if anchor <= 0:
-        anchor += bar
-    scales = [(0, beats[a] / anchor)]
-    for k in range(a, len(beats) - 1):
-        scales.append((int(round(anchor + (k - a) * per_beat)), (beats[k + 1] - beats[k]) / per_beat))
+    first = min(nt.start for nt in notes)
+    # the last bar line at or before the first note and at or before 0 s (0.05 s after it at most: a cut of silence)
+    d = int(score["downbeat"])
+    d += m * math.floor((min(first + 0.001, 0.05) - at(d)) / (m * max(steady or (at(d + 1) - at(d)), 1e-3)))
+    while at(d + m) <= min(first + 0.001, 0.05):
+        d += m
+    while at(d) > min(first + 0.001, 0.05):
+        d -= m
+    shift = -float(at(d))
+    for nt in notes:
+        nt.start = max(0.0, nt.start + shift)
+        nt.end = max(nt.start + 0.01, nt.end + shift)
+    end = max(nt.end for nt in notes)
+    if steady is not None:
+        scales, last_time = [(0, steady / per_beat)], 0.0
+    else:
+        scales, k = [], d
+        while True:
+            scales.append((int(round((k - d) * per_beat)), (at(k + 1) - at(k)) / per_beat))
+            if at(k + 1) + shift > end:
+                break
+            k += 1
+        last_time = at(k) + shift
     pm._tick_scales = scales
-    end = max([n.end for i in pm.instruments for n in i.notes] + [beats[-1]])
     last_tick, last_scale = scales[-1]
-    pm._update_tick_to_time(int(last_tick + (end - beats[-1]) / last_scale + 4 * per_beat) + 1)
+    pm._update_tick_to_time(int(last_tick + max(0.0, end - last_time) / last_scale + 4 * per_beat) + 1)
     num, den = score["time"]
     pm.time_signature_changes = [pretty_midi.TimeSignature(num, den, 0.0)]
     fifths, mode = score["key"]["fifths"], score["key"]["mode"]
     tonic = (fifths * 7) % 12 if mode == "major" else ((fifths * 7) - 3) % 12
     pm.key_signature_changes = [pretty_midi.KeySignature(tonic + (12 if mode == "minor" else 0), 0.0)]
+    return shift
 
 
 # ---- 8. for the window -------------------------------------------------------------------------------------------

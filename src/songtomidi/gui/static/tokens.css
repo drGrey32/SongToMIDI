@@ -102,7 +102,11 @@
   --field-h: 56px;            /* the song search field */
   --row-h: 72px;              /* a search result */
   --lane-h: 40px;             /* one track in the multitrack view */
-  --column: 800px;            /* the content column */
+  --column: 800px;            /* one column, in windows narrower than 1200 px */
+  --side-w: 360px;            /* 1200 px and wider: the side pane (the song, its state, the main buttons) */
+  --main-text: 880px;         /* the most width for lists of text in the main pane (search results, quality) */
+  --art-large: 128px;         /* the song picture in the side pane (1:1) */
+  --page-margin: var(--space-5); /* role: the space between the window edge and the content */
   --header-h: 64px;
   --drawer-w: 480px;          /* the Settings drawer (COMP-13) */
 

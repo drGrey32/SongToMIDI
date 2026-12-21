@@ -148,6 +148,8 @@ class RunState:
         self.final_rolls: list = []           # one (N, 3) note array per final track, for the window's piano roll
         self.extras: list[str] = []           # other files saved next to the MIDI
         self.score: dict | None = None        # the score sheet (score.build), when it could be written
+        self.midi_tempo: tuple[float, bool] | None = None   # (BPM at the start of the MIDI file, the tempo changes)
+        self.audio_shift: float = 0.0         # seconds that the notes moved so that bar 1 starts at 0 s (score.apply_to_midi)
         self.musicxml_path: str = ""          # the score sheet saved as MusicXML, when "Show score sheet" was on
         self.save_note: str = ""              # for the Done view: another copy of the song was used, or another folder
         self.error: str | None = None

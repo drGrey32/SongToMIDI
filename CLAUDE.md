@@ -16,14 +16,19 @@ change the window. These values override your own taste.
   the default. No purple accent: use `--accent`. One accent fill per view: the main action only.
 - Type: Atkinson Hyperlegible Next, weights 400, 500 and 600. Sizes 14, 16, 18, 22, 28 and 40 px
   (`--type-*` tokens); body and controls 18 px. Display, Text size, Large makes all sizes 112.5 %.
-- Space: 4, 8, 12, 16, 24, 32, 48, 64 px. One column of 800 px. Controls 48 px high, rows 72 px.
+- Space: 4, 8, 12, 16, 24, 32, 48, 64 px. Controls 48 px high, rows 72 px.
+- Layout: under 1200 px, one column of 800 px. From 1200 px, a 360 px side pane (the song, its state, its buttons) and
+  a main pane with the rest of the width; the tracks and the score take the full main width, lists of text stop at
+  880 px (DESIGN.md 7). Test at 853 × 480 up to 2560 × 1440 with no sideways scroll.
 - Radius: 4, 10 and 18 px only, and 999 px for the progress bar.
 - Motion: hover in at once, out 120 ms; state 150 ms; popover 160 ms in, 110 ms out; view 240 ms in, 160 ms out with
   24 px travel; dialog 220 ms. Always use the `--dur-*` and `--ease-*` tokens. Reduced and Off modes must keep working.
 - Signature: when the instrument tracks are ready, the song lane opens into one lane per instrument, 400 ms, 40 ms
   between lanes. Play it in full once per session and at most 10 times; then 150 ms or less.
 - Tracks: the lanes show the waveform, then the notes as blocks. "Show score sheet" (a switch in Settings, off by
-  default) adds an engraved score to the Done view and a MusicXML file (DESIGN.md 4.15).
+  default) adds an engraved score to the Done view and a MusicXML file, with the parts that the user chooses
+  (DESIGN.md 4.15).
+- MIDI file: bar 1 at 0 s and the song's tempo first (BandLab reads only the first tempo); see `score.apply_to_midi`.
 - Words: ASD-STE100. Active voice, no "we", no contractions, no "!". Name buttons with a verb and an object
   ("Make MIDI file", "Show in folder"). Show only what the user needs for the next step.
 

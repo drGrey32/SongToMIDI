@@ -77,8 +77,23 @@ the Dock to keep it there. You can delete the downloaded ZIP file and the folder
    on your computer. The line next to **Make MIDI file** tells which files are saved and in which folder. Click
    **Make MIDI file**.
 3. **Wait.** The window shows each step and the time that is left. To stop, click **Stop** (next to the song name).
-4. **Done.** Click **Show in folder** to see the MIDI file. Open it in a music program, for example GarageBand,
-   MuseScore, Logic, Cubase or FL Studio.
+4. **Done.** Click **Show in folder** to see the MIDI file. Open it in a music program, for example BandLab,
+   GarageBand, MuseScore, Logic, Cubase or FL Studio. **Tempo and key** shows the tempo (BPM), the time signature and
+   the key of the MIDI file. The music program reads them from the file. If a program does not, type them in.
+
+The window uses all of its width. In a window of 1200 pixels or wider, the song and its buttons are on the left, and
+the tracks and the score sheet use the rest of the width. In a narrower window, everything is in one column.
+
+### The MIDI file in a music program
+
+- Bar 1 of the MIDI file starts at the start of the file, and the file has the tempo of the song. So the bar lines
+  and the beats of the music program agree with the music.
+- For this, the notes usually start a little later than in the original song: less than one bar later. The MP3 file
+  and the WAV files that SongToMIDI saves start later by the same time, so they line up with the MIDI file. If you
+  put the MIDI file next to your own copy of the song, move the MIDI file to the left until the two line up.
+- When the song keeps a steady tempo, the file has one tempo. When the band plays faster or slower during the song,
+  the file has a tempo map that follows the band. Programs that use only one tempo (for example BandLab) use the
+  tempo at the start.
 
 **Settings** (the button at the top right) has all the settings in one place:
 
@@ -97,6 +112,10 @@ SongToMIDI remembers this choice. You can also turn it on after a song is done: 
 once.
 
 When the MIDI file is ready, the score sheet shows below the tracks. Click **Go to score sheet** to go to it.
+
+Under **Parts in the score**, choose the instruments that the score sheet shows. For example, clear **Drums** to get
+a score without the drum part. **Print score** and the MusicXML file have the same parts. SongToMIDI remembers this
+choice for the next song.
 
 - Each instrument has its own staff, with the correct clef: treble clef, treble clef that sounds an octave lower
   (guitar, low voices), bass clef that sounds an octave lower (bass guitar), a grand staff for piano, and a
@@ -204,9 +223,10 @@ Only use music that you have the right to use.
 | Quick | Demucs htdemucs | vocals, drums, bass, other |
 | Do not separate | — | the whole song goes to the note writer |
 
-- The notes keep the exact timing of the recording, so the MIDI file plays back like the song. The MIDI file also
-  has a tempo map that follows the beats, the time signature and the key, so the bar lines in your music program
-  agree with the music.
+- The notes keep the timing of the recording, so the MIDI file plays back like the song. Bar 1 starts at 0 s, so the
+  notes move later by less than one bar (the saved MP3 and WAV files move with them). A steady song gets one tempo
+  (the slope of a straight line through the beats); a song that changes speed gets a tempo map from the beats,
+  smoothed over 9 beats. The file also has the time signature and the key.
 - **Leak clean-up:** drum hits come only from the Drums track. Parts with fewer than 8 notes are removed. The window
   lists everything that was removed. To keep everything, use `--no-clean-up`.
 - **Score engine:** beat tracking from the note onsets (autocorrelation tempo, dynamic-programming beats, half-time

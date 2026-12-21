@@ -118,7 +118,7 @@ strong, b { font-weight: var(--weight-strong); }
   align-items: center;
   gap: var(--space-4);
   min-height: var(--header-h);
-  padding: var(--space-2) var(--space-5);
+  padding: var(--space-2) var(--page-margin);
   background: var(--page);
   border-bottom: 1px solid transparent;
   transition: border-color var(--dur-state) var(--ease-out);
@@ -189,14 +189,15 @@ strong, b { font-weight: var(--weight-strong); }
 .step[aria-current="step"] .step-mark { background: var(--text); border-color: var(--text); color: var(--page); }
 
 /* ---- Views ---------------------------------------------------------------------------------------------------- */
-.stage {
-  display: grid;
-  max-width: calc(var(--column) + 2 * var(--space-5));
-  margin: 0 auto;
-  padding: var(--space-6) var(--space-5) var(--space-5);
-}
+/* The page frame (DESIGN.md 7). Narrower than 1200 px: one column of --column, in the middle. 1200 px and wider: a side
+   pane on the left (the song, its state and the main buttons) and the main pane with the rest of the window width
+   (search, quality, tracks and the score sheet), so that a wide or full-screen window shows more of the music. */
+.stage { display: grid; padding: var(--space-6) var(--page-margin) var(--space-5); }
 .view {
   grid-area: 1 / 1;
+  width: 100%;
+  max-width: var(--column);
+  justify-self: center;
   min-width: 0;
   transition: opacity var(--dur-view-enter) var(--ease-out), transform var(--dur-view-enter) var(--ease-out);
 }
@@ -510,6 +511,12 @@ strong, b { font-weight: var(--weight-strong); }
 .score-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); }
 .score-head h2 { margin: 0; }
 .score-facts { margin-top: var(--space-1); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); font-variant-numeric: tabular-nums; }
+/* "Parts in the score": one checkbox for each part, in the colour of its lane, on one or two rows */
+.parts { margin-top: var(--space-3); padding: 0; border: 0; min-width: 0; }
+.parts legend { padding: 0; font-weight: var(--weight-strong); }
+.parts-list { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); margin: var(--space-1) 0 0 calc(-1 * var(--space-2)); }
+.part-opt .swatch { margin-left: calc(-1 * var(--space-1)); }
+.parts-help { font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .sheet {
   margin-top: var(--space-4);
   padding: var(--space-6) var(--space-5) var(--space-5);
@@ -524,6 +531,7 @@ strong, b { font-weight: var(--weight-strong); }
 .score-system { position: relative; }
 .score-system svg { display: block; overflow: visible; }
 
+.tracks { container-type: inline-size; }
 .lanes { display: grid; gap: var(--space-1); margin-top: var(--space-3); }
 .vh + .lanes { margin-top: 0; }
 .lane {
@@ -558,6 +566,10 @@ strong, b { font-weight: var(--weight-strong); }
   font-variant-numeric: tabular-nums;
 }
 .lane-value strong { color: var(--text); }
+/* A narrow track list (LAYOUT-29): smaller name and value columns, so the plot keeps most of the width. */
+@container (max-width: 640px) {
+  .lane { grid-template-columns: 104px minmax(0, 1fr) 112px; gap: var(--space-3); }
+}
 .lane-bar { display: block; height: 4px; margin-top: var(--space-1); border-radius: var(--radius-mark); background: var(--surface-3); overflow: hidden; }
 .lane-bar i { display: block; height: 100%; background: var(--text-2); transform-origin: left center; transition: transform var(--dur-progress) var(--ease-time); }
 
@@ -584,6 +596,20 @@ strong, b { font-weight: var(--weight-strong); }
   cursor: default;
   transition: background-color var(--dur-hover-out) var(--ease-out);
 }
+/* The sign that the row opens: a chevron that points right when closed and down when open. */
+.removed summary::-webkit-details-marker { display: none; }
+.removed summary::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 var(--space-3) 0 var(--space-1);
+  border-right: 1.75px solid currentColor;
+  border-bottom: 1.75px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--dur-state) var(--ease-out);
+}
+.removed[open] summary::before { transform: rotate(45deg); }
 @media (hover: hover) { .removed summary:hover { background: var(--surface-2); transition-duration: 0ms; } }
 .removed ul, .extras ul { margin-top: var(--space-2); border-top: 1px solid var(--line); }
 .removed li, .extras li {
@@ -726,7 +752,43 @@ strong, b { font-weight: var(--weight-strong); }
   pointer-events: none;
 }
 
+/* ---- Window sizes (page frame) --------------------------------------------------------------------------------- */
+.side, .main { min-width: 0; }
+@media (min-width: 1200px) {
+  .view {
+    display: grid;
+    grid-template-columns: var(--side-w) minmax(0, 1fr);
+    column-gap: var(--space-7);
+    align-content: start;
+    align-items: start;
+    max-width: none;
+  }
+  .view > .action-bar { grid-column: 1 / -1; }
+  #view-song .main, #view-quality .main { max-width: var(--main-text); }
+  /* the first row of both panes on one line */
+  .main > :first-child, .main > .field-label:first-child { margin-top: 0; }
+  .main > .now:first-child { margin-top: 0; }
+  #view-quality .group.main { margin-top: 0; }
+  #view-quality .group.main h2 { margin-top: 0; }
+  /* The song in the side pane: a larger picture, the title under it, the way back or Stop under the title. */
+  .side .song-head { flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+  .side .song-head-text { flex: none; width: 100%; }
+  .side .art { width: var(--art-large); height: var(--art-large); }
+  .side .head-end.btn { margin: 0 0 0 calc(-1 * var(--space-4)); }
+  /* The steps of the conversion, one under the other. */
+  .side .rail { grid-template-columns: minmax(0, 1fr); margin-top: var(--space-5); }
+  .side .rail li { grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: var(--space-3); min-height: var(--control-h); }
+  .side .rail li::after { top: 38px; left: 11px; right: auto; width: 2px; height: 20px; }
+  /* Saved: the facts as label over value, in the narrow pane. */
+  .side .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .side .facts dd + dt { margin-top: var(--space-3); }
+  .main > .tracks:first-child { margin-top: 0; }
+}
+
 /* ---- Narrow windows and large text ---------------------------------------------------------------------------- */
+@media (max-width: 1023px) {
+  :root { --page-margin: var(--space-4); }
+}
 @media (max-width: 1040px) {
   .bar { grid-template-columns: auto 1fr auto; }
   .steps { justify-self: center; }
@@ -736,7 +798,6 @@ strong, b { font-weight: var(--weight-strong); }
 @media (max-width: 860px) {
   .step-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .step[aria-current="step"] .step-word { position: static; width: auto; height: auto; clip-path: none; }
-  .lane { grid-template-columns: 112px minmax(0, 1fr) 128px; }
 }
 
 @media (forced-colors: active) {
@@ -748,8 +809,9 @@ strong, b { font-weight: var(--weight-strong); }
 @media print {
   .bar, .buttons, .head-end, .action-bar { display: none; }
   /* "Print score": the score sheet only. The tokens switch to the light theme for print (tokens.css). */
-  body[data-print="score"] .bar, body[data-print="score"] .view > :not(#score), body[data-print="score"] .score-head,
-  body[data-print="score"] .score-facts, body[data-print="score"] .action-result { display: none; }
+  body[data-print="score"] .view { display: block; }
+  body[data-print="score"] .bar, body[data-print="score"] .side, body[data-print="score"] .main > :not(#score), body[data-print="score"] .score-head,
+  body[data-print="score"] .score-facts, body[data-print="score"] .parts, body[data-print="score"] .action-result { display: none; }
   body[data-print="score"] .stage { padding: 0; max-width: none; }
   body[data-print="score"] .score { margin: 0; }
   body[data-print="score"] .sheet { border: 0; padding: 0; background: none; color: var(--text); }

@@ -158,6 +158,7 @@
     signaturePlays: 0,
     signatureThisSession: false,
     scoreOn: false,      // "Show score sheet" (Settings), kept between sessions
+    scoreHide: new Set(), // the parts left out of the score sheet (stem keys), kept between sessions
     native: false,       // the pywebview window, which cannot print: printing goes to the web browser
     sheet: null,         // the drawn score sheet
     closed: false,       // SongToMIDI was closed (Stop and close, or an update): the page waits to be closed
@@ -183,7 +184,7 @@
 
   function savePrefs() {
     const prefs = { theme: root.dataset.theme, text: root.dataset.text, motion: root.dataset.motion, score: state.scoreOn ? "on" : "off",
-      keep: state.choice.keep, signaturePlays: state.signaturePlays };
+      scoreHide: Array.from(state.scoreHide), keep: state.choice.keep, signaturePlays: state.signaturePlays };
     try { localStorage.setItem("songtomidi-display", JSON.stringify(prefs)); } catch (e) { /* no storage */ }
     return api.savePrefs(prefs).catch(() => {});
   }
@@ -770,18 +771,25 @@
     state.scoreOn = scoreOn.checked;
     updateMake();
     await savePrefs();
-    if (state.view !== "done" || !state.run || state.run.status !== "finished") return;
+    if (!(await refreshDone())) return;
+    renderScore(state.run.final || {});
+    // The sheet is below the tracks: bring it into view, also behind the open drawer, so the change is seen at once.
+    if (!$("score").hidden) goToScore(false);
+  });
+
+  /* After a change in the Done view (score sheet on or off, the parts): get the result again, because SongToMIDI saved
+     or wrote the MusicXML file again. -> true when the Done view shows the new result. */
+  async function refreshDone() {
+    if (state.view !== "done" || !state.run || state.run.status !== "finished") return false;
     let snap;
-    try { snap = await api.run(Array.from(state.have)); } catch (e) { return; }
-    if (snap.status !== "finished" || state.view !== "done") return;
+    try { snap = await api.run(Array.from(state.have)); } catch (e) { return false; }
+    if (snap.status !== "finished" || state.view !== "done") return false;
     for (const [k, v] of Object.entries(snap.data || {})) { state.data[k] = v; state.have.add(k); }
     state.run = snap;
     renderExtras(snap.final || {});
     setText($("done-note"), (snap.final || {}).note || "");
-    renderScore(snap.final || {});
-    // The sheet is below the tracks: bring it into view, also behind the open drawer, so the change is seen at once.
-    if (!$("score").hidden) goToScore(false);
-  });
+    return true;
+  }
 
   /* The sheet is below the tracks, out of view at 1280 x 720: "Go to score sheet" and the switch bring it into view.
      renderScore draws in the next frame; scroll in the frame after it, when the page has the height of the sheet. */
@@ -1237,6 +1245,8 @@
     facts.replaceChildren();
     const rows = [["File", f.file], ["Folder", f.folder]];
     for (const [k, v] of rows) { const dd = el("dd"); dd.append(pathNode(v)); facts.append(el("dt", null, k), dd); }
+    // What a music program needs (BandLab reads the tempo; some programs ask for it): as the MIDI file has it.
+    if (f.music) facts.append(el("dt", null, "Tempo and key"), el("dd", null, f.music));
     setText($("done-note"), f.note || "");
     const box = $("final-lanes");
     box.replaceChildren();
@@ -1278,6 +1288,67 @@
     }
   }
 
+  // The parts that the score sheet shows: all but the parts left out (all, when that leaves none of this song).
+  function chosenParts(view) {
+    const parts = view.parts.filter((p) => !state.scoreHide.has(p.stem));
+    return parts.length ? parts : view.parts;
+  }
+
+  // "Parts in the score": a checkbox for each part, in the colour of its lane. The choice applies at once (COMP-28).
+  function renderParts(view) {
+    const list = $("score-parts-list"), shown = new Set(chosenParts(view));
+    list.replaceChildren();
+    $("score-parts").hidden = view.parts.length < 2;
+    for (const part of view.parts) {
+      const label = el("label", "opt part-opt");
+      const input = el("input");
+      input.type = "checkbox";
+      input.value = part.stem;
+      input.checked = shown.has(part);
+      const sw = el("span", "swatch");
+      sw.style.setProperty("--c", "var(--" + (STEMS[part.stem] ? part.stem : "other") + ")");
+      label.append(input, sw, el("span", null, part.name));
+      list.appendChild(label);
+    }
+  }
+
+  $("score-parts-list").addEventListener("change", async (e) => {
+    const boxes = Array.from($("score-parts-list").querySelectorAll("input"));
+    if (!boxes.some((b) => b.checked)) {
+      e.target.checked = true;
+      setText($("score-note"), "Keep at least one part in the score.");
+      return;
+    }
+    setText($("score-note"), "");
+    for (const b of boxes) { if (b.checked) state.scoreHide.delete(b.value); else state.scoreHide.add(b.value); }
+    drawSheet();
+    await savePrefs();
+    await refreshDone();           // the MusicXML file now has the same parts
+  });
+
+  /* Draws the sheet at the width of its box (more bars on a line in a wide window), or at paper width to print. */
+  function drawSheet(opts) {
+    const view = state.data.score;
+    if (state.sheet) { state.sheet.destroy(); state.sheet = null; }
+    if (!view) return;
+    const shown = Object.assign({}, view, { parts: chosenParts(view) });
+    const draw = () => {
+      if (!window.SongToMIDIScore) { setText($("score-note"), "The score sheet cannot be shown: the notation part of SongToMIDI did not load."); return; }
+      if (state.sheet) { state.sheet.destroy(); state.sheet = null; }
+      state.sheet = window.SongToMIDIScore.render($("sheet-systems"), shown, opts);
+      sheetWidth = $("sheet-systems").clientWidth;
+    };
+    if (opts) draw(); else requestAnimationFrame(draw);
+  }
+  // A new window size: draw the lines again for the new width (after the size stays the same for 200 ms).
+  let sheetWidth = 0, sheetTimer = 0;
+  new ResizeObserver(() => {
+    const w = $("sheet-systems").clientWidth;
+    if (!w || $("score").hidden || document.body.dataset.print || Math.abs(w - sheetWidth) < 24) return;
+    clearTimeout(sheetTimer);
+    sheetTimer = setTimeout(() => drawSheet(), 200);
+  }).observe($("sheet-systems"));
+
   // The score sheet, when "Show score sheet" is on.
   function renderScore(f) {
     const box = $("score"), view = state.data.score;
@@ -1286,16 +1357,14 @@
     $("to-score").hidden = box.hidden;
     setText($("score-note"), "");
     if (box.hidden) return;
+    renderParts(view);
     setText($("sheet-title"), view.title || "");
     setText($("sheet-artist"), view.artist || "");
     $("sheet-artist").hidden = !view.artist;
     const facts = window.SongToMIDIScore ? window.SongToMIDIScore.describe(view) : "";
     setText($("score-facts"), facts);
     $("sheet-systems").setAttribute("aria-label", "Score sheet: " + facts);
-    requestAnimationFrame(() => {
-      if (!window.SongToMIDIScore) { setText($("score-note"), "The score sheet cannot be shown: the notation part of SongToMIDI did not load."); return; }
-      state.sheet = window.SongToMIDIScore.render($("sheet-systems"), view);
-    });
+    drawSheet();
   }
 
   $("print-score").addEventListener("click", async () => {
@@ -1305,9 +1374,14 @@
       catch (e) { setText($("score-note"), words(e)); }
       return;
     }
-    if (state.sheet) state.sheet.drawAll();
     document.body.dataset.print = "score";
-    const done = () => { delete document.body.dataset.print; window.removeEventListener("afterprint", done); };
+    drawSheet({ all: true, width: 670 });          // the width of the paper, as on the print page (print.js)
+    const done = () => {
+      if (!document.body.dataset.print) return;
+      delete document.body.dataset.print;
+      window.removeEventListener("afterprint", done);
+      drawSheet();
+    };
     window.addEventListener("afterprint", done);
     window.print();
     setTimeout(done, 1000);
@@ -1474,6 +1548,7 @@
       if (h.prefs && typeof h.prefs.signaturePlays === "number") state.signaturePlays = h.prefs.signaturePlays;
       if (h.prefs) {
         state.scoreOn = h.prefs.score === "on";
+        state.scoreHide = new Set(Array.isArray(h.prefs.scoreHide) ? h.prefs.scoreHide : []);
         if (KEEP.some((k) => k[0] === h.prefs.keep)) state.choice.keep = h.prefs.keep;
       }
       if (h.folder && !state.choice.folder) state.choice.folder = h.folder;

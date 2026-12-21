@@ -35,8 +35,8 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
     """(view, new data) of a RunState. `have` holds the data keys sent already; new keys are added to it.
 
     final["score"] tells that a score sheet exists. The data always holds it ("score"), so that "Show score sheet" can
-    show it at once also after the run. When the run did not save the MusicXML file, the data holds its text
-    ("musicxml"): the window process saves it when the user turns on "Show score sheet" later."""
+    show it at once also after the run, and the score itself ("score_raw", never sent to the page): the window process
+    writes the MusicXML file from it, with the parts that the user chose."""
     from .merge import stem_title
     from .state import Status
 
@@ -85,6 +85,7 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
                      "extras": [{"name": os.path.basename(x), "kind": "folder" if os.path.isdir(x) else "file"}
                                 for x in state.extras],
                      "note": state.save_note,
+                     "music": _music(state),
                      "score": state.score is not None,
                      "musicxml": state.musicxml_path}
             for i, roll in enumerate(state.final_rolls):
@@ -98,14 +99,9 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
                 except Exception:  # noqa: BLE001  (the MIDI file is saved; only the sheet is missing)
                     log.exception("could not prepare the score sheet for the window")
                     final["score"] = False
-            if final["score"] and not state.musicxml_path and "musicxml" not in have:
-                try:
-                    from .score import to_musicxml
-
-                    data["musicxml"] = to_musicxml(state.score)
-                    have.add("musicxml")
-                except Exception:  # noqa: BLE001
-                    log.exception("could not prepare the MusicXML file")
+            if final["score"] and "score_raw" not in have:
+                data["score_raw"] = state.score         # for the window process: the MusicXML file of the parts chosen
+                have.add("score_raw")
         save = state.step("save")
         end = save.ended if state.finished else None
         view = {"steps": steps, "remaining": remaining, "stems": stems, "song_seconds": state.song_seconds,
@@ -113,6 +109,21 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
                 "finished": state.finished, "stopped": state.stopped, "stop_requested": state.stop_requested,
                 "error": state.error, "error_hint": state.error_hint}
     return view, data
+
+
+def _music(state) -> str:
+    """ "100 BPM, 4/4 time, F major": what a music program needs, as the MIDI file has it. BPM counts quarter notes,
+    as in every music program (a 6/8 song at 70 dotted quarter notes a minute is 105 BPM)."""
+    sc = state.score
+    if not sc:
+        return ""
+    words = []
+    if state.midi_tempo:
+        bpm, changes = state.midi_tempo
+        words.append(f"{bpm:.0f} BPM" + (" at the start (the tempo changes in the song)" if changes else ""))
+    words.append(f"{sc['time'][0]}/{sc['time'][1]} time")
+    words.append(sc["key"]["name"])
+    return ", ".join(words)
 
 
 def _plain(values):

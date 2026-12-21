@@ -31,6 +31,13 @@ STATIC = Path(__file__).resolve().parent / "static"
 AUDIO_TYPES = ("*.mp3", "*.wav", "*.flac", "*.m4a", "*.ogg", "*.opus", "*.aac", "*.aiff", "*.aif", "*.wma", "*.webm",
                "*.mp4")
 MAX_UPLOAD = 2 * 1024 ** 3
+def _stems(value) -> list[str]:
+    """The parts left out of the score sheet: stem keys ("drums"), from the window or the settings file."""
+    if not isinstance(value, list):
+        return []
+    return sorted({v for v in value if isinstance(v, str) and re.fullmatch(r"[a-z_]{1,24}", v)})[:16]
+
+
 PREF_VALUES = {"theme": ("system", "light", "dark"), "text": ("standard", "large"), "motion": ("system", "reduced", "off"),
                "score": ("off", "on"), "keep": ("midi", "mp3", "all")}
 KEEP = ("midi", "mp3", "all")
@@ -165,6 +172,7 @@ class Backend:
         self.want_score = False               # "Show score sheet" now: it can change in a run and after it
         self.score_saved = ""                 # the MusicXML file that this process saved after the run
         self.score_note = ""                  # why that file could not be saved
+        self.score_file_parts = None          # the parts left out of the MusicXML file as it is on the disk
         self.job: dict = {}                   # the choices of the last conversion (a reloaded page needs them)
         self.result_seen = True
         self.downloader_refreshed = False
@@ -287,6 +295,7 @@ class Backend:
             p["signaturePlays"] = int(p.get("signaturePlays") or 0)
         except (TypeError, ValueError):
             p["signaturePlays"] = 0
+        p["scoreHide"] = _stems(p.get("scoreHide"))
         return p
 
     # -- the record of a running conversion, for the next start after a crash or a power cut
@@ -578,6 +587,7 @@ class Backend:
                                       self.run_target)
             self.song, self.sid, self.want_score, self.result_seen = song, body.get("song"), score, False
             self.score_saved = self.score_note = ""
+            self.score_file_parts = None
             self.job = {"quality": quality, "keep": keep, "folder": folder}
             self._write_journal(song, body)
         return {"ok": True}
@@ -632,7 +642,7 @@ class Backend:
         if final is not None:
             final = dict(final)
             if status == "finished" and final.get("score") and self.want_score:
-                self._save_score(final, data)
+                self._sync_score_file(final, data)
             final["score"] = bool(final.get("score") and self.want_score)
             if self.score_saved:
                 final["extras"] = list(final.get("extras") or []) + [
@@ -642,41 +652,64 @@ class Backend:
             final.pop("path", None)
             final.pop("musicxml", None)
         out = {k: v for k, v in data.items()
-               if k not in have and k != "musicxml" and (k != "score" or (final and final["score"]))}
+               if k not in have and k != "score_raw" and (k != "score" or (final and final["score"]))}
         return {"status": status, "steps": steps, "remaining": view.get("remaining"), "stems": view.get("stems") or [],
                 "song": self.song_json(self.sid, self.song), "job": self.job, "song_seconds": view.get("song_seconds"),
                 "elapsed": view.get("elapsed", 0), "final": final, "error": error, "silent": silent, "slow": slow,
                 "data": out}
 
-    def _save_score(self, final: dict, data: dict):
-        """"Show score sheet" was turned on after the conversion saved its files: save the MusicXML file now, next to
-        the MIDI file. Once only; a file that could not be saved is no failure (the MIDI file is saved)."""
+    def _chosen(self, raw: dict) -> dict:
+        """The score with only the parts chosen in the Score sheet section (all parts when none of them is chosen)."""
+        hide = set(self.prefs()["scoreHide"])
+        parts = [p for p in raw.get("parts") or [] if p.get("stem") not in hide]
+        return dict(raw, parts=parts) if parts else raw
+
+    def _sync_score_file(self, final: dict, data: dict):
+        """The MusicXML file next to the MIDI file has the parts chosen now. "Show score sheet" turned on after the
+        conversion: save the file now (one time). Parts chosen or left out: write the file again. A file that cannot be
+        written is no failure (the MIDI file is saved)."""
         with self.lock:
-            if final.get("musicxml") or self.score_saved or self.score_note:
+            raw, mid = data.get("score_raw"), final.get("path")
+            if not raw or not mid or self.score_note:
                 return
-            text, path = data.get("musicxml"), final.get("path")
-            if not text or not path:
+            hide = tuple(self.prefs()["scoreHide"])
+            path = final.get("musicxml") or self.score_saved
+            if path and self.score_file_parts == hide:
+                return
+            if path and self.score_file_parts is None and not hide:     # saved by the conversion, with all parts
+                self.score_file_parts = hide
                 return
             from ..audio import unique_path
             from ..pipeline import _write_whole
+            from ..score import to_musicxml
 
-            def write(tmp):
-                with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-                    f.write(text)
             try:
-                dst = unique_path(os.path.splitext(path)[0] + ".musicxml")
+                text = to_musicxml(self._chosen(raw))
+
+                def write(tmp):
+                    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+                        f.write(text)
+                dst = path or unique_path(os.path.splitext(mid)[0] + ".musicxml")
                 _write_whole(dst, write)
-                self.score_saved = dst
-                log.info("saved the score sheet after the run: %s", dst)
-            except OSError as e:
-                log.warning("could not save the score sheet after the run: %s", e)
-                self.score_note = f"The MusicXML file could not be saved ({e.strerror or e})."
+                if not path:
+                    self.score_saved = dst
+                self.score_file_parts = hide
+                log.info("wrote the score sheet %s (parts left out: %s)", dst, ", ".join(hide) or "none")
+            except Exception as e:  # noqa: BLE001
+                log.warning("could not write the score sheet: %s", e)
+                self.score_note = "The MusicXML file could not be saved" + \
+                    (f" ({e.strerror})." if isinstance(e, OSError) and e.strerror else ".")
 
     def score(self) -> dict:
-        """The score sheet of the last finished run, ready for the window."""
-        view = self.run.read()[1].get("score") if self.run is not None else None
+        """The score sheet of the last finished run, with the parts chosen: for the print page."""
+        data = self.run.read()[1] if self.run is not None else {}
+        view, raw = data.get("score"), data.get("score_raw")
         if view is None or not self.want_score:
             raise ApiError("There is no score sheet yet.", status=404)
+        if raw:
+            from ..score import to_view
+
+            return to_view(self._chosen(raw))
         return view
 
     def print_score(self) -> dict:
@@ -714,6 +747,8 @@ class Backend:
         for k, allowed in PREF_VALUES.items():
             if body.get(k) in allowed:
                 p[k] = body[k]
+        if isinstance(body.get("scoreHide"), list):
+            p["scoreHide"] = _stems(body["scoreHide"])        # the parts left out of the score sheet
         if isinstance(body.get("signaturePlays"), int):
             p["signaturePlays"] = max(0, min(10_000, body["signaturePlays"]))
         self.settings.set("window", p)

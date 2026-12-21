@@ -84,6 +84,24 @@ def to_mp3(src: str, dst: str, tags: dict[str, str] | None = None):
     _run(["-i", src, "-vn", "-map_metadata", "-1", *meta, "-codec:a", "libmp3lame", "-b:a", "320k", "-ar", "44100", dst])
 
 
+WAV_CODECS = {"PCM_16": "pcm_s16le", "PCM_24": "pcm_s24le", "PCM_32": "pcm_s32le", "FLOAT": "pcm_f32le",
+              "DOUBLE": "pcm_f64le"}
+
+
+def shifted(src: str, dst: str, seconds: float):
+    """A copy of an MP3 or WAV file that starts `seconds` later (silence before it), or earlier when `seconds` < 0 (the
+    start is cut). So that it lines up with the MIDI file, whose bar 1 starts at 0 s. The MP3 stays 320 kbps; a WAV
+    file keeps its sample format."""
+    move = ["-af", f"adelay=delays={round(seconds * 1000)}:all=1"] if seconds >= 0 else ["-ss", f"{-seconds:.3f}"]
+    if src.lower().endswith(".wav"):
+        import soundfile as sf
+
+        codec = ["-c:a", WAV_CODECS.get(sf.info(src).subtype, "pcm_s16le"), "-f", "wav"]
+    else:
+        codec = ["-codec:a", "libmp3lame", "-b:a", "320k", "-ar", "44100", "-f", "mp3"]
+    _run(["-i", src, *move, "-vn", "-map_metadata", "0", *codec, dst])
+
+
 def to_wav(src: str, dst: str, max_seconds: float | None = None):
     """Lossless 44.1 kHz stereo for the separation model (made from the original download, not from the MP3). With
     max_seconds, only that much is written: a very long recording does not fill the disk before its length is known."""
