@@ -295,3 +295,35 @@ def test_the_saved_audio_lines_up_with_the_midi_file(tmp_path):
     for f in (tmp_path / "out" / "Band - Song.mp3", tmp_path / "out" / "Band - Song - instrument tracks" / "Drums.wav"):
         y, rate = sf.read(f, always_2d=True)
         assert abs(np.argmax(np.abs(y[:, 0]) > 0.5) / rate - (1.0 + shift)) < 0.005
+
+
+def test_the_expression_curve_of_a_fade_moves_with_the_notes():
+    import pretty_midi
+
+    from songtomidi.score import apply_to_midi
+
+    beats = [0.3 + 0.5 * k for k in range(40)]
+    pm = pretty_midi.PrettyMIDI()
+    ins = pretty_midi.Instrument(0)
+    ins.notes = [pretty_midi.Note(80, 60, b, b + 0.4) for b in beats]
+    ins.control_changes = [pretty_midi.ControlChange(11, 127, 0.0), pretty_midi.ControlChange(11, 40, 15.0)]
+    pm.instruments.append(ins)
+    score = {"beat_times": beats, "beats": 4, "compound": False, "downbeat": 0, "time": (4, 4),
+             "key": {"fifths": 0, "mode": "major"}}
+    shift = apply_to_midi(pm, score)
+    assert [round(c.time, 3) for c in ins.control_changes] == [0.0, round(15.0 + shift, 3)]
+    assert abs(ins.notes[0].start - (0.3 + shift)) < 1e-9
+
+
+def test_a_slower_ending_gets_its_own_beats_but_a_faster_one_does_not():
+    from songtomidi.score import beat_grid
+
+    steady = [0.5 * k for k in range(100)]
+    slower, faster = list(steady), list(steady)
+    for i in range(6):
+        slower.append(slower[-1] + 0.5 * 1.08 ** (i + 1))
+        faster.append(faster[-1] + 0.5 / 1.08 ** (i + 1))
+    at, tempo = beat_grid({"beat_times": slower})
+    assert tempo is None and abs(at(50) - 25.0) < 0.01 and abs(at(105) - slower[105]) < 0.01
+    at, tempo = beat_grid({"beat_times": faster})
+    assert tempo is not None and abs(tempo - 0.5) < 0.01            # one tempo: a faster end is the tracker's mistake

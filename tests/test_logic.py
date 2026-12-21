@@ -154,6 +154,40 @@ def test_lead_and_backing_vocals_are_two_parts():
     assert [(line.name, line.kept) for _, _, line in planned] == [("Vocals", True), ("Vocals · backing", False)]
 
 
+def test_one_singer_sung_twice_is_one_vocals_part():
+    lead = notes(200, pitch=64)
+    double = lead[:150].copy()
+    double[:, 0] += 0.02                                     # the lead sung a second time, 20 ms late
+    echo = lead[150:190].copy()
+    echo[:, :2] += 0.35                                      # its echo: in the lead note or just after it
+    backing = np.concatenate([double, echo])
+    planned = plan({"vocals": [Part("voice", 52, lead, group="lead"),
+                               Part("voice", 53, backing[np.argsort(backing[:, 0])], group="backing")]}, split=True)
+    lines = [line for _, _, line in planned]
+    assert [(line.name, line.kept, line.notes) for line in lines] == [("Vocals", True, 200), ("Vocals · backing", False, 190)]
+    assert lines[1].into == "Vocals" and "the lead voice again" in lines[1].reason
+
+
+def test_backing_vocals_keep_their_own_notes_but_not_the_lead_notes():
+    lead = notes(200, pitch=64)
+    harmony = notes(80, start=0.02, pitch=60)               # a third under the lead: a real backing singer
+    unison = lead[100:120].copy()                            # ... who also sings 20 lead notes with the lead
+    unison[:, 0] += 0.01
+    backing = np.concatenate([harmony, unison])
+    backing = backing[np.argsort(backing[:, 0])]
+    loud = {"lead": 4.0, "backing": 1.0}
+    planned = plan({"vocals": [Part("voice", 52, lead, group="lead"), Part("voice", 53, backing, group="backing")]},
+                   split=True, level=lambda stem, group, on, pitch: loud[group])
+    lines = [(line.name, line.kept, line.notes) for _, _, line in planned]
+    assert lines[:2] == [("Vocals · lead", True, 200), ("Vocals · backing", True, 80)]
+    assert lines[2][1:] == (False, 20) and "lead voice heard in the backing part" in planned[2][2].reason
+    louder_backing = {"lead": 1.0, "backing": 4.0}            # where the backing singer is louder, the note stays
+    planned = plan({"vocals": [Part("voice", 52, lead, group="lead"), Part("voice", 53, backing, group="backing")]},
+                   split=True, level=lambda stem, group, on, pitch: louder_backing[group])
+    assert [(line.name, line.notes) for _, _, line in planned if line.kept] == [("Vocals · lead", 200),
+                                                                                ("Vocals · backing", 100)]
+
+
 def test_left_and_right_guitar_are_two_parts_only_when_they_play_different_notes():
     one = notes(200)
     quieter = one[:180].copy()

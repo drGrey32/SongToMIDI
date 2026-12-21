@@ -19,7 +19,11 @@ With clean-up off, every part the note writer found goes into the file as it is.
 
 With "Split instruments into parts" on (the default), a track can become two parts:
 
-* lead and backing vocals: the Vocals track was separated again into two sounds (parts of group "lead"/"backing");
+* lead and backing vocals: the Vocals track was separated again into two sounds (parts of group "lead"/"backing").
+  The voices model puts the lead sung twice, its echo and its reverb into the backing sound too. When half or more of
+  the backing notes are lead notes again (same pitch, and they start while the lead note sounds or up to 0.3 s after
+  it), there is one singer, and the two become one part again. Otherwise such a note stays in the lead part only,
+  unless it is louder in the backing sound;
 * left and right guitar: the guitars of the Guitar track were panned apart, and each channel got its own notes (group
   "left"/"right"). Notes that both channels have are the same guitar heard in both: they stay in the louder channel.
   When most notes are in both channels, it is one guitar (or one part played twice), and the two become one part again;
@@ -59,6 +63,7 @@ class Part:
 SAME_ONSET = 0.06       # s: notes of the same pitch that start this close together are the same note
 SAME_PART = 0.5         # this part of the notes of the smaller side also in the other side: one guitar, not two
 MIN_SIDE = 0.15         # a side with less than this part of the notes is crosstalk, not a second guitar
+ECHO_S = 0.3            # s: a backing note that starts in a lead note of its pitch, or this soon after it, is the lead again
 CHORD_GAP = 0.05        # s: notes that start this close together are played together
 CHORD_NOTES = 3         # played together, this many notes make a chord
 MIN_SHARE = 0.2         # melody and chords each need this part of the notes...
@@ -134,6 +139,8 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
             if stem in FAMILIES:
                 rows = [r for g in _groups(rows) for r in _fold_strangers(stem, g)]
             rows = _join_sides(stem, rows)
+            if stem == "vocals":
+                rows = _join_voices(stem, rows, level, removed)
             rows = _drop_ghosts(rows, removed)
             for p, line in rows:
                 if line.kept and len(p.notes) < MIN_NOTES:
@@ -275,6 +282,62 @@ def _join_sides(stem: str, rows):
             rows[i] = (replace(p, notes=a[keep_a]), line)
         elif line is rl:
             rows[i] = (replace(p, notes=b[keep_b]), line)
+    return rows
+
+
+def heard_in(a: np.ndarray, b: np.ndarray, after: float = ECHO_S) -> np.ndarray:
+    """For each note of b: True when a has a note of the same pitch that sounds when it starts (from SAME_ONSET before
+    that note starts to `after` past its end). For voices: the same voice sung twice (a double), or its echo."""
+    a = np.asarray(a, np.float64).reshape(-1, 4)
+    b = np.asarray(b, np.float64).reshape(-1, 4)
+    out = np.zeros(len(b), bool)
+    for pitch in np.unique(b[:, 2]) if len(a) else []:
+        here = a[a[:, 2] == pitch]
+        if not len(here):
+            continue
+        idx = np.flatnonzero(b[:, 2] == pitch)
+        on = b[idx, 0][:, None]
+        out[idx] = ((on >= here[None, :, 0] - SAME_ONSET) & (on <= here[None, :, 1] + after)).any(axis=1)
+    return out
+
+
+def _join_voices(stem: str, rows, level, removed):
+    """Lead and backing vocals. The voices model puts all that is not the lead voice into the backing part: real backing
+    singers, but also the lead sung a second time (a double), its echo and its reverb. When most backing notes are lead
+    notes again, there is one singer: the two parts become one part. Otherwise a backing note that the lead also sings
+    is left out of the backing part when it is not louder there."""
+    lead = [r for r in rows if r[0].group == "lead" and r[1].kept and not r[0].is_drum]
+    back = [r for r in rows if r[0].group == "backing" and r[1].kept and not r[0].is_drum]
+    if not lead or not back:
+        return rows
+    (lp, ll), (bp, bl) = (max(side, key=lambda r: len(r[0].notes)) for side in (lead, back))
+    a = np.asarray(lp.notes, np.float64).reshape(-1, 4)
+    b = np.asarray(bp.notes, np.float64).reshape(-1, 4)
+    echo = heard_in(a, b)
+    share = float(echo.mean()) if len(b) else 1.0
+    rows = list(rows)
+    if share >= SAME_PART:
+        notes, _added = fold(a, b[~echo])
+        bl.kept, bl.into = False, stem_title(stem)
+        bl.reason = (f"the lead voice again: {share:.0%} of these notes are also in the lead part "
+                     "(the lead sung twice, or its echo)")
+        for i, (p, line) in enumerate(rows):
+            if line is ll:
+                rows[i] = (replace(p, notes=notes, group=""), line)
+            elif p.group in ("lead", "backing") and line.kept:
+                rows[i] = (replace(p, group=""), line)
+        return rows
+    drop = np.zeros(len(b), bool)
+    for k in np.flatnonzero(echo):
+        on, pitch = b[k, 0], int(b[k, 2])
+        here = level(stem, "backing", on, pitch) if level is not None else None
+        there = level(stem, "lead", on, pitch) if level is not None else None
+        drop[k] = here is None or there is None or here <= there
+    if drop.any():
+        removed.append((bl, b[drop], "the lead voice heard in the backing part: the lead sings these notes too, "
+                                     "and they are not louder here"))
+        i = next(k for k, r in enumerate(rows) if r[1] is bl)
+        rows[i] = (replace(bp, notes=b[~drop]), bl)
     return rows
 
 

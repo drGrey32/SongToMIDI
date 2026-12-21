@@ -98,6 +98,10 @@ When a song has two parts of one instrument, SongToMIDI makes a track for each p
 | **Guitar · melody** and **Guitar · chords** (or Piano) | One guitar or piano plays chords and single notes. |
 
 - When the two guitars play the same notes, they stay one track.
+- When one singer sings the lead twice (a double), or the song has an echo on the voice, the "backing" sound holds the
+  same melody again. When half or more of its notes are also in the lead, the two stay one **Vocals** track.
+- The backing track holds all the voices that are not the lead. Three backing singers become one track with chords,
+  not one track for each singer.
 - The vocal split needs a second model, a one-time download: 127 MB for Good quality and Quick, 913 MB for Best
   quality. The vocal split also adds time; the Quality step shows the times with the split.
 - To keep each instrument as one track, click **Settings** and turn off **Split instruments into parts**.
@@ -109,9 +113,14 @@ When a song has two parts of one instrument, SongToMIDI makes a track for each p
 - For this, the notes usually start a little later than in the original song: less than one bar later. The MP3 file
   and the WAV files that SongToMIDI saves start later by the same time, so they line up with the MIDI file. If you
   put the MIDI file next to your own copy of the song, move the MIDI file to the left until the two line up.
-- When the song keeps a steady tempo, the file has one tempo. When the band plays faster or slower during the song,
-  the file has a tempo map that follows the band. Programs that use only one tempo (for example BandLab) use the
-  tempo at the start.
+- When the song keeps a steady tempo, the file has one tempo. When the song slows down only at the end, the file has
+  one tempo and then the slower beats of the ending. When the band plays faster or slower during the song, the file
+  has a tempo map that follows the band. Programs that use only one tempo (for example BandLab) use the tempo at the
+  start.
+- The note velocities follow the real level of each instrument: a quiet verse is quieter than a loud chorus.
+- When the song fades out at the end, the MIDI file fades out too: each instrument track gets an expression curve
+  (MIDI controller 11) that turns it down like the song, also the notes that are held. Most music programs play this
+  curve. The last chord of a song rings on as long as it rings in the song.
 
 **Settings** (the button at the top right) has all the settings in one place:
 
@@ -249,7 +258,24 @@ Only use music that you have the right to use.
 - The notes keep the timing of the recording, so the MIDI file plays back like the song. Bar 1 starts at 0 s, so the
   notes move later by less than one bar (the saved MP3 and WAV files move with them). A steady song gets one tempo
   (the slope of a straight line through the beats); a song that changes speed gets a tempo map from the beats,
-  smoothed over 9 beats. The file also has the time signature and the key.
+  smoothed over 9 beats. A steady song that slows down only in its last 16 beats (by 3 % or more) gets one tempo,
+  then the beats of the ending; faster last beats are a mistake of the beat tracker, so the song keeps one tempo. Past the last beat found, the beats go on at the median step of the last 4 beats. The file also has
+  the time signature and the key.
+- **Velocities** (`dynamics.py`): the note writer's velocity is its confidence, not the loudness. Each pitched note
+  gets the level of its track (RMS in 50 ms pieces, the loudest piece in the first 120 ms of the note) next to the
+  95th percentile of the track: velocity = 100 × 10^(dB / 40), from 1 to 127. Drum hits keep the drum writer's
+  velocity.
+- **Fade-out:** the level of the instrument tracks without the Vocals track (or of the song, when it is not
+  separated) is measured in 50 ms pieces (median over 1 s): a singer who stops before the end is not a fade. A fade
+  starts where the level was last within 3 dB of the song's own level (the median from 40 s to 8 s before the end of the sound) and falls by 12 dB or
+  more over 3 to 30 s, by at least 0.3 dB in each second (one second can be an exception). Each track whose share of
+  the mix stays within 12 dB in the fade is turned up again for the note writer (40 dB at most, and never above the
+  track's own loud parts), so the notes of the fade are written. The fade goes into the file as controller 11 on each pitched track (value 127 × 10^(−dB / 40),
+  a step every 0.1 s), because a velocity cannot turn down a held note; in the fade, the velocities use the level
+  before the fade. Drum velocities go down by the same dB.
+- **Last notes:** the notes that end within 0.3 s of the last note end of a part ring on while the track holds their
+  pitch (measured every 0.1 s, like the leak check): until 30 dB under their start, 10 s at most, never past the end
+  of the song.
 - **Leak clean-up:** drum hits come only from the Drums track. When a song has no drums, the Vocals and Guitar
   tracks get no drum parts: the note writer hears consonants and strums as drum hits, so SongToMIDI removes them.
   Parts with fewer than 8 notes are removed.
@@ -267,7 +293,9 @@ Only use music that you have the right to use.
   *Behind Bars*). The window draws the score with [VexFlow](https://github.com/0xfe/vexflow) and the Bravura font.
 - **Split into parts:** the Vocals track goes through a karaoke model (Mel-Roformer karaoke for Best quality, VR
   6_HP-Karaoke for the others); its "rest" is the backing vocals, used when it is at least 0.18 of the Vocals track
-  (RMS). The Guitar track is split by channel when the side signal is at least 0.5 of the mid signal (RMS); notes in
+  (RMS). A backing note of the same pitch that starts while a lead note sounds, or up to 0.3 s after it, is the lead
+  again (a double or an echo): when 50 % or more of the backing notes are like this, the two become one part;
+  otherwise these notes leave the backing part unless they are louder there. The Guitar track is split by channel when the side signal is at least 0.5 of the mid signal (RMS); notes in
   both channels (same pitch, start within 60 ms) stay in the louder channel, and when 50 % or more of the notes of
   the smaller side are in both, the two become one part. Melody and chords: 3 or more notes that start within 50 ms
   are a chord; each side needs 20 % of the notes and at least 30 notes. Use `--no-split` to turn it off.

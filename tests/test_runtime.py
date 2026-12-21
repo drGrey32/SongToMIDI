@@ -154,7 +154,7 @@ class FakeWriter:
         self.device = device
         FakeWriter.made.append(device)
 
-    def transcribe(self, path):
+    def transcribe(self, path, fade=None):
         if "bad" in path:
             raise ValueError("an odd track")
         if "big" in path and self.device == "cuda":
@@ -508,3 +508,28 @@ def test_preview_files_are_deleted_when_the_window_closes(tmp_path):
     assert (tmp_path / "preview" / f"{pid}.opus").exists()
     p.clear()
     assert not (tmp_path / "preview").exists()
+
+
+def test_the_combine_step_gives_real_velocities_and_lets_the_last_chord_ring(tmp_path):
+    import soundfile as sf
+
+    from songtomidi.audio import PitchLevels
+
+    rate = 8000
+    t = np.arange(10 * rate) / rate
+    piano = (0.3 * np.where(t < 5, 0.1, 1.0) * np.sin(2 * np.pi * 220 * t) * np.where(t < 8, 1, np.exp(-(t - 8) * 1.5)))
+    sf.write(tmp_path / "piano.wav", piano, rate)
+    state = _state_with_stems(["piano", "drums"], {"piano": str(tmp_path / "piano.wav"), "drums": ""})
+    notes = np.array([[1.0, 1.4, 57, 120], [6.0, 6.4, 57, 30], [8.0, 8.3, 57, 64]], np.float64)
+    hits = np.array([[1.0, 1.1, 36, 90]], np.float64)
+    planned = [("piano", Part("piano", 0, notes), MergeLine("piano", "Piano", 3, True)),
+               ("drums", Part("Drums", 0, hits, is_drum=True), MergeLine("drums", "Drums", 1, True))]
+    levels = PitchLevels({("piano", ""): str(tmp_path / "piano.wav")})
+    try:
+        out = pipeline._dynamics(state, planned, None, levels)
+    finally:
+        levels.close()
+    piano_notes = out[0][1].notes
+    assert piano_notes[0, 3] < 40 < piano_notes[1, 3]          # quiet first half, loud second half: not the confidence
+    assert piano_notes[2, 1] > 9.0                             # the last note rings while the track holds its pitch
+    assert out[1][1].notes[0, 3] == 90                          # drums keep their velocity (no fade-out here)

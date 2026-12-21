@@ -200,14 +200,17 @@ class NoteWriter:
             return fn(*args, **kwargs)
         return wrapper
 
-    def transcribe(self, path: str):
+    def transcribe(self, path: str, fade=None):
         """-> dettato.Transcription (tracks with notes as (N, 4) arrays: onset s, offset s, pitch, velocity). The
-        silent parts of the track are not sent to the note writer (sound_spans)."""
+        silent parts of the track are not sent to the note writer (sound_spans). fade: the song's fade-out
+        (dynamics.Fade), turned up again so that the note writer hears its notes."""
         try:
             import soundfile as sf
 
             x, rate = sf.read(path, dtype="float32", always_2d=True)
             x = x.mean(1)
+            if fade is not None:
+                x = fade.lift(x, int(rate))
         except Exception:  # noqa: BLE001  (a file that soundfile cannot read: the note writer reads it itself)
             return self.model.transcribe(path)
         spans = sound_spans(x, int(rate))

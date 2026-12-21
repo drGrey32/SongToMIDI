@@ -7,12 +7,13 @@ import shutil
 import tempfile
 import time
 import traceback
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 
 from . import audio as A
+from . import dynamics as D
 from .merge import Part, build_midi, density, plan, stem_title
 from .search import Song, clock
 from .settings import Settings, cache_dir
@@ -107,9 +108,10 @@ def run(state: RunState, opts: Options, settings: Settings):
         state.check_stop()
         stems = _split(state, opts, wav, work, settings)
         state.check_stop()
-        parts = _notes(state, opts, stems, settings)
+        fade = _find_fade(state, wav)
+        parts = _notes(state, opts, stems, settings, fade)
         state.check_stop()
-        pm, planned = _combine(state, opts, parts)
+        pm, planned = _combine(state, opts, parts, fade)
         state.check_stop()
         _save(state, opts, pm, original, stems, work)
         settings.last_output_dir = opts.out_dir
@@ -543,7 +545,21 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
 
 # ---- 4. notes --------------------------------------------------------------------------------------------------------
 
-def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Settings) -> dict[str, list[Part]]:
+def _find_fade(state: RunState, wav: str):
+    """The fade-out at the end of the song (dynamics.find_fade), or None. It is measured on the instrument tracks
+    without the Vocals track (dynamics.mix_levels), or on the song when it was not separated. It only helps: when it
+    fails, there is none."""
+    try:
+        tracks = [st.path for k, st in state.stems.items()
+                  if k not in ("vocals", "song") and st.path and not st.skipped_reason]
+        return D.find_fade(D.mix_levels(tracks) if tracks else D.piece_levels(wav)[0])
+    except Exception as e:  # noqa: BLE001
+        log.warning("could not look for a fade-out: %s", e)
+        return None
+
+
+def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Settings,
+           fade=None) -> dict[str, list[Part]]:
     from .notes import NoteWriter, out_of_memory
 
     secs = state.song_seconds or 180
@@ -584,7 +600,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                 label = f"Track {n} of {len(todo)}: {stem_title(k)}" + (f", {group} part" if group else "")
                 step.phase = label
                 try:
-                    result = writer.transcribe(path)
+                    result = writer.transcribe(path, fade)
                 except Exception as e:  # noqa: BLE001
                     if not (out_of_memory(e) and device in ("cuda", "mps")):
                         raise
@@ -596,7 +612,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                     step.phase = f"{label} (on the processor: the graphics card is full)"
                     writer = NoteWriter(device, on_stage)
                     st.stage = 0
-                    result = writer.transcribe(path)
+                    result = writer.transcribe(path, fade)
                 ps += [Part(t.name, int(t.program), np.asarray(t.notes, np.float64), bool(t.is_drum), group)
                        for t in result.tracks]
         except Stopped:
@@ -644,7 +660,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
 
 # ---- 5. combine ------------------------------------------------------------------------------------------------------
 
-def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]]):
+def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], fade=None):
     state.start("combine", 2, phase="Joining the tracks and removing leaks")
     # The leak check between tracks listens to the separated audio of each track (and of each part of a split track).
     paths = {}
@@ -656,10 +672,18 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]]):
     levels = A.PitchLevels(paths)
     try:
         planned = plan(parts, opts.clean_up, opts.split, level=levels if len(paths) > 1 else None)
+        planned = _dynamics(state, planned, fade, levels)
     finally:
         levels.close()
     state.merge_lines = [line for _, _, line in planned]
     pm = build_midi(planned)
+    curve = D.expression(fade)
+    if curve:
+        import pretty_midi
+
+        for ins in pm.instruments:
+            if not ins.is_drum:
+                ins.control_changes += [pretty_midi.ControlChange(11, v, t) for t, v in curve]
     secs = state.song_seconds or 1
     state.final_tracks = [(line.name, line.notes, density(p.notes, secs, ENV_COLUMNS), stem)
                           for stem, p, line in planned if line.kept]
@@ -675,6 +699,46 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]]):
         msg += f"; removed {len(removed)} leak{'s' if len(removed) != 1 else ''} ({sum(r.notes for r in removed):,} notes)"
     state.finish("combine", msg)
     return pm, planned
+
+
+def _dynamics(state: RunState, planned, fade, levels):
+    """The kept parts with the real dynamics of the song: their last notes ring on as long as their track still holds
+    the pitch, a pitched note's velocity is the level of its track, and drum hits in a fade-out get quieter with it
+    (see dynamics.py; the fade of the pitched tracks is an expression curve, added in _combine). Each part keeps its
+    notes when its track cannot be read."""
+    secs = state.song_seconds or 0.0
+    files: dict[tuple[str, str], str] = {}
+    for k, st in state.stems.items():
+        if st.path:
+            files[(k, "")] = st.path
+            for group, sub in st.subs:
+                files[(k, group)] = sub
+    piece_levels: dict[str, np.ndarray] = {}
+    out, longer = [], 0
+    for stem, p, line in planned:
+        if not line.kept or not len(p.notes):
+            out.append((stem, p, line))
+            continue
+        notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
+        try:
+            if p.is_drum:
+                notes[:, 3] = D.drum_velocities(notes, fade)
+            else:
+                path = files.get((stem, p.group)) or files.get((stem, ""))
+                if stem != "song" and secs:
+                    notes, n = D.ring_out(notes, lambda t, pitch: levels(stem, p.group, t, pitch), secs)
+                    longer += n
+                if path:
+                    if path not in piece_levels:
+                        piece_levels[path] = D.piece_levels(path)[0]
+                    notes[:, 3] = D.velocities(notes, piece_levels[path], fade)
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not measure the level of %s: %s", line.name or stem, e)
+            notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
+        out.append((stem, replace(p, notes=notes), line))
+    if longer:
+        log.info("%d last notes ring on", longer)
+    return out
 
 
 def _score(opts: Options, planned) -> dict | None:

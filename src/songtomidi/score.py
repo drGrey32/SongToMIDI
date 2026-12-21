@@ -228,8 +228,9 @@ def find_beats(parts: list[PartIn]) -> np.ndarray:
         if len(beats) < 2:
             beats = np.arange(first * FPS, end * FPS + period, period)
     beats = _half_time(parts, beats / FPS)
-    step0 = beats[1] - beats[0] if len(beats) > 1 else period / FPS
-    step1 = beats[-1] - beats[-2] if len(beats) > 1 else period / FPS
+    # past both ends, the beats go on at the tempo of the last beats found (4 of them: one step can be 10 ms off)
+    step0 = float(np.median(np.diff(beats[:5]))) if len(beats) > 1 else period / FPS
+    step1 = float(np.median(np.diff(beats[-5:]))) if len(beats) > 1 else period / FPS
     pre = []
     t = beats[0] - step0
     while t > first - step0:
@@ -695,12 +696,15 @@ def build(parts: list[PartIn], title: str = "", artist: str = "") -> dict:
 
 STEADY = 0.04          # seconds: beats this close to one straight line get one tempo for the whole file
 SMOOTH = 4             # beats on each side: the tempo map follows real tempo changes, not the jitter of the tracker
+ENDING_BEATS = 16      # a steady song that slows down only in this many last beats keeps one tempo before them...
+SLOWER = 1.03          # ... when those beats are at least 3 % longer than the song's beat
 
 
 def beat_grid(score: dict):
     """-> (time of beat k, one tempo or None). The beats found, smoothed; past both ends, straight lines.
 
-    A steady song (most studio recordings) gets one straight line: one tempo. A song that changes its speed (a live
+    A steady song (most studio recordings) gets one straight line: one tempo. A steady song that slows down only in its
+    last 16 beats gets one tempo, then the beats of its ending (faster last beats are a mistake of the tracker). A song that changes its speed (a live
     recording) gets the beats, smoothed over 9 beats: the 10 ms steps of the beat tracker are not tempo changes."""
     beats = np.asarray(score.get("beat_times") or [], np.float64)
     n = len(beats)
@@ -711,13 +715,27 @@ def beat_grid(score: dict):
         return (lambda j: base + slope * j), float(slope)
     h = min(2 * SMOOTH, n - 1)
     head, tail = (sm[h] - sm[0]) / h, (sm[-1] - sm[-1 - h]) / h
+    # A steady song that slows down in its last beats: one tempo, then the beats of the ending. When the last beats
+    # are faster, they are the tracker's mistake (a weak note in a fade-out), not the band: one tempo.
+    body = 0
+    for cut in range(SMOOTH, min(ENDING_BEATS, n // 4) + 1):
+        b_slope, b_base = np.polyfit(k[: n - cut], beats[: n - cut], 1)
+        if float(np.max(np.abs(beats[: n - cut] - (b_base + b_slope * k[: n - cut])))) < STEADY:
+            body = n - cut
+            break
+    if body and float(np.mean(np.diff(beats[body - 1:]))) < SLOWER * b_slope:
+        return (lambda j: b_base + b_slope * j), float(b_slope)
+    if body:        # the ending is short: its own beats (a 9-beat mean would bend a slow-down by up to 0.1 s)
+        end = beats.copy()
+        end[:body] = b_base + b_slope * k[:body]
+        tail = (beats[-1] - beats[-3]) / 2
 
     def at(j):
         if j < 0:
-            return sm[0] + j * head
+            return (b_base + b_slope * j) if body else sm[0] + j * head
         if j >= n:
-            return sm[-1] + (j - n + 1) * tail
-        return sm[int(j)]
+            return (end if body else sm)[-1] + (j - n + 1) * tail
+        return end[int(j)] if body else sm[int(j)]
     return at, None
 
 
@@ -750,6 +768,9 @@ def apply_to_midi(pm, score: dict) -> float:
     for nt in notes:
         nt.start = max(0.0, nt.start + shift)
         nt.end = max(nt.start + 0.01, nt.end + shift)
+    for ins in pm.instruments:                  # the expression curve of a fade-out moves with the notes
+        for cc in ins.control_changes:
+            cc.time = max(0.0, cc.time + shift) if cc.time > 0 else 0.0
     end = max(nt.end for nt in notes)
     if steady is not None:
         scales, last_time = [(0, steady / per_beat)], 0.0
@@ -761,8 +782,9 @@ def apply_to_midi(pm, score: dict) -> float:
                 break
             k += 1
         last_time = at(k) + shift
-    pm._tick_scales = scales
     last_tick, last_scale = scales[-1]
+    # one tempo change only where the tempo changes (a steady song with a slower ending: one tempo, then the ending)
+    pm._tick_scales = [sc for i, sc in enumerate(scales) if i == 0 or abs(sc[1] - scales[i - 1][1]) > 1e-9 * sc[1]]
     pm._update_tick_to_time(int(last_tick + max(0.0, end - last_time) / last_scale + 4 * per_beat) + 1)
     num, den = score["time"]
     pm.time_signature_changes = [pretty_midi.TimeSignature(num, den, 0.0)]

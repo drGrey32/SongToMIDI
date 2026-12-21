@@ -44,6 +44,9 @@ change the window. These values override your own taste.
   search field (about 0.1 s) while the user types. `preview.py`: **Listen** on a result; yt-dlp finds the stream and
   the window server passes it on (`/api/preview-audio`, HTTP Range). `download.py` picks the stream (`FORMAT`, `FORMAT_SORT`) and
   classifies errors (`problem()`); `pipeline._download_some_copy` tries other copies after a failed download.
+- `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
+  the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
+  notes that ring on (`pipeline._dynamics`, after `plan`).
 - `system.py`: the single-instance lock, crash logs, leftovers clean-up, keep-awake. `update.py`: the update check and
   the in-app update. The version is in `src/songtomidi/__init__.py` only.
 
