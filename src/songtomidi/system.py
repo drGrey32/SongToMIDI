@@ -250,7 +250,8 @@ def catch_crashes(crash_path: Path):
     try:
         crash_path = Path(crash_path)
         if crash_path.exists() and crash_path.stat().st_size > 2_000_000:
-            crash_path.unlink()
+            with contextlib.suppress(OSError):      # Windows: another SongToMIDI process can have it open
+                crash_path.unlink()
         _crash_file = open(crash_path, "a", encoding="utf-8")  # noqa: SIM115  (open for the life of the process)
         _crash_file.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} process {os.getpid()}: {describe_computer()}\n")
         _crash_file.flush()
@@ -275,15 +276,19 @@ def clear_leftovers(cache: Path, models: Path | None = None, max_age: float = 86
     and update downloads older than a day. Call it only while the instance lock is held."""
     now = time.time()
 
-    def old(p: Path) -> bool:
+    def old(p: Path, age: float = max_age) -> bool:
         try:
-            return now - p.stat().st_mtime > max_age
+            return now - p.stat().st_mtime > age
         except OSError:
             return False
 
     for p in Path(cache).glob(WORK_PREFIX + "*"):
         owner = work_folder_owner(p.name)
-        if (owner is not None and not pid_alive(owner)) or (owner is None and old(p)):
+        if owner == os.getpid():
+            continue
+        # A folder of a process that runs is kept, but not for ever: the system can give the same process number to
+        # another program later. No conversion runs for 2 days.
+        if old(p) if owner is None else (not pid_alive(owner) or old(p, 2 * 86400)):
             shutil.rmtree(p, ignore_errors=True)
     if models is not None and Path(models).is_dir():
         for p in Path(models).glob("*.partial"):

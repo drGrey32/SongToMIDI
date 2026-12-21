@@ -13,14 +13,23 @@ read -r -p "  Remove SongToMIDI from this computer? Your MIDI files stay. Type y
 case "$ANSWER" in [Yy]*) ;; *) echo "  Nothing was removed."; exit 0 ;; esac
 read -r -p "  The program and its parts (about 3 to 5 GB) are always removed. Also remove the downloaded models (about 1 GB) and your settings? Type y or n: " ALL
 
-pkill -f "$APP_HOME/start.pyw" 2>/dev/null || true
 if [ "$(uname -s)" = "Darwin" ]; then
+  CACHE="$HOME/Library/Caches/SongToMIDI"
   rm -rf "$HOME/Applications/SongToMIDI.app"
-  DATA=("$HOME/Library/Caches/SongToMIDI" "$HOME/Library/Application Support/SongToMIDI")
+  DATA=("$CACHE" "$HOME/Library/Application Support/SongToMIDI")
 else
+  CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/SongToMIDI"
   rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/songtomidi.desktop"
-  DATA=("${XDG_CACHE_HOME:-$HOME/.cache}/SongToMIDI" "${XDG_CONFIG_HOME:-$HOME/.config}/SongToMIDI")
+  DATA=("$CACHE" "${XDG_CONFIG_HOME:-$HOME/.config}/SongToMIDI")
 fi
+
+# Close SongToMIDI when it is open: the window writes its process number in window.json. The icons start it as
+# ".venv/bin/python start.pyw" in the program folder, the installer with the full path.
+PID="$(grep -o '"pid": *[0-9]*' "$CACHE/window.json" 2>/dev/null | grep -o '[0-9]*$')"
+[ -n "$PID" ] && ps -p "$PID" -o command= 2>/dev/null | grep -q "start\.pyw" && kill "$PID" 2>/dev/null
+pkill -f "$APP_HOME/start.pyw" 2>/dev/null
+pkill -f "^\.venv/bin/python start\.pyw" 2>/dev/null
+sleep 1
 cd / && rm -rf "$APP_HOME" && rmdir "$(dirname "$APP_HOME")" 2>/dev/null
 case "$ALL" in
   [Yy]*)

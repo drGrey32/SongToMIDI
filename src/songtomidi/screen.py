@@ -425,4 +425,4 @@ def error_panel(state: RunState, log_path: str) -> Panel:
     if done:
         t.append("Finished before it stopped: " + ", ".join(s.title for s in done) + "\n", style=DIM)
     t.append(f"Details for troubleshooting: {log_path}", style=DIM)
-    return Panel(t, title="[bold] ✖ Stopped [/]", title_align="left", border_style="red3", padding=(0, 1))
+    return Panel(t, title="[bold] ✖ Not finished [/]", title_align="left", border_style="red3", padding=(0, 1))

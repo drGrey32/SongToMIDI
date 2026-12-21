@@ -37,9 +37,9 @@ KEEP = ("midi", "mp3", "all")
 
 
 class ApiError(Exception):
-    def __init__(self, message: str, hint: str = "", status: int = 400):
+    def __init__(self, message: str, hint: str = "", status: int = 400, code: str = ""):
         super().__init__(message)
-        self.hint, self.status = hint, status
+        self.hint, self.status, self.code = hint, status, code
 
 
 class Unsupported(Exception):
@@ -145,7 +145,7 @@ class TkDialogs:
 
 class Backend:
     def __init__(self, log_path: str, dialogs=None, settings=None, searcher=None, detect=None, run_target=None,
-                 updater=None, journal: Path | None = None):
+                 updater=None, journal: Path | None = None, defer_hardware: bool = False):
         from ..search import Searcher
         from ..settings import Settings
         from ..update import Updater
@@ -163,6 +163,7 @@ class Backend:
         self.song = None
         self.sid = ""
         self.want_score = False
+        self.job: dict = {}                   # the choices of the last conversion (a reloaded page needs them)
         self.result_seen = True
         self.downloader_refreshed = False
         self.journal = journal                # run.json: which conversion runs, for the next start after a crash
@@ -178,12 +179,32 @@ class Backend:
         self.raise_window = None              # set by the window: brings it to the front
         self.hw = None
         self.hw_error: Exception | None = None
-        self._hw_thread = threading.Thread(target=self._detect, args=(detect,), daemon=True, name="hardware check")
-        self._hw_thread.start()
+        self.hellos = 0                       # how many times a page asked /api/hello (the start watchdog reads it)
+        self.page = ""                        # the newest page: an older page (another window) closes itself
+        self.minimized = False                # the native window is minimized (set by its events)
+        self._detect_fn = detect
+        self._hw_thread: threading.Thread | None = None
+        self._hw_lock = threading.Lock()
+        self._hw_retried = False
+        if not defer_hardware:
+            self.start_hardware_check()
         if hasattr(self.searcher, "warm"):        # the first search is then as fast as the next ones
             threading.Thread(target=self.searcher.warm, daemon=True, name="search warm-up").start()
 
     # -- helpers
+    def start_hardware_check(self, again: bool = False) -> bool:
+        """Find out what this computer can do (a separate process loads PyTorch; this can take a minute). The window
+        starts it after the page shows, so PyTorch does not slow down the start of the window. again: check one more
+        time after a failure. True when a check started now."""
+        with self._hw_lock:
+            if self._hw_thread is not None and (self._hw_thread.is_alive() or not again or self.hw is not None):
+                return False
+            self.hw_error = None
+            self._hw_thread = threading.Thread(target=self._detect, args=(self._detect_fn,), daemon=True,
+                                               name="hardware check")
+            self._hw_thread.start()
+            return True
+
     def _detect(self, detect):
         try:
             if detect is None:
@@ -216,21 +237,47 @@ class Backend:
         return song
 
     def _hardware(self):
-        self._hw_thread.join(timeout=20)
-        if self.hw is None and self._hw_thread.is_alive():   # the first start of PyTorch can take minutes
+        self.start_hardware_check()
+        thread = self._hw_thread
+        thread.join(timeout=20)
+        if self.hw is None and thread.is_alive():   # the first start of PyTorch can take minutes
+            raise ApiError("SongToMIDI is still checking what this computer can do.",
+                           "The first start after an installation can take a minute or two.", status=503)
+        if self.hw is None and not self._hw_retried:
+            # The first check can fail when the computer is very busy (a virus scan of the new files): check again once
+            self._hw_retried = True
+            log.info("the hardware check failed; checking again")
+            self.start_hardware_check(again=True)
             raise ApiError("SongToMIDI is still checking what this computer can do.",
                            "The first start after an installation can take a minute or two.", status=503)
         if self.hw is None:
-            raise ApiError("PyTorch does not work on this computer, so SongToMIDI cannot separate or write notes.",
-                           "Install SongToMIDI again (see the README). The log file has the details.", status=500)
+            raise ApiError("SongToMIDI cannot start the part that separates the instruments and writes the notes.",
+                           "Click “Check again”. If the problem stays, start the SongToMIDI installer again: it "
+                           "repairs the installation.", status=500, code="hardware")
         return self.hw
+
+    def check_hardware_again(self) -> dict:
+        """The user clicked “Check again” after the hardware check failed."""
+        self._hw_retried = True
+        self.start_hardware_check(again=True)
+        return {"ok": True}
+
+    def output_dir(self) -> str:
+        """The folder of the last MIDI file, or the default folder when the saved value is damaged."""
+        from ..settings import default_output_dir
+
+        try:
+            return str(self.settings.last_output_dir)
+        except Exception:  # noqa: BLE001
+            return str(default_output_dir())
 
     @property
     def running(self) -> bool:
         return self.run is not None and self.run.alive
 
     def prefs(self) -> dict:
-        p = dict(self.settings.data.get("window") or {})
+        saved = self.settings.data.get("window")
+        p = dict(saved) if isinstance(saved, dict) else {}       # a damaged settings file: the defaults
         for k, allowed in PREF_VALUES.items():
             if p.get(k) not in allowed:
                 p[k] = allowed[0]
@@ -292,9 +339,13 @@ class Backend:
             log.info("could not read %s: %s", path, e)
 
     # -- API
-    def hello(self) -> dict:
+    def hello(self, page: str = "") -> dict:
         from .. import __version__
 
+        self.hellos += 1
+        if page:
+            self.page = page[:64]
+        self.start_hardware_check()           # the page shows now: find out what this computer can do
         run = None
         if self.run is not None and (self.running or not self.result_seen):
             run = self.snapshot([])
@@ -316,9 +367,8 @@ class Backend:
             raise ApiError("That text is too long for a search. Type the song name and the artist.")
         try:
             if hasattr(self.searcher, "find"):
+                # The window asks for the wide search itself when the quick search is weak, for the newest words only
                 found = self.searcher.find_wide(q, 8, patience=0.6) if wide else self.searcher.find(q, 8)
-                if not wide and (found.weak or not found.songs):
-                    self.searcher.prefetch_wide(q)        # the window asks for the wide search next
             else:                                   # a simple searcher (the tests)
                 found = Found(self.searcher.search(q, limit=8), wide=wide)
         except Exception as e:  # noqa: BLE001
@@ -463,8 +513,8 @@ class Backend:
                       "time and memory than a song.")
         return {"hardware": {"name": name, "device": hw.device, "note": hw.note},
                 "recommended": hw.recommended_quality(), "qualities": qualities,
-                "folder": str(self.settings.last_output_dir), "file_name": base + ".mid", "song_seconds": secs,
-                "length_note": length}
+                "folder": self.output_dir(), "file_name": base + ".mid", "song_seconds": secs,
+                "length_known": bool(song.seconds), "length_note": length}
 
     def start(self, body: dict) -> dict:
         from .. import pipeline
@@ -476,11 +526,16 @@ class Backend:
         from ..system import free_bytes
         from ..worker import ProcessRun, ThreadRun, view_of
 
+        from ..update import _refresh_lock
+
         with self.lock:
             if self.running:
-                raise ApiError("A conversion is already running.", status=409)
-            if self.updater.info()["state"] in ("downloading", "starting"):
+                raise ApiError("A conversion is already running.", status=409, code="running")
+            if self.updater.info()["state"] in ("downloading", "repairing", "starting"):
                 raise ApiError("SongToMIDI is getting an update. Wait until it opens again.", status=409)
+            if _refresh_lock.locked():         # pip changes the downloader now: a new conversion must not load it
+                raise ApiError("SongToMIDI is updating its YouTube downloader. The conversion starts when that is "
+                               "finished (about one minute).", status=503, code="downloader")
             song = self._song(body.get("song"))
             quality = body.get("quality")
             if quality not in [m.key for m in MODELS]:
@@ -489,7 +544,8 @@ class Backend:
                 raise ApiError("This recording is longer than 2 hours. SongToMIDI accepts recordings of up to 2 hours.",
                                "Cut the recording into shorter parts with an audio program, then open each part.")
             keep = body.get("keep") if body.get("keep") in KEEP else "midi"
-            folder = self.check_folder(body.get("folder") or str(self.settings.last_output_dir))["folder"]
+            folder = self.check_folder(body.get("folder") if isinstance(body.get("folder"), str) and body.get("folder")
+                                       else self.output_dir())["folder"]
             hw = self._hardware()
             choice = model(quality)
             secs = song.seconds or 300
@@ -516,6 +572,7 @@ class Backend:
                 self.run = ProcessRun(opts, str(self.settings.path), self.log_path, estimates, song.label,
                                       self.run_target)
             self.song, self.sid, self.want_score, self.result_seen = song, body.get("song"), score, False
+            self.job = {"quality": quality, "keep": keep, "folder": folder}
             self._write_journal(song, body)
         return {"ok": True}
 
@@ -572,7 +629,7 @@ class Backend:
             final.pop("path", None)
         out = {k: v for k, v in data.items() if k not in have and (k != "score" or (final and final["score"]))}
         return {"status": status, "steps": steps, "remaining": view.get("remaining"), "stems": view.get("stems") or [],
-                "song": self.song_json(self.sid, self.song), "song_seconds": view.get("song_seconds"),
+                "song": self.song_json(self.sid, self.song), "job": self.job, "song_seconds": view.get("song_seconds"),
                 "elapsed": view.get("elapsed", 0), "final": final, "error": error, "silent": silent, "slow": slow,
                 "data": out}
 
@@ -641,6 +698,21 @@ class Backend:
         except RuntimeError as e:
             raise ApiError(str(e), "Download the new version from GitHub (see the README).") from e
 
+    def repair(self) -> dict:
+        """Start the installer of this copy in repair mode; SongToMIDI closes and opens again when it is done."""
+        from ..settings import cache_dir
+
+        if self.running:
+            raise ApiError("Wait until the MIDI file is made, then repair SongToMIDI.", status=409)
+        try:
+            return self.updater.repair(cache_dir(), os.getpid(), lambda: self.quit(force=True))
+        except RuntimeError as e:
+            raise ApiError(str(e), "Start the SongToMIDI installer again: it repairs the installation.") from e
+
+    def ping(self, page: str = "") -> dict:
+        """An open page says that it is open. current is False when a newer window of SongToMIDI opened."""
+        return {"ok": True, "current": not page or not self.page or page == self.page}
+
     def _refresh_downloader_later(self):
         if not self.downloader_refreshed:
             from ..update import refresh_downloader
@@ -667,8 +739,9 @@ class Backend:
                 return {"ok": True}
             except Exception as e:  # noqa: BLE001
                 log.info("could not bring the window to the front: %s", e)
-        page_open = not (self.bye_at and self.last_seen <= self.bye_at) and time.monotonic() - self.last_seen < 75
-        if not page_open and self.url:
+        # A browser window cannot be brought to the front from here, and it can be behind other windows: open the page
+        # again. The older page sees that it is not the newest one any more and closes its view.
+        if self.url:
             _browser_window(self.url)
         return {"ok": True}
 
@@ -708,6 +781,22 @@ def _inline_script_hash(html: str) -> str:
     return "'sha256-" + base64.b64encode(hashlib.sha256(m.group(1).encode()).digest()).decode() + "'" if m else ""
 
 
+PROBLEM_PAGE = ("<!doctype html><meta charset=utf-8><title>SongToMIDI</title><body style=\"font: 18px/1.5 system-ui; "
+                "margin: 48px\"><p>SongToMIDI could not show this page.</p><p>Close this window and start SongToMIDI "
+                "again.</p>").encode("utf-8")
+
+
+def _finite(obj):
+    """obj with every NaN or infinity replaced by None (JSON has no such numbers)."""
+    if isinstance(obj, float):
+        return obj if obj == obj and obj not in (float("inf"), float("-inf")) else None
+    if isinstance(obj, dict):
+        return {k: _finite(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_finite(v) for v in obj]
+    return obj
+
+
 def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
     token = secrets.token_urlsafe(24)
     page = (STATIC / "index.html").read_text(encoding="utf-8")
@@ -735,8 +824,11 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 self.wfile.write(body)
 
         def _json(self, status: int, obj):
-            self._send(status, json.dumps(obj, ensure_ascii=False, allow_nan=False).encode("utf-8"),
-                       "application/json; charset=utf-8")
+            try:
+                body = json.dumps(obj, ensure_ascii=False, allow_nan=False)
+            except ValueError:              # NaN or infinity in a number: the window gets null for it
+                body = json.dumps(_finite(obj), ensure_ascii=False, allow_nan=False)
+            self._send(status, body.encode("utf-8"), "application/json; charset=utf-8")
 
         def _host_ok(self) -> bool:
             port = self.server.server_address[1]
@@ -752,9 +844,12 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 raise ApiError("The request is too large.")
             raw = self.rfile.read(n) if n else b""
             try:
-                return json.loads(raw or b"{}")
+                body = json.loads(raw or b"{}")
             except ValueError as e:
                 raise ApiError("The request is not valid JSON.") from e
+            if not isinstance(body, dict):
+                raise ApiError("The request is not valid.")
+            return body
 
         def do_HEAD(self):
             self.do_GET()
@@ -771,27 +866,35 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
             url = urlparse(self.path)
             query = parse_qs(url.query)
             if not url.path.startswith("/api/"):
-                return self._static(url.path) if method == "GET" else self._send(405, b"", "text/plain")
+                if method != "GET":
+                    return self._send(405, b"", "text/plain")
+                try:
+                    return self._static(url.path)
+                except Exception:  # noqa: BLE001
+                    log.exception("could not serve %s", url.path)
+                    return self._send(500, PROBLEM_PAGE, "text/html; charset=utf-8")
             if not self._authorised(query):
                 return self._json(403, {"message": "Not allowed."})
             backend.last_seen = time.monotonic()
             try:
                 result = self._api(method, url.path[5:], query)
+                return self._json(200, result)
             except ApiError as e:
                 if method == "POST":
                     self.close_connection = True      # the request body may be unread: do not read it as a request
-                return self._json(e.status, {"message": str(e), "hint": e.hint})
-            except Exception as e:  # noqa: BLE001
+                return self._json(e.status, {"message": str(e), "hint": e.hint, "code": e.code})
+            except Exception:  # noqa: BLE001
                 log.exception("API %s failed", url.path)
+                if method == "POST":
+                    self.close_connection = True
                 return self._json(500, {"message": "SongToMIDI had an internal problem.",
-                                        "hint": f"The log file has the details ({type(e).__name__})."})
-            self._json(200, result)
+                                        "hint": "Try again. If the problem stays, the log file has the details."})
 
         def _api(self, method: str, name: str, query: dict):
             q = lambda k: (query.get(k) or [""])[0]  # noqa: E731
             if method == "GET":
                 if name == "hello":
-                    return backend.hello()
+                    return backend.hello(q("page"))
                 if name == "search":
                     return backend.search(q("q"), wide=q("wide") == "1")
                 if name == "options":
@@ -817,10 +920,12 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                            "start": lambda: backend.start(body), "stop": backend.stop,
                            "open-folder": backend.open_folder, "open-log": backend.open_log,
                            "print-score": backend.print_score,
-                           "prefs": lambda: backend.save_prefs(body), "ping": lambda: {"ok": True},
+                           "prefs": lambda: backend.save_prefs(body),
+                           "ping": lambda: backend.ping(str(body.get("page") or "")),
                            "focus": backend.focus, "quit": backend.quit,
                            "update-check": lambda: backend.check_update(body.get("force") is True),
-                           "update-install": backend.install_update}
+                           "update-install": backend.install_update, "repair": backend.repair,
+                           "hardware-check": backend.check_hardware_again}
                 if name in actions:
                     return actions[name]()
             raise ApiError("Unknown request.", status=404)
@@ -888,6 +993,24 @@ def _read_marker(cache: Path) -> dict:
         return {}
 
 
+def _write_marker(cache: Path, info: dict):
+    """window.json: how a second start finds this window (pid at once; the address when the server runs)."""
+    try:
+        marker = cache / "window.json"
+        tmp = marker.with_suffix(".tmp")
+        tmp.write_text(json.dumps(info), encoding="utf-8")
+        os.replace(tmp, marker)
+    except OSError as e:
+        log.info("could not write window.json: %s", e)
+
+
+def _local_opener():
+    """Calls to 127.0.0.1 must not go through a proxy (on company networks the proxy cannot reach this computer)."""
+    import urllib.request
+
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _call_open_window(info: dict, name: str, timeout: float = 3.0) -> bool:
     """POST /api/<name> to a SongToMIDI window that is open already. True when it answered."""
     import urllib.request
@@ -896,18 +1019,39 @@ def _call_open_window(info: dict, name: str, timeout: float = 3.0) -> bool:
         url, token = info["url"], info["token"]
         req = urllib.request.Request(url.split("/?")[0] + "/api/" + name, data=b"{}", method="POST",
                                      headers={"X-SongToMIDI": token, "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with _local_opener().open(req, timeout=timeout) as r:
             return r.status == 200
     except Exception:  # noqa: BLE001
         return False
 
 
-def _already_open() -> str:
-    """The address of a SongToMIDI window that is open already (started before, still answering), else ""."""
-    from ..settings import cache_dir
+def _already_open(info: dict) -> str:
+    """The address of a SongToMIDI window of an older version (it has no lock) that is open and answers, else ""."""
+    from ..system import pid_alive
 
-    info = _read_marker(cache_dir())
-    return info.get("url", "") if info and _call_open_window(info, "ping") else ""
+    pid = int(info.get("pid") or 0) if str(info.get("pid") or "").isdigit() else 0
+    if not info.get("url") or pid == os.getpid() or (pid and not pid_alive(pid)):
+        return ""                              # no marker, or the marker of a copy that ended: no 2-second wait
+    return info["url"] if _call_open_window(info, "ping", timeout=2.0) else ""
+
+
+def _is_songtomidi(pid: int) -> bool:
+    """True when the process pid is a Python that runs SongToMIDI (Windows reuses process ids: the pid in an old
+    window.json can belong to another program now)."""
+    try:
+        if sys.platform == "win32":
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
+                                 text=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            return "python" in (out or "").lower()
+        if Path(f"/proc/{pid}/cmdline").exists():
+            text = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+        else:
+            text = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True,
+                                  timeout=15).stdout or ""
+        return "python" in text.lower() and ("start.pyw" in text or "songtomidi" in text.lower())
+    except Exception as e:  # noqa: BLE001
+        log.info("could not check process %s: %s", pid, e)
+        return False
 
 
 def _tell(message: str):
@@ -947,37 +1091,54 @@ def main(argv=None) -> int:
     log_path = ""
     try:
         from ..cli import _setup_logging
+        from ..settings import cache_dir
+        from ..system import InstanceLock
 
-        log_path = _setup_logging()
-        return _main(log_path)
+        cache = cache_dir()
+        installing = InstanceLock(cache / "install.lock")
+        if not installing.wait(10):
+            _tell("SongToMIDI is being installed or updated now.\n\nIt starts by itself when the installer is finished.")
+            return 0
+        installing.release()
+        # The lock first: a second start must not start a new log file, because the open window still writes to it.
+        lock = InstanceLock(cache / "instance.lock")
+        first = lock.acquire()
+        log_path = _setup_logging(append=not first)
+        return _main(log_path, lock, first)
     except Exception as e:  # noqa: BLE001
         log.exception("the window could not start")
         _tell("SongToMIDI could not start.\n\n"
               f"{type(e).__name__}: {str(e)[:300]}\n\n"
-              "Install SongToMIDI again. If that does not help, the details are in this file:\n" + (log_path or "(no log file)"))
+              "Start the SongToMIDI installer again: it repairs the installation. If that does not help, the details "
+              "are in this file:\n" + (log_path or "(no log file)"))
         return 1
 
 
 def _second_start(lock, cache: Path) -> int | None:
     """SongToMIDI was started while it is open. Show the open window and return an exit code; or, when the other copy
     closed in the meantime or was ended because it did not answer, return None with the lock held."""
-    from ..system import end_process
+    from ..system import end_process, pid_alive
 
-    deadline = time.monotonic() + 20          # the other copy can still be starting (it writes window.json then)
-    while time.monotonic() < deadline:
+    start = time.monotonic()
+    while True:
         info = _read_marker(cache)
-        if info and _call_open_window(info, "focus"):
+        if info.get("url") and _call_open_window(info, "focus"):
             log.info("SongToMIDI is open already; showed its window")
             return 0
         if lock.acquire():
             return None
+        pid = int(info.get("pid") or 0) if str(info.get("pid") or "").isdigit() else 0
+        # The other copy can still be starting (a slow computer after a restart): wait longer while it says so
+        starting = bool(info.get("starting")) and pid_alive(pid) and time.time() - float(info.get("since") or 0) < 180
+        if time.monotonic() - start > (120 if starting else 20):
+            break
         time.sleep(0.5)
     info = _read_marker(cache)
     if not _ask("SongToMIDI is open already, but it does not answer.\n\n"
                 "Close it and start SongToMIDI again? A conversion that it is making stops."):
         return 0
-    pid = int(info.get("pid") or 0)
-    if pid and pid != os.getpid():
+    pid = int(info.get("pid") or 0) if str(info.get("pid") or "").isdigit() else 0
+    if pid and pid != os.getpid() and _is_songtomidi(pid):
         log.info("ending the copy of SongToMIDI that does not answer (process %s)", pid)
         end_process(pid)
     if lock.wait(15):
@@ -986,7 +1147,7 @@ def _second_start(lock, cache: Path) -> int | None:
     return 1
 
 
-def _main(log_path: str) -> int:
+def _main(log_path: str, lock=None, first: bool = True) -> int:
     from ..cli import _clear_old_work, _quiet_libraries, _system_certificates
     from ..settings import cache_dir
     from ..system import InstanceLock
@@ -994,25 +1155,26 @@ def _main(log_path: str) -> int:
     _quiet_libraries()
     _system_certificates()
     cache = cache_dir()
-    installing = InstanceLock(cache / "install.lock")
-    if not installing.wait(10):
-        _tell("SongToMIDI is being installed or updated now.\n\nIt starts by itself when the installer is finished.")
-        return 0
-    installing.release()
-    lock = InstanceLock(cache / "instance.lock")
-    if not lock.acquire():
+    if lock is None:
+        lock = InstanceLock(cache / "instance.lock")
+        first = lock.acquire()
+    if not first:
         code = _second_start(lock, cache)
         if code is not None:
             return code
     try:
-        open_url = _already_open()              # a copy of an older version, which has no lock
+        old = _read_marker(cache)
+        # This copy has the lock now: say so at once, so a second start waits for it instead of asking to end it
+        _write_marker(cache, {"pid": os.getpid(), "starting": True, "since": time.time()})
+        open_url = _already_open(old)           # a copy of an older version, which has no lock
         if open_url:
             log.info("SongToMIDI is open already; showing it")
             _browser_window(open_url)
             return 0
-        _clear_old_work()
+        # Work folders that a crash left behind: in the background (after a crash this can be gigabytes)
+        threading.Thread(target=_clear_old_work, daemon=True, name="clean-up").start()
 
-        backend = Backend(log_path, journal=cache / "run.json")
+        backend = Backend(log_path, journal=cache / "run.json", defer_hardware=True)
         backend.read_journal()
         backend.read_update_result(cache / "update-result.json")
         server = make_server(backend)
@@ -1021,19 +1183,19 @@ def _main(log_path: str) -> int:
         backend.url = url
         log.info("window server on port %s", server.server_address[1])
         marker = cache / "window.json"
-        try:
-            tmp = marker.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"url": url, "token": server.token, "pid": os.getpid()}), encoding="utf-8")
-            os.replace(tmp, marker)
-        except OSError:
-            pass
+        _write_marker(cache, {"url": url, "token": server.token, "pid": os.getpid()})
+        # The hardware check loads PyTorch in another process: after the page shows (or after a few seconds)
+        later = threading.Timer(6, backend.start_hardware_check)
+        later.daemon = True
+        later.start()
         threading.Thread(target=_background_checks, args=(backend,), daemon=True, name="background checks").start()
         try:
             return _show(backend, server, url)
         finally:
             backend.end_run()
             try:
-                marker.unlink()
+                if _read_marker(cache).get("pid") == os.getpid():
+                    marker.unlink()
             except OSError:
                 pass
             server.shutdown()
@@ -1076,47 +1238,109 @@ def _webview2_present() -> bool:
     return False
 
 
+SPLASH = """<!doctype html><html><head><meta charset="utf-8"><title>SongToMIDI</title><style>
+html { color-scheme: light dark; }
+/* The values of --page and --text in static/tokens.css (this page shows before the files can load) */
+body { margin: 0; height: 100vh; display: grid; place-items: center; background: oklch(0.985 0.002 85);
+       color: oklch(0.225 0.004 85); font: 500 22px/1.4 "Atkinson Hyperlegible Next", system-ui, sans-serif; }
+@media (prefers-color-scheme: dark) { body { background: oklch(0.185 0.003 85); color: oklch(0.930 0.004 85); } }
+p { margin: 0; }
+</style></head><body><p>Starting SongToMIDI…</p></body></html>"""
+
+WATCHDOG_SECONDS = 30     # no page in the native window after this time: the window opens in a browser instead
+
+
 def _show(backend: Backend, server, url: str) -> int:
     try:
         import webview
-    except ImportError:
+    except Exception:  # noqa: BLE001  (not installed, or its parts do not load on this computer)
+        log.info("no pywebview: the window opens in a browser", exc_info=True)
         webview = None
+    fallback = {"browser": False}
     if webview is not None and os.environ.get("SONGTOMIDI_BROWSER") != "1" and _webview2_present():
         try:
             dialogs = WebviewDialogs(webview)
             backend.dialogs = dialogs
             backend.native = True
-            window = webview.create_window("SongToMIDI", url, width=1120, height=800, min_size=(960, 680),
+            # A small start page shows at once; the window loads SongToMIDI when the window is on the screen.
+            window = webview.create_window("SongToMIDI", html=SPLASH, width=1120, height=800, min_size=(960, 680),
                                            background_color="#FBFBFA", text_select=True)
             dialogs.window = window
+            asked = {"at": 0.0}
 
             def on_closing():
-                # A conversion runs: ask in the page first (the page calls /api/quit when the user agrees).
+                # A conversion runs: ask in the page first (the page calls /api/quit when the user agrees). A second
+                # click on the close button within 5 s, or a page that does not answer, closes the window.
                 if backend.running and not backend.close_ok:
+                    now = time.monotonic()
+                    if asked["at"] and now - asked["at"] < 5:
+                        log.info("closed with a second click during a conversion")
+                        backend.close_ok = True
+                        threading.Thread(target=backend.end_run, daemon=True).start()
+                        return None
+                    asked["at"] = now
+
                     def ask():
                         try:
-                            window.evaluate_js("window.SongToMIDIAskClose && window.SongToMIDIAskClose()")
+                            answer = window.evaluate_js(
+                                "window.SongToMIDIAskClose ? (window.SongToMIDIAskClose(), true) : false")
                         except Exception:  # noqa: BLE001
                             log.exception("could not ask about closing")
+                            answer = False
+                        if not answer:                    # no page to ask in: close
+                            backend.quit(force=True)
                     threading.Thread(target=ask, daemon=True).start()
                     return False
                 return None
 
             def bring_to_front():
-                window.restore()
+                if backend.minimized:                     # restore() would also make a maximized window smaller
+                    window.restore()
                 window.show()
                 window.on_top = True
                 window.on_top = False
 
+            def set_minimized(value: bool):
+                def handler(*_args):
+                    backend.minimized = value
+                return handler
+
+            def load_page():
+                try:
+                    shown = getattr(window.events, "shown", None)
+                    if shown is not None:
+                        shown.wait(15)
+                    window.load_url(url)
+                except Exception:  # noqa: BLE001
+                    log.exception("could not load the page into the window")
+                # The watchdog: the page asks /api/hello as soon as it runs. No question: the window is blank (a
+                # broken WebView2, for example). Then SongToMIDI opens in a browser window instead.
+                end = time.monotonic() + WATCHDOG_SECONDS
+                while time.monotonic() < end and not backend.hellos and not backend.quit_requested:
+                    time.sleep(0.5)
+                if not backend.hellos and not backend.quit_requested:
+                    log.warning("the native window shows no page after %s s: using a browser window", WATCHDOG_SECONDS)
+                    fallback["browser"] = True
+                    try:
+                        window.destroy()
+                    except Exception:  # noqa: BLE001
+                        log.exception("could not close the blank window")
+
             window.events.closing += on_closing
+            for name, value in (("minimized", True), ("restored", False), ("maximized", False)):
+                event = getattr(window.events, name, None)
+                if event is not None:
+                    event += set_minimized(value)
             backend.close_window = window.destroy
             backend.raise_window = bring_to_front
-            webview.start()
-            return 0
+            webview.start(load_page)
+            if not fallback["browser"]:
+                return 0
         except Exception:  # noqa: BLE001  (no GUI toolkit for pywebview on this computer)
             log.exception("pywebview could not open a window; using a browser window")
-            backend.native = False
-            backend.close_window = backend.raise_window = None
+        backend.native = False
+        backend.close_window = backend.raise_window = None
+        backend.dialogs = NoDialogs()
 
     main_thread = MainThread()
     backend.dialogs = TkDialogs(main_thread)
@@ -1124,10 +1348,14 @@ def _show(backend: Backend, server, url: str) -> int:
         _tell("SongToMIDI could not open a window: no web browser was found.\n\n"
               "Install Microsoft Edge, Google Chrome or Firefox, then start SongToMIDI again.")
         return 1
-    ended = {"at": None}
+    ended = {"at": None, "tick": time.monotonic()}
 
     def should_stop() -> bool:
         now = time.monotonic()
+        if now - ended["tick"] > 30:          # the computer slept: the page did not get the chance to ask
+            backend.last_seen = now
+            ended["at"] = None
+        ended["tick"] = now
         if backend.quit_requested:
             return True
         if backend.running:

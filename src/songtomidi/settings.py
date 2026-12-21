@@ -9,6 +9,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from platformdirs import user_cache_dir, user_config_dir, user_music_dir
@@ -72,18 +73,32 @@ class Settings:
     def _mine(self) -> set[str]:
         return self._changed | {k for k, v in self.data.items() if self._base.get(k, object()) != v}
 
-    def _read(self) -> dict:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return data
-        except FileNotFoundError:
-            return {}
-        except Exception:  # noqa: BLE001  (damaged: keep a copy for the log, then start fresh)
+    def _read(self, strict: bool = False) -> dict:
+        """The settings on the disk. A file that is damaged (not JSON) is kept as settings.damaged.json and the
+        settings start again. A file that cannot be read now (another program, such as a virus scanner, holds it for
+        a moment) is never treated as damaged: it is read again a few times, then {} is used for now, and with
+        strict=True an OSError is raised (save() must not write over settings that it could not read)."""
+        for attempt in range(4):
             try:
-                os.replace(self.path, self.path.with_suffix(".damaged.json"))
+                text = self.path.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                return {}
             except OSError:
-                pass
+                if attempt < 3:
+                    time.sleep(0.05 * (attempt + 1))
+                    continue
+                if strict:
+                    raise
+                return {}
+            try:
+                data = json.loads(text)
+            except ValueError:            # not JSON, or not UTF-8: damaged
+                try:
+                    os.replace(self.path, self.path.with_suffix(".damaged.json"))
+                except OSError:
+                    pass
+                return {}
+            return data if isinstance(data, dict) else {}
         return {}
 
     def set(self, key: str, value):
@@ -93,7 +108,10 @@ class Settings:
     def reload(self):
         """Take what another process saved, but keep the changes of this copy that are not saved yet."""
         with _SAVE_LOCK:
-            disk = self._read()
+            try:
+                disk = self._read(strict=True)
+            except OSError:               # cannot be read now: keep what this copy has
+                return
             mine = self._mine()
             base = self._copy(disk)
             for k in mine:
@@ -103,7 +121,7 @@ class Settings:
 
     def save(self):
         with _SAVE_LOCK:
-            disk = self._read()
+            disk = self._read(strict=True)
             for k in self._mine():
                 if k in self.data:
                     disk[k] = self.data[k]
@@ -129,26 +147,33 @@ class Settings:
     @property
     def last_output_dir(self) -> Path:
         p = self.data.get("last_output_dir")
-        return Path(p) if p else default_output_dir()
+        return Path(p) if isinstance(p, str) and p.strip() else default_output_dir()
 
     @last_output_dir.setter
     def last_output_dir(self, value: Path):
         self.set("last_output_dir", str(value))
 
+    def _rates(self) -> dict:
+        rates = self.data.get("rates")
+        return rates if isinstance(rates, dict) else {}
+
     def rate(self, key: str) -> float:
+        default = DEFAULT_RATES.get(key, 1.0)
         try:
-            return float((self.data.get("rates") or {}).get(key, DEFAULT_RATES.get(key, 1.0)))
+            value = float(self._rates().get(key, default))
         except (TypeError, ValueError):
-            return DEFAULT_RATES.get(key, 1.0)
+            return default
+        return value if 0 < value < 1000 else default      # not a number, or not a real speed: the built-in guess
 
     def learn_rate(self, key: str, work_seconds: float, audio_seconds: float):
         """Blend one measured speed into the stored one (new runs count for half)."""
         if audio_seconds <= 1 or work_seconds <= 0:
             return
         measured = work_seconds / audio_seconds
-        rates = dict(self.data.get("rates") or {})
+        rates = dict(self._rates())
         old = rates.get(key)
-        rates[key] = measured if old is None else 0.5 * old + 0.5 * measured
+        ok = isinstance(old, (int, float)) and not isinstance(old, bool) and 0 < old < 1000
+        rates[key] = 0.5 * old + 0.5 * measured if ok else measured
         self.set("rates", rates)
 
     def estimate(self, kind: str, key: str, audio_seconds: float, count: int = 1) -> float:

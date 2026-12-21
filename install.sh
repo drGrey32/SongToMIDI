@@ -34,46 +34,69 @@ fi
 TOOLS="$APP_HOME/.tools"
 export UV_PYTHON_INSTALL_DIR="$TOOLS/python"
 
+say "Getting ready. This takes a few seconds..."
 ok_python() {   # prints the path of a Python 3.11-3.13 that can make a .venv
   "$1" -c 'import sys, venv, ensurepip; sys.exit(0 if (3,11) <= sys.version_info[:2] <= (3,13) else 1)' >/dev/null 2>&1 \
     && command -v "$1"
 }
 private_python() {
   local uv
-  uv="$(find "$TOOLS" -name uv -type f 2>/dev/null | head -n 1)"
+  uv="$(find "$TOOLS" -maxdepth 3 -name uv -type f 2>/dev/null | head -n 1)"
   [ -n "$uv" ] || return 1
   UV_PYTHON_PREFERENCE=only-managed "$uv" python find 3.12 2>/dev/null
 }
-
-# Python 3.11 to 3.13: the private copy in the program folder, or the one on this computer
-PY="$(private_python || true)"
-if [ -z "$PY" ]; then
-  for c in python3.12 python3.11 python3.13 python3; do
-    if command -v "$c" >/dev/null 2>&1 && PY="$(ok_python "$c")"; then break; fi
-    PY=""
-  done
-fi
-if [ -z "$PY" ]; then
-  say "Python 3.11 to 3.13 was not found. Downloading a private copy of Python for SongToMIDI (about 40 MB)..."
+get_private_python() {
+  local uvt url uv
   case "$OS-$ARCH" in
-    Darwin-arm64) UVT="aarch64-apple-darwin" ;;
-    Linux-x86_64) UVT="x86_64-unknown-linux-gnu" ;;
-    Linux-aarch64|Linux-arm64) UVT="aarch64-unknown-linux-gnu" ;;
-    *) fail "This kind of computer ($OS $ARCH) is not supported." ;;
+    Darwin-arm64) uvt="aarch64-apple-darwin" ;;
+    Linux-x86_64) uvt="x86_64-unknown-linux-gnu" ;;
+    Linux-aarch64|Linux-arm64) uvt="aarch64-unknown-linux-gnu" ;;
+    *) return 1 ;;
   esac
-  mkdir -p "$TOOLS"
-  URL="https://github.com/astral-sh/uv/releases/latest/download/uv-$UVT.tar.gz"
-  if command -v curl >/dev/null 2>&1; then curl -fsSL "$URL" -o "$TOOLS/uv.tar.gz"
-  else wget -q "$URL" -O "$TOOLS/uv.tar.gz"; fi || fail "The download failed." "Check the internet connection."
-  tar -xzf "$TOOLS/uv.tar.gz" -C "$TOOLS" && rm -f "$TOOLS/uv.tar.gz" || fail "The Python download could not be unpacked."
-  UV="$(find "$TOOLS" -name uv -type f | head -n 1)"
-  [ -n "$UV" ] || fail "The Python download could not be unpacked."
-  UV_PYTHON_PREFERENCE=only-managed "$UV" python install 3.12 || fail "Python could not be installed." "Check the internet connection."
-  PY="$(private_python)" || fail "Python could not be found after it was installed."
+  mkdir -p "$TOOLS" || return 1
+  url="https://github.com/astral-sh/uv/releases/latest/download/uv-$uvt.tar.gz"
+  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 "$url" -o "$TOOLS/uv.tar.gz"
+  else wget -q "$url" -O "$TOOLS/uv.tar.gz"; fi || { rm -f "$TOOLS/uv.tar.gz"; return 1; }
+  tar -xzf "$TOOLS/uv.tar.gz" -C "$TOOLS"; local ok=$?
+  rm -f "$TOOLS/uv.tar.gz"
+  [ $ok -eq 0 ] || return 1
+  uv="$(find "$TOOLS" -maxdepth 3 -name uv -type f | head -n 1)"
+  [ -n "$uv" ] || return 1
+  UV_PYTHON_PREFERENCE=only-managed "$uv" python install 3.12 || return 1
+  private_python
+}
+system_python() {
+  local c p
+  for c in python3.12 python3.11 python3.13 python3; do
+    command -v "$c" >/dev/null 2>&1 || continue
+    # On a Mac without the Command Line Tools, /usr/bin/python3 only opens a window that offers to install them
+    if [ "$OS" = "Darwin" ] && [ "$(command -v "$c")" = "/usr/bin/python3" ] && ! xcode-select -p >/dev/null 2>&1; then
+      continue
+    fi
+    if p="$(ok_python "$c")"; then echo "$p"; return 0; fi
+  done
+  return 1
+}
+
+# Which Python runs the installer, in this order:
+#   1. the Python of an installed SongToMIDI (no download, and an update keeps what works);
+#   2. the private Python of SongToMIDI in the program folder;
+#   3. a new private Python (about 40 MB): it does not change when other programs install or remove Python;
+#   4. a Python that is on this computer already, when the download is not possible.
+PY=""
+[ -x "$APP_HOME/.venv/bin/python" ] && PY="$(ok_python "$APP_HOME/.venv/bin/python" || true)"
+[ -n "$PY" ] || PY="$(private_python || true)"
+if [ -z "$PY" ]; then
+  say "Downloading a private copy of Python for SongToMIDI (about 40 MB)..."
+  PY="$(get_private_python || true)"
+  [ -n "$PY" ] || say "The private Python could not be downloaded. Looking for Python on this computer..."
 fi
+[ -n "$PY" ] || PY="$(system_python || true)"
+[ -n "$PY" ] || fail "SongToMIDI could not get Python." "Check the internet connection, then start the installer again."
 
 # The rest: installer.py (it prints every step and every problem in plain words)
 "$PY" -X utf8 "$HERE/installer.py" install "$@"
 CODE=$?
 if [ $CODE -ne 0 ] && [ -t 0 ]; then echo; read -r -p "  Press Enter to close this window. " _; fi
+[ $CODE -eq 0 ] && [ "$OS" = "Darwin" ] && printf '\n  You can close this window.\n'
 exit $CODE

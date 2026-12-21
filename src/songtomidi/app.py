@@ -117,7 +117,7 @@ def ask_song(searcher: Searcher) -> Song:
             if looks_like_file(text):
                 return song_from_file(text)
             if looks_like_missing_file(text):
-                console.print("[yellow]Can't find that file. Check the name, or drag the file into this window.[/]")
+                console.print("[yellow]SongToMIDI cannot find that file. Check the name, or drag the file into this window.[/]")
                 continue
             if looks_like_url(text):
                 with console.status("Reading the link…"):
@@ -197,7 +197,7 @@ def ask_folder(settings: Settings, file_name: str) -> Path:
     session = PromptSession(completer=PathCompleter(only_directories=True, expanduser=True),
                             complete_while_typing=True, style=_pt_style())
     toolbar = HTML(f"  The file will be called <b>{esc(file_name)}</b>.  <b>Enter</b> keeps this folder, "
-                   "or type another one (<b>Tab</b> fills in folder names). It is created if it doesn't exist.")
+                   "or type another one (<b>Tab</b> fills in folder names). SongToMIDI makes the folder if it is not there.")
     while True:
         try:
             raw = session.prompt(HTML("<question>📁 Save it in: </question>"), default=default,
@@ -207,12 +207,12 @@ def ask_folder(settings: Settings, file_name: str) -> Path:
         raw = raw.strip("'\"") or default
         p = Path(os.path.expandvars(os.path.expanduser(raw)))
         if p.exists() and not p.is_dir():
-            console.print("[yellow]That's a file, not a folder. Please type a folder.[/]")
+            console.print("[yellow]That is a file, not a folder. Type the name of a folder.[/]")
             continue
         try:
             p.mkdir(parents=True, exist_ok=True)
         except OSError as e:
-            console.print(f"[yellow]Can't use that folder ({e.strerror}). Please pick another.[/]")
+            console.print(f"[yellow]SongToMIDI cannot use that folder ({e.strerror}). Choose another folder.[/]")
             continue
         return p.resolve()
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 from dataclasses import dataclass
 
 
@@ -34,6 +35,9 @@ class Hardware:
         return "fast"
 
 
+MIN_CARD_GB = 3.5          # less graphics memory than this: the models run out of memory on most songs
+
+
 def _nvidia_present() -> bool:
     import shutil
     import subprocess
@@ -48,13 +52,30 @@ def _nvidia_present() -> bool:
         return False
 
 
+def has_code_for(major: int, minor: int, arch: list[str]) -> bool:
+    """True when a PyTorch build with these architectures ("sm_86", "sm_90a", "compute_90", ...) can run on a card
+    with this compute capability. Code for sm_XY runs on every card of the same major version with a minor version of
+    Y or more (sm_86 code runs on an RTX 40 card, which is 8.9). Code for compute_XY (PTX) runs on XY and newer."""
+    if not arch:
+        return True                       # the build does not say: the test calculation decides
+    cap = major * 10 + minor
+    for a in arch:
+        m = re.fullmatch(r"(sm|compute)_(\d+)[a-z]?", a.strip())
+        if not m:
+            continue
+        n = int(m.group(2))
+        if m.group(1) == "sm" and n // 10 == major and n % 10 <= minor:
+            return True
+        if m.group(1) == "compute" and n <= cap:
+            return True
+    return False
+
+
 def _cuda_works(torch) -> bool:
     """True when this PyTorch has code for the card and a small calculation on it succeeds."""
     try:
         major, minor = torch.cuda.get_device_capability(0)
-        arch = torch.cuda.get_arch_list()
-        cap = major * 10 + minor
-        if arch and f"sm_{cap}" not in arch and not any(a.startswith("compute_") and int(a[8:]) <= cap for a in arch):
+        if not has_code_for(major, minor, list(torch.cuda.get_arch_list() or [])):
             return False
         x = torch.ones(8, device="cuda")
         ok = float((x * 2).sum().item()) == 16.0
@@ -69,8 +90,17 @@ def detect() -> Hardware:
 
     if torch.cuda.is_available():
         props = torch.cuda.get_device_properties(0)
-        if _cuda_works(torch):
-            return Hardware("cuda", props.name, props.total_memory / 1024**3)
+        memory = props.total_memory / 1024**3
+        if _cuda_works(torch) and memory >= MIN_CARD_GB:
+            return Hardware("cuda", props.name, memory)
+        if memory < MIN_CARD_GB:
+            # The models need more graphics memory than this card has: every song would run out of memory on it.
+            os.environ["CUDA_VISIBLE_DEVICES"] = ""
+            torch.cuda.is_available = lambda: False
+            hw = Hardware("cpu", f"{os.cpu_count() or 1} processor cores", None)
+            hw.note = (f"The graphics card ({props.name}) has only {memory:.0f} GB of memory, so SongToMIDI uses the "
+                       "processor. This is slower, but it works.")
+            return hw
         # An older card (for example a GTX 900 or 1000 series) that this PyTorch build has no code for. Every model
         # would fail on its first step, so SongToMIDI and the libraries it uses must not see the card at all.
         os.environ["CUDA_VISIBLE_DEVICES"] = ""

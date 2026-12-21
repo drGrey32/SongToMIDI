@@ -95,7 +95,7 @@ class Stem:
 
     def fraction(self) -> float:
         """Note writing on this track: 1 when done, else time spent / time expected (held below 0.95)."""
-        if self.status == Status.DONE:
+        if self.status in (Status.DONE, Status.SKIPPED):
             return 1.0
         if self.status != Status.ACTIVE or self.started is None or not self.estimate:
             return 0.0
@@ -115,7 +115,8 @@ class MergeLine:
 STEP_DEFS = [
     ("find", "Find", "Finding the song", "Finds the song you typed, so that the correct recording is downloaded."),
     ("download", "Download", "Getting the song",
-     "Downloads the audio at the highest quality available and saves a 320 kbps MP3 of it."),
+     "Downloads the audio at the highest quality available. When you ask for an MP3 file, it also makes a 320 kbps "
+     "MP3 of it."),
     ("split", "Separate", "Separating the instruments",
      "A separation model splits the song into one audio track for each instrument, like a cake that is taken "
      "apart into its ingredients."),

@@ -11,4 +11,4 @@ if [ -f install.json ] && [ -x .venv/bin/python ]; then      # the program folde
   fi
   exec .venv/bin/python start.pyw "$@"
 fi
-exec bash install.sh
+exec bash install.sh "$@"

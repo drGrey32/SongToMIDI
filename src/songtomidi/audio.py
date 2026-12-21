@@ -1,4 +1,5 @@
-"""ffmpeg (from the PATH, else the copy imageio-ffmpeg ships), conversions, and loudness envelopes for the pictures."""
+"""ffmpeg (the copy imageio-ffmpeg ships, else one from the PATH), conversions, and loudness envelopes for the
+pictures."""
 from __future__ import annotations
 
 import os
@@ -12,23 +13,35 @@ import numpy as np
 
 @lru_cache(maxsize=1)
 def ffmpeg_exe() -> str:
+    """The ffmpeg that comes with SongToMIDI (it can always make MP3 files). An ffmpeg on the PATH can be an old or
+    reduced build, so it is used only when the bundled copy is not there."""
+    try:
+        import imageio_ffmpeg
+
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe and os.path.isfile(exe):
+            return exe
+    except Exception:  # noqa: BLE001
+        pass
     exe = shutil.which("ffmpeg")
     if exe:
         return exe
-    import imageio_ffmpeg
-
-    return imageio_ffmpeg.get_ffmpeg_exe()
+    raise RuntimeError("ffmpeg is missing")
 
 
 def ensure_ffmpeg_on_path():
-    """audio-separator (and dettato, for some formats) call a program named plain "ffmpeg". When there is none on the
-    PATH, put the imageio-ffmpeg copy under that name in the cache folder and add that folder to this process's PATH."""
-    if shutil.which("ffmpeg"):
-        return
+    """audio-separator (and dettato, for some formats) call a program named plain "ffmpeg". Put the bundled copy under
+    that name in the cache folder and put that folder first on this process's PATH, so they use the same ffmpeg."""
     from .settings import cache_dir
 
-    src = ffmpeg_exe()
+    try:
+        src = ffmpeg_exe()
+    except RuntimeError:
+        return
     folder = cache_dir() / "bin"
+    if os.path.dirname(os.path.abspath(src)) == str(folder) or shutil.which("ffmpeg") == str(
+            folder / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg")):
+        return
     folder.mkdir(parents=True, exist_ok=True)
     dst = folder / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg")
     if not dst.exists() or dst.stat().st_size != os.path.getsize(src):
@@ -44,14 +57,20 @@ def ensure_ffmpeg_on_path():
             os.replace(tmp, dst)
         except OSError:
             if not dst.exists():
-                raise
+                return                             # the programs use the ffmpeg on the PATH, if there is one
     os.environ["PATH"] = str(folder) + os.pathsep + os.environ.get("PATH", "")
 
 
-def _run(args: list[str]):
+FFMPEG_TIMEOUT = 3600       # seconds: even a 2-hour recording takes a few minutes; more means that ffmpeg hangs
+
+
+def _run(args: list[str], timeout: float = FFMPEG_TIMEOUT):
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    run = subprocess.run([ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", *args], capture_output=True,
-                         creationflags=flags)
+    try:
+        run = subprocess.run([ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *args],
+                             capture_output=True, creationflags=flags, timeout=timeout)
+    except subprocess.TimeoutExpired as e:      # subprocess.run ends ffmpeg before it raises
+        raise RuntimeError(f"ffmpeg did not finish in {timeout:.0f} s") from e
     if run.returncode:
         raise RuntimeError("ffmpeg: " + run.stderr.decode(errors="replace").strip()[-800:])
 
@@ -65,9 +84,19 @@ def to_mp3(src: str, dst: str, tags: dict[str, str] | None = None):
     _run(["-i", src, "-vn", "-map_metadata", "-1", *meta, "-codec:a", "libmp3lame", "-b:a", "320k", "-ar", "44100", dst])
 
 
-def to_wav(src: str, dst: str):
-    """Lossless 44.1 kHz stereo for the separation model (made from the original download, not from the MP3)."""
-    _run(["-i", src, "-vn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", dst])
+def to_wav(src: str, dst: str, max_seconds: float | None = None):
+    """Lossless 44.1 kHz stereo for the separation model (made from the original download, not from the MP3). With
+    max_seconds, only that much is written: a very long recording does not fill the disk before its length is known."""
+    limit = ["-t", f"{max_seconds:.0f}"] if max_seconds else []
+    _run(["-i", src, "-vn", *limit, "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", dst])
+
+
+def wav_seconds(path: str) -> float:
+    """The length of a WAV file, from its header (nothing is read into memory)."""
+    import soundfile as sf
+
+    info = sf.info(path)
+    return info.frames / float(info.samplerate or 1)
 
 
 def read_mono(path: str) -> tuple[np.ndarray, int]:
@@ -93,11 +122,29 @@ def rms(x: np.ndarray) -> float:
     return float(np.sqrt(np.mean(x.astype(np.float64) ** 2))) if len(x) else 0.0
 
 
-def nice_name(text: str) -> str:
-    """A file name that works on Windows, macOS and Linux."""
+NAME_BYTES = 180     # file systems allow 255 bytes per name; room is kept for " (2)", " - instrument tracks", ".musicxml"
+RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))}
+
+
+def nice_name(text: str, max_bytes: int = NAME_BYTES) -> str:
+    """A file name that works on Windows, macOS and Linux: no forbidden characters, not a name that Windows keeps for
+    itself ("CON", "AUX", ...), and at most max_bytes bytes in UTF-8 (a title in Japanese takes 3 bytes a letter)."""
     bad = '<>:"/\\|?*'
-    cleaned = "".join("_" if c in bad or ord(c) < 32 else c for c in text).strip(" .")
-    return cleaned[:150] or "song"
+    cleaned = "".join("_" if c in bad or ord(c) < 32 else c for c in text or "").strip(" .")
+    while len(cleaned.encode("utf-8")) > max_bytes:
+        cleaned = cleaned[:-1]
+    cleaned = cleaned.rstrip(" .")
+    if cleaned.split(".")[0].strip().lower() in RESERVED:
+        cleaned = "Song " + cleaned
+    return cleaned or "song"
+
+
+def safe_file_name(name: str) -> str:
+    """nice_name for a whole file name with its extension ("Title.mid")."""
+    root, ext = os.path.splitext(name or "")
+    if not ext or len(ext) > 10:
+        root, ext = name or "", ""
+    return nice_name(root) + ext
 
 
 def unique_path(path: str) -> str:

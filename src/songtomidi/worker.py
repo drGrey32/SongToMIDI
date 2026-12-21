@@ -162,6 +162,11 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
     for name in ("stdout", "stderr"):            # pythonw: no console, and some libraries write to it
         if getattr(sys, name) is None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115
+    if hasattr(os, "setpgid"):
+        try:
+            os.setpgid(0, 0)       # a group of its own: a forced stop also ends the programs it started (ffmpeg)
+        except OSError:
+            pass
     if opts.device == "cpu":
         os.environ["CUDA_VISIBLE_DEVICES"] = ""   # a graphics card this PyTorch cannot use must stay unseen
     from .cli import _quiet_libraries, _system_certificates
@@ -216,9 +221,18 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
     try:
         with keep_awake():
             _import(target)(state, opts, Settings(Path(settings_path)))
-    except BaseException:  # noqa: BLE001
+    except BaseException as e:  # noqa: BLE001
         log.exception("the conversion process failed")
         code = 1
+        if not state.error and not state.stopped and not isinstance(e, (KeyboardInterrupt, SystemExit)):
+            try:                    # the window shows these words, not a guess from the exit code
+                from .pipeline import _explain
+
+                state.fail(*_explain(e))
+            except Exception:  # noqa: BLE001
+                state.fail("SongToMIDI had an unexpected problem.",
+                           "Try again. If the problem stays, open the log file and give it to the person who helps "
+                           "you.")
     done.set()
     try:
         report()
@@ -241,6 +255,28 @@ def crash_words(exitcode: int | None) -> tuple[str, str]:
     if exitcode in (-9, 137, 3221225477, -1073741819, 3221226505, -1073740791):
         return "The conversion stopped unexpectedly.", memory
     return "The conversion stopped unexpectedly.", memory + " The log file has the details."
+
+
+def kill_tree(proc):
+    """End a conversion process by force, with the programs that it started (ffmpeg): they would keep files in its
+    work folder open, and the folder could not be removed."""
+    pid = proc.pid
+    if not pid:
+        return
+    try:
+        if sys.platform == "win32":
+            import subprocess
+
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, timeout=15,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        elif hasattr(os, "killpg") and os.getpgid(pid) == pid and pid != os.getpgid(0):
+            import signal
+
+            os.killpg(pid, signal.SIGKILL)
+    except Exception:  # noqa: BLE001  (the process has ended already, or taskkill is not there)
+        pass
+    if proc.is_alive():
+        proc.kill()
 
 
 class ProcessRun:
@@ -280,7 +316,7 @@ class ProcessRun:
                     self.ended_cleanly = True
         self.proc.join(10)
         if self.proc.is_alive():
-            self.proc.kill()
+            kill_tree(self.proc)
             self.proc.join(5)
         log.info("conversion process %s ended (exit code %s)", self.pid, self.proc.exitcode)
         self._clean_up()
@@ -319,20 +355,15 @@ class ProcessRun:
             self.proc.join(STOP_GRACE)
             if self.proc.is_alive():
                 log.info("the conversion did not stop in %s s; ending its process", STOP_GRACE)
-                self.proc.terminate()
+                kill_tree(self.proc)       # with the programs it started; a plain terminate leaves them running
                 self.proc.join(3)
-                if self.proc.is_alive():
-                    self.proc.kill()
         threading.Thread(target=force, daemon=True, name="stop").start()
 
     def end(self, wait: float = 3.0):
         """End the conversion now (SongToMIDI closes)."""
         if self.alive:
-            self.proc.terminate()
+            kill_tree(self.proc)
             self.proc.join(wait)
-            if self.proc.is_alive():
-                self.proc.kill()
-                self.proc.join(2)
         self._clean_up()
 
 

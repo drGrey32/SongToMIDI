@@ -108,9 +108,11 @@ it.
 | Problem | What to do |
 |---|---|
 | "SongToMIDI cannot start from inside the ZIP file" | Right-click the ZIP file, click **Extract All…**, and start SongToMIDI from the extracted folder. |
-| The installation stopped | Usually the internet connection stopped. Start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) again. The installer continues. It does not download again the parts that it already has. |
+| The installation stopped | Usually the internet connection stopped. The installer waits some minutes for the connection, and it tries a failed step again by itself. If it stops, start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) again. The installer continues. It does not download again the parts that it already has. |
+| "Windows did not let the SongToMIDI installer start" | The computer blocks PowerShell scripts (on some work or school computers). Ask the person who manages the computer to allow SongToMIDI. |
 | "SongToMIDI needs about 8 GB of free disk space" | Delete files that you do not need, then start the installer again. |
-| SongToMIDI does not start, or it starts with an error | Download SongToMIDI again and start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac). The installer repairs the installed copy. Your settings and the downloaded models stay. |
+| SongToMIDI starts with an error | Open **Settings** and click **Repair SongToMIDI**. SongToMIDI closes, checks every part, repairs the parts that do not work and opens again. Your settings and the downloaded models stay. |
+| SongToMIDI does not open | Start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) in the downloaded folder two times. The first time it starts SongToMIDI. The second time it checks and repairs SongToMIDI. |
 | It is very slow | Computers without a graphics card take 20 minutes or more for a song. In **Settings**, choose **Quick**. |
 | "There is not enough memory" | Close other programs, then try again. Or choose **Quick** in **Settings**. |
 | The file cannot be saved in your folder | SongToMIDI saves it in the **SongToMIDI files** folder in your home folder instead, and tells you so. On Windows, the "Controlled folder access" protection can block a folder. |
@@ -119,7 +121,7 @@ it.
 | The window shows "SongToMIDI has not reported progress for more than a minute" | A long step can be silent for some time. Wait some minutes. If nothing changes, click **Stop**, then try again. |
 | SongToMIDI or the computer stopped during a conversion | Start SongToMIDI again. It tells you that the last conversion did not finish. Click **Make it again**. |
 | SongToMIDI is already open | When you start it a second time, the open window comes to the front. SongToMIDI does not open two copies. |
-| Something else | The window tells you what happened. Click **Open the log file** and send that file when you ask for help. |
+| Something else | The window tells you what happened. Click **Open the log file** and send that file when you ask for help. For a problem during the installation, send the file **install.log** in the log folder (see the table in "Where SongToMIDI keeps its files"). |
 
 ## Sound quality
 

@@ -9,7 +9,6 @@ import time
 import zipfile
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 from songtomidi import system
@@ -308,7 +307,14 @@ def test_install_update_starts_the_installer_and_quits(tmp_path, monkeypatch):
     from songtomidi import update
 
     started, quit_ = [], []
-    monkeypatch.setattr(update.subprocess, "Popen", lambda cmd, **kw: started.append(cmd))
+    holder = system.InstanceLock(tmp_path / "cache" / "install.lock")
+
+    def popen(cmd, **kw):                   # the installer takes install.lock as its first step
+        started.append(cmd)
+        holder.acquire()
+        return type("P", (), {"poll": lambda self: None, "returncode": None})()
+
+    monkeypatch.setattr(update.subprocess, "Popen", popen)
     monkeypatch.setattr(update.time, "sleep", lambda s: None)
     u = update.Updater(Settings(tmp_path / "s.json"), can_install=True, fetch=lambda: "9.0.0")
     files = {"SongToMIDI-main/pyproject.toml": "x",
@@ -317,7 +323,7 @@ def test_install_update_starts_the_installer_and_quits(tmp_path, monkeypatch):
     u.install(tmp_path / "cache", 4242, lambda: quit_.append(1), download=lambda: zip_of(files))
     assert wait_for(lambda: quit_, 10)
     cmd = " ".join(started[0])
-    assert "4242" in cmd and ("install.sh" in cmd or "install.ps1" in cmd or "Update SongToMIDI.command" in cmd)
+    assert "4242" in cmd and ("install.sh" in cmd or "installer.py" in cmd or "SongToMIDI-update" in cmd)
     assert u.info()["state"] == "starting"
 
 

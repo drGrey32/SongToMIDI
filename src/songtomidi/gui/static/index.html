@@ -179,6 +179,7 @@
       </div>
       <p class="now-phase" id="now-phase"></p>
       <p class="now-note" id="now-note" role="status" hidden></p>
+      <p class="action-result" id="now-note-wait" role="status"></p>
     </div>
 
     <div class="problem" id="problem" role="alert" hidden>
@@ -189,6 +190,7 @@
         <button class="btn primary" type="button" id="retry">Try again</button>
         <button class="btn secondary" type="button" data-go="song">Choose another song</button>
         <button class="btn quiet" type="button" id="open-log">Open the log file</button>
+        <button class="btn quiet" type="button" id="problem-repair" hidden>Repair SongToMIDI</button>
       </div>
       <p class="action-result" id="problem-note" role="status"></p>
     </div>
@@ -211,6 +213,7 @@
       <button class="btn primary" type="button" id="show-folder"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Show in folder</button>
       <button class="btn secondary" type="button" id="again">Convert another song</button>
     </div>
+    <p class="action-result" id="show-folder-note" role="status"></p>
     <p class="action-result" id="done-note" role="status"></p>
 
     <section class="tracks" aria-labelledby="final-h">
@@ -268,7 +271,10 @@
     <h2 class="pop-label" id="about-h">Version</h2>
     <p class="pop-version" id="version">SongToMIDI</p>
     <p class="pop-update" id="update-line" role="status"></p>
-    <button class="btn secondary" type="button" id="update-btn">Check for updates</button>
+    <div class="buttons">
+      <button class="btn secondary" type="button" id="update-btn">Check for updates</button>
+      <button class="btn quiet" type="button" id="repair-btn" hidden>Repair SongToMIDI</button>
+    </div>
   </section>
 </div>
 

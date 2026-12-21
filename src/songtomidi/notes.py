@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import os
 from typing import Callable
 
 from .state import Stopped
@@ -16,6 +17,88 @@ log = logging.getLogger("songtomidi")
 
 STAGES = ["Listening for notes", "Double-checking every note", "Sorting notes by instrument", "Finding drum hits"]
 STAGE_ICONS = ["👂", "🔍", "🗂", "🥁"]
+
+
+# The note writer's four models, each a config.json and a model.safetensors in its own Hugging Face repo
+# (dettato.hub.REPOS). About 110 MB in all, downloaded once into the Hugging Face cache.
+WEIGHT_FILES = ("config.json", "model.safetensors")
+DOWNLOAD_MB = 110
+_REPOS = {"transcriber": "kobimusic/dettato", "evidence": "kobimusic/dettato-evidence",
+          "grouper": "kobimusic/dettato-grouper", "drums": "kobimusic/dettato-drums"}
+
+
+def _repos() -> dict[str, str]:
+    try:
+        from dettato.hub import REPOS
+
+        return dict(REPOS)
+    except Exception:  # noqa: BLE001
+        return dict(_REPOS)
+
+
+def cached_weights() -> dict[tuple[str, str], str] | None:
+    """{(stage, file name): path} when every file of the note writer is on this computer, else None."""
+    from huggingface_hub import try_to_load_from_cache
+
+    found = {}
+    for stage, repo in _repos().items():
+        for name in WEIGHT_FILES:
+            path = try_to_load_from_cache(repo, name)
+            if not isinstance(path, str) or not os.path.isfile(path):
+                return None
+            found[(stage, name)] = path
+    return found
+
+
+def weights_missing() -> bool:
+    if os.environ.get("DETTATO_WEIGHTS"):
+        return False
+    try:
+        return cached_weights() is None
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def prepare_weights(on_file: Callable[[int, int], None] | None = None):
+    """Make sure that the note writer's files are on this computer, before the long steps start. A file that is
+    missing is downloaded now. After this, loading the note writer uses the files on this computer and does not ask
+    the internet again (no wait and no failure on a slow or blocked network)."""
+    if os.environ.get("DETTATO_WEIGHTS"):
+        return
+    paths = cached_weights()
+    if paths is None:
+        from huggingface_hub import hf_hub_download
+
+        items = [(stage, repo, name) for stage, repo in _repos().items() for name in WEIGHT_FILES]
+        for i, (_stage, repo, name) in enumerate(items):
+            if on_file:
+                on_file(i, len(items))
+            hf_hub_download(repo, name)
+        paths = cached_weights()
+    if paths:
+        _use_local(paths)
+
+
+def _use_local(paths: dict[tuple[str, str], str]):
+    try:
+        import dettato.hub as hub
+    except Exception:  # noqa: BLE001
+        return
+    original = getattr(hub.fetch, "songtomidi_original", hub.fetch)
+
+    def fetch(stage, filename, revision=None):
+        path = paths.get((stage, filename))
+        if path and revision is None and not os.environ.get("DETTATO_WEIGHTS") and os.path.isfile(path):
+            return path
+        return original(stage, filename, revision)
+
+    fetch.songtomidi_original = original
+    hub.fetch = fetch
+
+
+def out_of_memory(e: BaseException) -> bool:
+    text = f"{type(e).__name__}: {e}".lower()
+    return "out of memory" in text or "outofmemory" in text
 
 
 class NoteWriter:

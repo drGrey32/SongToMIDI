@@ -44,7 +44,7 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
 
-  const VERSION = "0.3.0";
+  const VERSION = "0.3.1";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -291,6 +291,8 @@
     async update() { return updateInfo(); },
     async checkUpdate() { await wait(900); update.state = "current"; return updateInfo(); },
     async installUpdate() { fail("Example only: the test page cannot install updates."); },
+    async repair() { fail("Example only: the test page cannot repair SongToMIDI."); },
+    async hardwareCheck() { return { ok: true }; },
     async quit() { return { ok: true }; },
   };
 })();

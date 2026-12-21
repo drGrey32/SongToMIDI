@@ -181,15 +181,27 @@ def clean_query(text: str) -> str:
 # ---- the search ----------------------------------------------------------------------------------------------------
 
 _pool: ThreadPoolExecutor | None = None
+_wide_pool: ThreadPoolExecutor | None = None
 _pool_lock = threading.Lock()
 
 
 def _executor() -> ThreadPoolExecutor:
+    """The quick searches (YouTube Music)."""
     global _pool
     with _pool_lock:
         if _pool is None:
             _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="search")
         return _pool
+
+
+def _wide_executor() -> ThreadPoolExecutor:
+    """The slow searches of all of YouTube and SoundCloud (yt-dlp): their own threads, so a quick search never waits
+    behind them."""
+    global _wide_pool
+    with _pool_lock:
+        if _wide_pool is None:
+            _wide_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="wide search")
+        return _wide_pool
 
 
 class _QuietYdl:
@@ -229,6 +241,7 @@ class Searcher:
         self._lock = threading.Lock()
         self._cache: OrderedDict = OrderedDict()
         self._cache_lock = threading.Lock()
+        self._waiting: dict = {}          # the quick searches that wait for a free thread, by words
 
     # -- the YouTube Music client
     def _client(self):
@@ -334,12 +347,28 @@ class Searcher:
         return out[:3]
 
     # -- the work
+    def _drop_waiting(self, keep: str):
+        """Cancel the searches of older words that did not start yet (the user typed on)."""
+        with self._cache_lock:
+            for q, futures in list(self._waiting.items()):
+                if q != keep:
+                    for f in futures:
+                        f.cancel()
+                    self._waiting.pop(q, None)
+
     def _find(self, q: str, limit: int) -> Found:
         pool = _executor()
+        self._drop_waiting(q)
         jobs = {"songs": pool.submit(self._ytm, "search", q, filter="songs", limit=20),
                 "top": pool.submit(self._ytm, "search", q),
                 "videos": pool.submit(self._ytm, "search", q, filter="videos", limit=10)}
+        with self._cache_lock:
+            self._waiting.setdefault(q, []).extend(jobs.values())
         wait(jobs.values(), timeout=LIMIT_WAIT)
+        with self._cache_lock:
+            self._waiting.pop(q, None)
+        if any(job.cancelled() for job in jobs.values()):     # newer words replaced these: no answer to keep
+            raise TimeoutError("the search was replaced by a newer one")
         got, errors = {}, []
         for name, job in jobs.items():
             if not job.done():
@@ -373,11 +402,18 @@ class Searcher:
         """The running or finished searches of other sources for q (kept, so that a second call does not search again)."""
         counts = {"ytsearch": 10, "scsearch": 8}
         with self._cache_lock:
-            jobs = self._cache.setdefault(("jobs", fold(q) or q.lower()), {})
+            key = ("jobs", fold(q) or q.lower())
+            # The wide searches of other words that did not start yet are not needed any more
+            for k, other in list(self._cache.items()):
+                if isinstance(k, tuple) and k[0] == "jobs" and k != key:
+                    for job in other.values():
+                        job.cancel()
+            jobs = self._cache.setdefault(key, {})
             for p in prefixes:
                 job = jobs.get(p)
-                if job is None or (job.done() and job.exception() is not None):   # a failed search is tried again
-                    jobs[p] = _executor().submit(self._wide_fn, p, q, counts[p])
+                # a cancelled or failed search is done again
+                if job is None or job.cancelled() or (job.done() and job.exception() is not None):
+                    jobs[p] = _wide_executor().submit(self._wide_fn, p, q, counts[p])
             return {p: jobs[p] for p in prefixes}
 
     def _wide_entries(self, q: str, prefixes=("ytsearch", "scsearch"), patience: float | None = None):
@@ -390,6 +426,9 @@ class Searcher:
             wait(rest, timeout=LIMIT_WAIT + 4 if patience is None else patience)
         cands, errors, running = [], [], False
         for p, job in jobs.items():
+            if job.cancelled():           # newer words replaced it: the result is not complete, so it is not kept
+                running = True
+                continue
             if not job.done():
                 running = running or p != "ytsearch"
                 continue

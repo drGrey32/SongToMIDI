@@ -117,8 +117,8 @@ def _fold_strangers(stem: str, rows: list[tuple[Part, MergeLine]]) -> list[tuple
     rows = list(rows)
     if not inside:      # nothing carries the right name: the biggest part becomes the track's instrument
         biggest = max(strangers, key=lambda r: len(r[0].notes))
-        strangers.remove(biggest)
-        i = rows.index(biggest)
+        strangers = [r for r in strangers if r is not biggest]      # by identity: == on note arrays is not a bool
+        i = next(k for k, r in enumerate(rows) if r[1] is biggest[1])
         renamed = replace(biggest[0], name=stem_title(stem).lower(), program=default_program)
         rows[i] = (renamed, biggest[1])
         inside = [rows[i]]

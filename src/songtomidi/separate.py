@@ -51,7 +51,30 @@ DOWNLOAD_MB_PER_S = 5.0     # a cautious guess at a home connection, for the one
 
 
 def needs_download(m: SplitModel, models_dir: str) -> bool:
-    return bool(m.filename) and not os.path.exists(os.path.join(models_dir, m.filename))
+    """True when a file of this model is not on this computer yet. A Roformer model is a .ckpt and a .yaml file; a
+    Demucs model is a .yaml file that names its .th files ("models: ['955717e8']" -> 955717e8-8726e21a.th)."""
+    if not m.filename:
+        return False
+    path = os.path.join(models_dir, m.filename)
+    if not os.path.exists(path):
+        return True
+    try:
+        if m.filename.endswith(".ckpt"):
+            return not os.path.exists(os.path.splitext(path)[0] + ".yaml")
+        if m.filename.endswith(".yaml"):
+            with open(path, encoding="utf-8", errors="replace") as f:
+                signatures = re.findall(r"\b[0-9a-f]{8}\b", f.read())
+            names = os.listdir(models_dir)
+            return any(not any(n.startswith(sig) and n.endswith(".th") for n in names) for sig in signatures)
+    except OSError:
+        return False
+    return False
+
+
+def passes(m: SplitModel) -> int:
+    """How many times the separation goes through the song: Demucs models listen twice (two "shifts"), and each pass
+    has its own progress bar."""
+    return 2 if (m.filename or "").endswith(".yaml") else 1
 
 
 def first_use_seconds(m: SplitModel, models_dir: str) -> float:
@@ -157,8 +180,30 @@ def _free_memory():
         pass
 
 
+@contextlib.contextmanager
+def _processor_only(device: str):
+    """audio-separator picks the graphics card by itself when PyTorch sees one. With device "cpu" (a card that is too
+    old or too small, or a run that ran out of graphics memory), it must not see the card."""
+    if device != "cpu":
+        yield
+        return
+    import torch
+
+    saved = [(torch.cuda, "is_available", torch.cuda.is_available)]
+    mps = getattr(torch.backends, "mps", None)
+    if mps is not None:
+        saved.append((mps, "is_available", mps.is_available))
+    for obj, name, _ in saved:
+        setattr(obj, name, lambda: False)
+    try:
+        yield
+    finally:
+        for obj, name, old in saved:
+            setattr(obj, name, old)
+
+
 def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
-             on_progress: Callable[[str, float, float | None], None]) -> dict[str, str]:
+             on_progress: Callable[[str, float, float | None], None], device: str = "") -> dict[str, str]:
     """Split `wav` into stems. Returns {stem key: wav path}. on_progress(kind, done, total) as in _Hub."""
     from audio_separator.separator import Separator
 
@@ -166,14 +211,15 @@ def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
     restore = _patch_tqdm()
     _Hub.callback, _Hub.bars_started = on_progress, 0
     try:
-        # Setting up prints an onnxruntime warning about CUDA DLLs to the terminal. The models used here run on
-        # PyTorch, not onnxruntime, so the warning doesn't apply; keep it off the screen.
-        with open(os.devnull, "w") as null, contextlib.redirect_stdout(null), contextlib.redirect_stderr(null):
-            sep = Separator(log_level=logging.ERROR, model_file_dir=models_dir, output_dir=out_dir,
-                            output_format="WAV", use_soundfile=True)
-        sep.load_model(model_filename=choice.filename)
-        files = sep.separate(wav)
-        del sep
+        with _processor_only(device):
+            # Setting up prints an onnxruntime warning about CUDA DLLs to the terminal. The models used here run on
+            # PyTorch, not onnxruntime, so the warning does not apply; keep it off the screen.
+            with open(os.devnull, "w") as null, contextlib.redirect_stdout(null), contextlib.redirect_stderr(null):
+                sep = Separator(log_level=logging.ERROR, model_file_dir=models_dir, output_dir=out_dir,
+                                output_format="WAV", use_soundfile=True)
+            sep.load_model(model_filename=choice.filename)
+            files = sep.separate(wav)
+            del sep
     finally:
         _Hub.callback = None
         restore()

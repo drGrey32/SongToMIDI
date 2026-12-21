@@ -1,0 +1,277 @@
+"""The conversion when something goes wrong: graphics cards, memory, odd tracks, silence, long names, locked files."""
+import os
+import types
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from songtomidi import pipeline
+from songtomidi.audio import nice_name, safe_file_name
+from songtomidi.hardware import has_code_for
+from songtomidi.merge import MergeLine, Part, _fold_strangers
+from songtomidi.search import Song
+from songtomidi.separate import SplitModel, needs_download, passes
+from songtomidi.settings import Settings
+from songtomidi.state import RunState, Stem
+
+
+# ---- graphics cards ---------------------------------------------------------------------------------------------------
+
+CU126 = ["sm_50", "sm_60", "sm_70", "sm_75", "sm_80", "sm_86", "sm_90"]
+CU128 = ["sm_75", "sm_80", "sm_86", "sm_90", "sm_100", "sm_120"]
+
+
+def test_a_newer_card_of_the_same_generation_can_run_the_code():
+    assert has_code_for(8, 9, CU126) and has_code_for(8, 9, CU128)       # RTX 40 (8.9) runs sm_86 code
+    assert has_code_for(12, 0, CU128) and has_code_for(7, 5, CU126)
+    assert has_code_for(9, 0, ["sm_90a"])
+    assert has_code_for(9, 0, ["sm_80", "compute_80"])                   # PTX for an older card runs on newer ones
+    assert not has_code_for(6, 1, CU128)                                  # GTX 10: no code in this build
+    assert not has_code_for(8, 0, ["sm_86"])                              # code for a newer minor does not run
+    assert has_code_for(7, 5, [])                                         # the build does not say: the test decides
+
+
+def test_a_card_with_too_little_memory_is_not_used(monkeypatch):
+    from songtomidi import hardware
+
+    cuda = types.SimpleNamespace(
+        is_available=lambda: True,
+        get_device_properties=lambda i: types.SimpleNamespace(name="GeForce MX150", total_memory=2 * 1024**3),
+        get_device_capability=lambda i: (6, 1), get_arch_list=lambda: [],
+        synchronize=lambda: None)
+    fake = types.SimpleNamespace(cuda=cuda, backends=types.SimpleNamespace(mps=None), ones=None)
+    monkeypatch.setitem(__import__("sys").modules, "torch", fake)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    hw = hardware.detect()
+    assert hw.device == "cpu" and "2 GB" in hw.note
+
+
+# ---- file names --------------------------------------------------------------------------------------------------------
+
+def test_long_names_fit_every_file_system():
+    title = "日本語のとても長い曲のタイトル" * 20
+    name = nice_name(title)
+    assert len(name.encode("utf-8")) <= 180 and title.startswith(name)
+    full = safe_file_name(title + ".mid")
+    assert full.endswith(".mid") and len(full.encode("utf-8")) <= 184
+
+
+def test_names_that_windows_keeps_for_itself():
+    assert nice_name("Aux") == "Song Aux"
+    assert nice_name("con") == "Song con"
+    assert safe_file_name("NUL.mid") == "Song NUL.mid"
+    assert nice_name("Auxiliary") == "Auxiliary"
+    assert nice_name("") == "song" and nice_name("...") == "song"
+
+
+# ---- settings --------------------------------------------------------------------------------------------------------
+
+def test_a_settings_file_that_is_held_for_a_moment_is_not_thrown_away(tmp_path, monkeypatch):
+    path = tmp_path / "settings.json"
+    path.write_text('{"theme": "dark", "rates": {"notes:cpu": 2.0}}', encoding="utf-8")
+    real = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: (_ for _ in ()).throw(PermissionError("in use"))
+                        if self == path else real(self, *a, **k))
+    s = Settings(path)
+    assert s.data == {} and path.exists() and not path.with_suffix(".damaged.json").exists()
+    s.set("x", 1)
+    with pytest.raises(OSError):
+        s.save()                    # never write over settings that could not be read
+    monkeypatch.setattr(Path, "read_text", real)
+    assert Settings(path).data["theme"] == "dark"
+
+
+def test_a_damaged_settings_file_is_kept_aside(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text("{not json", encoding="utf-8")
+    assert Settings(path).data == {}
+    assert path.with_suffix(".damaged.json").exists()
+
+
+def test_odd_values_in_the_settings_do_not_break_anything(tmp_path):
+    s = Settings(tmp_path / "s.json")
+    s.data.update(rates=["not", "a", "dict"], last_output_dir=42)
+    assert s.rate("notes:cpu") == 4.0
+    s.learn_rate("notes:cpu", 20, 10)
+    assert s.data["rates"]["notes:cpu"] == 2.0
+    s.data["rates"] = {"notes:cpu": "fast", "split:fast:cpu": float("nan"), "split:best:cpu": -1}
+    assert s.rate("notes:cpu") == 4.0 and s.rate("split:fast:cpu") == 0.8 and s.rate("split:best:cpu") == 3.5
+    s.learn_rate("notes:cpu", 20, 10)
+    assert s.data["rates"]["notes:cpu"] == 2.0
+    assert s.last_output_dir.name == "SongToMIDI"
+
+
+# ---- separation models --------------------------------------------------------------------------------------------
+
+def test_a_half_downloaded_model_counts_as_missing(tmp_path):
+    demucs = SplitModel("fast", "Quick", 3, ("vocals",), "htdemucs.yaml", "", 85)
+    roformer = SplitModel("best", "Best", 5, ("vocals",), "BS-Roformer-SW.ckpt", "", 700)
+    d = str(tmp_path)
+    assert needs_download(demucs, d) and needs_download(roformer, d)
+    (tmp_path / "htdemucs.yaml").write_text("models: ['955717e8']\n")
+    assert needs_download(demucs, d)                                  # the .th file is not there yet
+    (tmp_path / "955717e8-8726e21a.th").write_bytes(b"x")
+    assert not needs_download(demucs, d)
+    (tmp_path / "BS-Roformer-SW.ckpt").write_bytes(b"x")
+    assert needs_download(roformer, d)                                # its .yaml file is not there yet
+    (tmp_path / "BS-Roformer-SW.yaml").write_text("x")
+    assert not needs_download(roformer, d)
+    assert passes(demucs) == 2 and passes(roformer) == 1
+
+
+# ---- merge -------------------------------------------------------------------------------------------------------------
+
+def test_two_strangers_with_the_same_name_do_not_crash_the_merge():
+    notes = np.array([[0.0, 1.0, 60, 90], [1.0, 2.0, 62, 90]])
+    a = (Part("piano", 0, notes.copy()), MergeLine("bass", "", 2, True))
+    b = (Part("piano", 0, notes.copy()), MergeLine("bass", "", 2, True))
+    rows = _fold_strangers("bass", [a, b])
+    assert len(rows) == 2 and rows[0][0].program == 33
+
+
+# ---- the steps of a run ------------------------------------------------------------------------------------------------
+
+def _state_with_stems(keys, paths=None):
+    state = RunState("Song")
+    state.song_seconds = 10.0
+    for k in keys:
+        state.stems[k] = Stem(k, (paths or {}).get(k, f"{k}.wav"))
+    state.stem_order = list(keys)
+    return state
+
+
+def _opts(tmp_path, device="cpu"):
+    return pipeline.Options(song=Song("Song", "Artist", "", 10.0, ""), quality="fast", out_dir=tmp_path,
+                            file_name="Artist - Song.mid", device=device)
+
+
+class FakeWriter:
+    """A note writer: 'bad' tracks raise an error, and on the graphics card 'big' tracks run out of memory."""
+    made: list = []
+
+    def __init__(self, device, on_stage):
+        self.device = device
+        FakeWriter.made.append(device)
+
+    def transcribe(self, path):
+        if "bad" in path:
+            raise ValueError("an odd track")
+        if "big" in path and self.device == "cuda":
+            raise RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB")
+        notes = [] if "empty" in path else [[0.0, 0.5, 60, 80]]
+        track = types.SimpleNamespace(name="piano", program=0, notes=np.array(notes).reshape(-1, 4), is_drum=False)
+        return types.SimpleNamespace(tracks=[track])
+
+    def free(self):
+        pass
+
+
+@pytest.fixture()
+def fake_writer(monkeypatch):
+    from songtomidi import notes
+
+    FakeWriter.made = []
+    monkeypatch.setattr(notes, "NoteWriter", FakeWriter)
+    return FakeWriter
+
+
+def test_one_odd_track_does_not_end_the_run(tmp_path, fake_writer):
+    state = _state_with_stems(["vocals", "bass"])
+    parts = pipeline._notes(state, _opts(tmp_path), {"vocals": "bad.wav", "bass": "bass.wav"},
+                            Settings(tmp_path / "s.json"))
+    assert list(parts) == ["bass"] and state.stems["vocals"].skipped_reason
+    assert "Vocals" in state.save_note and state.notes_total == 1
+
+
+def test_every_track_failing_is_one_clear_message(tmp_path, fake_writer):
+    state = _state_with_stems(["vocals"])
+    with pytest.raises(pipeline.FriendlyError, match="could not read"):
+        pipeline._notes(state, _opts(tmp_path), {"vocals": "bad.wav"}, Settings(tmp_path / "s.json"))
+
+
+def test_a_full_graphics_card_moves_the_notes_to_the_processor(tmp_path, fake_writer):
+    state = _state_with_stems(["vocals", "bass"])
+    parts = pipeline._notes(state, _opts(tmp_path, "cuda"), {"vocals": "big.wav", "bass": "bass.wav"},
+                            Settings(tmp_path / "s.json"))
+    assert set(parts) == {"vocals", "bass"} and fake_writer.made == ["cuda", "cpu"]
+    assert "processor" in state.save_note
+
+
+def test_no_instruments_or_no_notes_is_said_plainly(tmp_path, fake_writer):
+    state = _state_with_stems(["vocals"])
+    state.stems["vocals"].skipped_reason = "almost silent"
+    with pytest.raises(pipeline.FriendlyError, match="no instruments"):
+        pipeline._notes(state, _opts(tmp_path), {"vocals": "v.wav"}, Settings(tmp_path / "s.json"))
+    assert fake_writer.made == []                                  # the note writer is not even loaded
+    state = _state_with_stems(["vocals"])
+    with pytest.raises(pipeline.FriendlyError, match="no notes"):
+        pipeline._notes(state, _opts(tmp_path), {"vocals": "empty.wav"}, Settings(tmp_path / "s.json"))
+
+
+def test_the_separation_bar_never_goes_back(tmp_path, monkeypatch):
+    from songtomidi import separate as sep
+
+    seen = []
+
+    def fake_separate(wav, out_dir, choice, models_dir, progress, device=""):
+        for _ in range(2):                                         # Demucs: two passes, each from 0 to the end
+            for n in range(0, 11):
+                progress("work", n, 10)
+                seen.append(state.step("split").progress)
+        os.makedirs(out_dir, exist_ok=True)
+        out = {}
+        for k in ("vocals", "drums", "bass", "other"):
+            p = os.path.join(out_dir, f"{k}.wav")
+            import soundfile as sf
+
+            sf.write(p, np.zeros(4410, np.float32), 44100)
+            out[k] = p
+        return out
+
+    monkeypatch.setattr(sep, "separate", fake_separate)
+    monkeypatch.setattr(sep, "needs_download", lambda m, d: False)
+    state = RunState("Song")
+    state.song_seconds, state.song_rms, state.song_env_scale = 0.1, 0.1, 1.0
+    pipeline._split(state, _opts(tmp_path), "song.wav", tmp_path, Settings(tmp_path / "s.json"))
+    assert seen == sorted(seen) and seen[-1] == 1.0 and 0.45 < seen[10] < 0.55
+
+
+def test_a_full_graphics_card_moves_the_separation_to_the_processor(tmp_path, monkeypatch):
+    from songtomidi import separate as sep
+
+    devices = []
+
+    def fake_separate(wav, out_dir, choice, models_dir, progress, device=""):
+        devices.append(device)
+        if device == "cuda":
+            raise RuntimeError("CUDA out of memory. Tried to allocate 1.00 GiB")
+        return {}
+
+    monkeypatch.setattr(sep, "separate", fake_separate)
+    monkeypatch.setattr(sep, "needs_download", lambda m, d: False)
+    state = RunState("Song")
+    state.song_seconds, state.song_rms, state.song_env_scale = 10.0, 0.1, 1.0
+    pipeline._split(state, _opts(tmp_path, "cuda"), "song.wav", tmp_path, Settings(tmp_path / "s.json"))
+    assert devices == ["cuda", "cpu"] and "processor" in state.save_note
+
+
+def test_a_save_that_fails_everywhere_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "blocked-home"))
+    (tmp_path / "blocked-home").write_text("a file, not a folder")
+    blocked = tmp_path / "a-file"
+    blocked.write_text("x")
+
+    class Midi:
+        def write(self, path):
+            Path(path).write_bytes(b"MThd")
+
+    opts = pipeline.Options(song=Song("Song", "", "", 10.0, ""), quality="fast", out_dir=blocked / "sub",
+                            file_name="Song.mid")
+    with pytest.raises(pipeline.FriendlyError, match="could not save"):
+        pipeline._save(RunState("Song"), opts, Midi(), "", {}, tmp_path)
+
+
+def test_unexpected_errors_keep_the_details_in_the_log():
+    msg, hint = pipeline._explain(KeyError("tracks"))
+    assert "KeyError" not in msg + hint and "unexpected" in msg

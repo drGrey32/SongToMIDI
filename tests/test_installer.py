@@ -12,6 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 import installer  # noqa: E402
 
 
@@ -146,7 +147,7 @@ def test_a_failed_update_is_reported_to_the_app(env, monkeypatch):
     monkeypatch.setattr(installer, "install_parts", no_network)
     assert run_install(monkeypatch, download(tmp, "0.3.0", "b"), "--update") == 1
     result = installer.read_json(installer.cache_home() / "update-result.json")
-    assert result == {"ok": False, "message": "PyTorch could not be installed."}
+    assert result == {"ok": False, "message": "PyTorch could not be installed.", "repair": False}
     assert installer.version_of(home) == "0.2.0"          # the program files did not change
     assert calls["launch"] == 2                             # the old version started again
 
@@ -249,13 +250,13 @@ def test_parts_are_installed_only_when_the_new_version_needs_them(env, monkeypat
     monkeypatch.setenv("SONGTOMIDI_HOME", str(home))
     venv.create(home / ".venv", with_pip=False, symlinks=True)
     pips = []
-    monkeypatch.setattr(installer, "pip", lambda py, *a, quiet=False: pips.append(a) or 0)
+    monkeypatch.setattr(installer, "pip", lambda py, *a, **kw: pips.append(a) or 0)
     monkeypatch.setattr(installer, "self_test", lambda py, src: {"ok": True, "gpu": "none"})
-    monkeypatch.setattr(installer, "torch_state", lambda py: (True, ""))
+    monkeypatch.setattr(installer, "torch_state", lambda py, **kw: (True, ""))
     monkeypatch.setattr(installer, "torch_choices", lambda: [("cpu", "x")])
     monkeypatch.setattr(installer, "ensure_compiler", lambda py: None)
-    tag = installer.run([installer.venv_python(home), "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
-                        quiet=True).stdout.strip()
+    tag = installer.run([installer.venv_python(home), "-c", "import sys; print('py=%d.%d' % sys.version_info[:2])"],
+                        quiet=True).stdout.strip()[3:]
     installer.write_json(home / "install.json", {"version": "0.1.9", "deps": installer.deps_stamp(ROOT, tag)})
     installer.install_parts(home, ROOT, repair=False)
     assert pips == []                                          # same parts list, and they work: nothing to download
@@ -268,9 +269,132 @@ def test_parts_are_installed_only_when_the_new_version_needs_them(env, monkeypat
 
 def test_a_processor_only_pytorch_is_replaced_when_there_is_a_card(env, monkeypatch):
     pips = []
-    monkeypatch.setattr(installer, "pip", lambda py, *a, quiet=False: pips.append(a) or 0)
+    monkeypatch.setattr(installer, "pip", lambda py, *a, **kw: pips.append(a) or 0)
     states = iter([(True, ""), (True, "12.8")])
-    monkeypatch.setattr(installer, "torch_state", lambda py: next(states))
+    monkeypatch.setattr(installer, "torch_state", lambda py, **kw: next(states))
     monkeypatch.setattr(installer, "torch_choices", lambda: [("cu128", "https://i/cu128"), ("cpu", "https://i/cpu")])
     assert installer.install_torch(Path("py"), repair=False)
-    assert pips[0][:2] == ("uninstall", "-y") and pips[1] == ("install", "torch", "--index-url", "https://i/cu128")
+    # the new PyTorch is downloaded before the old one goes: no "uninstall" first
+    assert pips == [("install", "torch", "--force-reinstall", "--index-url", "https://i/cu128")]
+
+
+def fake_run(stdout="", code=0, stderr=""):
+    return lambda cmd, quiet=False, **kw: subprocess.CompletedProcess(cmd, code, stdout, stderr)
+
+
+def test_a_processor_only_pytorch_gives_an_empty_cuda_line(monkeypatch):
+    """The error a user saw: PyTorch for the processor prints an empty CUDA version (IndexError before)."""
+    monkeypatch.setattr(installer, "run", fake_run("cuda=\n"))
+    assert installer.torch_state(Path("py")) == (True, "")
+    monkeypatch.setattr(installer, "run", fake_run("\n"))
+    assert installer.torch_state(Path("py")) == (True, "")
+    monkeypatch.setattr(installer, "run", fake_run(""))
+    assert installer.torch_state(Path("py")) == (True, "")
+    monkeypatch.setattr(installer, "run", fake_run("UserWarning: no numpy\ncuda=12.8\n"))
+    assert installer.torch_state(Path("py")) == (True, "12.8")
+    monkeypatch.setattr(installer, "run", fake_run(None, 1, "ImportError"))
+    assert installer.torch_state(Path("py")) == (False, "")
+
+
+def test_last_line():
+    assert installer.last_line(None) == ""
+    assert installer.last_line("") == ""
+    assert installer.last_line("\n\n") == ""
+    assert installer.last_line("a\nb\n\n") == "b"
+    assert installer.last_line("x=1\nwarning\n", "x=") == "1"
+    assert installer.last_line("warning only\n", "x=") == ""
+
+
+def test_run_never_raises(tmp_path):
+    r = installer.run([tmp_path / "no-such-program"], quiet=True)
+    assert r.returncode != 0 and "could not start" in r.stderr
+    r = installer.run([sys.executable, "-c", "import time; time.sleep(5)"], quiet=True, timeout=0.5)
+    assert r.returncode != 0 and "did not answer" in r.stderr
+
+
+def test_a_missing_part_is_installed_and_a_broken_part_installed_again(monkeypatch):
+    pips = []
+    monkeypatch.setattr(installer, "pip", lambda py, *a, **kw: pips.append(a) or 0)
+    monkeypatch.setattr(installer, "run", fake_run("dists=librosa\n"))
+    assert installer.repair_parts(Path("py"), ["audio_separator.separator: ModuleNotFoundError: No module named 'audioread'",
+                                               "yaml: ModuleNotFoundError: No module named 'yaml'",
+                                               "librosa: ImportError: cannot import name 'x'"])
+    assert ("install", "audioread", "pyyaml") in pips
+    assert ("install", "--force-reinstall", "--no-deps", "librosa") in pips
+    assert not installer.repair_parts(Path("py"), [])
+
+
+def test_the_tested_versions_come_first_then_the_newest(env, monkeypatch, tmp_path):
+    home, calls, _ = env
+    monkeypatch.undo()
+    src = download(tmp_path, "0.4.0")
+    (src / installer.TESTED).write_text("# tested\nlibrosa==0.11.0\ntorch==2.0\n", encoding="utf-8")
+    venv.create(home / ".venv", with_pip=False, symlinks=True)
+    seen = []
+
+    def fake_pip(py, *a, **kw):
+        if a[:2] == ("install", "-r"):
+            seen.append(Path(a[4]).read_text(encoding="utf-8"))
+            return 1 if len(seen) == 1 else 0           # the tested versions do not fit this computer
+        return 0
+
+    monkeypatch.setattr(installer, "pip", fake_pip)
+    monkeypatch.setattr(installer, "self_test", lambda py, src: {"ok": True, "gpu": "none"})
+    monkeypatch.setattr(installer, "install_torch", lambda py, repair: False)
+    monkeypatch.setattr(installer, "ensure_compiler", lambda py: None)
+    monkeypatch.setattr(installer, "wait_for_internet", lambda: None)
+    installer.install_parts(home, src, repair=False)
+    assert "librosa==0.11.0" in seen[0] and "torch==2.0" not in seen[0]
+    assert "librosa" not in seen[1]
+
+
+def test_the_downloaded_folder_starts_the_installed_copy_at_once(env, monkeypatch, tmp_path):
+    home, calls, _ = env
+    src = download(tmp_path, "0.4.0")
+    assert run_install(monkeypatch, src) == 0
+    assert calls["parts"] == 1 and calls["launch"] == 1
+    monkeypatch.setattr(installer, "_venv_works", lambda h: True)
+    monkeypatch.setattr(installer, "deps_stamp", lambda source, tag: "stamp")
+    assert run_install(monkeypatch, src) == 0          # the same download again: no check, no copy, start at once
+    assert calls["parts"] == 1 and calls["launch"] == 2
+    assert run_install(monkeypatch, src) == 0          # again within minutes: SongToMIDI did not open, so repair
+    assert calls["parts"] == 2 and calls["launch"] == 3
+    assert run_install(monkeypatch, src) == 0          # after the repair, the next start is quick again
+    assert calls["parts"] == 2 and calls["launch"] == 4
+    assert run_install(monkeypatch, src, "--repair") == 0
+    assert calls["parts"] == 3
+
+
+def test_an_unexpected_problem_is_tried_again_once(env, monkeypatch, tmp_path):
+    home, calls, _ = env
+    src = download(tmp_path, "0.4.0")
+    tries = []
+
+    def flaky(h, source, repair):
+        tries.append(1)
+        if len(tries) == 1:
+            raise IndexError("list index out of range")
+        return {"deps": "stamp", "python": "3.12", "gpu": "none"}
+
+    monkeypatch.setattr(installer, "install_parts", flaky)
+    monkeypatch.setattr(installer.time, "sleep", lambda s: None)
+    assert run_install(monkeypatch, src) == 0 and len(tries) == 2
+    log = (installer.cache_home() / "logs" / "install.log").read_text(encoding="utf-8")
+    assert "IndexError" in log and "Traceback" in log
+
+
+def test_a_certificate_problem_is_not_a_lost_connection(monkeypatch):
+    import ssl
+    import urllib.error
+
+    def cert_error(*a, **kw):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
+
+    monkeypatch.setattr(installer.urllib.request, "urlopen", cert_error)
+    assert installer.online(timeout=1)
+
+    def offline(*a, **kw):
+        raise urllib.error.URLError(OSError("Network is unreachable"))
+
+    monkeypatch.setattr(installer.urllib.request, "urlopen", offline)
+    assert not installer.online(timeout=1)

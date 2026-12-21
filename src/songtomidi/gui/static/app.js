@@ -24,11 +24,11 @@
         throw new ApiError("SongToMIDI stopped answering. Close this window and start SongToMIDI again.", "", true);
       }
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new ApiError(data.message || "The request failed (" + res.status + ").", data.hint || "", false, res.status);
+      if (!res.ok) throw new ApiError(data.message || "SongToMIDI could not do this (problem " + res.status + ").", data.hint || "", false, res.status, data.code);
       return data;
     }
     return {
-      hello: () => call("/api/hello"),
+      hello: (page) => call("/api/hello?page=" + encodeURIComponent(page || "")),
       search: (q, wide, signal) => call("/api/search?q=" + encodeURIComponent(q) + (wide ? "&wide=1" : ""), undefined, null, signal),
       resolve: (text) => call("/api/resolve", { text }),
       upload: (file) => call("/api/upload", null, { name: file.name, data: file }),
@@ -43,18 +43,28 @@
       openLog: () => call("/api/open-log", {}),
       savePrefs: (prefs) => call("/api/prefs", prefs),
       printScore: () => call("/api/print-score", {}),
-      ping: () => call("/api/ping", {}),
+      ping: (page) => call("/api/ping", { page: page || "" }),
       update: () => call("/api/update"),
       checkUpdate: () => call("/api/update-check", { force: true }),
       installUpdate: () => call("/api/update-install", {}),
+      repair: () => call("/api/repair", {}),
+      hardwareCheck: () => call("/api/hardware-check", {}),
       quit: () => call("/api/quit", {}),
       bye: () => navigator.sendBeacon && navigator.sendBeacon("/api/bye?t=" + encodeURIComponent(token)),
     };
   }
 
   class ApiError extends Error {
-    constructor(message, hint, gone, status) { super(message); this.hint = hint || ""; this.gone = !!gone; this.status = status || 0; }
+    constructor(message, hint, gone, status, code) { super(message); this.hint = hint || ""; this.gone = !!gone; this.status = status || 0; this.code = code || ""; }
   }
+  /* The words of a problem for the user: the message and the next step (the hint). */
+  function words(e) {
+    if (!e) return "";
+    const text = e.message || String(e);
+    return e.hint ? text + " " + e.hint : text;
+  }
+  /* This page, among the windows of SongToMIDI that are open: an older page closes its view when a newer one opens. */
+  const PAGE = Math.random().toString(36).slice(2, 12);
 
   // ---- Small helpers ------------------------------------------------------------------------------------------------
   const numberFmt = new Intl.NumberFormat("en-US");
@@ -404,8 +414,10 @@
 
   // The quick search first (YouTube Music, about half a second). When nothing matches the words well, the wide search
   // follows at once (all of YouTube and SoundCloud too). There is always a next step: other spellings, a link or a file.
+  let pendingSince = 0;
   async function runSearch(text, wide, again) {
     const seq = ++searchSeq;
+    if (!again) pendingSince = 0;
     if (searchAbort) searchAbort.abort();
     const abort = typeof AbortController === "function" ? new AbortController() : null;
     searchAbort = abort;
@@ -427,10 +439,13 @@
         return;
       }
       showResults(list);
-      if (r.pending) {           // SoundCloud is slower: show what there is, then ask again
-        message("info", list.length ? "SongToMIDI still searches SoundCloud…" : "Searching SoundCloud…");
-        setTimeout(() => { if (seq === searchSeq) runSearch(text, true, true); }, 800);
-        return;
+      if (r.pending) {           // SoundCloud is slower: show what there is, then ask again (for 20 s at most)
+        if (!pendingSince) pendingSince = Date.now();
+        if (Date.now() - pendingSince < 20000) {
+          message("info", list.length ? "SongToMIDI still searches SoundCloud…" : "Searching SoundCloud…");
+          setTimeout(() => { if (seq === searchSeq) runSearch(text, true, true); }, 800);
+          return;
+        }
       }
       if (!list.length) {
         const tries = (r.suggestions || []).map((t) => ({ label: "Search for “" + t + "”", run: () => { q.value = t; runSearch(t); q.focus(); } }));
@@ -447,7 +462,7 @@
       clearTimeout(slowTimer);
       showResults([]);
       moreButton("");
-      message("error", e.message + (e.hint ? " " + e.hint : ""), { label: "Search again", run: () => runSearch(text, wide) });
+      message("error", words(e), { label: "Search again", run: () => runSearch(text, wide) });
     }
   }
 
@@ -463,7 +478,9 @@
       message("info", looksLikeLink(text) ? "Press Enter to open this link." : looksLikePath(text) ? "Press Enter to open this file." : "");
       return;
     }
-    searchTimer = setTimeout(() => runSearch(text), 250);
+    // Wait for a pause in the typing: each search asks YouTube Music three questions, and slow typing must not
+    // queue searches for every part of a word.
+    searchTimer = setTimeout(() => runSearch(text), 600);
   });
 
   q.addEventListener("keydown", (e) => {
@@ -492,7 +509,7 @@
       message("", "");
       choose(r.song);
     } catch (e) {
-      if (seq === searchSeq) message("error", e.message + (e.hint ? " " + e.hint : ""));
+      if (seq === searchSeq) message("error", words(e));
     }
   }
 
@@ -501,7 +518,7 @@
       const r = await api.pickFile();
       if (r.song) choose(r.song);
       else if (r.unsupported) message("info", "This window cannot open a file picker. Drag the audio file into this window.");
-    } catch (e) { message("error", e.message); }
+    } catch (e) { message("error", words(e)); }
   });
 
   // Drag and drop of an audio file anywhere in the window.
@@ -527,7 +544,7 @@
       if (seq !== searchSeq) return;
       message("", "");
       choose(r.song);
-    } catch (err) { if (seq === searchSeq) message("error", err.message); }
+    } catch (err) { if (seq === searchSeq) message("error", words(err)); }
   });
 
   // ---- 2. Settings --------------------------------------------------------------------------------------------------
@@ -538,6 +555,11 @@
   ];
 
   function choose(song) {
+    if (state.running || !song) return;     // a late answer (an upload, a link) must not change a running conversion
+    searchSeq++;                            // and answers that come after this choice are old
+    if (searchAbort) searchAbort.abort();
+    clearTimeout(searchTimer);
+    clearTimeout(slowTimer);
     state.song = song;
     state.options = null;
     state.choice.quality = null;
@@ -568,7 +590,7 @@
       clearTimeout(wait);
       if (state.song !== song) return;
       if (e.status === 503) {                 // PyTorch is still starting (the first start can take minutes): ask again
-        setText($("hw-line"), e.message + " " + e.hint);
+        setText($("hw-line"), words(e));
         setTimeout(() => { if (state.song === song && !state.options) loadOptions(song); }, 3000);
         return;
       }
@@ -591,11 +613,30 @@
     }
     if (o.error) {
       hw.className = "group-note caution";
-      hw.append(icon("alert"), el("span", null, o.error.message + (o.error.hint ? " " + o.error.hint : "")));
+      hw.append(icon("alert"), el("span", null, words(o.error)));
+      const row = el("div", "buttons extra group-note");
+      const again = el("button", "btn secondary", "Check again");
+      again.type = "button";
+      again.addEventListener("click", async () => {
+        const song = state.song;
+        state.options = null;
+        renderQuality();
+        setText($("hw-line"), "Checking what this computer can do…");
+        try { await api.hardwareCheck(); } catch (e) { /* the next question shows the problem */ }
+        if (song) loadOptions(song);
+      });
+      const logBtn = el("button", "btn quiet", "Open the log file");
+      logBtn.type = "button";
+      logBtn.addEventListener("click", () => api.openLog().catch(() => {}));
+      row.append(again, logBtn);
+      if (o.error.code === "hardware" && updateInfo && updateInfo.canInstall) row.append(repairButton());
+      hw.after(row);
       updateMake();
       return;
     }
-    hw.textContent = "This computer: " + o.hardware.name + ". Times are for this " + clock(o.song_seconds) + " song from start to end.";
+    hw.textContent = "This computer: " + o.hardware.name + ". " + (o.length_known === false
+      ? "The length of this file is not known, so the times are for a song of " + clock(o.song_seconds) + "."
+      : "Times are for this " + clock(o.song_seconds) + " song from start to end.");
     for (const text of [o.length_note, o.hardware.note]) {
       if (!text) continue;
       const note = el("p", "group-note caution extra");
@@ -666,7 +707,7 @@
       const r = await api.pickFolder(state.choice.folder);
       if (r.folder) { state.choice.folder = r.folder; renderFolder(); }
       else if (r.unsupported) { $("folder-typed").hidden = false; $("folder-input").value = state.choice.folder; $("folder-input").focus(); }
-    } catch (e) { showFolderProblem(e.message); }
+    } catch (e) { showFolderProblem(words(e)); }
   });
   async function useTypedFolder() {
     const value = $("folder-input").value.trim();
@@ -677,7 +718,7 @@
       renderFolder();
       $("folder-typed").hidden = true;
       $("change-folder").focus();
-    } catch (e) { showFolderProblem(e.message); }
+    } catch (e) { showFolderProblem(words(e)); }
   }
   function showFolderProblem(text) {
     const help = $("folder-typed").querySelector(".field-help");
@@ -692,18 +733,54 @@
 
   $("make").addEventListener("click", () => start());
 
+  let startTimer = 0;
   async function start() {
-    if (!state.song || !state.choice.quality) return;
+    clearTimeout(startTimer);
+    if (!state.song) return;
+    if (!state.choice.quality) {               // the page was opened again during the run: choose again
+      show("settings");
+      if (!state.options) loadOptions(state.song);
+      return;
+    }
     const make = $("make");
     make.disabled = true;
     try {
       await api.start({ song: state.song.id, quality: state.choice.quality, keep: state.choice.keep, folder: state.choice.folder, score: state.scoreOn });
     } catch (e) {
       make.disabled = false;
-      $("total-time").textContent = e.message;
+      if (e.code === "running") { resumeRun(); return; }      // it runs already (a second click): show it
+      if (e.code === "downloader") {                        // the downloader update takes about a minute: wait for it
+        startProblem({ message: "Updating the YouTube downloader…", hint: "The conversion starts by itself when that is finished." });
+        startTimer = setTimeout(start, 5000);
+        return;
+      }
+      startProblem(e);
       return;
     }
     beginRun();
+  }
+  /* A problem with the start: next to the Make button, or in the problem area after "Try again". */
+  function startProblem(e) {
+    if (state.view === "making") {
+      showProblem({ message: e.message, hint: e.hint }, null);
+      return;
+    }
+    const note = $("total-time");
+    note.replaceChildren();
+    note.append(icon("alert"), el("span", null, words(e)));
+  }
+  /* A conversion runs already: show it and follow it. */
+  function resumeRun() {
+    state.run = { status: "running", steps: [], stems: [] };
+    state.running = true;
+    renderUpdate();
+    $("problem").hidden = true;
+    $("now").hidden = false;
+    $("run-actions").hidden = false;
+    $("stop").disabled = false;
+    if (state.song) { artNode($("run-art"), state.song); setText($("run-title"), state.song.title); setText($("run-artist"), state.song.artist || ""); }
+    show("making");
+    poll();
   }
 
   // ---- 3. Making ------------------------------------------------------------------------------------------------------
@@ -732,23 +809,29 @@
   }
 
   let pollFails = 0;
+  const POLL_BACKOFF = [500, 1000, 2000, 3000, 4000, 5000];     // about 15 s in all before the window gives up
   async function poll() {
     clearTimeout(pollTimer);
     let snap;
     try {
       snap = await api.run(Array.from(state.have));
       pollFails = 0;
+      setText($("now-note-wait"), "");
     } catch (e) {
       if (state.closed) return;
       pollFails++;
-      if (e.gone || pollFails >= 10) {
+      // One lost answer is not a stopped SongToMIDI (a busy computer, a short sleep): ask again a few times
+      const limit = e.gone ? POLL_BACKOFF.length : 10;
+      if (pollFails > limit) {
         showProblem({ message: e.message, hint: e.hint || "The log file has the details." }, null);
         state.running = false; updateSteps(); return;
       }
-      pollTimer = setTimeout(poll, 1000);
+      if (pollFails >= 3) setText($("now-note-wait"), "SongToMIDI does not answer at the moment. The window waits for it.");
+      pollTimer = setTimeout(poll, e.gone ? POLL_BACKOFF[pollFails - 1] : 1000);
       return;
     }
     for (const [k, v] of Object.entries(snap.data || {})) { state.data[k] = v; state.have.add(k); }
+    if (snap.job && !state.choice.quality) Object.assign(state.choice, snap.job);
     state.run = snap;
     renderRun(snap);
     if (snap.status === "running" || snap.status === "stopping") pollTimer = setTimeout(poll, 250);
@@ -757,6 +840,7 @@
 
   function finishRun(snap) {
     state.running = false;
+    if (stopDialog.open) closeModal(stopDialog);           // the question is not needed any more
     renderUpdate();
     if (snap.status === "finished") { renderDone(snap); show("done"); }
     else if (snap.status === "stopped") { state.run = null; show("settings"); }
@@ -854,15 +938,22 @@
     setText($("problem-title"), failed ? failed.title + " failed" : "The conversion stopped");
     setText($("problem-text"), (error && error.message) || "");
     setText($("problem-hint"), (error && error.hint) || "");
+    setText($("problem-note"), "");
     $("open-log").hidden = !snap;
+    const broken = /repair|do not load|cannot load|installer/i.test(words(error));
+    $("problem-repair").hidden = !(broken && updateInfo && updateInfo.canInstall);
     $("retry").focus();
   }
+  $("problem-repair").addEventListener("click", () => repair());
   $("retry").addEventListener("click", () => { if (!state.running) start(); });
-  $("open-log").addEventListener("click", () => api.openLog().then((r) => setText($("problem-note"), (r && r.note) || ""), (e) => setText($("problem-note"), e.message)));
+  $("open-log").addEventListener("click", () => api.openLog().then((r) => setText($("problem-note"), (r && r.note) || ""), (e) => setText($("problem-note"), words(e))));
 
   // Stop, with one question: the work done cannot come back (STATE-07).
   const stopDialog = $("stop-dialog");
+  const modalTimers = new WeakMap();
   function openModal(d, focus) {
+    clearTimeout(modalTimers.get(d));             // a close that is still running ends now
+    if (d.classList.contains("leaving")) { d.classList.remove("leaving"); if (d.open) d.close(); }
     if (d.open) return;
     d.classList.add("entering");
     d.showModal();
@@ -871,8 +962,9 @@
     focus.focus();
   }
   function closeModal(d) {
+    if (!d.open) return;
     d.classList.add("leaving");
-    setTimeout(() => { d.close(); d.classList.remove("leaving"); }, ms("--dur-modal-exit"));
+    modalTimers.set(d, setTimeout(() => { d.close(); d.classList.remove("leaving"); }, ms("--dur-modal-exit")));
   }
   $("stop").addEventListener("click", () => { if (state.running) openModal(stopDialog, $("stop-cancel")); });
   const closeDialog = () => closeModal(stopDialog);
@@ -943,7 +1035,7 @@
       lane.dataset.playhead = split && split.status === "active" ? String(split.fraction || 0) : "";
     } else if (stem.skipped_reason) {
       st = "quiet";
-      text = "Almost silent: no notes";
+      text = /almost silent/i.test(stem.skipped_reason) ? "Almost silent: no notes" : "No notes: the track could not be read";
     } else if (stem.status === "active") { text = "Writing notes"; bar = stem.fraction; }
     else if (stem.status === "done") { st = "notes"; text = n(stem.notes) + " notes"; }
     else text = "Waiting";
@@ -1128,7 +1220,7 @@
     setText($("score-note"), "");
     if (state.native) {
       try { await api.printScore(); setText($("score-note"), "The score opens in your web browser. Print it from there."); }
-      catch (e) { setText($("score-note"), e.message + (e.hint ? " " + e.hint : "")); }
+      catch (e) { setText($("score-note"), words(e)); }
       return;
     }
     if (state.sheet) state.sheet.drawAll();
@@ -1156,7 +1248,9 @@
     if (roll) drawRoll(rc, roll, colour(tone), state.run.song_seconds);
   };
 
-  $("show-folder").addEventListener("click", () => api.openFolder().then((r) => setText($("done-note"), (r && r.note) || ""), (e) => setText($("done-note"), e.message)));
+  $("show-folder").addEventListener("click", () => api.openFolder().then(
+    (r) => { if (r && r.note) setText($("show-folder-note"), r.note); else setText($("show-folder-note"), ""); },
+    (e) => setText($("show-folder-note"), words(e))));
   $("again").addEventListener("click", () => {
     state.run = null;
     state.song = null;
@@ -1183,7 +1277,8 @@
         : "Version " + u.latest + " is ready. SongToMIDI closes for a moment to install it.";
     }
     else if (u.state === "downloading") { label = "Install update"; busy = true; text = "Downloading the update" + (typeof u.progress === "number" ? ": " + Math.round(u.progress * 100) + " %" : "…"); }
-    else if (u.state === "starting") { label = "Install update"; busy = true; text = "SongToMIDI closes now and opens again when the update is installed."; }
+    else if (u.state === "repairing") { busy = true; text = "Starting the repair…"; }
+    else if (u.state === "starting") { label = "Install update"; busy = true; text = "SongToMIDI closes now and opens again when the installer is finished."; }
     else if (u.state === "current") text = "This is the newest version.";
     else if (u.state === "failed") text = u.message || "";
     setText(line, text);
@@ -1191,27 +1286,51 @@
     btn.hidden = hide;
     btn.disabled = busy || (label === "Install update" && state.running);
     if (busy) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy");
+    const fix = $("repair-btn");
+    fix.hidden = !u.canInstall;
+    fix.disabled = busy || state.running;
   }
   async function installUpdate() {
     try { renderUpdate(await api.installUpdate()); watchUpdate(); }
-    catch (e) { renderUpdate(Object.assign({}, updateInfo, { state: "failed", message: e.message })); }
+    catch (e) { updateFailed(Object.assign({}, updateInfo, { state: "failed", message: words(e) }), installUpdate); }
+  }
+  /* Repair: the installer of this copy installs every part again; SongToMIDI closes and opens again. */
+  async function repair() {
+    if (state.running) return;
+    try { renderUpdate(await api.repair()); watchUpdate(true); }
+    catch (e) { updateFailed(Object.assign({}, updateInfo, { state: "failed", message: words(e) }), repair); }
+  }
+  function repairButton() {
+    const b = el("button", "btn quiet", "Repair SongToMIDI");
+    b.type = "button";
+    b.addEventListener("click", () => repair());
+    return b;
+  }
+  $("repair-btn").addEventListener("click", () => repair());
+  /* An update or a repair that did not start: say so where the user looks (the popover can be closed). */
+  function updateFailed(u, again) {
+    renderUpdate(u);
+    if (pop.hidden) notice(u.message || "The installer did not start.", { label: again === repair ? "Repair SongToMIDI" : "Install update", run: again });
   }
   $("update-btn").addEventListener("click", async () => {
     const u = updateInfo;
     if (u && u.state === "available" && u.canInstall) return installUpdate();
     renderUpdate(Object.assign({}, u, { state: "checking" }));
     try { renderUpdate(await api.checkUpdate()); }
-    catch (e) { renderUpdate(Object.assign({}, u, { state: "failed", message: e.message })); }
+    catch (e) { renderUpdate(Object.assign({}, u, { state: "failed", message: words(e) })); }
     // The button was disabled while it checked, so the focus left it: give it back while the popover is open.
     if (!pop.hidden && (document.activeElement === document.body || !document.activeElement)) $("update-btn").focus();
   });
-  function watchUpdate() {
+  function watchUpdate(repairing) {
     clearTimeout(updateTimer);
-    const bye = () => closedScreen("SongToMIDI is being updated. It opens again by itself when the update is installed.");
+    const bye = () => closedScreen(repairing
+      ? "SongToMIDI is being repaired. It opens again by itself when the repair is done."
+      : "SongToMIDI is being updated. It opens again by itself when the update is installed.");
     api.update().then((u) => {
       renderUpdate(u);
-      if (u.state === "downloading") updateTimer = setTimeout(watchUpdate, 500);
+      if (u.state === "downloading" || u.state === "repairing") updateTimer = setTimeout(() => watchUpdate(repairing), 500);
       else if (u.state === "starting") bye();
+      else if (u.state === "failed") updateFailed(u, repairing ? repair : installUpdate);
     }, bye);
   }
 
@@ -1225,8 +1344,13 @@
   $("notice-close").addEventListener("click", () => { notice(""); q.focus(); });
   function showStartNotice(h) {
     if (h.updated) {
-      notice(h.updated.ok ? "SongToMIDI is updated to version " + h.updated.version + "."
-        : "The update did not finish: " + (h.updated.message || "the installer stopped.") + " This is still version " + h.version + ".");
+      if (h.updated.ok) notice(h.updated.repair ? "SongToMIDI is repaired." : "SongToMIDI is updated to version " + h.updated.version + ".");
+      else notice((h.updated.repair ? "The repair did not finish: " : "The update did not finish: ") + (h.updated.message || "the installer stopped.")
+        + (h.updated.repair ? "" : " This is still version " + h.version + "."));
+    } else if (h.run && h.run.status === "failed" && h.run.song) {
+      // A conversion failed while the window was closed
+      const song = h.run.song, err = h.run.error || {};
+      notice("The MIDI file for “" + song.title + "” was not made. " + words(err), { label: "Make it again", run: () => choose(song) });
     } else if (h.interrupted) {
       const it = h.interrupted, name = "“" + it.title + "”";
       if (it.song) notice("SongToMIDI closed before the MIDI file for " + name + " was finished. Nothing was saved.", { label: "Make it again", run: () => choose(it.song) });
@@ -1256,9 +1380,10 @@
   window.addEventListener("beforeunload", (e) => { if (state.running && !state.native && !state.closed) { e.preventDefault(); e.returnValue = ""; } });
 
   // ---- Start --------------------------------------------------------------------------------------------------------
-  async function hello() {
+  async function hello(tries) {
+    tries = tries || 0;
     try {
-      const h = await api.hello();
+      const h = await api.hello(PAGE);
       if (h.prefs && typeof h.prefs.signaturePlays === "number") state.signaturePlays = h.prefs.signaturePlays;
       if (h.prefs) { state.scoreOn = h.prefs.score === "on"; scoreOn.checked = state.scoreOn; }
       state.native = !!h.native;
@@ -1273,6 +1398,7 @@
         setText($("run-artist"), state.song.artist || "");
         state.run = h.run;
         state.running = true;
+        if (h.run.job) Object.assign(state.choice, h.run.job);
         show("making", { replace: true });
         poll();
       } else if (h.run && h.run.status === "finished") {
@@ -1285,7 +1411,11 @@
         renderDone(h.run);
         show("done", { replace: true });
       }
-    } catch (e) { message("error", e.message); }
+    } catch (e) {
+      // SongToMIDI can still be starting on a busy computer: ask again a few times before showing a problem
+      if (e.gone && tries < 5) { setTimeout(() => hello(tries + 1), 1000 * (tries + 1)); return; }
+      message("error", words(e));
+    }
   }
 
   history.replaceState(null, "", "#song");
@@ -1294,5 +1424,10 @@
   hello();
   window.addEventListener("pagehide", () => { if (api.bye) api.bye(); });
   // An open page says so every 20 s, so a second start can tell whether this window is still open.
-  setInterval(() => { if (!state.running && !state.closed && api.ping) api.ping().catch(() => {}); }, 20000);
+  setInterval(() => {
+    if (state.running || state.closed || !api.ping) return;
+    api.ping(PAGE).then((r) => {
+      if (r && r.current === false) closedScreen("SongToMIDI is open in another window. You can close this window.");
+    }, () => {});
+  }, 20000);
 })();

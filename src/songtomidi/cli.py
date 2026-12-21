@@ -98,7 +98,7 @@ def parse(argv):
     ap.add_argument("--device", choices=["cuda", "mps", "cpu"], help="force the graphics card or the processor")
     ap.add_argument("--no-clean-up", action="store_true", help="keep the leaked parts the combine step removes")
     ap.add_argument("-y", "--yes", action="store_true",
-                    help="don't ask: take the first search result and the defaults for anything not given")
+                    help="ask nothing: use the first search result and the defaults for each thing that is not given")
     ap.add_argument("--terminal", action="store_true",
                     help="ask the questions in this terminal instead of opening the SongToMIDI window")
     ap.add_argument("--version", action="version", version=f"SongToMIDI {__version__}")
@@ -125,6 +125,15 @@ def main(argv=None):
     args = parse(argv)
     if args.self_test:
         return self_test()
+    from .settings import cache_dir
+    from .system import InstanceLock
+
+    # One SongToMIDI at a time: the window and the terminal version share the log, the work folders and the program
+    # files (an update must not change them while a conversion runs).
+    instance = InstanceLock(cache_dir() / "instance.lock")
+    if not instance.acquire():
+        print("SongToMIDI is open in its window. Close the window first, or make the MIDI file there.")
+        return 1
     log_path = _setup_logging()
     _clear_old_work()
 
@@ -164,7 +173,7 @@ def main(argv=None):
                     if looks_like_file(query):
                         song = song_from_file(query)
                     elif looks_like_missing_file(query):
-                        console.print(f"[red]Can't find the file {query}[/]")
+                        console.print(f"[red]SongToMIDI cannot find the file {query}[/]")
                         return 1
                     elif looks_like_url(query):
                         song = song_from_url(query, searcher)
@@ -177,8 +186,8 @@ def main(argv=None):
                         song = found[0]
                 if not args.yes:
                     console.print(app.song_card(song))
-                    ok = app.menu("Is this the right song?", [("yes", "<b>Yes, that's it</b>"),
-                                                               ("no", "No, let me search")])
+                    ok = app.menu("Is this the right song?", [("yes", "<b>Yes, this is the song</b>"),
+                                                               ("no", "No, search again")])
                     if ok == "no":
                         song = app.ask_song(searcher)
             else:
@@ -189,8 +198,10 @@ def main(argv=None):
             with console.status("Checking what this computer can do…"):
                 hw_thread.join()
             if "hw" not in hw_box:
-                console.print(f"[red]PyTorch isn't working on this computer: {hw_box.get('error')}[/]\n"
-                              "Run the installer again (see README).")
+                logging.getLogger("songtomidi").info("PyTorch does not work: %s", hw_box.get("error"))
+                console.print("[red]A part of SongToMIDI (PyTorch) does not work on this computer.[/]\n"
+                              "Open SongToMIDI and click Repair SongToMIDI in Settings, or start the installer "
+                              "again.")
                 return 1
             hw = hw_box["hw"]
             if args.device:
@@ -216,13 +227,20 @@ def main(argv=None):
             if state.finished:
                 if app.menu("Open the folder with your MIDI file?", [("yes", "<b>Yes, show me</b>"), ("no", "No")]) == "yes":
                     app.open_folder(state.output_path)
-            again = app.menu("Convert another song?", [("yes", "<b>Yes</b>"), ("no", "No, I'm done")], default="no")
+            again = app.menu("Convert another song?", [("yes", "<b>Yes</b>"), ("no", "No, close SongToMIDI")], default="no")
             if again == "no":
-                console.print("[bright_cyan]Thanks for using SongToMIDI. Goodbye![/]")
+                console.print("[bright_cyan]Thank you for using SongToMIDI.[/]")
                 return 0 if state.finished else 1
     except (app.Quit, KeyboardInterrupt):
-        console.print("\n[bright_cyan]Stopped. Nothing else was changed. Goodbye![/]")
+        console.print("\n[bright_cyan]Stopped. SongToMIDI changed nothing else.[/]")
         return 130
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger("songtomidi").exception("the terminal version stopped")
+        console.print(f"\n[red]SongToMIDI had an unexpected problem ({type(e).__name__}).[/]\n"
+                      f"Start it again. If the problem stays, ask for help and give this file: {log_path}")
+        return 1
+    finally:
+        instance.release()
 
 
 if __name__ == "__main__":

@@ -642,7 +642,8 @@ strong, b { font-weight: var(--weight-strong); }
 .pop-version { margin-top: var(--space-1); font-variant-numeric: tabular-nums; }
 .pop-update { margin-top: var(--space-1); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .pop-update:empty { display: none; }
-.pop-about .btn { margin-top: var(--space-3); width: 100%; }
+.pop-about .buttons { margin-top: var(--space-3); flex-direction: column; align-items: stretch; gap: var(--space-2); }
+.pop-about .btn { width: 100%; }
 
 /* ---- Notices on the first view: an update, a conversion that a crash stopped ---------------------------------- */
 .notice {
@@ -655,6 +656,7 @@ strong, b { font-weight: var(--weight-strong); }
 .notice .buttons { margin-top: var(--space-3); }
 .now-note { grid-column: 1 / -1; display: flex; gap: var(--space-2); color: var(--text-2); }
 .now-note .icon { margin-top: 2px; color: var(--caution); }
+.now .action-result { grid-column: 1 / -1; margin-top: 0; }
 
 /* ---- After "Stop and close" or an update, in a browser window that stays open ---------------------------------- */
 .closed {

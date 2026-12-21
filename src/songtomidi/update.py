@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -84,17 +85,27 @@ def safe_extract(data: bytes, dest: Path) -> Path:
     raise ValueError("the update has no SongToMIDI in it")
 
 
-def installer_command(source: Path, pid: int) -> tuple[list[str], dict]:
-    """The command that starts the installer of the new version in update mode, and the Popen options."""
+def console_python() -> str:
+    """This program's own Python, the kind that has a console window (python.exe, not pythonw.exe)."""
+    python = sys.executable
+    if python.lower().endswith("pythonw.exe"):
+        python = python[:-len("pythonw.exe")] + "python.exe"
+    return python
+
+
+def installer_command(source: Path, pid: int, repair: bool = False) -> tuple[list[str], dict]:
+    """The command that starts the installer in update mode (or repair mode), and the Popen options.
+
+    Windows: the installer runs with this program's own Python in a new console window. PowerShell is not used, so a
+    computer that blocks PowerShell scripts can still update. macOS and Linux: install.sh in a terminal window."""
+    extra = ["--repair"] if repair else []
     if sys.platform == "win32":
-        return ([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
-                              "powershell.exe"),
-                 "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(source / "install.ps1"),
-                 "-Update", "-WaitPid", str(pid)],
+        return ([console_python(), "-X", "utf8", str(source / "installer.py"), "install", "--update", "--wait-pid",
+                 str(pid), *extra],
                 {"creationflags": getattr(subprocess, "CREATE_NEW_CONSOLE", 0), "cwd": str(source)})
-    script = f'bash "{source}/install.sh" --update --wait-pid {pid}'
+    script = f'bash "{source}/install.sh" --update --wait-pid {pid}' + (" --repair" if repair else "")
     if sys.platform == "darwin":
-        cmd_file = source / "Update SongToMIDI.command"
+        cmd_file = Path(tempfile.gettempdir()) / f"SongToMIDI-{'repair' if repair else 'update'}-{os.getpid()}.command"
         cmd_file.write_text(f"#!/bin/bash\n{script}\n", encoding="utf-8")
         cmd_file.chmod(0o755)
         return (["open", "-a", "Terminal", str(cmd_file)], {"cwd": str(source)})
@@ -104,6 +115,27 @@ def installer_command(source: Path, pid: int) -> tuple[list[str], dict]:
         if exe:
             return ([exe, flag, "bash", "-c", script], {"cwd": str(source), "start_new_session": True})
     return (["bash", "-c", script], {"cwd": str(source), "start_new_session": True})
+
+
+def start_installer(cmd: list[str], kw: dict, cache: Path, seconds: float = 30.0) -> bool:
+    """Start the installer and wait until it runs: it holds install.lock while it works. False when it stopped at once
+    or did not start in time (then SongToMIDI stays open)."""
+    from .system import InstanceLock
+
+    proc = subprocess.Popen(cmd, **kw)  # noqa: S603
+    lock = InstanceLock(Path(cache) / "install.lock")
+    deadline = time.monotonic() + seconds
+    watch = sys.platform == "win32" or cmd[0] != "open"     # "open" (macOS) ends at once by design
+    while time.monotonic() < deadline:
+        if not lock.acquire():
+            return True                                         # the installer holds the lock: it runs
+        lock.release()
+        if watch and proc.poll() is not None:
+            log.info("the installer stopped at once with code %s", proc.returncode)
+            return False
+        time.sleep(0.25)
+    log.info("the installer did not start in %.0f s", seconds)
+    return False
 
 
 class Updater:
@@ -129,7 +161,7 @@ class Updater:
     def check(self, force: bool = False) -> dict:
         """Ask GitHub for the newest version (at most once a day unless force)."""
         with self.lock:
-            if self.state in ("checking", "downloading", "starting"):
+            if self.state in ("checking", "downloading", "starting", "repairing"):
                 return self.info_unlocked()
             last = float(self.settings.data.get("update_checked_at") or 0)
             if not force and time.time() - last < CHECK_EVERY:
@@ -140,11 +172,23 @@ class Updater:
         except Exception as e:  # noqa: BLE001
             log.info("update check failed: %s", e)
             closed = isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 404)
+            if closed:          # the place of the updates is not open to this copy: do not ask again on every start
+                self.settings.set("update_checked_at", time.time())
+                try:
+                    self.settings.save()
+                except OSError:
+                    pass
             with self.lock:
-                self.state = "available" if is_newer(self.latest) else "failed"
-                self.message = "" if self.state == "available" else (
-                    "SongToMIDI could not get the update information from GitHub. Try again later." if closed else
-                    "SongToMIDI could not check for updates. Check the internet connection.")
+                if is_newer(self.latest):
+                    self.state, self.message = "available", ""
+                elif closed and not force:
+                    self.state, self.message = "idle", ""       # a check in the background: show nothing
+                else:
+                    self.state = "failed"
+                    self.message = ("SongToMIDI cannot get updates from GitHub. Get a new version from the place "
+                                    "where you got SongToMIDI." if closed else
+                                    "SongToMIDI could not check for updates. Check the internet connection, then "
+                                    "try again.")
                 return self.info_unlocked()
         self.settings.set("update_checked_at", time.time())
         self.settings.set("update_latest", latest)
@@ -167,7 +211,7 @@ class Updater:
         with self.lock:
             if not self.can_install:
                 raise RuntimeError("This copy of SongToMIDI was not made by the installer.")
-            if self.state in ("downloading", "starting"):
+            if self.state in ("downloading", "starting", "repairing"):
                 return self.info_unlocked()
             self.state, self.progress, self.message = "downloading", 0.0, ""
         threading.Thread(target=self._install, args=(Path(cache), pid, quit_app, download or self._download),
@@ -201,17 +245,58 @@ class Updater:
             cmd, kw = installer_command(source, pid)
             log.info("starting the update to %s: %s", found, cmd)
             with self.lock:
-                self.state, self.progress, self.latest = "starting", 1.0, found
-            subprocess.Popen(cmd, **kw)  # noqa: S603
+                self.progress, self.latest = 1.0, found
+            started = start_installer(cmd, kw, cache)
         except Exception as e:  # noqa: BLE001
             log.exception("the update could not start")
             with self.lock:
                 self.state, self.progress = "failed", None
                 self.message = ("The update could not be downloaded. Check the internet connection, then try again."
-                                if isinstance(e, OSError) else f"The update could not start ({type(e).__name__}).")
+                                if isinstance(e, OSError) else
+                                "The update could not start. Try again. If it does not work, get the new version from "
+                                "the place where you got SongToMIDI.")
             return
+        with self.lock:
+            if not started:
+                self.state, self.progress = "failed", None
+                self.message = ("The installer of the update did not start. Try again. If it does not work, get the "
+                                "new version from the place where you got SongToMIDI.")
+                return
+            self.state = "starting"
         time.sleep(1.5)            # let the window show "SongToMIDI closes and opens again"
         quit_app()
+
+    def repair(self, cache: Path, pid: int, quit_app) -> dict:
+        """Start the installer of this copy in repair mode: it checks every part, repairs what does not work, and
+        starts SongToMIDI again. SongToMIDI closes when the installer runs."""
+        with self.lock:
+            if not self.can_install:
+                raise RuntimeError("This copy of SongToMIDI was not made by the installer.")
+            if self.state in ("downloading", "starting", "repairing"):
+                return self.info_unlocked()
+            self.state, self.progress, self.message = "repairing", None, ""
+
+        def go():
+            try:
+                cmd, kw = installer_command(APP_ROOT, pid, repair=True)
+                log.info("starting the repair: %s", cmd)
+                started = start_installer(cmd, kw, cache)
+            except Exception:  # noqa: BLE001
+                log.exception("the repair could not start")
+                started = False
+            if not started:
+                with self.lock:
+                    self.state = "failed"
+                    self.message = ("The repair did not start. Close SongToMIDI, then start the installer again "
+                                    "(SongToMIDI.bat or SongToMIDI.command in the downloaded folder).")
+                return
+            with self.lock:
+                self.state = "starting"
+            time.sleep(1.0)
+            quit_app()
+
+        threading.Thread(target=go, daemon=True, name="repair").start()
+        return self.info()
 
 
 def update_status_file(cache: Path) -> Path:
@@ -231,9 +316,7 @@ def refresh_downloader(settings, force: bool = False, run=subprocess.run) -> boo
         last = float(settings.data.get("downloader_checked_at") or 0)
         if not force and time.time() - last < DOWNLOADER_EVERY:
             return False
-        python = sys.executable
-        if python.lower().endswith("pythonw.exe"):
-            python = python[:-len("pythonw.exe")] + "python.exe"
+        python = console_python()
         pkgs = ["yt-dlp[default]"]
         try:
             from importlib.metadata import version

@@ -1,6 +1,6 @@
 # SongToMIDI installer for Windows: install, update or repair.
-# Double-click SongToMIDI.bat: it runs this file. Or right-click this file, "Run with PowerShell".
-# This file only finds Python 3.11-3.13 (or gets a private copy); installer.py does the rest.
+# Double-click SongToMIDI.bat: it runs this file.
+# This file only finds a Python 3.11-3.13 (or gets a private copy); installer.py does the rest.
 # The program goes to %LOCALAPPDATA%\Programs\SongToMIDI. Remove it in Settings, Apps, Installed apps.
 param([switch]$FromLauncher, [switch]$Update, [int]$WaitPid = 0, [switch]$Repair, [switch]$NoLaunch)
 
@@ -8,9 +8,7 @@ param([switch]$FromLauncher, [switch]$Update, [int]$WaitPid = 0, [switch]$Repair
 # Each step below checks $LASTEXITCODE, and each download uses -ErrorAction Stop inside try.
 $ErrorActionPreference = "Continue"
 $ProgressPreference = "SilentlyContinue"          # downloads are much faster without the progress bar
-Set-Location -Path $PSScriptRoot
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
-try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 try { $Host.UI.RawUI.WindowTitle = "SongToMIDI installer" } catch {}
 
 function Say($text, $color = "Cyan") { Write-Host "  $text" -ForegroundColor $color }
@@ -28,19 +26,39 @@ function Fail($text, $hint = "") {
     Finish 1
 }
 
-Write-Host ""
+if ($env:SONGTOMIDI_MARK) { try { New-Item -ItemType File -Force -Path $env:SONGTOMIDI_MARK | Out-Null } catch {} }
+Say "Getting ready. This takes a few seconds..."
+Set-Location -LiteralPath $PSScriptRoot
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+# A company proxy that asks for the Windows sign-in: use it for the downloads below.
+try { [Net.WebRequest]::DefaultWebProxy.Credentials = [Net.CredentialCache]::DefaultNetworkCredentials } catch {}
+
 if (-not [Environment]::Is64BitOperatingSystem) { Fail "SongToMIDI needs 64-bit Windows 10 or 11." }
-if (-not (Test-Path (Join-Path $PSScriptRoot "installer.py")) -or -not (Test-Path (Join-Path $PSScriptRoot "pyproject.toml"))) {
+$arm = ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") -or ($env:PROCESSOR_ARCHITEW6432 -eq "ARM64")
+if ($arm -and [Environment]::OSVersion.Version.Build -lt 22000) {
+    Fail "This computer has an ARM processor and Windows 10. SongToMIDI needs Windows 11 on this kind of computer." "Update to Windows 11 in Settings, Windows Update."
+}
+if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot "installer.py")) -or -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot "pyproject.toml"))) {
     Fail "Some files of SongToMIDI are missing." "Right-click the ZIP file, click 'Extract All...', and use the extracted folder."
 }
-# Files from a downloaded ZIP carry a "from the internet" mark that can block them.
-try { Get-ChildItem -Path $PSScriptRoot -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue } catch {}
+# Files from a downloaded ZIP carry a "from the internet" mark that can block them. The program files only: not a
+# Python folder that an older installer made here.
+try {
+    Get-ChildItem -LiteralPath $PSScriptRoot -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
+    $srcDir = Join-Path $PSScriptRoot "src"
+    if (Test-Path -LiteralPath $srcDir) { Get-ChildItem -LiteralPath $srcDir -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue }
+} catch {}
 
 $appHome = if ($env:SONGTOMIDI_HOME) { $env:SONGTOMIDI_HOME } else { Join-Path $env:LOCALAPPDATA "Programs\SongToMIDI" }
 $tools = Join-Path $appHome ".tools"
+$uvExe = Join-Path $tools "uv\uv.exe"
+$env:UV_PYTHON_INSTALL_DIR = Join-Path $tools "python"
+$env:UV_PYTHON_PREFERENCE = "only-managed"
+$pyTarget = "cpython-3.12-windows-x86_64-none"
 
-# Python 3.11 to 3.13 (64-bit): the private copy in the program folder, or the one on this computer
-$okVersion = "import sys, struct, venv; print(sys.executable if (3,11) <= sys.version_info[:2] <= (3,13) and struct.calcsize('P') == 8 else '')"
+# A Python 3.11 to 3.13 for 64-bit Intel or AMD processors (Windows on ARM runs these too). A Microsoft Store
+# Python is not used: Windows keeps the files that it writes to AppData in a hidden private folder.
+$okVersion = "import sys, struct, sysconfig, venv; print(sys.executable if (3,11) <= sys.version_info[:2] <= (3,13) and struct.calcsize('P') == 8 and sysconfig.get_platform() == 'win-amd64' and 'WindowsApps' not in sys.executable else '')"
 function Test-Python($exe, [string[]]$pre) {
     try {
         $out = & $exe @pre -c $okVersion 2>$null
@@ -49,46 +67,55 @@ function Test-Python($exe, [string[]]$pre) {
     return $null
 }
 function Find-PrivatePython {
-    $uv = Get-ChildItem -Path $tools -Recurse -Filter "uv.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $uv) { return $null }
-    $env:UV_PYTHON_INSTALL_DIR = Join-Path $tools "python"
-    $env:UV_PYTHON_PREFERENCE = "only-managed"
-    $found = & $uv.FullName python find "cpython-3.12-windows-x86_64-none" 2>$null
+    if (-not (Test-Path -LiteralPath $uvExe)) { return $null }
+    $found = & $uvExe python find $pyTarget 2>$null
     if ($LASTEXITCODE -eq 0 -and $found) { return Test-Python ("$($found | Select-Object -Last 1)").Trim() @() }
     return $null
 }
-
-$python = Find-PrivatePython
-if (-not $python -and (Get-Command py -ErrorAction SilentlyContinue)) {
-    foreach ($v in "3.12", "3.11", "3.13") { if (-not $python) { $python = Test-Python "py" @("-$v") } }
-}
-if (-not $python) {
-    foreach ($cmd in "python", "python3") {
-        $found = Get-Command $cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        # "python" can be the Microsoft Store placeholder, which opens the Store: skip it
-        if (-not $python -and $found -and $found.Source -notlike "*WindowsApps*") { $python = Test-Python $found.Source @() }
-    }
-}
-if (-not $python) {
-    Say "Python 3.11 to 3.13 was not found. Downloading a private copy of Python for SongToMIDI (about 40 MB)..."
+function Get-PrivatePython {
     New-Item -ItemType Directory -Force -Path $tools | Out-Null
-    $uv = Get-ChildItem -Path $tools -Recurse -Filter "uv.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $uv) {
+    if (-not (Test-Path -LiteralPath $uvExe)) {
         $zip = Join-Path $tools "uv.zip"
         try {
             Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip" -OutFile $zip -ErrorAction Stop
-            Expand-Archive -Path $zip -DestinationPath (Join-Path $tools "uv") -Force -ErrorAction Stop
-        } catch { Fail "The download of Python failed." "Check the internet connection. ($($_.Exception.Message))" }
-        finally { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
-        $uv = Get-ChildItem -Path $tools -Recurse -Filter "uv.exe" | Select-Object -First 1
-        if (-not $uv) { Fail "The download of Python was not complete." "Check the internet connection." }
+            Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $tools "uv") -Force -ErrorAction Stop
+        } catch {
+            Say "The private Python could not be downloaded ($($_.Exception.Message))." "Yellow"
+            return $null
+        } finally { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
+        if (-not (Test-Path -LiteralPath $uvExe)) { return $null }
     }
-    $env:UV_PYTHON_INSTALL_DIR = Join-Path $tools "python"
-    $env:UV_PYTHON_PREFERENCE = "only-managed"
-    & $uv.FullName python install "cpython-3.12-windows-x86_64-none"
-    if ($LASTEXITCODE -ne 0) { Fail "Python could not be installed." "Check the internet connection." }
-    $python = Find-PrivatePython
-    if (-not $python) { Fail "Python could not be found after it was installed." }
+    & $uvExe python install $pyTarget
+    if ($LASTEXITCODE -ne 0) { return $null }
+    return Find-PrivatePython
+}
+function Find-SystemPython {
+    $p = $null
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        foreach ($v in "3.12", "3.11", "3.13") { if (-not $p) { $p = Test-Python "py" @("-$v") } }
+    }
+    foreach ($cmd in "python", "python3") {
+        $found = Get-Command $cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        # "python" can be the Microsoft Store placeholder, which opens the Store: skip it
+        if (-not $p -and $found -and $found.Source -notlike "*WindowsApps*") { $p = Test-Python $found.Source @() }
+    }
+    return $p
+}
+
+# Which Python runs the installer, in this order:
+#   1. the Python of an installed SongToMIDI (no download, and an update keeps what works);
+#   2. the private Python of SongToMIDI in the program folder;
+#   3. a new private Python (about 40 MB): it does not change when other programs install or remove Python;
+#   4. a Python that is on this computer already, when the download is not possible.
+$python = Test-Python (Join-Path $appHome ".venv\Scripts\python.exe") @()
+if (-not $python) { $python = Find-PrivatePython }
+if (-not $python) {
+    Say "Downloading a private copy of Python for SongToMIDI (about 40 MB)..."
+    $python = Get-PrivatePython
+}
+if (-not $python) { $python = Find-SystemPython }
+if (-not $python) {
+    Fail "SongToMIDI could not get Python." "Check the internet connection, then start SongToMIDI.bat again."
 }
 
 # The rest: installer.py (it prints every step and every problem in plain words)
