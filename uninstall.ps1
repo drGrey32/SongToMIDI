@@ -13,7 +13,7 @@ Say "Program folder: $appHome" "Gray"
 Write-Host ""
 $answer = Read-Host "  Remove SongToMIDI from this computer? Your MIDI files stay. Type Y, then press Enter"
 if ($answer -notmatch '^\s*[YyJj]') { Say "Nothing was removed."; Start-Sleep -Seconds 2; exit 0 }
-$all = Read-Host "  Also remove the downloaded models and your settings (about 1 to 2 GB)? Type Y or N, then press Enter"
+$all = Read-Host "  The program and its parts (about 3 to 5 GB) are always removed. Also remove the downloaded models (about 1 GB) and your settings? Type Y or N, then press Enter"
 
 # Close SongToMIDI when it is open (every program that runs from the program folder)
 try {
@@ -42,8 +42,15 @@ for ($i = 0; $i -lt 10 -and (Test-Path $appHome); $i++) {
 if (Test-Path $appHome) { $left = $true }
 if ($all -match '^\s*[YyJj]') {
     Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
-    Get-ChildItem (Join-Path $env:USERPROFILE ".cache\huggingface\hub") -Directory -Filter "models--kobimusic--dettato*" -ErrorAction SilentlyContinue |
-        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    # The Hugging Face folder can be moved with HF_HUB_CACHE or HF_HOME. Remove only the SongToMIDI note model there.
+    $hubs = @()
+    if ($env:HF_HUB_CACHE) { $hubs += $env:HF_HUB_CACHE }
+    if ($env:HF_HOME) { $hubs += (Join-Path $env:HF_HOME "hub") }
+    $hubs += (Join-Path $env:USERPROFILE ".cache\huggingface\hub")
+    foreach ($hub in ($hubs | Select-Object -Unique)) {
+        Get-ChildItem $hub -Directory -Filter "models--kobimusic--dettato*" -ErrorAction SilentlyContinue |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 Write-Host ""
 if ($left) {

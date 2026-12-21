@@ -11,7 +11,7 @@ echo "  Program folder: $APP_HOME"
 echo
 read -r -p "  Remove SongToMIDI from this computer? Your MIDI files stay. Type y, then press Enter: " ANSWER
 case "$ANSWER" in [Yy]*) ;; *) echo "  Nothing was removed."; exit 0 ;; esac
-read -r -p "  Also remove the downloaded models and your settings (about 1 to 2 GB)? Type y or n: " ALL
+read -r -p "  The program and its parts (about 3 to 5 GB) are always removed. Also remove the downloaded models (about 1 GB) and your settings? Type y or n: " ALL
 
 pkill -f "$APP_HOME/start.pyw" 2>/dev/null || true
 if [ "$(uname -s)" = "Darwin" ]; then
@@ -23,7 +23,13 @@ else
 fi
 cd / && rm -rf "$APP_HOME" && rmdir "$(dirname "$APP_HOME")" 2>/dev/null
 case "$ALL" in
-  [Yy]*) rm -rf "${DATA[@]}" "$HOME"/.cache/huggingface/hub/models--kobimusic--dettato* ;;
+  [Yy]*)
+    rm -rf "${DATA[@]}"
+    # The Hugging Face folder can be moved with HF_HUB_CACHE or HF_HOME. Remove only the SongToMIDI note model there.
+    for HUB in "${HF_HUB_CACHE:-}" "${HF_HOME:+$HF_HOME/hub}" "${XDG_CACHE_HOME:-$HOME/.cache}/huggingface/hub" "$HOME/.cache/huggingface/hub"; do
+      [ -n "$HUB" ] && [ -d "$HUB" ] && rm -rf "$HUB"/models--kobimusic--dettato*
+    done
+    ;;
 esac
 echo
 echo "  SongToMIDI is removed."

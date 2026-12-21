@@ -165,7 +165,7 @@ not download them again.
   bash ~/Library/Application\ Support/SongToMIDI/App/uninstall.sh
   ```
 
-The uninstaller asks if it must also remove your settings and the downloaded models. Your MIDI files stay.
+The uninstaller always removes the program and its parts (about 3 to 5 GB). It asks if it must also remove the downloaded models (about 1 GB) and your settings. Your MIDI files stay.
 
 Only use music that you have the right to use.
 
