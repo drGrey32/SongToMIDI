@@ -55,10 +55,11 @@ persistent navigation is needed; a three-step indicator shows the place in the t
 | 2 | Convert an audio file | Drag the file into the window (or Open an audio file), Make MIDI file |
 | 3 | Convert from a pasted link | Paste a link (YouTube, Spotify, Apple Music, Deezer, SoundCloud, ...), press Enter, Make MIDI file |
 | 3a | Find a niche song | Type the words; when nothing matches well, the wide search starts by itself; or click Search more places |
-| 4 | Choose another song after a wrong pick | Settings view, Choose another song, pick again |
+| 4 | Choose another song after a wrong pick | Quality view, Choose another song (next to the title), pick again |
 | 5 | Recover from a failure | The failed step shows the reason; Try again, or Choose another song |
-| 6 | Stop a long run | Stop, confirm "Stop and discard", back on the settings view with the same choices |
-| 7 | Make the text larger | Display, Text size: Large |
+| 6 | Stop a long run | Stop (next to the title), confirm "Stop and discard", back on the Quality view with the same choices |
+| 7 | Make the text larger | Settings (top right), Large text |
+| 8 | Change the folder of the MIDI files | Settings, Change folder; or Change folder next to Make MIDI file |
 
 ## 4. Foundations
 
@@ -129,7 +130,7 @@ Body 18 px: the audience includes older adults (TYPE-12).
 ### 4.4 Space, size, shape
 
 Space scale (4 px base): 4, 8, 12, 16, 24, 32, 48, 64. Inside a group 8–12, between groups 32–48 (SPACE-03).
-Controls 48 px high, the search field 56 px, result rows 72 px, lanes 48 px. Radius: 4 marks (lanes, swatches, the
+Controls 48 px high, the search field 56 px, result rows 72 px, lanes 40 px with 4 px between them. Radius: 4 marks (lanes, swatches, the
 progress bar), 10 controls and rows, 18 floating layers (18 − 8 px padding = 10 for the rows inside, SURF-21), and a
 full round only for radio dots and step markers.
 
@@ -146,7 +147,7 @@ emoji. Instrument tracks show a filled 12 px swatch and the word, never the colo
 | Typing, moving through results with ↑ ↓ | 100+ | None |
 | Hover, press | 100+ | Hover colour in at once, out in 120 ms; press 0.97 in the same frame, out in 120 ms |
 | Choose a radio option | 10–99 | Colour 150 ms |
-| Open the Display popover | 1–9 | 160 ms from 0.96 at the button; out 110 ms |
+| Open Settings (drawer) | 1–9 | 220 ms fade with 24 px travel from the right edge; out 160 ms; the page behind dims |
 | Move to the next or previous view | 1–9 | 240 ms fade with 24 px travel in the direction of travel; old view out in 160 ms |
 | Stop dialog | rare | 220 ms fade and 0.96 scale from the centre; out 160 ms |
 | A lane changes from waveform to notes | rare (once per track per run) | 200 ms cross-fade |
@@ -154,7 +155,7 @@ emoji. Instrument tracks show a filled 12 px swatch and the word, never the colo
 | Signature (section 5) | rare | 400 ms spring, damping ratio 0.85, 40 ms between lanes |
 
 Curves: `--ease-out` for entrances, `--ease-in-out` for moves, `--ease-exit` for exits of 150 ms or less (MOT-04).
-Settings: Display, Motion: System (follows the system), Reduced (fades of 150 ms or less, no travel), Off (MOT-09).
+Settings, Display, Motion: System (follows the system), Reduced (fades of 150 ms or less, no travel), Off (MOT-09).
 
 ### 4.7 Platform floor and tokens
 
@@ -174,30 +175,47 @@ asks once, because the lost work cannot be undone (STATE-07); the choices stay a
 
 ### 4.10 Structure, options and words
 
-Three views in a fixed order: **Song**, **Settings**, **Make MIDI file**, with a fourth state of the last view,
+Three views in a fixed order: **Song**, **Quality**, **Make MIDI file**, with a fourth state of the last view,
 **Saved**. The step indicator in the header shows them; a finished step can be opened again by a click, except while
-a run is busy. Options: 4 radios (separation), 3 radios (files to keep), one folder. The order of the separation
-options is fixed from best to quickest (COMP-67).
+a run is busy. The Quality view has one question: 4 radios (separation), fixed from best to quickest (COMP-67). The
+settings that a user sets one time are in **Settings** (section 4.14), not in the steps.
+
+Each view fits in a 1280 × 720 window at the standard text size with no scrolling (measured with the test page: Song,
+Quality, Making with 7 lanes, Saved without the score sheet). Large text can scroll; the action bar stays in view.
 
 ### 4.12 Light, depth and background
 
-One light from above (SURF-29). Layer plan: page (0), lanes and action bar (1, tone step), popover and dialog (2,
+One light from above (SURF-29). Layer plan: page (0), lanes and action bar (1, tone step), Settings drawer and dialog (2,
 `--float` with a 1 px ring and the float shadow in Score; ring and tone step in Booth). No blur. The page background is
 plain and does not move.
 
 ### 4.14 Settings, first use, sound and output
 
-No welcome view: the window opens on the search field (NAV-12). Display settings: Text size (Standard, Large), Motion
-(System, Reduced, Off), Theme (System, Light, Dark), all with "System" or "Standard" as the default, stored in the
-user's settings file and applied before the first paint. No sound.
+No welcome view: the window opens on the search field (NAV-12). **Settings** is a secondary button with a gear icon
+at the top right of the header, in every view. It opens a drawer on the right side, 480 px wide (`--drawer-w`), over
+the page with a scrim, full window height, with its own scroll (COMP-13). It closes with Close, Escape or a click on
+the dimmed page; Tab stays inside it; the focus goes back to the Settings button. Each setting applies at once and is
+kept in the user's settings file (COMP-28). It is the one home of each setting (NAV-07), most used first:
+
+1. **Save MIDI files in**: the folder and **Change folder**. The Quality view repeats the folder next to Make MIDI file
+   with its own **Change folder** (a link row to the same setting).
+2. **Files to keep**: Only the MIDI file (default), the MIDI file and the song as MP3 (320 kbps), MIDI, MP3 and a WAV
+   file for each instrument.
+3. **Show score sheet** (switch, section 4.15).
+4. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
+   the first paint.
+5. **Version**: "SongToMIDI 0.3.3", **Check for updates** or **Install update**, the update line, and **Repair
+   SongToMIDI** in an installed copy.
+
+No sound.
 
 The tracks always show as in Multitrack: waveform, then notes as blocks (a piano roll). There is no other notes view in
 the lanes.
 
 ### 4.15 Score sheet
 
-An option for the user, off by default. Settings view, group "Score sheet": one switch, "Show score sheet", with one
-line that says what it does. The choice is kept with the display settings. When it is on, the Done view shows a
+An option for the user, off by default. Settings: one switch, "Show score sheet", with one line that says what it
+does. The choice is kept with the display settings. When it is on, the Done view shows a
 "Score sheet" section below the tracks, with "Print score" (secondary) and one line of facts: key, time signature,
 tempo and number of bars. The file also gets a MusicXML copy.
 
@@ -236,14 +254,15 @@ fade. Under reduced motion it is a 150 ms fade.
 
 Components (no gallery page yet; see section 14): button (primary, secondary, quiet, danger) in rest, hover, pressed,
 focus and busy; text field; radio row with a time and a description; result row; song header; step indicator; lane
-(waiting, waveform, writing, notes as blocks); switch ("Show score sheet"); score sheet; progress bar; label/value grid; popover; dialog; inline message (error, caution).
+(waiting, waveform, writing, notes as blocks); switch ("Show score sheet", "Large text"); score sheet; progress bar;
+label/value grid; Settings drawer; dialog; inline message (error, caution).
 
 Added for crash safety and updates:
 
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Display popover, last group): "SongToMIDI 0.3.2", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.3.3", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -267,8 +286,15 @@ Added for the search:
 
 ## 7. Layout
 
-Header 64 px: the app mark and name (link to the Song view), the step indicator, the Display button. Content: an 800 px
-column. The Settings view has an action bar fixed at the bottom of the window, so "Make MIDI file" is always in view.
+Header 64 px: the app mark and name (link to the Song view), the step indicator, the Settings button. Content: an 800 px
+column. The song header has the way back (Quality view) or Stop (Making view) at the end of its row, so no row is
+spent on it. The Quality view has an action bar fixed at the bottom of the window: **Make MIDI file**, one line that
+says which files are saved and in which folder, and **Change folder** (quiet), so the main action is always in view.
+
+The Making view shows no text that repeats another part: the step title, the time left, the progress bar and one line
+of detail; "Done" and "Now" on the rail are for screen readers only (the marks show the state). After a failure before
+the audio is downloaded, the lanes are hidden. The Saved view shows the file and the folder only; the tracks and
+their note counts are in the lanes.
 
 ## 10. Voice
 
@@ -333,6 +359,8 @@ See `CLAUDE.md`.
 - Component gallery: not built yet. Until it is, the test page (`tools/build_test_page.py`) shows each component in
   its states along the four views.
 - MOT-06: the signature spring overshoots 3 % (damping 0.85); MOT-06 allows it on the signature moment only.
+- COMP-28: Settings has no search and no Reset per setting. It has 7 settings in one drawer, each with its value in
+  view; a search would add a field that no user needs.
 
 ## 15. Decision log
 
@@ -348,6 +376,8 @@ See `CLAUDE.md`.
 | 2026-12-20 | The score sheet is a full engraved score in the Done view, turned on by a switch in Settings | Owner request: accurate notation that looks like a professional score sheet |
 | 2026-12-20 | Part names and bar numbers at 13 and 12 px in the score sheet | Printed-score convention; they are labels on the music, not text to read |
 | 2026-12-20 | The version and the update button are in the Display popover | One place that the user already knows; the header keeps only the step indicator |
+| 2026-12-21 | Withdrawn: the Display popover. A **Settings** button opens a drawer (COMP-13) with the folder, the files to keep, the score sheet, the display and the version; step 2 is now **Quality** | Owner audit: the user could not find the settings; the popover was cut off in a short window; step 2 needed 2 to 3 screens of scrolling |
+| 2026-12-21 | Each view fits in 1280 × 720 with no scrolling; lanes 40 px; the Saved view shows only the file and the folder | Owner audit: minimize scrolling, remove repeated information |
 | 2026-12-20 | A closed or crashed conversion shows one notice at the next start, with "Make it again" | The user must not lose the song choice; the notice shows one time only |
 | 2026-12-20 | Close during a conversion asks first; the default is "Keep converting" | A conversion takes minutes; one wrong click must not lose it |
 | 2026-12-20 | The search asks three YouTube Music lists at the same time and ranks them by the words | The owner: the search was slow, did not know artists and missed niche songs. Measured: 0.4–0.9 s; band names that are also song titles ("Chicago") now list the band |

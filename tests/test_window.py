@@ -121,6 +121,18 @@ def test_page_and_static_files(window):
     assert e.value.code == 404
 
 
+def test_settings_keep_the_files_to_keep_and_the_folder(window, tmp_path):
+    """Settings: "Files to keep" and "Save MIDI files in" stay for the next start, also before the first MIDI file."""
+    call, backend, *_ = window
+    target = tmp_path / "My MIDI files"
+    backend.save_prefs({"keep": "mp3", "folder": str(target)})
+    status, body, _ = call("/api/hello")
+    assert body["prefs"]["keep"] == "mp3"
+    assert body["folder"] == str(target.resolve()) and target.is_dir()
+    backend.save_prefs({"keep": "everything", "folder": str(target / "x.mid" / "\0bad")})   # damaged values: no change
+    assert backend.prefs()["keep"] == "mp3" and backend.output_dir() == str(target.resolve())
+
+
 def test_search_options_and_a_whole_run(window):
     call, backend, _, tmp_path = window
     status, body, _ = call("/api/search?q=hotel")

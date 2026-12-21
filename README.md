@@ -73,18 +73,26 @@ the Dock to keep it there. You can delete the downloaded ZIP file and the folder
 1. **Choose a song.** Type the name of the song, the artist, or both, and click the correct result. The results show
    while you type. Type only an artist's name to see the best-known songs of that artist. You can also paste a link
    to the song, click **Open an audio file**, or drag an audio file into the window.
-2. **Settings.** Choose how carefully to separate the instruments. Each choice shows how long it takes for this song
-   on your computer. Choose the files to keep and the folder. Then click **Make MIDI file**.
-3. **Wait.** The window shows each step and the time that is left. To stop, click **Stop**.
+2. **Quality.** Choose how carefully to separate the instruments. Each choice shows how long it takes for this song
+   on your computer. The line next to **Make MIDI file** tells which files are saved and in which folder. Click
+   **Make MIDI file**.
+3. **Wait.** The window shows each step and the time that is left. To stop, click **Stop** (next to the song name).
 4. **Done.** Click **Show in folder** to see the MIDI file. Open it in a music program, for example GarageBand,
    MuseScore, Logic, Cubase or FL Studio.
 
-**Display** (at the top right) changes the text size, the motion and the light or dark colours. It also shows the
-version of SongToMIDI and has the **Check for updates** button.
+**Settings** (the button at the top right) has all the settings in one place:
+
+- **Save MIDI files in**: the folder for the MIDI files. Click **Change folder** to choose another folder.
+- **Files to keep**: only the MIDI file, or also the song as MP3, or also one WAV file for each instrument.
+- **Show score sheet**: shows the notes as printed music (see below).
+- **Display**: **Large text**, light or dark **Colours**, and less **Motion**.
+- **Version**: the version of SongToMIDI, **Check for updates** and **Repair SongToMIDI**.
+
+Each change applies at once, and SongToMIDI remembers it.
 
 ## The score sheet
 
-SongToMIDI can also show the notes as printed music. To use it, go to **Settings** and turn on **Show score sheet**.
+SongToMIDI can also show the notes as printed music. To use it, click **Settings** and turn on **Show score sheet**.
 SongToMIDI remembers this choice.
 
 When the MIDI file is ready, the score sheet shows below the tracks:
@@ -113,9 +121,9 @@ it.
 | "SongToMIDI needs about 8 GB of free disk space" | Delete files that you do not need, then start the installer again. |
 | SongToMIDI starts with an error | Open **Settings** and click **Repair SongToMIDI**. SongToMIDI closes, checks every part, repairs the parts that do not work and opens again. Your settings and the downloaded models stay. |
 | SongToMIDI does not open | Start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) in the downloaded folder two times. The first time it starts SongToMIDI. The second time it checks and repairs SongToMIDI. |
-| SongToMIDI does not use the NVIDIA graphics card | Click **Use graphics card** under "This computer" on the screen where you choose the quality. SongToMIDI closes, finds a PyTorch version that runs on the card (a download of 2 to 4 GB) and opens again. If SongToMIDI says that the graphics driver is too old or does not answer, install the newest driver from [nvidia.com](https://www.nvidia.com/Download/index.aspx), then click **Use graphics card** again. Cards with less than 3.5 GB of memory and very old cards (GTX 600 and 700) cannot be used. |
-| It is very slow | Computers without a graphics card take 20 minutes or more for a song. In **Settings**, choose **Quick**. |
-| "There is not enough memory" | Close other programs, then try again. Or choose **Quick** in **Settings**. |
+| SongToMIDI does not use the NVIDIA graphics card | In step 2, **Quality**, click **Use graphics card** under the note about the graphics card. SongToMIDI closes, finds a PyTorch version that runs on the card (a download of 2 to 4 GB) and opens again. If SongToMIDI says that the graphics driver is too old or does not answer, install the newest driver from [nvidia.com](https://www.nvidia.com/Download/index.aspx), then click **Use graphics card** again. Cards with less than 3.5 GB of memory and very old cards (GTX 600 and 700) cannot be used. |
+| It is very slow | Computers without a graphics card take 20 minutes or more for a song. In step 2, **Quality**, choose **Quick**. |
+| "There is not enough memory" | Close other programs, then try again. Or choose **Quick** in step 2, **Quality**. |
 | The file cannot be saved in your folder | SongToMIDI saves it in the **SongToMIDI files** folder in your home folder instead, and tells you so. On Windows, the "Controlled folder access" protection can block a folder. |
 | A song is not in the list | Click **Search more places** under the results: SongToMIDI also searches all of YouTube and SoundCloud. If there is still no result, the window shows other spellings to try. You can also paste a link to the song (from YouTube, SoundCloud, Bandcamp, Spotify, Apple Music or Deezer), or open an audio file. |
 | "SongToMIDI found no other copy" | YouTube did not let SongToMIDI download the song, and SongToMIDI found no other copy with the same title, artist and length. Wait some minutes and try again, choose another version of the song, or open an audio file. On a VPN, turn the VPN off. |
@@ -136,7 +144,7 @@ the song came from.
 
 ## Update SongToMIDI
 
-SongToMIDI looks for a new version one time each day. When there is one, **Display** shows **Install update**. Click
+SongToMIDI looks for a new version one time each day. When there is one, **Settings** shows **Install update**. Click
 it: SongToMIDI downloads the new version, closes, updates itself and opens again. You can also download the new ZIP
 file and start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) in it. Both ways update the installed copy.
 

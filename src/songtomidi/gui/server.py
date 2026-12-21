@@ -32,7 +32,7 @@ AUDIO_TYPES = ("*.mp3", "*.wav", "*.flac", "*.m4a", "*.ogg", "*.opus", "*.aac", 
                "*.mp4")
 MAX_UPLOAD = 2 * 1024 ** 3
 PREF_VALUES = {"theme": ("system", "light", "dark"), "text": ("standard", "large"), "motion": ("system", "reduced", "off"),
-               "score": ("off", "on")}
+               "score": ("off", "on"), "keep": ("midi", "mp3", "all")}
 KEEP = ("midi", "mp3", "all")
 
 
@@ -354,6 +354,7 @@ class Backend:
         if updated and not updated.get("ok"):
             updated = {"ok": False, "message": str(updated.get("message") or "")[:300]}
         return {"prefs": self.prefs(), "run": run, "example": False, "native": self.native, "version": __version__,
+                "folder": self.output_dir(),
                 "update": self.updater.info(), "interrupted": interrupted, "updated": updated}
 
     def search(self, q: str, wide: bool = False) -> dict:
@@ -475,8 +476,9 @@ class Backend:
             probe = p / f".songtomidi-{uuid.uuid4().hex[:8]}.tmp"      # can SongToMIDI really save files here?
             probe.write_bytes(b"")
             probe.unlink()
-        except OSError as e:
-            raise ApiError(f"SongToMIDI cannot save files in that folder ({e.strerror or e}). Choose another folder.",
+        except (OSError, ValueError) as e:                         # ValueError: a null character in the path
+            raise ApiError(f"SongToMIDI cannot save files in that folder ({getattr(e, 'strerror', None) or e}). "
+                           "Choose another folder.",
                            "On Windows, “Controlled folder access” can block new programs from Documents, Music and "
                            "Desktop. Choose another folder, or allow SongToMIDI in Windows Security.") from e
         return {"folder": str(p.resolve())}
@@ -679,6 +681,12 @@ class Backend:
         if isinstance(body.get("signaturePlays"), int):
             p["signaturePlays"] = max(0, min(10_000, body["signaturePlays"]))
         self.settings.set("window", p)
+        if isinstance(body.get("folder"), str) and body["folder"].strip():
+            # The folder chosen in Settings: the next start and the terminal version use it too.
+            try:
+                self.settings.last_output_dir = self.check_folder(body["folder"])["folder"]
+            except ApiError as e:
+                log.info("did not keep the chosen folder: %s", e)
         try:
             self.settings.save()
         except OSError as e:

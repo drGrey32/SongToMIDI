@@ -581,3 +581,7 @@ def test_the_window_note_for_a_card_that_is_not_used(monkeypatch):
     monkeypatch.setattr(system, "installed_copy", lambda: False)    # a developer folder: no installer to start
     hw = hardware._card_note(hardware.Hardware("cpu", "16 processor cores", None), "x")
     assert hw.action == "" and "start the SongToMIDI installer again" in hw.note
+    hw = hardware._card_note(hardware.Hardware("cpu", "16 processor cores", None), "Click “Use graphics card” now.")
+    monkeypatch.setattr(hardware, "_gpu_setup", lambda: {})
+    hw = hardware._card_note(hardware.Hardware("cpu", "16 processor cores", None), "Click “Use graphics card” now.")
+    assert hw.action == "" and hw.note == "Start the SongToMIDI installer again now."   # no button: no "Click"

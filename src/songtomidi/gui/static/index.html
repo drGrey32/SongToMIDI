@@ -44,7 +44,7 @@
   <symbol id="i-back" viewBox="0 0 20 20"><path d="M12 4.5 6.5 10l5.5 5.5" /></symbol>
   <symbol id="i-check" viewBox="0 0 20 20"><path d="m4.5 10.5 3.5 3.5 7.5-8" /></symbol>
   <symbol id="i-stop" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="1.5" /></symbol>
-  <symbol id="i-display" viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7" /><circle cx="12" cy="6" r="2" /><circle cx="8" cy="14" r="2" /></symbol>
+  <symbol id="i-settings" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.5" /><path d="M8.6 2.75h2.8l.45 2.05 1.45.85 2-.65 1.4 2.4-1.55 1.4v1.7l1.55 1.4-1.4 2.4-2-.65-1.45.85-.45 2.05H8.6l-.45-2.05-1.45-.85-2 .65-1.4-2.4 1.55-1.4V9.15L3.3 7.75l1.4-2.4 2 .65 1.45-.85z" /></symbol>
   <symbol id="i-alert" viewBox="0 0 20 20"><path d="M10 3.25 2.75 16h14.5z" /><path d="M10 8.25v3.5M10 13.9v.1" /></symbol>
   <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" /></symbol>
   <symbol id="i-note" viewBox="0 0 20 20"><path d="M8 14.5V4.5l8-1.75v10" /><circle cx="5.75" cy="14.5" r="2.25" /><circle cx="13.75" cy="12.75" r="2.25" /></symbol>
@@ -57,13 +57,13 @@
   <nav class="steps" aria-label="Steps">
     <ol>
       <li><button class="step" type="button" data-step="song"><span class="step-mark"><span class="n">1</span><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span class="step-word">Song</span></button></li>
-      <li><button class="step" type="button" data-step="settings"><span class="step-mark"><span class="n">2</span><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span class="step-word">Settings</span></button></li>
+      <li><button class="step" type="button" data-step="quality"><span class="step-mark"><span class="n">2</span><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span class="step-word">Quality</span></button></li>
       <li><button class="step" type="button" data-step="making"><span class="step-mark"><span class="n">3</span><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span class="step-word">Make MIDI file</span></button></li>
     </ol>
   </nav>
   <div class="bar-end">
     <span class="example-tag" id="example-tag" hidden>Example data only</span>
-    <button class="btn quiet" type="button" id="display-btn" aria-expanded="false" aria-controls="display-pop"><svg class="icon" aria-hidden="true"><use href="#i-display" /></svg>Display</button>
+    <button class="btn secondary" type="button" id="settings-btn" aria-haspopup="dialog" aria-controls="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>Settings</button>
   </div>
 </header>
 
@@ -94,72 +94,40 @@
     <div class="search-more" id="search-more" hidden></div>
   </section>
 
-  <!-- 2. Settings -->
-  <section class="view" id="view-settings" data-view="settings" aria-labelledby="set-title" hidden>
-    <button class="btn quiet back" type="button" data-go="song"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>Choose another song</button>
+  <!-- 2. Quality -->
+  <section class="view" id="view-quality" data-view="quality" aria-labelledby="set-title" hidden>
     <div class="song-head">
-      <div class="art large" id="set-art"></div>
+      <div class="art" id="set-art"></div>
       <div class="song-head-text">
         <h1 id="set-title" tabindex="-1"></h1>
-        <p class="artist" id="set-artist"></p>
-        <p class="source" id="set-source"></p>
+        <p class="artist" id="set-source"></p>
       </div>
+      <button class="btn quiet head-end" type="button" data-go="song"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>Choose another song</button>
     </div>
 
     <section class="group" aria-labelledby="g-quality">
-      <h2 id="g-quality">Instrument separation</h2>
+      <h2 id="g-quality">Quality</h2>
       <p class="group-note" id="hw-line"></p>
       <div class="choices" role="radiogroup" aria-labelledby="g-quality" id="quality"></div>
     </section>
 
-    <section class="group" aria-labelledby="g-keep">
-      <h2 id="g-keep">Files to keep</h2>
-      <div class="choices" role="radiogroup" aria-labelledby="g-keep" id="keep"></div>
-    </section>
-
-    <section class="group" aria-labelledby="g-score">
-      <h2 id="g-score">Score sheet</h2>
-      <label class="switch-row">
-        <span class="switch-text">
-          <span class="switch-name">Show score sheet</span>
-          <span class="switch-desc" id="score-desc">Shows the notes as printed music when the MIDI file is ready. Also saves the score as a MusicXML file, which music programs such as MuseScore can open.</span>
-        </span>
-        <input type="checkbox" role="switch" id="score-on" aria-describedby="score-desc">
-        <span class="switch" aria-hidden="true"></span>
-      </label>
-    </section>
-
-    <section class="group" aria-labelledby="g-folder">
-      <h2 id="g-folder">Save in</h2>
-      <div class="folder">
-        <svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>
-        <span class="folder-path" id="folder-path"></span>
-        <button class="btn secondary" type="button" id="change-folder">Change folder</button>
-      </div>
-      <div class="folder-typed" id="folder-typed" hidden>
-        <label class="field-label" for="folder-input">Folder path</label>
-        <div class="row">
-          <input class="text-field" id="folder-input" type="text" spellcheck="false" autocomplete="off">
-          <button class="btn secondary" type="button" id="folder-use">Use this folder</button>
-        </div>
-        <p class="field-help">This window cannot open a folder picker. Type or paste the full path of the folder.</p>
-      </div>
-      <p class="file-name">File name: <span id="file-name"></span></p>
-    </section>
-
     <div class="action-bar">
       <button class="btn primary" type="button" id="make">Make MIDI file</button>
-      <p class="action-note" id="total-time"></p>
+      <p class="action-note" id="make-note"></p>
+      <button class="btn quiet" type="button" id="bar-folder"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Change folder</button>
     </div>
   </section>
 
   <!-- 3. Make MIDI file (running, failed) -->
   <section class="view" id="view-making" data-view="making" aria-labelledby="run-title" hidden>
-    <div class="song-head small">
+    <div class="song-head">
       <div class="art" id="run-art"></div>
       <div class="song-head-text">
         <h1 id="run-title" tabindex="-1"></h1>
         <p class="artist" id="run-artist"></p>
+      </div>
+      <div class="head-end" id="run-actions">
+        <button class="btn secondary" type="button" id="stop"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg>Stop</button>
       </div>
     </div>
 
@@ -168,7 +136,6 @@
     <div class="now" id="now">
       <div class="now-text">
         <h2 id="now-title"></h2>
-        <p class="now-explain" id="now-explain"></p>
       </div>
       <div class="eta" id="eta">
         <span class="eta-value" id="eta-value"></span>
@@ -195,14 +162,10 @@
       <p class="action-result" id="problem-note" role="status"></p>
     </div>
 
-    <section class="tracks" aria-labelledby="tracks-h">
-      <h2 id="tracks-h">Tracks</h2>
+    <section class="tracks" id="run-tracks" aria-labelledby="tracks-h">
+      <h2 class="vh" id="tracks-h">Tracks</h2>
       <div class="lanes" id="lanes"></div>
     </section>
-
-    <div class="run-actions" id="run-actions">
-      <button class="btn secondary" type="button" id="stop"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg>Stop</button>
-    </div>
   </section>
 
   <!-- 3b. Saved -->
@@ -249,34 +212,78 @@
   </section>
 </main>
 
-<div class="popover" id="display-pop" role="dialog" aria-label="Display" hidden>
-  <fieldset>
-    <legend>Text size</legend>
-    <label class="opt"><input type="radio" name="text" value="standard">Standard</label>
-    <label class="opt"><input type="radio" name="text" value="large">Large</label>
-  </fieldset>
-  <fieldset>
-    <legend>Motion</legend>
-    <label class="opt"><input type="radio" name="motion" value="system">System</label>
-    <label class="opt"><input type="radio" name="motion" value="reduced">Reduced</label>
-    <label class="opt"><input type="radio" name="motion" value="off">Off</label>
-  </fieldset>
-  <fieldset>
-    <legend>Theme</legend>
-    <label class="opt"><input type="radio" name="theme" value="system">System</label>
-    <label class="opt"><input type="radio" name="theme" value="light">Light</label>
-    <label class="opt"><input type="radio" name="theme" value="dark">Dark</label>
-  </fieldset>
-  <section class="pop-about" aria-labelledby="about-h">
-    <h2 class="pop-label" id="about-h">Version</h2>
-    <p class="pop-version" id="version">SongToMIDI</p>
-    <p class="pop-update" id="update-line" role="status"></p>
-    <div class="buttons">
-      <button class="btn secondary" type="button" id="update-btn">Check for updates</button>
-      <button class="btn quiet" type="button" id="repair-btn" hidden>Repair SongToMIDI</button>
-    </div>
-  </section>
-</div>
+<dialog class="drawer" id="settings" aria-labelledby="settings-h">
+  <div class="drawer-head">
+    <h2 id="settings-h" tabindex="-1">Settings</h2>
+    <button class="btn quiet" type="button" id="settings-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
+  </div>
+  <div class="drawer-body">
+    <section class="set-group" aria-labelledby="s-folder">
+      <h3 id="s-folder">Save MIDI files in</h3>
+      <div class="folder">
+        <svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>
+        <span class="folder-path" id="folder-path"></span>
+        <button class="btn secondary" type="button" id="change-folder">Change folder</button>
+      </div>
+      <div class="folder-typed" id="folder-typed" hidden>
+        <label class="field-label" for="folder-input">Folder path</label>
+        <div class="row">
+          <input class="text-field" id="folder-input" type="text" spellcheck="false" autocomplete="off">
+          <button class="btn secondary" type="button" id="folder-use">Use this folder</button>
+        </div>
+        <p class="field-help">This window cannot open a folder picker. Type or paste the full path of the folder.</p>
+      </div>
+    </section>
+
+    <section class="set-group" aria-labelledby="s-keep">
+      <h3 id="s-keep">Files to keep</h3>
+      <div class="opts" role="radiogroup" aria-labelledby="s-keep" id="keep"></div>
+    </section>
+
+    <section class="set-group" aria-label="Score sheet">
+      <label class="switch-row">
+        <span class="switch-text">
+          <span class="switch-name">Show score sheet</span>
+          <span class="switch-desc" id="score-desc">Shows the notes as printed music, and saves a MusicXML file for programs such as MuseScore.</span>
+        </span>
+        <input type="checkbox" role="switch" id="score-on" aria-describedby="score-desc">
+        <span class="switch" aria-hidden="true"></span>
+      </label>
+    </section>
+
+    <section class="set-group" aria-labelledby="s-display">
+      <h3 id="s-display">Display</h3>
+      <label class="switch-row">
+        <span class="switch-text"><span class="switch-name">Large text</span></span>
+        <input type="checkbox" role="switch" id="text-large">
+        <span class="switch" aria-hidden="true"></span>
+      </label>
+      <fieldset class="inline">
+        <legend>Colours</legend>
+        <label class="opt"><input type="radio" name="theme" value="system">System</label>
+        <label class="opt"><input type="radio" name="theme" value="light">Light</label>
+        <label class="opt"><input type="radio" name="theme" value="dark">Dark</label>
+      </fieldset>
+      <fieldset class="inline">
+        <legend>Motion</legend>
+        <label class="opt"><input type="radio" name="motion" value="system">System</label>
+        <label class="opt"><input type="radio" name="motion" value="reduced">Reduced</label>
+        <label class="opt"><input type="radio" name="motion" value="off">Off</label>
+      </fieldset>
+    </section>
+
+    <section class="set-group" aria-labelledby="version">
+      <div class="version-row">
+        <h3 class="pop-version" id="version">SongToMIDI</h3>
+        <button class="btn secondary" type="button" id="update-btn">Check for updates</button>
+      </div>
+      <p class="pop-update" id="update-line" role="status"></p>
+      <div class="buttons">
+        <button class="btn quiet" type="button" id="repair-btn" hidden>Repair SongToMIDI</button>
+      </div>
+    </section>
+  </div>
+</dialog>
 
 <dialog class="dialog" id="stop-dialog" aria-labelledby="stop-h">
   <h2 id="stop-h">Stop this conversion</h2>

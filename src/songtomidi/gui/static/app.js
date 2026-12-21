@@ -1,11 +1,11 @@
 /* SongToMIDI window. Talks to the local SongToMIDI process over HTTP (see gui/server.py), or to the example backend
-   of the test page (window.SONGTOMIDI_EXAMPLE). The views: song, settings, making, done. */
+   of the test page (window.SONGTOMIDI_EXAMPLE). The views: song, quality, making, done. */
 "use strict";
 
 (function () {
   const root = document.documentElement;
   const $ = (id) => document.getElementById(id);
-  const VIEW_ORDER = ["song", "settings", "making", "done"];
+  const VIEW_ORDER = ["song", "quality", "making", "done"];
   const STEMS = { vocals: "Vocals", drums: "Drums", bass: "Bass", guitar: "Guitar", piano: "Piano", other: "Other", song: "Whole song" };
   const AUDIO = /\.(mp3|wav|flac|m4a|ogg|opus|aac|aiff?|wma|webm|mp4)$/i;
 
@@ -99,15 +99,17 @@
     if (s < 3600) return "about " + Math.round(s / 60) + "\u00a0min";
     return "about " + Math.floor(s / 3600) + "\u00a0h " + Math.round((s % 3600) / 60) + "\u00a0min";
   }
-  function took(sec) {
-    const s = Math.round(sec || 0);
-    return s < 60 ? s + "\u00a0s" : Math.floor(s / 60) + "\u00a0min " + String(s % 60).padStart(2, "0") + "\u00a0s";
-  }
   function ms(name) {
     const v = getComputedStyle(root).getPropertyValue(name).trim();
     return v.endsWith("ms") ? parseFloat(v) : v.endsWith("s") ? parseFloat(v) * 1000 : 0;
   }
   function cssValue(name) { return getComputedStyle(root).getPropertyValue(name).trim(); }
+  /* A folder path that breaks only after a separator, so a name is not cut in two. */
+  function pathNode(text) {
+    const f = document.createDocumentFragment();
+    String(text || "").split(/(?<=[\\/])/).forEach((part, i) => { if (i) f.appendChild(document.createElement("wbr")); f.append(part); });
+    return f;
+  }
   function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
 
   /* Resolve a colour token to a value a canvas accepts (the probe gets the computed colour). */
@@ -147,7 +149,7 @@
     view: "song",
     song: null,          // chosen song
     options: null,       // /api/options answer
-    choice: { quality: null, keep: "midi", folder: "" },
+    choice: { quality: null, keep: "midi", folder: "" },   // keep and folder: Settings, kept between sessions
     run: null,           // last /api/run snapshot
     running: false,
     have: new Set(),     // data the window already has (envelopes and note rolls)
@@ -180,51 +182,53 @@
   lessMotionQuery.addEventListener("change", applyDisplay);
 
   function savePrefs() {
-    const prefs = { theme: root.dataset.theme, text: root.dataset.text, motion: root.dataset.motion, score: state.scoreOn ? "on" : "off", signaturePlays: state.signaturePlays };
+    const prefs = { theme: root.dataset.theme, text: root.dataset.text, motion: root.dataset.motion, score: state.scoreOn ? "on" : "off",
+      keep: state.choice.keep, signaturePlays: state.signaturePlays };
     try { localStorage.setItem("songtomidi-display", JSON.stringify(prefs)); } catch (e) { /* no storage */ }
     api.savePrefs(prefs).catch(() => {});
   }
 
-  const pop = $("display-pop"), popBtn = $("display-btn");
-  let popTimer = 0;
-  function openPop() {
-    clearTimeout(popTimer);
-    for (const name of ["theme", "text", "motion"]) {
-      for (const r of pop.querySelectorAll('input[name="' + name + '"]')) r.checked = r.value === root.dataset[name];
+  /* Settings: a drawer on the right side (COMP-13), the one home of each setting (NAV-07). Each setting applies at
+     once (COMP-28). The Quality view shows the save folder as a link row to it. */
+  const drawer = $("settings"), drawerBtn = $("settings-btn");
+  function syncSettings() {
+    for (const name of ["theme", "motion"]) {
+      for (const r of drawer.querySelectorAll('input[name="' + name + '"]')) r.checked = r.value === root.dataset[name];
     }
-    pop.hidden = false;
-    pop.classList.remove("leaving");
-    pop.classList.add("entering");
-    pop.getBoundingClientRect();
-    pop.classList.remove("entering");
-    popBtn.setAttribute("aria-expanded", "true");
-    (pop.querySelector("input:checked") || pop.querySelector("input")).focus();
+    $("text-large").checked = root.dataset.text === "large";
+    scoreOn.checked = state.scoreOn;
+    renderKeep();
+    renderFolder();
   }
-  function closePop(returnFocus) {
-    if (pop.hidden) return;
-    popBtn.setAttribute("aria-expanded", "false");
-    pop.classList.add("leaving");
-    pop.inert = true;
-    popTimer = setTimeout(() => { pop.hidden = true; pop.inert = false; pop.classList.remove("leaving"); }, ms("--dur-popup-exit"));
-    if (returnFocus) popBtn.focus();
+  function openSettings(focus) {
+    syncSettings();
+    openModal(drawer, focus || $("settings-h"));
+    drawer.querySelector(".drawer-body").scrollTop = 0;
+    if (focus) focus.scrollIntoView({ block: "nearest" });
   }
-  popBtn.addEventListener("click", () => (pop.hidden || pop.classList.contains("leaving") ? openPop() : closePop(true)));
-  pop.addEventListener("change", (e) => {
+  function closeSettings() {
+    closeModal(drawer);
+    drawerBtn.focus();
+  }
+  drawerBtn.addEventListener("click", () => openSettings());
+  $("settings-close").addEventListener("click", closeSettings);
+  drawer.addEventListener("cancel", (e) => { e.preventDefault(); closeSettings(); });
+  // A click on the dimmed page next to the drawer closes it (the drawer itself fills the whole dialog box).
+  drawer.addEventListener("click", (e) => { if (e.target === drawer) closeSettings(); });
+  drawer.addEventListener("change", (e) => {
     const r = e.target;
-    root.dataset[r.name] = r.value;
+    if (r.name === "theme" || r.name === "motion") root.dataset[r.name] = r.value;
+    else if (r.id === "text-large") root.dataset.text = r.checked ? "large" : "standard";
+    else return;
     applyDisplay();
     savePrefs();
   });
-  pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closePop(true); } });
 
   /* The header shows its hairline only while content is under it (SURF-26). */
   const bar = document.querySelector(".bar");
   const markScrolled = () => bar.toggleAttribute("data-scrolled", window.scrollY > 0);
   window.addEventListener("scroll", markScrolled, { passive: true });
   markScrolled();
-  document.addEventListener("pointerdown", (e) => {
-    if (!pop.hidden && !pop.contains(e.target) && !popBtn.contains(e.target)) closePop(false);
-  });
 
   // ---- Views and the step indicator ---------------------------------------------------------------------------------
   const views = {};
@@ -233,14 +237,14 @@
 
   function canGo(name) {
     if (name === "song") return !state.running;
-    if (name === "settings") return !!state.song && !state.running;
+    if (name === "quality") return !!state.song && !state.running;
     if (name === "making") return !!state.run && !(state.run.status === "finished");
     if (name === "done") return !!state.run && state.run.status === "finished";
     return false;
   }
 
   /* Address of each view. "settings" is not used as an address: the artifact viewer keeps that name for itself. */
-  const HASH = { song: "song", settings: "options", making: "making", done: "done" };
+  const HASH = { song: "song", quality: "quality", making: "making", done: "done" };
   const viewOfHash = (h) => Object.keys(HASH).find((k) => HASH[k] === h);
 
   function show(name, opts) {
@@ -272,15 +276,15 @@
     updateSteps();
     const focusTarget = opts.focus || next.querySelector("h1");
     if (focusTarget) focusTarget.focus({ preventScroll: true });
-    if (name === "settings") updateMake();
+    if (name === "quality") updateMake();
     if (name === "making" || name === "done") requestAnimationFrame(redrawAll);
   }
 
   function updateSteps() {
-    const where = { song: 0, settings: 1, making: 2, done: 2 }[state.view];
+    const where = { song: 0, quality: 1, making: 2, done: 2 }[state.view];
     const finished = state.run && state.run.status === "finished";
     for (const b of document.querySelectorAll(".step")) {
-      const i = ["song", "settings", "making"].indexOf(b.dataset.step);
+      const i = ["song", "quality", "making"].indexOf(b.dataset.step);
       const done = i < where || (i === 2 && finished);
       b.dataset.state = done ? "done" : "";
       if (i === where) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
@@ -317,7 +321,7 @@
 
   // ---- 1. Song ------------------------------------------------------------------------------------------------------
   const q = $("q"), results = $("results"), msg = $("search-message");
-  let found = [], active = -1, searchSeq = 0, searchTimer = 0, slowTimer = 0;
+  let found = [], active = -1, stale = false, searchSeq = 0, searchTimer = 0, slowTimer = 0;
 
   function looksLikeLink(t) { return /^https?:\/\//i.test(t.trim()) || /^spotify:/i.test(t.trim()); }
   function looksLikePath(t) { return AUDIO.test(t.trim().replace(/^["']|["']$/g, "")) && /[\\/]/.test(t); }
@@ -358,6 +362,7 @@
   }
 
   function showResults(list) {
+    stale = false;
     // A refresh of the same search (SoundCloud answered) keeps the row that the user selected with the arrow keys.
     const was = active >= 0 && found[active] ? found[active].title + "\n" + found[active].artist : null;
     found = list;
@@ -468,6 +473,9 @@
 
   q.addEventListener("input", () => {
     clearTimeout(searchTimer);
+    // The list on screen is for the old words: Enter must not pick from it unless the user moves to a row.
+    stale = true;
+    setActive(-1);
     const text = q.value.trim();
     if (text.length < 3 || looksLikeLink(text) || looksLikePath(text)) {
       searchSeq++;
@@ -493,7 +501,7 @@
       const text = q.value.trim();
       if (active >= 0 && found[active]) choose(found[active]);
       else if (looksLikeLink(text) || looksLikePath(text)) resolveText(text);
-      else if (found.length === 1) choose(found[0]);
+      else if (found.length === 1 && !stale) choose(found[0]);
       else if (text) { clearTimeout(searchTimer); runSearch(text); }
     }
   });
@@ -547,11 +555,11 @@
     } catch (err) { if (seq === searchSeq) message("error", words(err)); }
   });
 
-  // ---- 2. Settings --------------------------------------------------------------------------------------------------
+  // ---- 2. Quality ---------------------------------------------------------------------------------------------------
   const KEEP = [
     ["midi", "Only the MIDI file", ""],
-    ["mp3", "The MIDI file and the song as MP3", "320 kbps"],
-    ["all", "MIDI, MP3 and the audio of each instrument", "A folder of WAV files, one for each instrument"],
+    ["mp3", "The MIDI file and the song as MP3 (320 kbps)", " and the song as MP3"],
+    ["all", "MIDI, MP3 and a WAV file for each instrument", ", the song as MP3 and a WAV file for each instrument"],
   ];
 
   function choose(song) {
@@ -563,15 +571,13 @@
     state.song = song;
     state.options = null;
     state.choice.quality = null;
-    artNode($("set-art"), song, true);
+    artNode($("set-art"), song);
     setText($("set-title"), song.title);
-    setText($("set-artist"), song.artist || "");
-    $("set-artist").hidden = !song.artist;
-    const where = song.path ? "File on this computer" : "From YouTube Music";
-    setText($("set-source"), song.length ? song.length + " long. " + where + "." : where + ".");
+    // A sentence, not "A · B · C" (TELL-11): "Eagles. 6:31 long, from YouTube Music."
+    const from = song.path ? "a file on this computer" : "from YouTube Music";
+    setText($("set-source"), (song.artist ? song.artist + ". " : "") + (song.length ? song.length + " long, " + from : from.charAt(0).toUpperCase() + from.slice(1)) + ".");
     renderQuality();
-    renderKeep();
-    show("settings");
+    show("quality");
     loadOptions(song);
   }
 
@@ -585,7 +591,6 @@
       if (!state.choice.quality || !o.qualities.some((x) => x.key === state.choice.quality)) state.choice.quality = o.recommended;
       if (!state.choice.folder) state.choice.folder = o.folder;
       renderQuality();
-      renderFolder();
     } catch (e) {
       clearTimeout(wait);
       if (state.song !== song) return;
@@ -634,9 +639,9 @@
       updateMake();
       return;
     }
-    hw.textContent = "This computer: " + o.hardware.name + ". " + (o.length_known === false
-      ? "The length of this file is not known, so the times are for a song of " + clock(o.song_seconds) + "."
-      : "Times are for this " + clock(o.song_seconds) + " song from start to end.");
+    hw.textContent = (o.length_known === false
+      ? "The length of this file is not known, so the times are for a song of " + clock(o.song_seconds) + " on this computer"
+      : "Times for this song on this computer") + " (" + o.hardware.name + ").";
     for (const text of [o.length_note, o.hardware.note]) {
       if (!text) continue;
       const note = el("p", "group-note caution extra");
@@ -645,13 +650,11 @@
       /* A graphics card that SongToMIDI does not use yet: one click sets it up (the installer finds a PyTorch that
          runs on the card; SongToMIDI closes and opens again). */
       if (text === o.hardware.note && o.hardware.action === "gpu" && updateInfo && updateInfo.canInstall) {
-        const row = el("div", "buttons extra group-note");
-        const use = el("button", "btn secondary", "Use graphics card");
+        const use = el("button", "btn secondary", "Use graphics card");     // at the end of the note: no extra row
         use.type = "button";
         use.disabled = state.running;
         use.addEventListener("click", () => { use.disabled = true; use.setAttribute("aria-busy", "true"); repair(true); });
-        row.append(use);
-        note.after(row);
+        note.append(use);
       }
     }
     for (const m of o.qualities) {
@@ -664,13 +667,14 @@
       input.addEventListener("change", () => { state.choice.quality = m.key; updateMake(); });
       const body = el("span", "choice-body");
       const head = el("span", "choice-head");
-      head.append(el("span", "choice-name", m.label), el("span", "choice-time", about(m.seconds)));
-      body.append(head, el("span", "choice-desc", m.blurb + (m.download_mb ? " The first use downloads " + n(m.download_mb) + "\u00a0MB once." : "")));
+      const name = el("span", "choice-name", m.label);
       if (m.key === o.recommended) {
         const tag = el("span", "choice-tag");
-        tag.append(icon("check"), el("span", null, "Recommended for this computer"));
-        body.append(tag);
+        tag.append(icon("check"), el("span", null, "Recommended"));
+        name.append(tag);
       }
+      head.append(name, el("span", "choice-time", about(m.seconds)));
+      body.append(head, el("span", "choice-desc", m.blurb + (m.download_mb ? " The first use downloads " + n(m.download_mb) + "\u00a0MB." : "")));
       label.append(input, body);
       box.appendChild(label);
     }
@@ -680,53 +684,70 @@
   function renderKeep() {
     const box = $("keep");
     box.replaceChildren();
-    for (const [key, name, desc] of KEEP) {
-      const label = el("label", "choice");
+    for (const [key, name] of KEEP) {
+      const label = el("label", "opt");
       const input = el("input");
       input.type = "radio";
       input.name = "keep";
       input.value = key;
       input.checked = key === state.choice.keep;
-      input.addEventListener("change", () => { state.choice.keep = key; });
-      const body = el("span", "choice-body");
-      const head = el("span", "choice-head");
-      head.append(el("span", "choice-name", name));
-      body.append(head);
-      if (desc) body.append(el("span", "choice-desc", desc));
-      label.append(input, body);
+      input.addEventListener("change", () => { state.choice.keep = key; savePrefs(); updateMake(); });
+      label.append(input, name);
       box.appendChild(label);
     }
   }
 
   function renderFolder() {
-    setText($("folder-path"), state.choice.folder || "");
-    setText($("file-name"), state.options && state.options.file_name ? state.options.file_name : "");
+    const box = $("folder-path");
+    if (box.textContent !== (state.choice.folder || "")) box.replaceChildren(pathNode(state.choice.folder));
+    updateMake();
+  }
+  function setFolder(folder) {
+    state.choice.folder = folder;
+    renderFolder();
+    api.savePrefs({ folder }).catch(() => {});
   }
 
+  /* Next to "Make MIDI file": what is saved and where. The time is on the chosen row above. */
   function updateMake() {
-    const o = state.options, make = $("make"), note = $("total-time");
+    const o = state.options, make = $("make"), note = $("make-note");
     const m = o && o.qualities && o.qualities.find((x) => x.key === state.choice.quality);
     make.disabled = !m;
     note.replaceChildren();
-    if (m) note.append("Takes ", el("strong", "num", about(m.seconds)), " on this computer (estimated).");
+    if (m) {
+      const extra = (KEEP.find((k) => k[0] === state.choice.keep) || KEEP[0])[2];
+      const where = el("strong");
+      where.append(pathNode(state.choice.folder || o.folder));
+      note.append("Saves ", el("strong", null, o.file_name || "the MIDI file"), extra + " in ", where);
+    }
     else if (o && o.error) note.textContent = "Not possible until the problem above is solved.";
     else note.textContent = "Checking what this computer can do…";
   }
 
-  $("change-folder").addEventListener("click", async () => {
+  async function changeFolder(from) {
     try {
       const r = await api.pickFolder(state.choice.folder);
-      if (r.folder) { state.choice.folder = r.folder; renderFolder(); }
-      else if (r.unsupported) { $("folder-typed").hidden = false; $("folder-input").value = state.choice.folder; $("folder-input").focus(); }
-    } catch (e) { showFolderProblem(words(e)); }
-  });
+      if (r.folder) setFolder(r.folder);
+      else if (r.unsupported) {
+        if (!drawer.open) openSettings($("folder-input"));
+        $("folder-typed").hidden = false;
+        $("folder-input").value = state.choice.folder;
+        $("folder-input").focus();
+      }
+    } catch (e) {
+      if (!drawer.open) openSettings();
+      showFolderProblem(words(e));
+    }
+    if (from && document.activeElement === document.body) from.focus();
+  }
+  $("change-folder").addEventListener("click", () => changeFolder($("change-folder")));
+  $("bar-folder").addEventListener("click", () => changeFolder($("bar-folder")));
   async function useTypedFolder() {
     const value = $("folder-input").value.trim();
     if (!value) return;
     try {
       const r = await api.checkFolder(value);
-      state.choice.folder = r.folder;
-      renderFolder();
+      setFolder(r.folder);
       $("folder-typed").hidden = true;
       $("change-folder").focus();
     } catch (e) { showFolderProblem(words(e)); }
@@ -749,7 +770,7 @@
     clearTimeout(startTimer);
     if (!state.song) return;
     if (!state.choice.quality) {               // the page was opened again during the run: choose again
-      show("settings");
+      show("quality");
       if (!state.options) loadOptions(state.song);
       return;
     }
@@ -776,7 +797,7 @@
       showProblem({ message: e.message, hint: e.hint }, null);
       return;
     }
-    const note = $("total-time");
+    const note = $("make-note");
     note.replaceChildren();
     note.append(icon("alert"), el("span", null, words(e)));
   }
@@ -786,6 +807,7 @@
     state.running = true;
     renderUpdate();
     $("problem").hidden = true;
+    $("run-tracks").hidden = false;
     $("now").hidden = false;
     $("run-actions").hidden = false;
     $("stop").disabled = false;
@@ -807,6 +829,7 @@
     $("lanes").replaceChildren();
     $("progress-fill").dataset.step = "";
     $("problem").hidden = true;
+    $("run-tracks").hidden = false;
     $("now").hidden = false;
     $("run-actions").hidden = false;
     $("stop").disabled = false;
@@ -854,7 +877,7 @@
     if (stopDialog.open) closeModal(stopDialog);           // the question is not needed any more
     renderUpdate();
     if (snap.status === "finished") { renderDone(snap); show("done"); }
-    else if (snap.status === "stopped") { state.run = null; show("settings"); }
+    else if (snap.status === "stopped") { state.run = null; show("quality"); }
     else if (snap.status === "failed") { showProblem(snap.error, snap); updateSteps(); }
     else updateSteps();
   }
@@ -864,7 +887,6 @@
     const step = snap.steps.find((s) => s.status === "active") || snap.steps.find((s) => s.status === "failed");
     if (step && snap.status !== "failed") {
       setText($("now-title"), step.doing);
-      setText($("now-explain"), step.explain);
       const phase = $("now-phase");
       const text = step.phase || "";
       const detail = step.detail || "";
@@ -945,6 +967,7 @@
     $("now").hidden = true;
     $("run-actions").hidden = true;
     $("problem").hidden = false;
+    $("run-tracks").hidden = !state.data["env:song"];       // no audio yet: an empty lane is a dead end
     const failed = snap && snap.steps.find((s) => s.status === "failed");
     setText($("problem-title"), failed ? failed.title + " failed" : "The conversion stopped");
     setText($("problem-text"), (error && error.message) || "");
@@ -977,6 +1000,19 @@
     d.classList.add("leaving");
     modalTimers.set(d, setTimeout(() => { d.close(); d.classList.remove("leaving"); }, ms("--dur-modal-exit")));
   }
+  /* Tab and Shift+Tab stay in the open dialog or drawer (COMP-09): the browser lets the focus leave a modal dialog. */
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab") return;
+    const top = [...document.querySelectorAll("dialog[open]")].pop();
+    if (!top) return;
+    const items = [...top.querySelectorAll("button, input, select, textarea, [href], [tabindex]:not([tabindex='-1'])")]
+      .filter((x) => !x.disabled && x.getClientRects().length && (x.type !== "radio" || x.checked));
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1], at = document.activeElement;
+    const lost = !top.contains(at) || !items.includes(at);
+    if (e.shiftKey && (at === first || lost)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (at === last || (lost && !top.contains(at)))) { e.preventDefault(); first.focus(); }
+  });
   $("stop").addEventListener("click", () => { if (state.running) openModal(stopDialog, $("stop-cancel")); });
   const closeDialog = () => closeModal(stopDialog);
   $("stop-cancel").addEventListener("click", () => { closeDialog(); $("stop").focus(); });
@@ -1169,8 +1205,8 @@
     const f = snap.final || {};
     const facts = $("facts");
     facts.replaceChildren();
-    const rows = [["File", f.file], ["Folder", f.folder], ["Tracks", n((f.tracks || []).length)], ["Notes", n(f.notes || 0)], ["Time", took(snap.elapsed)]];
-    for (const [k, v] of rows) facts.append(el("dt", null, k), el("dd", null, v));
+    const rows = [["File", f.file], ["Folder", f.folder]];
+    for (const [k, v] of rows) { const dd = el("dd"); dd.append(pathNode(v)); facts.append(el("dt", null, k), dd); }
     setText($("done-note"), f.note || "");
     const box = $("final-lanes");
     box.replaceChildren();
@@ -1320,10 +1356,10 @@
     return b;
   }
   $("repair-btn").addEventListener("click", () => repair());
-  /* An update or a repair that did not start: say so where the user looks (the popover can be closed). */
+  /* An update or a repair that did not start: say so where the user looks (Settings can be closed). */
   function updateFailed(u, again) {
     renderUpdate(u);
-    if (pop.hidden) notice(u.message || "The installer did not start.", { label: again.label || (again === repair ? "Repair SongToMIDI" : "Install update"), run: again });
+    if (!drawer.open) notice(u.message || "The installer did not start.", { label: again.label || (again === repair ? "Repair SongToMIDI" : "Install update"), run: again });
   }
   $("update-btn").addEventListener("click", async () => {
     const u = updateInfo;
@@ -1331,8 +1367,8 @@
     renderUpdate(Object.assign({}, u, { state: "checking" }));
     try { renderUpdate(await api.checkUpdate()); }
     catch (e) { renderUpdate(Object.assign({}, u, { state: "failed", message: words(e) })); }
-    // The button was disabled while it checked, so the focus left it: give it back while the popover is open.
-    if (!pop.hidden && (document.activeElement === document.body || !document.activeElement)) $("update-btn").focus();
+    // The button was disabled while it checked, so the focus left it: give it back while Settings is open.
+    if (drawer.open && (document.activeElement === document.body || !document.activeElement)) $("update-btn").focus();
   });
   function watchUpdate(repairing) {
     clearTimeout(updateTimer);
@@ -1401,7 +1437,11 @@
     try {
       const h = await api.hello(PAGE);
       if (h.prefs && typeof h.prefs.signaturePlays === "number") state.signaturePlays = h.prefs.signaturePlays;
-      if (h.prefs) { state.scoreOn = h.prefs.score === "on"; scoreOn.checked = state.scoreOn; }
+      if (h.prefs) {
+        state.scoreOn = h.prefs.score === "on";
+        if (KEEP.some((k) => k[0] === h.prefs.keep)) state.choice.keep = h.prefs.keep;
+      }
+      if (h.folder && !state.choice.folder) state.choice.folder = h.folder;
       state.native = !!h.native;
       if (h.example) $("example-tag").hidden = false;
       renderUpdate(h.update, h.version);

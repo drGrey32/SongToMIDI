@@ -27,7 +27,7 @@
   ];
   const FAIL = ["Blocked recording (example of a failed download)", "Example artist", "", 200];
   const MODELS = [
-    ["best", "Best quality", "Six clean tracks: vocals, drums, bass, guitar, piano and the rest. Slow without a graphics card.", 700, 0.20, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
+    ["best", "Best quality", "Six clean tracks: vocals, drums, bass, guitar, piano and the rest.", 700, 0.20, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
     ["balanced", "Good quality", "The same six tracks, quicker, but instruments bleed into each other more.", 0, 0.06, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
     ["fast", "Quick", "Four tracks: vocals, drums, bass, and everything else together.", 0, 0.04, ["vocals", "drums", "bass", "other"]],
     ["none", "Do not separate", "Fastest. Writes notes from the whole song at once, so instruments are mixed up much more often.", 0, 0, []],
@@ -44,7 +44,7 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
 
-  const VERSION = "0.3.2";
+  const VERSION = "0.3.3";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -225,7 +225,7 @@
   }
 
   window.SONGTOMIDI_EXAMPLE = {
-    async hello() { return { prefs: prefs(), run: null, example: true, version: VERSION, update: updateInfo(), interrupted: null, updated: null }; },
+    async hello() { return { prefs: prefs(), folder, run: null, example: true, version: VERSION, update: updateInfo(), interrupted: null, updated: null }; },
     async search(q, wide) {
       // Like the real search: the quick search, then the wide search when nothing matches well. "jerma rats" is found
       // only by the wide search (a video); words that match nothing give spelling suggestions.
@@ -285,7 +285,7 @@
     async stop() { if (run && !run.status) run.stopAt = performance.now() + 700; return { ok: true }; },
     async openFolder() { return { note: "Example only: in the app, this opens the folder " + (run ? run.folder : folder) + " with the file selected." }; },
     async openLog() { return { note: "Example only: in the app, this opens the log file." }; },
-    async savePrefs() { return { ok: true }; },
+    async savePrefs(p) { if (p && typeof p.folder === "string") folder = p.folder; return { ok: true }; },
     async printScore() { return { ok: true }; },
     async ping() { return { ok: true }; },
     async update() { return updateInfo(); },

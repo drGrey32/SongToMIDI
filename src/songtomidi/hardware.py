@@ -100,7 +100,8 @@ def _card_note(hw: Hardware, fallback: str) -> Hardware:
     else:
         hw.note, hw.action = fallback, "gpu"
     if hw.action and not installed_copy():
-        hw.note = hw.note.replace("click “Use graphics card”", "start the SongToMIDI installer again")
+        hw.note = re.sub("([Cc])lick “Use graphics card”", lambda m: ("S" if m.group(1) == "C" else "s")
+                         + "tart the SongToMIDI installer again", hw.note)
         hw.action = ""
     return hw
 
@@ -168,7 +169,6 @@ def detect() -> Hardware:
     cores = os.cpu_count() or 1
     hw = Hardware("cpu", f"{cores} processor cores", None)
     if _nvidia_present():
-        return _card_note(hw, "An NVIDIA graphics card is installed, but SongToMIDI does not use it yet. Click “Use "
-                              "graphics card”: SongToMIDI downloads the graphics-card version of PyTorch (2 to 4 GB), "
-                              "then opens again. Then SongToMIDI is many times faster.")
+        return _card_note(hw, "SongToMIDI does not use the NVIDIA graphics card yet. Click “Use graphics card” to "
+                              "make it many times faster: SongToMIDI downloads 2 to 4 GB, then opens again.")
     return hw

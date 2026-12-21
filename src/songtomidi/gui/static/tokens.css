@@ -101,9 +101,10 @@
   --control-h: 48px;          /* every button and field: a 48 px target for this audience */
   --field-h: 56px;            /* the song search field */
   --row-h: 72px;              /* a search result */
-  --lane-h: 48px;             /* one track in the multitrack view */
+  --lane-h: 40px;             /* one track in the multitrack view */
   --column: 800px;            /* the content column */
   --header-h: 64px;
+  --drawer-w: 480px;          /* the Settings drawer (COMP-13) */
 
   /* ---- Radius by role: 4 marks, 10 controls and rows, 18 floating layers (18 − 8 padding = 10) ---- */
   --radius-mark: 4px;
@@ -121,9 +122,9 @@
   --dur-state: 150ms;         /* state-change: colour of a control, a selection */
   --dur-hover-out: 120ms;     /* hover: fade out; the hover colour comes in at once */
   --dur-press-out: 120ms;     /* press: return from 0.97 */
-  --dur-popup-enter: 160ms;   /* popup-enter: the Display popover, from 0.96 at its trigger */
+  --dur-popup-enter: 160ms;   /* popup-enter: a popup, from 0.96 at its trigger */
   --dur-popup-exit: 110ms;    /* popup-exit */
-  --dur-modal-enter: 220ms;   /* modal-enter: the stop dialog */
+  --dur-modal-enter: 220ms;   /* modal-enter: the stop dialog and the Settings drawer */
   --dur-modal-exit: 160ms;
   --dur-view-enter: 240ms;    /* view-enter: a move to the next or the previous view */
   --dur-view-exit: 160ms;

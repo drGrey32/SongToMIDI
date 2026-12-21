@@ -33,7 +33,7 @@ class SplitModel:
 
 MODELS = [
     SplitModel("best", "Best quality", 5, ("vocals", "drums", "bass", "guitar", "piano", "other"), "BS-Roformer-SW.ckpt",
-               "Six clean tracks: vocals, drums, bass, guitar, piano and the rest. Slow without a graphics card.", 700),
+               "Six clean tracks: vocals, drums, bass, guitar, piano and the rest.", 700),
     SplitModel("balanced", "Good quality", 3, ("vocals", "drums", "bass", "guitar", "piano", "other"), "htdemucs_6s.yaml",
                "The same six tracks, quicker, but instruments bleed into each other more.", 55),
     SplitModel("fast", "Quick", 3, ("vocals", "drums", "bass", "other"), "htdemucs.yaml",
