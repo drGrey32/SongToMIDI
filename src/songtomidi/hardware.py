@@ -1,6 +1,7 @@
 """What this computer can do: an NVIDIA graphics card (CUDA), an Apple chip (MPS), or the processor alone."""
 from __future__ import annotations
 
+import json
 import os
 import platform
 import re
@@ -13,6 +14,7 @@ class Hardware:
     name: str                 # "NVIDIA GeForce RTX 3070 Laptop GPU", "Apple M2", "12 processor cores"
     memory_gb: float | None   # graphics memory, when known
     note: str = ""            # a hint when the computer could do better (e.g. a card PyTorch cannot use)
+    action: str = ""          # "gpu": the window offers “Use graphics card” (the installer sets up the card)
 
     @property
     def speed_word(self) -> str:
@@ -38,18 +40,69 @@ class Hardware:
 MIN_CARD_GB = 3.5          # less graphics memory than this: the models run out of memory on most songs
 
 
-def _nvidia_present() -> bool:
+def _nvidia_smi() -> str | None:
+    """nvidia-smi is not always on the PATH: the driver also puts it in System32 or in Program Files."""
     import shutil
+    from pathlib import Path
+
+    found = shutil.which("nvidia-smi")
+    if found:
+        return found
+    if os.name == "nt":
+        root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        program_files = Path(os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles") or r"C:\Program Files")
+        places = [root / "System32" / "nvidia-smi.exe", program_files / "NVIDIA Corporation" / "NVSMI" / "nvidia-smi.exe"]
+    else:
+        places = [Path("/usr/bin/nvidia-smi"), Path("/usr/lib/wsl/lib/nvidia-smi")]
+    for p in places:
+        try:
+            if p.is_file():
+                return str(p)
+        except OSError:
+            continue
+    return None
+
+
+def _nvidia_present() -> bool:
     import subprocess
 
-    if not shutil.which("nvidia-smi"):
+    smi = _nvidia_smi()
+    if not smi:
         return False
     try:
-        out = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=5,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        out = subprocess.run([smi, "-L"], capture_output=True, text=True, timeout=15, encoding="utf-8",
+                             errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return out.returncode == 0 and "GPU" in out.stdout
     except Exception:  # noqa: BLE001
         return False
+
+
+def _gpu_setup() -> dict:
+    """What the installer found out about the graphics card (install.json in the program folder)."""
+    from .system import APP_ROOT
+
+    try:
+        data = json.loads((APP_ROOT / "install.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    setup = data.get("gpu_setup") if isinstance(data, dict) else None
+    return setup if isinstance(setup, dict) else {}
+
+
+def _card_note(hw: Hardware, fallback: str) -> Hardware:
+    """The note for a computer with an NVIDIA card that SongToMIDI does not use, and the action that can fix it."""
+    from .system import installed_copy
+
+    setup = _gpu_setup()
+    if setup.get("result") == "none" and setup.get("reason"):
+        hw.note = str(setup["reason"]).replace(" in SongToMIDI.", ".")
+        hw.action = "gpu" if setup.get("fix") == "driver" else ""
+    else:
+        hw.note, hw.action = fallback, "gpu"
+    if hw.action and not installed_copy():
+        hw.note = hw.note.replace("click “Use graphics card”", "start the SongToMIDI installer again")
+        hw.action = ""
+    return hw
 
 
 def has_code_for(major: int, minor: int, arch: list[str]) -> bool:
@@ -106,15 +159,16 @@ def detect() -> Hardware:
         os.environ["CUDA_VISIBLE_DEVICES"] = ""
         torch.cuda.is_available = lambda: False
         hw = Hardware("cpu", f"{os.cpu_count() or 1} processor cores", None)
-        hw.note = (f"The graphics card ({props.name}) is too old for the installed PyTorch, so SongToMIDI uses the "
-                   "processor. This is slower, but it works.")
-        return hw
+        return _card_note(hw, f"The installed PyTorch does not run on the graphics card ({props.name}), so SongToMIDI "
+                              "uses the processor. Click “Use graphics card”: SongToMIDI finds a PyTorch version that "
+                              "runs on the card (a download of 2 to 4 GB), then opens again.")
     if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
         chip = platform.processor() or "Apple silicon"
         return Hardware("mps", "Apple " + chip if not chip.lower().startswith("apple") else chip, None)
     cores = os.cpu_count() or 1
     hw = Hardware("cpu", f"{cores} processor cores", None)
     if _nvidia_present():
-        hw.note = ("An NVIDIA graphics card is installed, but the installed PyTorch cannot use it. "
-                   "Run the installer again to set up the graphics-card version; it makes this tool many times faster.")
+        return _card_note(hw, "An NVIDIA graphics card is installed, but SongToMIDI does not use it yet. Click “Use "
+                              "graphics card”: SongToMIDI downloads the graphics-card version of PyTorch (2 to 4 GB), "
+                              "then opens again. Then SongToMIDI is many times faster.")
     return hw

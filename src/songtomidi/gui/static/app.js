@@ -47,7 +47,7 @@
       update: () => call("/api/update"),
       checkUpdate: () => call("/api/update-check", { force: true }),
       installUpdate: () => call("/api/update-install", {}),
-      repair: () => call("/api/repair", {}),
+      repair: (gpu) => call("/api/repair", gpu ? { gpu: true } : {}),
       hardwareCheck: () => call("/api/hardware-check", {}),
       quit: () => call("/api/quit", {}),
       bye: () => navigator.sendBeacon && navigator.sendBeacon("/api/bye?t=" + encodeURIComponent(token)),
@@ -642,6 +642,17 @@
       const note = el("p", "group-note caution extra");
       note.append(icon("alert"), el("span", null, text));
       hw.after(note);
+      /* A graphics card that SongToMIDI does not use yet: one click sets it up (the installer finds a PyTorch that
+         runs on the card; SongToMIDI closes and opens again). */
+      if (text === o.hardware.note && o.hardware.action === "gpu" && updateInfo && updateInfo.canInstall) {
+        const row = el("div", "buttons extra group-note");
+        const use = el("button", "btn secondary", "Use graphics card");
+        use.type = "button";
+        use.disabled = state.running;
+        use.addEventListener("click", () => { use.disabled = true; use.setAttribute("aria-busy", "true"); repair(true); });
+        row.append(use);
+        note.after(row);
+      }
     }
     for (const m of o.qualities) {
       const label = el("label", "choice");
@@ -1295,10 +1306,12 @@
     catch (e) { updateFailed(Object.assign({}, updateInfo, { state: "failed", message: words(e) }), installUpdate); }
   }
   /* Repair: the installer of this copy installs every part again; SongToMIDI closes and opens again. */
-  async function repair() {
+  async function repair(gpu) {
     if (state.running) return;
-    try { renderUpdate(await api.repair()); watchUpdate(true); }
-    catch (e) { updateFailed(Object.assign({}, updateInfo, { state: "failed", message: words(e) }), repair); }
+    const again = gpu === true ? Object.assign(() => repair(true), { label: "Use graphics card",
+      closing: "SongToMIDI sets up the graphics card. It opens again by itself when this is done." }) : repair;
+    try { renderUpdate(await api.repair(gpu === true)); watchUpdate(again); }
+    catch (e) { updateFailed(Object.assign({}, updateInfo, { state: "failed", message: words(e) }), again); }
   }
   function repairButton() {
     const b = el("button", "btn quiet", "Repair SongToMIDI");
@@ -1310,7 +1323,7 @@
   /* An update or a repair that did not start: say so where the user looks (the popover can be closed). */
   function updateFailed(u, again) {
     renderUpdate(u);
-    if (pop.hidden) notice(u.message || "The installer did not start.", { label: again === repair ? "Repair SongToMIDI" : "Install update", run: again });
+    if (pop.hidden) notice(u.message || "The installer did not start.", { label: again.label || (again === repair ? "Repair SongToMIDI" : "Install update"), run: again });
   }
   $("update-btn").addEventListener("click", async () => {
     const u = updateInfo;
@@ -1323,14 +1336,14 @@
   });
   function watchUpdate(repairing) {
     clearTimeout(updateTimer);
-    const bye = () => closedScreen(repairing
+    const bye = () => closedScreen(repairing && repairing.closing ? repairing.closing : repairing
       ? "SongToMIDI is being repaired. It opens again by itself when the repair is done."
       : "SongToMIDI is being updated. It opens again by itself when the update is installed.");
     api.update().then((u) => {
       renderUpdate(u);
       if (u.state === "downloading" || u.state === "repairing") updateTimer = setTimeout(() => watchUpdate(repairing), 500);
       else if (u.state === "starting") bye();
-      else if (u.state === "failed") updateFailed(u, repairing ? repair : installUpdate);
+      else if (u.state === "failed") updateFailed(u, typeof repairing === "function" ? repairing : repairing ? repair : installUpdate);
     }, bye);
   }
 
@@ -1344,7 +1357,10 @@
   $("notice-close").addEventListener("click", () => { notice(""); q.focus(); });
   function showStartNotice(h) {
     if (h.updated) {
-      if (h.updated.ok) notice(h.updated.repair ? "SongToMIDI is repaired." : "SongToMIDI is updated to version " + h.updated.version + ".");
+      if (h.updated.ok && h.updated.gpu_asked) notice(h.updated.gpu && h.updated.gpu !== "none"
+        ? "SongToMIDI now uses the graphics card: " + h.updated.gpu.replace(/^NVIDIA /, "") + "."
+        : (h.updated.gpu_reason || "SongToMIDI still uses the processor."));
+      else if (h.updated.ok) notice(h.updated.repair ? "SongToMIDI is repaired." : "SongToMIDI is updated to version " + h.updated.version + ".");
       else notice((h.updated.repair ? "The repair did not finish: " : "The update did not finish: ") + (h.updated.message || "the installer stopped.")
         + (h.updated.repair ? "" : " This is still version " + h.version + "."));
     } else if (h.run && h.run.status === "failed" && h.run.song) {

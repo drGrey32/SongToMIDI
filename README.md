@@ -113,6 +113,7 @@ it.
 | "SongToMIDI needs about 8 GB of free disk space" | Delete files that you do not need, then start the installer again. |
 | SongToMIDI starts with an error | Open **Settings** and click **Repair SongToMIDI**. SongToMIDI closes, checks every part, repairs the parts that do not work and opens again. Your settings and the downloaded models stay. |
 | SongToMIDI does not open | Start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) in the downloaded folder two times. The first time it starts SongToMIDI. The second time it checks and repairs SongToMIDI. |
+| SongToMIDI does not use the NVIDIA graphics card | Click **Use graphics card** under "This computer" on the screen where you choose the quality. SongToMIDI closes, finds a PyTorch version that runs on the card (a download of 2 to 4 GB) and opens again. If SongToMIDI says that the graphics driver is too old or does not answer, install the newest driver from [nvidia.com](https://www.nvidia.com/Download/index.aspx), then click **Use graphics card** again. Cards with less than 3.5 GB of memory and very old cards (GTX 600 and 700) cannot be used. |
 | It is very slow | Computers without a graphics card take 20 minutes or more for a song. In **Settings**, choose **Quick**. |
 | "There is not enough memory" | Close other programs, then try again. Or choose **Quick** in **Settings**. |
 | The file cannot be saved in your folder | SongToMIDI saves it in the **SongToMIDI files** folder in your home folder instead, and tells you so. On Windows, the "Controlled folder access" protection can block a folder. |
@@ -229,8 +230,13 @@ Only use music that you have the right to use.
 - `installer.py` (standard library only) installs, updates and repairs. It moves an install in the old place (the
   `.venv` in the download folder) to the program folder, and skips the package install when the dependencies did
   not change. `python installer.py where` shows the folders. `SONGTOMIDI_HOME` changes the program folder.
-- The installer picks the PyTorch build for the computer: CUDA for NVIDIA cards (cu126 for GTX 900 and 1000 series),
-  the standard build on Apple chips, and the processor build in all other cases. If no Python 3.11–3.13 is found, it
+- The installer picks the PyTorch build for the computer. NVIDIA: it reads the card, its generation and the driver's
+  CUDA version (nvidia-smi, else Windows or `/proc`), reads the CUDA builds for this Python from the PyTorch server,
+  and tries up to 3 of them (the newest PyTorch that the driver runs, cu126, then one the driver runs without minor
+  version compatibility). A build counts only when a test calculation on the card works. If none works, it installs
+  the processor build and keeps the reason in `install.json` (`gpu_setup`); it tries again when the driver changes,
+  or with `installer.py install --gpu` (the window's **Use graphics card**). The standard build on Apple chips, and
+  the processor build in all other cases. If no Python 3.11–3.13 is found, it
   installs a private Python with [uv](https://github.com/astral-sh/uv) in `.tools`.
 
 ### Terminal

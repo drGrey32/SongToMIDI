@@ -34,7 +34,8 @@ class FakeUpdater:
     def check(self, force=False):
         return self.info()
 
-    def repair(self, cache, pid, quit_app):
+    def repair(self, cache, pid, quit_app, gpu=False):
+        self.gpu = gpu
         if not self.can_install:
             raise RuntimeError("This copy of SongToMIDI was not made by the installer.")
         self.repaired += 1
@@ -190,6 +191,9 @@ def test_repair_starts_the_installer(server):
     backend, _, call = make()
     status, body = call("/api/repair", {})
     assert status == 200 and body["state"] == "repairing" and backend.updater.repaired == 1
+    assert backend.updater.gpu is False
+    call("/api/repair", {"gpu": True})                   # “Use graphics card”
+    assert backend.updater.gpu is True
     backend2, _, call2 = make(updater=FakeUpdater(can_install=False))
     status, body = call2("/api/repair", {})
     assert status == 400 and body["hint"]

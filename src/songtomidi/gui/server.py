@@ -511,7 +511,8 @@ class Backend:
         elif song.seconds and song.seconds > LONG_SECONDS:
             length = (f"This recording is {round(song.seconds / 60)} minutes long. A long recording takes much more "
                       "time and memory than a song.")
-        return {"hardware": {"name": name, "device": hw.device, "note": hw.note},
+        return {"hardware": {"name": name, "device": hw.device, "note": hw.note,
+                             "action": getattr(hw, "action", "")},
                 "recommended": hw.recommended_quality(), "qualities": qualities,
                 "folder": self.output_dir(), "file_name": base + ".mid", "song_seconds": secs,
                 "length_known": bool(song.seconds), "length_note": length}
@@ -698,14 +699,15 @@ class Backend:
         except RuntimeError as e:
             raise ApiError(str(e), "Download the new version from GitHub (see the README).") from e
 
-    def repair(self) -> dict:
-        """Start the installer of this copy in repair mode; SongToMIDI closes and opens again when it is done."""
+    def repair(self, gpu: bool = False) -> dict:
+        """Start the installer of this copy in repair mode; SongToMIDI closes and opens again when it is done. With gpu,
+        the installer also tries again to set up the graphics card."""
         from ..settings import cache_dir
 
         if self.running:
             raise ApiError("Wait until the MIDI file is made, then repair SongToMIDI.", status=409)
         try:
-            return self.updater.repair(cache_dir(), os.getpid(), lambda: self.quit(force=True))
+            return self.updater.repair(cache_dir(), os.getpid(), lambda: self.quit(force=True), gpu=gpu)
         except RuntimeError as e:
             raise ApiError(str(e), "Start the SongToMIDI installer again: it repairs the installation.") from e
 
@@ -924,7 +926,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                            "ping": lambda: backend.ping(str(body.get("page") or "")),
                            "focus": backend.focus, "quit": backend.quit,
                            "update-check": lambda: backend.check_update(body.get("force") is True),
-                           "update-install": backend.install_update, "repair": backend.repair,
+                           "update-install": backend.install_update,
+                           "repair": lambda: backend.repair(body.get("gpu") is True),
                            "hardware-check": backend.check_hardware_again}
                 if name in actions:
                     return actions[name]()

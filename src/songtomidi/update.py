@@ -93,17 +93,17 @@ def console_python() -> str:
     return python
 
 
-def installer_command(source: Path, pid: int, repair: bool = False) -> tuple[list[str], dict]:
+def installer_command(source: Path, pid: int, repair: bool = False, gpu: bool = False) -> tuple[list[str], dict]:
     """The command that starts the installer in update mode (or repair mode), and the Popen options.
 
     Windows: the installer runs with this program's own Python in a new console window. PowerShell is not used, so a
     computer that blocks PowerShell scripts can still update. macOS and Linux: install.sh in a terminal window."""
-    extra = ["--repair"] if repair else []
+    extra = (["--repair"] if repair else []) + (["--gpu"] if gpu else [])
     if sys.platform == "win32":
         return ([console_python(), "-X", "utf8", str(source / "installer.py"), "install", "--update", "--wait-pid",
                  str(pid), *extra],
                 {"creationflags": getattr(subprocess, "CREATE_NEW_CONSOLE", 0), "cwd": str(source)})
-    script = f'bash "{source}/install.sh" --update --wait-pid {pid}' + (" --repair" if repair else "")
+    script = f'bash "{source}/install.sh" --update --wait-pid {pid}' + "".join(" " + x for x in extra)
     if sys.platform == "darwin":
         cmd_file = Path(tempfile.gettempdir()) / f"SongToMIDI-{'repair' if repair else 'update'}-{os.getpid()}.command"
         cmd_file.write_text(f"#!/bin/bash\n{script}\n", encoding="utf-8")
@@ -266,7 +266,7 @@ class Updater:
         time.sleep(1.5)            # let the window show "SongToMIDI closes and opens again"
         quit_app()
 
-    def repair(self, cache: Path, pid: int, quit_app) -> dict:
+    def repair(self, cache: Path, pid: int, quit_app, gpu: bool = False) -> dict:
         """Start the installer of this copy in repair mode: it checks every part, repairs what does not work, and
         starts SongToMIDI again. SongToMIDI closes when the installer runs."""
         with self.lock:
@@ -278,7 +278,7 @@ class Updater:
 
         def go():
             try:
-                cmd, kw = installer_command(APP_ROOT, pid, repair=True)
+                cmd, kw = installer_command(APP_ROOT, pid, repair=True, gpu=gpu)
                 log.info("starting the repair: %s", cmd)
                 started = start_installer(cmd, kw, cache)
             except Exception:  # noqa: BLE001

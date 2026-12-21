@@ -26,6 +26,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import struct
@@ -520,41 +521,6 @@ def migrate(old_root: Path, home: Path) -> bool:
 
 # ---- the Python parts ---------------------------------------------------------------------------------------------
 
-def torch_choices() -> list[tuple[str, str | None]]:
-    """(name, index URL) to try in turn. macOS: PyPI (with Apple graphics). NVIDIA card: the CUDA builds the driver
-    can run; then the processor-only build."""
-    if MAC:
-        return [("Apple", None)]
-    choices = []
-    smi = shutil.which("nvidia-smi")
-    if smi:
-        head = run([smi], quiet=True, timeout=30).stdout or ""
-        m = re.search(r"CUDA Version:\s*(\d+)\.(\d+)", head)
-        cap_text = (run([smi, "--query-gpu=compute_cap", "--format=csv,noheader"], quiet=True, timeout=30).stdout
-                    or "").strip().splitlines()
-        name = (run([smi, "--query-gpu=name", "--format=csv,noheader"], quiet=True, timeout=30).stdout
-                or "").strip().splitlines()
-        try:
-            cap = float(cap_text[0]) if cap_text else 0.0
-        except ValueError:
-            cap = 0.0
-        if m:
-            cuda = int(m.group(1)) * 10 + int(m.group(2))
-            say(f"Graphics card: {name[0] if name else 'NVIDIA'} (driver for CUDA {m.group(1)}.{m.group(2)})")
-            tags = []
-            if 0 < cap < 7.5:              # GTX 900 and 1000: the newest PyTorch builds have no code for these
-                tags = ["cu126"] if cuda >= 126 else []
-            else:
-                tags = [t for t, need in (("cu130", 130), ("cu128", 128), ("cu126", 126)) if cuda >= need]
-            if not tags:
-                say("The graphics driver is too old for PyTorch. Update it from nvidia.com for a large speed-up.",
-                    "warn")
-            choices = [(t, TORCH_INDEX + t) for t in tags]
-    else:
-        say("No NVIDIA graphics card found. SongToMIDI uses the processor: slower, but it works.", "warn")
-    return choices + [("cpu", TORCH_INDEX + "cpu")]
-
-
 def torch_state(py: Path, fix: bool = True) -> tuple[bool, str]:
     """(PyTorch loads, its CUDA version or ""). On Windows, PyTorch does not load without the Microsoft Visual C++
     runtime: when that is the reason, the runtime is installed and PyTorch is checked again."""
@@ -616,25 +582,414 @@ def wait_for_internet(minutes: float = 3):
                  "Connect to the internet, then start the installer again. The parts that are downloaded already stay.")
 
 
-def install_torch(py: Path, repair: bool) -> bool:
-    """True when PyTorch was installed now."""
+# ---- the graphics card --------------------------------------------------------------------------------------------
+
+MIN_CARD_GB = 3.5     # as hardware.MIN_CARD_GB: with less graphics memory, SongToMIDI uses the processor
+GPU_TRIES = 3         # PyTorch versions for the graphics card to try (each one is a download of 2 to 4 GB)
+# The CUDA versions that PyTorch has builds for. The installer reads the real list from the PyTorch server; it uses this
+# list only when the server does not answer.
+KNOWN_BUILDS = ("cu135", "cu134", "cu132", "cu130", "cu129", "cu128", "cu126", "cu124", "cu121", "cu118")
+# The oldest NVIDIA driver for each CUDA version (Windows, Linux), from NVIDIA's CUDA release notes. Used only when
+# nvidia-smi does not tell the CUDA version.
+DRIVER_CUDA = (((452, 39), (450, 80), 110), ((522, 6), (520, 61), 118), ((527, 41), (525, 60), 120),
+               ((531, 14), (530, 30), 121), ((536, 25), (535, 54), 122), ((545, 84), (545, 23), 123),
+               ((551, 61), (550, 54), 124), ((555, 85), (555, 42), 125), ((560, 76), (560, 28), 126),
+               ((572, 16), (570, 26), 128), ((576, 2), (575, 51), 129), ((580, 88), (580, 65), 130))
+# The card generation (compute capability) from the card name, when the driver does not tell it.
+CARD_GENERATION = ((r"RTX\s*PRO\s*\d+\s*Blackwell|RTX\s*50\d\d|\bB[12]00\b|GB10|Thor", 12.0),
+                   (r"RTX\s*40\d\d|RTX\s*\d+\s*Ada|\bL4\b|\bL40", 8.9),
+                   (r"RTX\s*30\d\d|RTX\s*A\d{3,4}|\bA\d{1,2}\b|\bA40\b|\bA[2-6]000\b", 8.6),
+                   (r"\bA100\b|\bA30\b", 8.0),
+                   (r"RTX\s*20\d\d|GTX\s*16\d\d|TITAN\s*RTX|Quadro\s*RTX|\bT\d{3,4}\b|\bT4\b|MX\s*[45]50", 7.5),
+                   (r"TITAN\s*V\b|V100", 7.0),
+                   (r"GTX\s*10\d\d|TITAN\s*Xp?\b|Quadro\s*P|\bP\d{3,4}\b|MX\s*[1-3][1-5]0|\bP100\b", 6.1),
+                   (r"GTX\s*9\d\d|GTX\s*7[45]0|Quadro\s*M|\bM\d{3,4}\b|\bMX\s*1[13]0\b", 5.2),
+                   (r"GTX\s*[4-7]\d\d|GT\s*\d{3}\b|Quadro\s*K|\bK\d{2,4}\b", 3.5))
+
+# Runs in the program's Python: does this PyTorch calculate on the graphics card? The same kinds of steps as the
+# separation models (a spectrogram, a convolution, a matrix product), so a build without code for the card fails here
+# and not in the middle of a song.
+GPU_TEST = r"""
+import json, torch
+r = {"cuda": torch.version.cuda or "", "ok": False, "error": ""}
+try:
+    if not torch.cuda.is_available():
+        r["error"] = "CUDA is not available"
+        torch.zeros(1, device="cuda")
+    else:
+        d = torch.device("cuda")
+        s = torch.stft(torch.randn(2, 44100, device=d), 2048, 512, window=torch.hann_window(2048, device=d),
+                       return_complex=True).abs().sum()
+        c = torch.nn.functional.conv1d(torch.randn(1, 2, 4096, device=d), torch.randn(8, 2, 16, device=d)).sum()
+        m = (torch.randn(256, 256, device=d) @ torch.randn(256, 256, device=d)).sum()
+        torch.cuda.synchronize()
+        r["ok"] = bool(torch.isfinite(s + c + m))
+        r["name"] = torch.cuda.get_device_name(0)
+        r["memory_gb"] = round(torch.cuda.get_device_properties(0).total_memory / 1024 ** 3, 1)
+except Exception as e:
+    r["error"] = ((str(e).strip().splitlines() or [""])[0] or type(e).__name__)[:300]
+print("gpu=" + json.dumps(r))
+"""
+
+
+def _number(text: str) -> float:
+    m = re.match(r"\s*(\d+(?:\.\d+)?)", text or "")
+    return float(m.group(1)) if m else 0.0
+
+
+def nvidia_smi() -> str | None:
+    """The NVIDIA tool that tells the card and the driver. It is not always on the PATH: the driver also puts it in
+    System32, in the driver store, or (older drivers) in Program Files."""
+    found = shutil.which("nvidia-smi")
+    if found:
+        return found
+    places = []
+    if WIN:
+        root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        program_files = Path(os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles") or r"C:\Program Files")
+        places += [root / "System32" / "nvidia-smi.exe", program_files / "NVIDIA Corporation" / "NVSMI" / "nvidia-smi.exe"]
+        try:
+            places += sorted((root / "System32" / "DriverStore" / "FileRepository").glob("nv*/nvidia-smi.exe"),
+                             key=lambda p: p.stat().st_mtime, reverse=True)
+        except OSError:
+            pass
+    else:
+        places += [Path("/usr/bin/nvidia-smi"), Path("/usr/local/bin/nvidia-smi"), Path("/usr/lib/wsl/lib/nvidia-smi")]
+    for p in places:
+        try:
+            if p.is_file():
+                return str(p)
+        except OSError:
+            continue
+    return None
+
+
+def driver_cuda(driver: str) -> int:
+    """The newest CUDA version (x 10) that this NVIDIA driver version runs; 0 when not known."""
+    parts = [int(x) for x in re.findall(r"\d+", driver or "")[:2]]
+    if len(parts) < 2:
+        return 0
+    best = 0
+    for win_min, linux_min, cuda in DRIVER_CUDA:
+        if tuple(parts) >= (win_min if WIN else linux_min):
+            best = cuda
+    return best
+
+
+def card_generation(name: str) -> float:
+    for pattern, cap in CARD_GENERATION:
+        if re.search(pattern, name or "", re.I):
+            return cap
+    return 0.0
+
+
+_CARD: list = []          # the answer of nvidia_card(): the installer asks the card one time only
+
+
+def nvidia_card() -> dict | None:
+    if not _CARD:
+        _CARD.append(_find_nvidia_card())
+    return _CARD[0]
+
+
+def _find_nvidia_card() -> dict | None:
+    """The NVIDIA graphics card, or None when the computer has none. name; driver (version text); cuda: the newest CUDA
+    version the driver runs, x 10 (0: not known); cap: the card generation, e.g. 8.6 (0: not known); memory_gb
+    (0: not known); problem: "driver" when a card is there but its driver does not answer."""
+    if MAC:
+        return None
+    card = {"name": "", "driver": "", "cuda": 0, "cap": 0.0, "memory_gb": 0.0, "problem": ""}
+    smi = nvidia_smi()
+    if smi:
+        rows = []
+        for fields in ("name,driver_version,memory.total,compute_cap", "name,driver_version,memory.total"):
+            q = run([smi, f"--query-gpu={fields}", "--format=csv,noheader,nounits"], quiet=True, timeout=60)
+            rows = [[c.strip() for c in line.split(",")] for line in (q.stdout or "").splitlines()
+                    if q.returncode == 0 and line.count(",") >= 2]
+            if rows:
+                break
+        head = run([smi], quiet=True, timeout=60)
+        log("nvidia-smi: " + " | ".join(line.strip() for line in (head.stdout or head.stderr or "").splitlines()[:12]))
+        if rows:
+            best = max(rows, key=lambda r: _number(r[2]))              # the card with the most memory
+            card["name"], card["driver"] = best[0], best[1]
+            card["memory_gb"] = round(_number(best[2]) / 1024, 1)
+            card["cap"] = _number(best[3]) if len(best) > 3 else 0.0
+        m = re.search(r"CUDA Version\s*:\s*(\d+)\.(\d+)", head.stdout or "")
+        if m:
+            card["cuda"] = int(m.group(1)) * 10 + int(m.group(2))
+        if not rows and not m:
+            card["problem"] = "driver"                   # nvidia-smi is there, but the driver does not answer
+    if WIN and not card["name"]:
+        # No nvidia-smi, or it did not answer: Windows itself knows the cards and their driver versions.
+        r = run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
+                 "Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name + '|' + $_.DriverVersion }"],
+                quiet=True, timeout=90)
+        for line in (r.stdout or "").splitlines():
+            name, _, version = line.strip().partition("|")
+            if "NVIDIA" in name.upper():
+                card["name"] = name.strip()
+                digits = "".join(version.split(".")[-2:])     # 32.0.15.6094 is driver 560.94
+                if len(digits) >= 5 and digits.isdigit():
+                    card["driver"] = f"{int(digits[-5:-2])}.{digits[-2:]}"
+                break
+    elif not WIN and not card["name"]:
+        try:
+            m = re.search(r"Kernel Module.*?\s(\d{3}\.\d+)", Path("/proc/driver/nvidia/version").read_text(errors="replace"))
+            if m:
+                card["name"], card["driver"] = "NVIDIA graphics card", m.group(1)
+        except OSError:
+            pass
+        if not card["name"]:
+            try:
+                for dev in Path("/sys/bus/pci/devices").iterdir():
+                    if (dev / "vendor").read_text().strip() == "0x10de" and \
+                            (dev / "class").read_text().strip().startswith("0x03"):
+                        card["name"], card["problem"] = "NVIDIA graphics card", "driver"
+                        break
+            except OSError:
+                pass
+    if not card["name"]:
+        return None              # nvidia-smi without a card (a driver that stayed after the card was removed)
+    if not card["cuda"] and card["driver"]:
+        card["cuda"] = driver_cuda(card["driver"])
+    if not card["cap"]:
+        card["cap"] = card_generation(card["name"])
+    log(f"graphics card: {card}")
+    return card
+
+
+_BUILDS: dict = {}        # the last answer of torch_builds(), for the exact version to install
+
+
+def torch_builds(py_tag: str) -> dict[str, tuple[int, ...]]:
+    """The PyTorch builds for graphics cards on the PyTorch server for this Python and this computer: {"cu130":
+    newest PyTorch version}. Empty when the server does not answer."""
+    py = "cp" + py_tag.replace(".", "")
+    plat = "win_amd64" if WIN else "aarch64" if platform.machine().lower() in ("aarch64", "arm64") else "x86_64"
+    try:
+        with urllib.request.urlopen(TORCH_INDEX + "torch/", timeout=60) as r:  # noqa: S310
+            page = r.read().decode("utf-8", "replace")
+    except Exception as e:  # noqa: BLE001
+        log(f"the PyTorch list could not be read: {e}")
+        return {}
+    found: dict[str, tuple[int, ...]] = {}
+    for m in re.finditer(rf"torch-(\d+)\.(\d+)\.(\d+)(?:\+|%2B)(cu\d+)-{py}-{py}-[A-Za-z0-9_.]*?{plat}\.whl", page):
+        version, tag = tuple(int(x) for x in m.groups()[:3]), m.group(4)
+        if version >= (2, 2):                             # the note writer needs PyTorch 2.2 or newer
+            found[tag] = max(found.get(tag, ()), version)
+    log(f"PyTorch builds for {py} {plat}: {found}")
+    return found
+
+
+def card_fits(cuda: int, cap: float) -> bool:
+    """True when the PyTorch builds for this CUDA version (x 10) have code for a card of this generation."""
+    if not cap:
+        return True                    # not known: the test on the card decides
+    if cap < 5.0:
+        return False                   # GTX 600 and 700 (Kepler): no PyTorch build has code for these
+    if cap < 7.0:
+        return cuda <= 126             # GTX 900 and 1000: the CUDA 12.8 and newer builds have no code for these
+    if cap < 7.5:
+        return cuda <= 129
+    if cap >= 10:
+        return cuda >= 128             # RTX 50: only the CUDA 12.8 and newer builds have code for these
+    return True
+
+
+DRIVER_HINT = "Install the newest graphics driver from nvidia.com, then click “Use graphics card” in SongToMIDI."
+
+
+def gpu_plan(card: dict, py_tag: str) -> tuple[list[str], str, str]:
+    """The PyTorch builds to try for this card, best first, and when there is none: the reason and what fixes it
+    ("driver", "card", "memory" or "")."""
+    name = card["name"]
+    if card["problem"] == "driver":
+        return [], f"The driver of the graphics card ({name}) does not answer. SongToMIDI uses the processor. " + \
+            DRIVER_HINT, "driver"
+    if card["memory_gb"] and card["memory_gb"] < MIN_CARD_GB:
+        return [], (f"The graphics card ({name}) has only {card['memory_gb']:.0f} GB of memory. SongToMIDI needs "
+                    f"{MIN_CARD_GB:g} GB, so it uses the processor. This is slower, but it works."), "memory"
+    if card["cap"] and card["cap"] < 5.0:
+        return [], (f"The graphics card ({name}) is too old for PyTorch, so SongToMIDI uses the processor. This is "
+                    "slower, but it works."), "card"
+    builds = torch_builds(py_tag)
+    _BUILDS.clear()
+    _BUILDS.update(builds)
+
+    def cuda(t):
+        return int(t[2:])
+
+    fitting = [t for t in (builds or KNOWN_BUILDS) if card_fits(cuda(t), card["cap"])]
+    if not fitting:
+        return [], (f"PyTorch has no graphics-card version for this card ({name}) on this computer, so SongToMIDI uses "
+                    "the processor. This is slower, but it works."), "card"
+    drv = card["cuda"]
+    if drv:
+        # A driver runs the builds for its own CUDA version and older ones, and (minor version compatibility) the
+        # newer builds of the same major version: a driver for CUDA 12.4 runs the CUDA 12.6 build.
+        native = [t for t in fitting if cuda(t) <= drv]
+        tags = native + [t for t in fitting if cuda(t) > drv and cuda(t) // 10 == drv // 10 and drv >= 110]
+    else:
+        native = tags = fitting                           # the driver version is not known: the test decides
+    if not tags:
+        return [], (f"The driver of the graphics card ({name}) is too old for PyTorch. SongToMIDI uses the "
+                    "processor. " + DRIVER_HINT), "driver"
+
+    def rank(t):
+        return (builds.get(t, ()), t in native, cuda(t))   # the newest PyTorch first
+
+    ranked = sorted(tags, key=rank, reverse=True)
+    order = ranked[:1]
+    # Second: the CUDA 12.6 build (it has code for the most card generations), then the best build that the driver
+    # runs without the compatibility layer. A PyTorch version that was in the list already is tried only at the end.
+    wish = ["cu126", *sorted(native, key=rank, reverse=True), *ranked]
+    for t in wish:
+        if t in tags and t not in order and (not builds or builds[t] not in {builds[o] for o in order}):
+            order.append(t)
+    order += [t for t in wish if t in tags and t not in order]
+    return order[:GPU_TRIES], "", ""
+
+
+def torch_spec(tag: str) -> str:
+    """"torch==2.16.0+cu135" when the server told the version, else "torch"."""
+    version = _BUILDS.get(tag)
+    return f"torch=={'.'.join(map(str, version))}+{tag}" if version else "torch"
+
+
+def gpu_state(py: Path) -> dict:
+    """{"ok": PyTorch calculates on the graphics card, "error": why not, "name": ...}."""
+    r = run([py, "-c", GPU_TEST], quiet=True, timeout=600)
+    text = last_line(r.stdout, prefix="gpu=")
+    try:
+        result = json.loads(text) if text else {}
+    except ValueError:
+        result = {}
+    if not result:
+        result = {"ok": False, "error": ((r.stderr or "").strip().splitlines() or ["PyTorch did not load"])[-1][:300]}
+    log(f"graphics-card test: {result}")
+    return result
+
+
+def gpu_reason(name: str, errors: list[str]) -> tuple[str, str]:
+    """Why no PyTorch version runs on the card, in plain words, and what fixes it."""
+    low = " ".join(errors).lower()
+    if re.search(r"no kernel image|not compatible with the current pytorch|sm_\d+ is not|unsupported gpu", low):
+        return (f"The graphics card ({name}) is too old for the PyTorch versions that SongToMIDI can use, so SongToMIDI "
+                "uses the processor. This is slower, but it works."), "card"
+    return (f"SongToMIDI cannot use the graphics card ({name}), so it uses the processor. " + DRIVER_HINT), "driver"
+
+
+def remove_cuda_parts(py: Path):
+    """Linux: a PyTorch for graphics cards brings NVIDIA libraries (about 3 GB). Remove them when the processor version
+    is installed."""
+    if WIN or MAC:
+        return
+    r = run([py, "-m", "pip", "list", "--format=json", "--disable-pip-version-check"], quiet=True)
+    try:
+        names = [p["name"] for p in json.loads(r.stdout or "[]")
+                 if p["name"].lower().startswith("nvidia-") or p["name"].lower() == "triton"]
+    except (ValueError, KeyError, TypeError):
+        names = []
+    if names:
+        pip(py, "uninstall", "-y", *names, quiet=True)
+
+
+def install_torch(py: Path, py_tag: str, previous: dict, force_gpu: bool = False) -> tuple[bool, dict]:
+    """Install the PyTorch that is best for this computer: with an NVIDIA card, a version that calculates on the card
+    (checked with a test on the card), else the processor version. Returns (installed now, the graphics-card record
+    for install.json). The record keeps the card, the driver and the result: a card that no version runs on is not
+    tried again (each try is a download of 2 to 4 GB) until its driver changes or the user asks for it."""
     works, cuda = torch_state(py)
-    choices = torch_choices()
-    wants_gpu = any(name.startswith("cu") for name, _ in choices)
-    if works and (cuda or not wants_gpu):      # a PyTorch that loads is not downloaded again, also on a repair
-        say("PyTorch is installed already.", "ok")
-        return False
-    if works:
-        say("Installing PyTorch again..." if cuda or not wants_gpu
-            else "PyTorch is installed for the processor only. Installing the graphics-card version...")
-    for name, index in choices:
-        say(f"Installing PyTorch ({name}). This is a large download (up to 3 GB)...")
+    if MAC:
+        if works:
+            say("PyTorch is installed already.", "ok")
+            return False, {}
+        return _install_build(py, "Apple", None, works), {}
+    card = nvidia_card()
+    if card is None:
+        say("No NVIDIA graphics card found. SongToMIDI uses the processor: slower, but it works.", "plain")
+        if works:
+            say("PyTorch is installed already.", "ok")
+            return False, {"result": "no card"}
+        return _install_build(py, "cpu", TORCH_INDEX + "cpu", works), {"result": "no card"}
+
+    say(f"Graphics card: {card['name']}" + (f" (driver {card['driver']})" if card["driver"] else ""))
+    record = {"card": card["name"], "driver": card["driver"]}
+    if works and cuda:
+        test = gpu_state(py)
+        if test.get("ok"):
+            say("PyTorch is installed already. It uses the graphics card.", "ok")
+            return False, {**record, "result": "used"}
+        say("The installed PyTorch does not run on this graphics card. Finding a version that does...", "warn")
+    tags, reason, fix = gpu_plan(card, py_tag)
+    tried_before = (previous.get("result") == "none" and previous.get("card") == record["card"]
+                    and previous.get("driver") == record["driver"])
+    if tags and tried_before and not force_gpu and works and not cuda:
+        reason, fix, tags = previous.get("reason") or "", previous.get("fix") or "", []
+    if not tags:
+        say(reason, "warn")
+        result = {**record, "result": "none", "reason": reason, "fix": fix}
+        if works:                         # a graphics-card version that loads also calculates on the processor
+            say("PyTorch is installed already.", "ok")
+            return False, result
+        return _install_build(py, "cpu", TORCH_INDEX + "cpu", works), result
+    if works and not cuda:
+        say("PyTorch is installed for the processor only. Installing the version for the graphics card...")
+
+    errors, downloaded = [], False
+    for tag in tags:
+        say(f"Installing PyTorch for the graphics card ({tag}). This is a large download (2 to 4 GB)...")
         # --force-reinstall: pip downloads the new PyTorch first and removes the old one only when the new one is
         # there, so a lost connection never leaves the program without PyTorch.
-        args = ["install", "torch"] + (["--force-reinstall"] if works else []) + (["--index-url", index] if index else [])
-        if pip(py, *args, tries=2) == 0 and torch_state(py)[0]:
-            return True
-        say("That did not work. Trying the next choice.", "warn")
+        args = ["install", torch_spec(tag), "--index-url", TORCH_INDEX + tag] + (["--force-reinstall"] if works else [])
+        if not WIN and tag in _BUILDS:
+            # Linux: the newest builds need NVIDIA parts that only PyPI has (cupti-python for CUDA 13.5). The exact
+            # version above keeps pip from taking a PyTorch from PyPI.
+            args += ["--extra-index-url", "https://pypi.org/simple"]
+        if pip(py, *args, tries=2) != 0:
+            errors.append(f"{tag}: the download did not work")
+            say("That did not work. Trying the next version.", "warn")
+            continue
+        downloaded = True
+        works = torch_state(py)[0] or works
+        test = gpu_state(py)
+        if test.get("ok"):
+            say(f"PyTorch uses the graphics card: {test.get('name') or card['name']}.", "ok")
+            return True, {**record, "result": "used"}
+        errors.append(f"{tag}: {test.get('error') or 'the test on the card did not work'}")
+        say("This PyTorch version does not run on this graphics card. Trying another version...", "warn")
+
+    if downloaded:
+        reason, fix = gpu_reason(card["name"], errors)
+        result = {**record, "result": "none", "reason": reason, "fix": fix, "errors": errors[-GPU_TRIES:]}
+    else:                               # only downloads that did not work: try again at the next start of the installer
+        reason, fix = "", ""
+        result = {**record, "result": "retry", "errors": errors[-GPU_TRIES:]}
+    if reason:
+        say(reason, "warn")
+    works, cuda = torch_state(py)
+    if works and not cuda:
+        return downloaded, result       # the processor version is still there (the downloads did not work)
+    say("Installing the processor version of PyTorch...")
+    if _install_build(py, "cpu", TORCH_INDEX + "cpu", works, cpu_after_gpu=True, must=not works):
+        return True, result
+    return downloaded, result           # a graphics-card version that loads also calculates on the processor
+
+
+def _install_build(py: Path, name: str, index: str | None, works: bool, cpu_after_gpu: bool = False,
+                   must: bool = True) -> bool:
+    say(f"Installing PyTorch ({name}). This is a large download..." if name != "cpu"
+        else "Installing PyTorch for the processor (about 200 MB)...")
+    args = ["install", "torch"] + (["--force-reinstall"] if works else []) + (["--index-url", index] if index else [])
+    if pip(py, *args, tries=2) == 0 and torch_state(py)[0]:
+        if cpu_after_gpu:
+            remove_cuda_parts(py)
+        return True
+    if not must:
+        say("The processor version did not install. The installed PyTorch stays: it also works on the processor.",
+            "warn")
+        return False
     raise Failed("PyTorch could not be installed.", "Check the internet connection, then start the installer again.")
 
 
@@ -732,7 +1087,23 @@ def download_file(url: str, dest: Path, timeout: float = 60):
     os.replace(tmp, dest)
 
 
-def install_parts(home: Path, source: Path, repair: bool) -> dict:
+def gpu_check_needed(result: dict, previous: dict, force: bool = False) -> bool:
+    """After a self-test that passed: True when the installer must try to set up the graphics card. Each try can be a
+    download of several GB, so a card that no PyTorch version runs on is tried again only when its driver changes."""
+    if MAC or str(result.get("gpu", "")).startswith("NVIDIA"):
+        return False
+    state = previous.get("result")
+    if force or state in ("used", "retry"):       # "used": the card worked before; now it does not
+        return force or nvidia_card() is not None
+    card = nvidia_card()
+    if card is None:
+        return False
+    if state == "none":
+        return (card["name"], card["driver"]) != (previous.get("card"), previous.get("driver"))
+    return True                                    # a new card, or an installer that did not record the card
+
+
+def install_parts(home: Path, source: Path, repair: bool, force_gpu: bool = False) -> dict:
     """Make .venv if needed and install what source needs. Returns the record for install.json."""
     py = venv_python(home)
     if py.exists() and not _venv_works(home):
@@ -752,16 +1123,19 @@ def install_parts(home: Path, source: Path, repair: bool) -> dict:
     tag = last_line(run([py, "-c", "import sys; print('py=%d.%d' % sys.version_info[:2])"], quiet=True).stdout, "py=")
     stamp = deps_stamp(source, tag)
     record = read_json(home / "install.json")
+    previous = record.get("gpu_setup") if isinstance(record.get("gpu_setup"), dict) else {}
     if not made and not repair and record.get("deps") == stamp:
         say("Checking the parts that are installed (this can take a minute)...")
         result = self_test(py, source)
-        card_unused = (not MAC and result.get("ok") and not str(result.get("gpu", "")).startswith("NVIDIA")
-                       and shutil.which("nvidia-smi") and any(n.startswith("cu") for n, _ in torch_choices()))
+        card_unused = result.get("ok") and gpu_check_needed(result, previous, force_gpu)
         if result.get("ok") and not card_unused:
             say("All parts are installed already. Nothing to download.", "ok")
-            return {"deps": stamp, "python": tag, "gpu": result.get("gpu", "")}
+            if str(result.get("gpu", "")).startswith("NVIDIA"):
+                card = nvidia_card() or {}
+                previous = {"card": card.get("name", ""), "driver": card.get("driver", ""), "result": "used"}
+            return {"deps": stamp, "python": tag, "gpu": result.get("gpu", ""), "gpu_setup": previous}
         if card_unused:
-            say("SongToMIDI does not use the graphics card yet. Installing the graphics-card parts...")
+            say("SongToMIDI does not use the graphics card yet. Setting up the graphics card...")
         else:
             say("Some parts do not work. Installing them again...", "warn")
 
@@ -770,7 +1144,7 @@ def install_parts(home: Path, source: Path, repair: bool) -> dict:
     wait_for_internet()
     if pip(py, "install", "--upgrade", "pip", "--quiet") != 0:
         say("pip could not be updated. The installer goes on with the pip that is there.", "warn")
-    new_torch = install_torch(py, repair)
+    new_torch, gpu_setup = install_torch(py, tag, previous, force_gpu)
     ensure_compiler(py)
     say("Installing the other parts of SongToMIDI...")
     with tempfile.TemporaryDirectory() as tmp:
@@ -811,7 +1185,13 @@ def install_parts(home: Path, source: Path, repair: bool) -> dict:
                      "Start the installer again. If that does not help, ask for help and give this message.")
     if new_torch:                 # the PyTorch download (2-3 GB) in pip's download folder is not needed any more
         pip(py, "cache", "remove", "torch", quiet=True)
-    return {"deps": stamp, "python": tag, "gpu": result.get("gpu", "")}
+    gpu = str(result.get("gpu", ""))
+    if gpu_setup.get("result") == "used" and not gpu.startswith("NVIDIA"):
+        # The card calculated in the test, but SongToMIDI itself does not use it (for example: too little memory).
+        gpu_setup = {**gpu_setup, "result": "none", "fix": "card",
+                     "reason": "SongToMIDI cannot use the graphics card, so it uses the processor. This is slower, "
+                               "but it works."}
+    return {"deps": stamp, "python": tag, "gpu": gpu, "gpu_setup": gpu_setup}
 
 
 # ---- icons, the Windows "Apps" list, starting the program -----------------------------------------------------------
@@ -956,7 +1336,7 @@ def install(args) -> int:
                 if old != home.resolve() and migrate(old, home):
                     moved_from = old
                     break
-        parts = install_parts(home, source, args.repair)
+        parts = install_parts(home, source, args.repair, getattr(args, "gpu", False))
         if not same_folder:
             say("Copying the program files...")
             copy_code(source, home)
@@ -967,13 +1347,21 @@ def install(args) -> int:
             say(f"The old SongToMIDI folder is not needed any more: {moved_from}", "plain")
             say("You can delete it.", "plain")
         if args.update:
-            write_json(cache_home() / "update-result.json", {"ok": True, "version": version, "repair": args.repair})
+            write_json(cache_home() / "update-result.json",
+                       {"ok": True, "version": version, "repair": args.repair, "gpu_asked": bool(getattr(args, "gpu", False)),
+                        "gpu": parts.get("gpu") or "", "gpu_reason": (parts.get("gpu_setup") or {}).get("reason", "")})
         elif not same_folder:
             say(f"You can delete the downloaded folder now: {source}", "plain")
         say("")
-        gpu = parts.get("gpu") or "none"
-        say(f"SongToMIDI {version} is installed. It uses " + ("the processor (no graphics card)." if gpu == "none"
-                                                             else f"the graphics card: {gpu}."), "ok")
+        gpu, setup = parts.get("gpu") or "none", parts.get("gpu_setup") or {}
+        if gpu != "none":
+            uses = f"the graphics card: {gpu}."
+        elif setup.get("card"):
+            uses = "the processor, not the graphics card. " + (setup.get("reason") or
+                                                               "Start the installer again to try the graphics card again.")
+        else:
+            uses = "the processor (this computer has no NVIDIA graphics card)."
+        say(f"SongToMIDI {version} is installed. It uses " + uses, "ok")
         if not args.no_launch:
             say("SongToMIDI starts now.", "ok")
             start_after = True
@@ -990,6 +1378,13 @@ def quick_start_ok(home: Path, source: Path, record: dict, version: str) -> bool
     installed = parse_version(str(record.get("version") or ""))
     if not installed or installed < parse_version(version) or not (home / "start.pyw").is_file():
         return False
+    setup = record.get("gpu_setup") if isinstance(record.get("gpu_setup"), dict) else {}
+    if setup.get("result") == "retry":
+        return False            # the graphics-card download did not work last time: try again now
+    if setup.get("result") == "none" and setup.get("fix") == "driver":
+        card = nvidia_card()    # a new graphics driver: try the graphics card again
+        if card and (card["name"], card["driver"]) != (setup.get("card"), setup.get("driver")):
+            return False
     if installed == parse_version(version):
         try:
             if record.get("deps") != deps_stamp(source, str(record.get("python") or "")):
@@ -1023,6 +1418,7 @@ def main(argv=None) -> int:
     inst.add_argument("--wait-pid", type=int, default=0, help="wait until this process has ended")
     inst.add_argument("--repair", action="store_true", help="check every part and repair the parts that do not work")
     inst.add_argument("--no-launch", action="store_true", help="do not start SongToMIDI at the end")
+    inst.add_argument("--gpu", action="store_true", help="try again to set up the graphics card")
     sub.add_parser("where", help="show where SongToMIDI is installed")
     args = ap.parse_args(argv)
     if args.command == "where":

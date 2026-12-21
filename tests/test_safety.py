@@ -76,4 +76,4 @@ def test_a_card_too_old_for_pytorch_falls_back_to_the_processor(monkeypatch):
     monkeypatch.setitem(__import__("sys").modules, "torch", fake)
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
     hw = hardware.detect()
-    assert hw.device == "cpu" and "too old" in hw.note and cuda.is_available() is False
+    assert hw.device == "cpu" and "does not run on the graphics card" in hw.note and cuda.is_available() is False
