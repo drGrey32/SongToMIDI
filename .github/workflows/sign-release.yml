@@ -1,0 +1,74 @@
+# Signs each new version of SongToMIDI (SECURITY.md 7). After a push to main with a newer version than
+# release/latest.json, the "sign" job tags the commit, signs the tag with the secret SONGTOMIDI_RELEASE_KEY of the
+# "release" environment, and pushes the tag and release/ to main. Installed copies then accept the update.
+# No actions from other repositories run here: only git and the Python of the runner.
+name: Sign release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sign-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Find a new version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.pending.outputs.version }}
+    steps:
+      - name: Get the commit
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git init -q repo
+          git -C repo config http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
+          git -C repo fetch -q --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git -C repo checkout -q FETCH_HEAD
+      - name: Compare the version with the signed version
+        id: pending
+        working-directory: repo
+        run: |
+          if version=$(python3 tools/release.py pending HEAD HEAD); then
+            echo "SongToMIDI $version needs a signature."
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          else
+            echo "No new version: nothing to sign."
+          fi
+
+  sign:
+    name: Sign version ${{ needs.check.outputs.version }}
+    needs: check
+    if: needs.check.outputs.version != '' && github.repository == 'drGrey32/SongToMIDI'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Get the repository
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git init -q repo
+          git -C repo config http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
+          git -C repo remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -C repo fetch -q --tags origin main
+          git -C repo checkout -q FETCH_HEAD
+      - name: Sign and release
+        working-directory: repo
+        env:
+          SONGTOMIDI_RELEASE_KEY: ${{ secrets.SONGTOMIDI_RELEASE_KEY }}
+        run: bash tools/sign-release.sh "$GITHUB_SHA"

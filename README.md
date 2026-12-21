@@ -371,7 +371,7 @@ Only use music that you have the right to use.
   the processor build in all other cases. If no Python 3.11–3.13 is found, it
   installs a private Python with [uv](https://github.com/astral-sh/uv) in `.tools` (one pinned uv version, checked
   with SHA-256).
-- Safety: signed updates (`sign.py`, `tools/release.py`), pinned model files (`notes.PINS`), links to public hosts only
+- Safety: signed updates (`sign.py`, `tools/release.py`, signed on GitHub by `.github/workflows/sign-release.yml`), pinned model files (`notes.PINS`), links to public hosts only
   (`netguard.py`), a log with no user name (`system.private`). The details are in [SECURITY.md](SECURITY.md).
 
 ### Terminal

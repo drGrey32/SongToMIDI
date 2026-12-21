@@ -249,3 +249,16 @@ def test_every_release_key_is_a_real_public_key():
     for key in update.PUBLIC_KEYS:
         raw = S.unb64(key)
         assert len(raw) == 32 and S._decompress(raw) is not None
+
+
+def test_the_signing_workflow_runs_no_outside_code_and_keeps_the_key_in_one_job():
+    import importlib.util
+    root = Path(__file__).resolve().parent.parent
+    flow = (root / ".github" / "workflows" / "sign-release.yml").read_text(encoding="utf-8")
+    assert "uses:" not in flow                              # no actions from other repositories
+    assert "pull_request" not in flow                       # code from a fork never runs with the key
+    assert flow.count("secrets.") == 1 and flow.index("secrets.") > flow.index("environment: release")
+    spec = importlib.util.spec_from_file_location("release_tool", root / "tools" / "release.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    assert tool._version("0.8.10") > tool._version("0.8.9") > tool._version("0.8") > tool._version("0")

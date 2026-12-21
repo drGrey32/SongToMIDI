@@ -71,9 +71,10 @@ uninstaller removes the program, and asks before it removes the models and the s
 
 - **Update of SongToMIDI.** Each release has a list of every file with its SHA-256 (`release/latest.json`) and an
   Ed25519 signature of that list (`release/latest.sig`). The public key is in `update.PUBLIC_KEYS`; the private key is
-  only on the owner's computer. **Install update** reads the list, checks the signature, refuses a version that is not
+  on the owner's computer and in the secret `SONGTOMIDI_RELEASE_KEY` of the GitHub environment "release", never in
+  the repository. **Install update** reads the list, checks the signature, refuses a version that is not
   newer, downloads the tag, and checks every file (no file more, no file less, no file changed) before any file runs. A
-  push to GitHub by somebody else, or a changed file, stops the update. See section 7.
+  changed file, or a release that the key did not sign, stops the update. See section 7.
 - **Note writer (dettato).** `notes.PINS`: one revision of each Hugging Face repo and the SHA-256 of each file. A file
   that does not agree is downloaded again one time, then refused. dettato cannot download a file that is not pinned.
 - **Separation models (audio-separator).** audio-separator 0.49.1 and newer check each model file against the SHA-256
@@ -98,14 +99,30 @@ uninstaller removes the program, and asks before it removes the models and the s
   198.18.0.0/15, which VPNs in "fake IP" mode use. When only a proxy can find a host, the proxy finds it and there is
   no address to check.
 - Song titles and search words stay in the log file on the computer.
+- GitHub signs each new version on `main` (section 7). So a person who can push to `main`, or who controls the owner's
+  GitHub account, can make a signed update. Protect the account with two-factor sign-in. With a required reviewer on
+  the "release" environment, no version is signed before the owner approves it on GitHub.
 
 ## 7. Release steps (owner only)
 
-One time: `python tools/release.py keygen --out <a file outside the repository>`. Put the public key that it shows into
-`PUBLIC_KEYS` in `src/songtomidi/update.py`. Keep the private key secret, and keep a copy in a safe place. Without it,
-no installed copy accepts a new update. With it, anybody can make an update that the copies accept.
+One time:
 
-For each release:
+1. On the owner's computer: `python tools/release.py keygen --out <a file outside the repository>`. Put the public
+   key that it shows into `PUBLIC_KEYS` in `src/songtomidi/update.py`. Keep a copy of the private key in a safe place.
+   Without it, no installed copy accepts a new update. With it, anybody can make an update that the copies accept.
+2. On GitHub: **Settings > Environments > New environment**, name `release`.
+   - **Deployment branches and tags**: **Selected branches and tags**, add `main`.
+   - **Environment secrets > Add environment secret**: name `SONGTOMIDI_RELEASE_KEY`, value the one line in the
+     private key file.
+   - Recommended: **Required reviewers**: the owner. Then each release waits until the owner clicks
+     **Review deployments > Approve and deploy** (also in the GitHub app on a phone).
+
+For each release: change `__version__` in `src/songtomidi/__init__.py` and push to `main`. The workflow
+`.github/workflows/sign-release.yml` finds the new version, tags the commit `v<version>`, signs the tag
+(`tools/sign-release.sh`, `tools/release.py sign`), and pushes the tag and `release/` to `main`. Installed copies then
+see the update. When the workflow fails (for example, no secret yet), fix the cause and click **Re-run jobs**.
+
+To sign by hand instead (the key stays on the computer only):
 
 ```bash
 git tag v<version>

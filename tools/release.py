@@ -4,7 +4,9 @@ One time:
     python tools/release.py keygen --out <a file OUTSIDE this folder, for example on a USB stick>
     Put the public key that it shows into PUBLIC_KEYS in src/songtomidi/update.py, then commit and push.
 
-For each release (after the version in src/songtomidi/__init__.py is the new one and is committed):
+Each release is signed on GitHub (.github/workflows/sign-release.yml and tools/sign-release.sh) when a new version
+reaches main and the secret SONGTOMIDI_RELEASE_KEY is set (SECURITY.md 7). To sign by hand instead, after the version
+in src/songtomidi/__init__.py is the new one and is committed:
     git tag v<version>
     python tools/release.py sign --key <the private key file>
     git add release && git commit -m "Release v<version>"
@@ -119,6 +121,25 @@ def sign(key_file: Path, tag: str | None) -> int:
     return 0
 
 
+def _version(text: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", text)[:4])
+
+
+def pending(version_at: str, release_at: str) -> int:
+    """Print the version of `version_at` when it is newer than the signed version in release/ of `release_at`.
+    -> 0 when it needs a signature, 1 when not (for the GitHub workflow)."""
+    at = git("show", f"{version_at}:src/songtomidi/__init__.py").decode("utf-8")
+    version = re.search(r'__version__\s*=\s*"([^"]+)"', at).group(1)
+    try:
+        signed = json.loads(git("show", f"{release_at}:release/latest.json"))["version"]
+    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+        signed = "0"
+    if _version(version) > _version(str(signed)):
+        print(version)
+        return 0
+    return 1
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Sign a release of SongToMIDI.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -127,7 +148,12 @@ def main(argv=None) -> int:
     s = sub.add_parser("sign", help="sign the tag of the current version")
     s.add_argument("--key", required=True, type=Path, help="the private key file")
     s.add_argument("--tag", help="the tag (default: v<the version in __init__.py>)")
+    p = sub.add_parser("pending", help="print the version that needs a signature (for the GitHub workflow)")
+    p.add_argument("version_at", help="the commit with the version")
+    p.add_argument("release_at", nargs="?", default="HEAD", help="the commit with release/ (default HEAD)")
     a = ap.parse_args(argv)
+    if a.cmd == "pending":
+        return pending(a.version_at, a.release_at)
     return keygen(a.out) if a.cmd == "keygen" else sign(a.key, a.tag)
 
 
