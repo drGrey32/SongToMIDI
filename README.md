@@ -227,7 +227,8 @@ Only use music that you have the right to use.
   notes move later by less than one bar (the saved MP3 and WAV files move with them). A steady song gets one tempo
   (the slope of a straight line through the beats); a song that changes speed gets a tempo map from the beats,
   smoothed over 9 beats. The file also has the time signature and the key.
-- **Leak clean-up:** drum hits come only from the Drums track. Parts with fewer than 8 notes are removed. The window
+- **Leak clean-up:** drum hits come only from the Drums track. When a song has no drums, the Vocals and Guitar
+  tracks get no drum parts: the note writer hears consonants and strums as drum hits, so SongToMIDI removes them. Parts with fewer than 8 notes are removed. The window
   lists everything that was removed. To keep everything, use `--no-clean-up`.
 - **Score engine:** beat tracking from the note onsets (autocorrelation tempo, dynamic-programming beats, half-time
   check from kick and snare), metre from the accents on the beats, key by Krumhansl–Kessler profiles, spelling on the

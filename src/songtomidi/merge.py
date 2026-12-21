@@ -4,8 +4,9 @@ Separation is never perfect: a little of every instrument leaks into the other t
 weakest step is naming instruments) sometimes calls part of the Bass track a "harp". The separator knows better what
 each track holds, so with clean-up on (the default):
 
-* drum hits come only from the Drums track. Drum hits found elsewhere are leaked drums or the scratch of a strummed
-  guitar; pitched notes found in the Drums track are ringing drums;
+* drum hits come only from the Drums track. Drum hits found elsewhere are leaked drums, consonants of the voice or the
+  scratch of a strummed guitar, also when the song has no drums (its Drums track was too quiet to use); pitched notes
+  found in the Drums track are ringing drums;
 * a track made for one instrument (Vocals, Bass, Guitar, Piano) only holds that instrument. A part the note writer
   named as something else is added to that track's main part (notes it already has are not added twice);
 * a part with only a handful of notes left is a leak, not a real part.
@@ -87,8 +88,12 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True) -> list[tu
         rows = [(p, MergeLine(stem, "", int(len(p.notes)), True)) for p in parts]
         if clean_up and stem != "song":
             for p, line in rows:
-                if p.is_drum and has_drum_stem and stem != "drums":
-                    line.kept, line.reason = False, "drum sounds that leaked in; the Drums track has the real ones"
+                if p.is_drum and stem != "drums":
+                    # Every separator puts the drums in the Drums track. When that track was too quiet to use, the
+                    # song has no drums, and these "hits" are consonants of the voice or strums of a guitar.
+                    line.kept, line.reason = False, (
+                        "drum sounds that leaked in; the Drums track has the real ones" if has_drum_stem else
+                        "sharp sounds (consonants, strums) heard as drum hits; this song has no drum part")
                 elif not p.is_drum and stem == "drums" and has_drum_stem:
                     line.kept, line.reason = False, "ringing drums heard as notes"
             if stem in FAMILIES:

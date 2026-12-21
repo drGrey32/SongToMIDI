@@ -204,7 +204,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
 3. **Show score sheet** (switch, section 4.15).
 4. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-5. **Version**: "SongToMIDI 0.3.5", **Check for updates** or **Install update**, the update line, and **Repair
+5. **Version**: "SongToMIDI 0.3.6", **Check for updates** or **Install update**, the update line, and **Repair
    SongToMIDI** in an installed copy.
 
 No sound.
@@ -276,7 +276,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.3.5", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.3.6", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.

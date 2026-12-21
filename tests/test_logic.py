@@ -27,6 +27,25 @@ def test_plan_removes_leaks_and_keeps_real_parts():
     assert all(line.kept for _, _, line in plan(parts, clean_up=False) if line.notes)
 
 
+def test_a_song_without_drums_gets_no_drum_tracks():
+    # The Drums track was too quiet to use (an acoustic song), so it has no parts. The note writer still hears the
+    # consonants of the voice and the strums of the guitar as drum hits: they are not drums.
+    parts = {
+        "vocals": [Part("voice", 52, notes(430)), Part("Drums", 0, notes(51, pitch=38), is_drum=True)],
+        "bass": [Part("electric bass", 33, notes(342, pitch=40))],
+        "guitar": [Part("acoustic guitar", 25, notes(300)), Part("Drums", 0, notes(129, pitch=42), is_drum=True)],
+    }
+    planned = plan(parts)
+    kept = [line.name for _, _, line in planned if line.kept]
+    assert kept == ["Vocals", "Bass", "Guitar"]
+    removed = [line for _, _, line in planned if not line.kept]
+    assert [line.name for line in removed] == ["Vocals · Drums", "Guitar · Drums"]
+    assert all("this song has no drum part" in line.reason for line in removed)
+    assert not any(i.is_drum for i in build_midi(planned).instruments)
+    whole = plan({"song": [Part("piano", 0, notes(40)), Part("Drums", 0, notes(40, pitch=36), is_drum=True)]})
+    assert all(line.kept for _, _, line in whole)                 # no separation: the drums are real
+
+
 def test_mislabeled_parts_fold_into_the_tracks_instrument():
     bass = notes(20, pitch=40)
     harp = np.concatenate([notes(10, pitch=40), notes(30, start=100, pitch=43)])   # 10 duplicates of bass notes
