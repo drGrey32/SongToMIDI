@@ -215,7 +215,7 @@ def main(argv=None):
             quality = args.quality or (app.auto_quality(hw, settings, song.seconds, split=not args.no_split) if args.yes
                                        else app.ask_quality(hw, settings, song.seconds, split=not args.no_split))
             keep = args.keep or ("midi" if args.yes else app.ask_keep())
-            name = nice_name(f"{song.artist} - {song.title}" if song.artist else song.title) + ".mid"
+            name = nice_name(f"{song.title} - {song.artist}" if song.artist else song.title) + ".mid"
             if args.out:
                 out_dir = os.path.abspath(os.path.expanduser(args.out))
                 os.makedirs(out_dir, exist_ok=True)

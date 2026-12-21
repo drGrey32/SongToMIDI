@@ -58,7 +58,7 @@ def fake_run(state, opts, settings):
                                "Eagles")
         state.finish("combine", "combined")
         state.start("save", 1)
-        state.output_path = str(opts.out_dir) + "/Eagles - Hotel California.mid"
+        state.output_path = str(opts.out_dir) + "/Hotel California - Eagles.mid"
         state.finish("save", "saved")
         state.finished = True
     except Stopped:
@@ -146,7 +146,7 @@ def test_search_options_and_a_whole_run(window):
     assert call("/api/search?q=offline")[0] == 502
 
     status, opts, _ = call("/api/options?song=" + song["id"])
-    assert status == 200 and opts["recommended"] == "best" and opts["file_name"] == "Eagles - Hotel California.mid"
+    assert status == 200 and opts["recommended"] == "best" and opts["file_name"] == "Hotel California - Eagles.mid"
     assert [q["key"] for q in opts["qualities"]] == ["best", "balanced", "fast", "none"]
     assert all(q["seconds"] > 0 for q in opts["qualities"])
 
@@ -164,7 +164,7 @@ def test_search_options_and_a_whole_run(window):
     assert snap["status"] == "finished"
     assert {"env:song", "env:vocals", "roll:vocals", "final:0", "final:1"} <= set(have)
     assert len(have) == len(set(have))          # each array is sent once
-    assert snap["final"]["file"] == "Eagles - Hotel California.mid" and snap["final"]["notes"] == 6
+    assert snap["final"]["file"] == "Hotel California - Eagles.mid" and snap["final"]["notes"] == 6
     assert snap["final"]["removed"] == [{"name": "Other · synth", "notes": 5, "reason": "only 5 notes"}]
     assert snap["final"]["score"] is False and "score" not in have      # "Show score sheet" was off
 
@@ -212,7 +212,7 @@ def test_show_score_sheet_applies_at_once(window, monkeypatch):
     assert snap["final"]["score"] is True and snap["data"]["score"]["title"] == "Hotel California"
     assert "musicxml" not in snap["data"] and "path" not in snap["final"]
     files = list(out.glob("*.musicxml"))
-    assert [f.name for f in files] == ["Eagles - Hotel California.musicxml"]
+    assert [f.name for f in files] == ["Hotel California - Eagles.musicxml"]
     assert "<score-partwise" in files[0].read_text(encoding="utf-8")
     assert {"name": files[0].name, "kind": "file"} in snap["final"]["extras"]
     have += list(snap["data"])
@@ -258,7 +258,7 @@ def test_the_parts_in_the_score(window, monkeypatch):
             break
         time.sleep(0.02)
     assert "score_raw" not in have                                          # the page never gets the raw score
-    xml = out / "Eagles - Hotel California.musicxml"
+    xml = out / "Hotel California - Eagles.musicxml"
     assert xml.read_text(encoding="utf-8").count("<part id=") == 2
     assert [p["stem"] for p in call("/api/score")[1]["parts"]] == ["vocals", "bass"]
 

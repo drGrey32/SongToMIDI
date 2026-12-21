@@ -210,7 +210,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    conversion in progress uses the new value in the steps that did not start yet.
 5. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-6. **Version**: "SongToMIDI 0.8.0", **Check for updates** or **Install update**, the update line, and **Repair
+6. **Version**: "SongToMIDI 0.8.1", **Check for updates** or **Install update**, the update line, and **Repair
    SongToMIDI** in an installed copy.
 
 No sound.
@@ -282,7 +282,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.8.0", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.8.1", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -439,3 +439,4 @@ See `CLAUDE.md`.
 | 2026-12-21 | The end of the song: a fade-out is turned up for the note writer and goes into the file as an expression curve (controller 11; drums by velocity); velocities follow the real level of each track; the last notes ring on; a slower ending keeps one tempo before it | Owner report: the MIDI file stopped suddenly where the song fades out ("Snowman", Sia) |
 | 2026-12-21 | Updates are signed: the window installs only a release whose file list has the owner's Ed25519 signature, and only a newer version | Owner request: the app must be safe and private for everybody; a push to GitHub by somebody else must not reach the users (SECURITY.md) |
 | 2026-12-21 | The page shows album art only from the YouTube and SoundCloud image hosts; a file path is never sent to the search | Owner request: no private data to other places (SECURITY.md) |
+| 2026-12-21 | The file name is "Song - Artist"; the MIDI track names are short, with only letters, digits and spaces ("Guitar acoustic"); the window keeps the long names | Owner report: BandLab showed "Guitar__acoustic_guitar"; owner request for "(song) - (artist)" |

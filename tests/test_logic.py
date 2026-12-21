@@ -80,7 +80,7 @@ def test_build_midi_tracks_and_unique_names():
              "drums": [Part("Drums", 0, notes(40, pitch=36), is_drum=True)]}
     pm = build_midi(plan(parts))
     names = [i.name for i in pm.instruments]
-    assert names == ["Guitar · acoustic guitar", "Guitar · acoustic guitar (2)", "Drums"]
+    assert names == ["Guitar acoustic", "Guitar acoustic 2", "Drums"]
     assert pm.instruments[2].is_drum
     assert sum(len(i.notes) for i in pm.instruments) == 62
 
@@ -214,7 +214,7 @@ def test_melody_and_chords_of_one_part_become_two_parts():
     kept = [(line.name, line.notes) for _, _, line in planned if line.kept]
     assert [k[0] for k in kept] == ["Piano · melody", "Piano · chords"]
     assert kept[0][1] >= 110 and kept[0][1] + kept[1][1] == len(mix)  # a melody note on a chord's beat joins the chord
-    assert [i.name for i in build_midi(planned).instruments] == ["Piano · melody", "Piano · chords"]
+    assert [i.name for i in build_midi(planned).instruments] == ["Piano melody", "Piano chords"]
     assert [line.name for _, _, line in plan({"piano": [Part("piano", 0, mix)]})] == ["Piano"]   # split off
     only_chords = plan({"guitar": [Part("acoustic guitar", 25, _chords(80))]}, split=True)
     assert [line.name for _, _, line in only_chords] == ["Guitar"]   # nothing to split
@@ -259,3 +259,15 @@ def test_ghost_notes_are_left_out_but_real_short_notes_stay():
     assert lines == [(32, True), (1, False)] and "ghost" in planned[1][2].reason
     drums = np.concatenate([notes(30, pitch=38), [[30.0, 30.04, 38, 10]]])
     assert plan({"drums": [Part("Drums", 0, drums, is_drum=True)]})[0][2].notes == 31   # drum ghost notes are music
+
+
+def test_midi_track_names_are_short_and_plain():
+    from songtomidi.merge import daw_name
+    assert daw_name("Guitar · acoustic guitar") == "Guitar acoustic"
+    assert daw_name("Vocals · lead") == "Vocals lead"
+    assert daw_name("Other · string ensemble 1") == "String ensemble 1"
+    assert daw_name("Piano · electric piano 1") == "Piano electric 1"
+    assert daw_name("Bass") == "Bass"
+    assert daw_name("Guitar · guitar (nylon)") == "Guitar nylon"
+    assert daw_name("Café · ·") == "Cafe"
+    assert daw_name("·") == "Track"

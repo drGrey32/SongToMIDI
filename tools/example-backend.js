@@ -44,7 +44,7 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
 
-  const VERSION = "0.8.0";
+  const VERSION = "0.8.1";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -60,7 +60,7 @@
   }
   function clock(sec) { const s = Math.round(sec); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
   function fail(message, hint) { const e = new Error(message); e.hint = hint || ""; throw e; }
-  function niceName(song) { return (song.artist ? song.artist + " - " : "") + song.title.replace(/[<>:"/\\|?*]/g, "") + ".mid"; }
+  function niceName(song) { return song.title.replace(/[<>:"/\\|?*]/g, "") + (song.artist ? " - " + song.artist : "") + ".mid"; }
 
   // A small seeded random generator, so one song gives the same example sound and notes each time.
   function rng(seed) { let x = seed >>> 0 || 1; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); }

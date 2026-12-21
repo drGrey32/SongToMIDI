@@ -31,6 +31,8 @@ With "Split instruments into parts" on (the default), a track can become two par
 """
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -90,6 +92,20 @@ def track_name(stem: str, part: Part, alone: bool = False) -> str:
     if alone or inst.lower() == title.lower() or (part.is_drum and stem == "drums"):
         return title
     return f"{title} · {inst}"
+
+
+def daw_name(name: str) -> str:
+    """The name of a track in the MIDI file: short, with only letters, digits and spaces. "Guitar · acoustic guitar"
+    -> "Guitar acoustic", "Vocals · lead" -> "Vocals lead", "Other · strings" -> "Strings". BandLab removes all other
+    characters and shows each space as "_"; the window keeps the long name."""
+    head, _, tail = name.partition(" · ")
+    ascii_only = lambda t: unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()  # noqa: E731
+    first = [w for w in re.split(r"[^0-9A-Za-z]+", ascii_only(head)) if w]
+    rest = [w for w in re.split(r"[^0-9A-Za-z]+", ascii_only(tail)) if w]
+    rest = [w for w in rest if w.lower() not in {f.lower() for f in first}]
+    if rest and [w.lower() for w in first] == ["other"]:
+        first, rest = [rest[0][:1].upper() + rest[0][1:]], rest[1:]
+    return " ".join(first + rest) or "Track"
 
 
 def fold(host: np.ndarray, extra: np.ndarray) -> tuple[np.ndarray, int]:
@@ -444,9 +460,10 @@ def build_midi(planned: list[tuple[str, Part, MergeLine]]):
     for _stem, p, line in planned:
         if not line.kept:
             continue
-        name, n = line.name, 2
-        while name in used:                       # two parts with the same name: "Guitar · piano (2)"
-            name, n = f"{line.name} ({n})", n + 1
+        base = daw_name(line.name)
+        name, n = base, 2
+        while name in used:                       # two parts with the same name: "Guitar acoustic 2"
+            name, n = f"{base} {n}", n + 1
         used.add(name)
         ins = pretty_midi.Instrument(program=0 if p.is_drum else int(p.program), is_drum=p.is_drum, name=name)
         for on, off, pitch, vel in np.asarray(p.notes, np.float64):

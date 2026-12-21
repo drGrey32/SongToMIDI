@@ -558,7 +558,7 @@ class Backend:
             name = f"{hw.name}, an Apple chip"
         else:
             name = f"{hw.name}, with no graphics card that SongToMIDI can use"
-        base = nice_name(f"{song.artist} - {song.title}" if song.artist else song.title)
+        base = nice_name(f"{song.title} - {song.artist}" if song.artist else song.title)
         length = ""
         if song.seconds and song.seconds > MAX_SECONDS:
             length = "This recording is longer than 2 hours. SongToMIDI accepts recordings of up to 2 hours."
@@ -614,7 +614,7 @@ class Backend:
                 raise ApiError(f"The disk is almost full. This conversion needs about {need / 1e9:.1f} GB, and the "
                                f"disk has {free / 1e9:.1f} GB free.",
                                "Delete files that you do not need (or empty the Recycle Bin), then try again.")
-            name = nice_name(f"{song.artist} - {song.title}" if song.artist else song.title) + ".mid"
+            name = nice_name(f"{song.title} - {song.artist}" if song.artist else song.title) + ".mid"
             score = body.get("score") is True
             opts = pipeline.Options(song=song, quality=quality, out_dir=folder, file_name=name, keep=keep,
                                     clean_up=True, split=split, device=hw.device, score=score)
