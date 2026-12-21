@@ -69,3 +69,13 @@ def leave_work(state, opts, settings):
     (cache_dir() / f"{WORK_PREFIX}{os.getpid()}-test").mkdir(parents=True, exist_ok=True)
     state.start("split", 100)
     time.sleep(600)
+
+
+def score_switch(state, opts, settings):
+    """Waits until the window turns on "Show score sheet" (opts.score), then saves, as the real save step reads it."""
+    state.start("find"); state.finish("find", "found")
+    end = time.monotonic() + 20
+    while not opts.score and time.monotonic() < end:
+        time.sleep(0.02)
+    state.save_note = f"score={opts.score}"
+    quick(state, opts, settings)

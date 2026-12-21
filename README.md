@@ -93,9 +93,10 @@ Each change applies at once, and SongToMIDI remembers it.
 ## The score sheet
 
 SongToMIDI can also show the notes as printed music. To use it, click **Settings** and turn on **Show score sheet**.
-SongToMIDI remembers this choice.
+SongToMIDI remembers this choice. You can also turn it on after a song is done: the score sheet of that song shows at
+once.
 
-When the MIDI file is ready, the score sheet shows below the tracks:
+When the MIDI file is ready, the score sheet shows below the tracks. Click **Go to score sheet** to go to it.
 
 - Each instrument has its own staff, with the correct clef: treble clef, treble clef that sounds an octave lower
   (guitar, low voices), bass clef that sounds an octave lower (bass guitar), a grand staff for piano, and a

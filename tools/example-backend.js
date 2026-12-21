@@ -44,7 +44,7 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
 
-  const VERSION = "0.3.3";
+  const VERSION = "0.3.4";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -201,9 +201,11 @@
       const base = niceName(R.song).replace(/\.mid$/, "");
       if (R.keep !== "midi") final.extras.push({ name: base + ".mp3", kind: "file" });
       if (R.keep === "all" && stemKeys.length) final.extras.push({ name: base + " - instrument tracks", kind: "folder" });
+      // Like the real app: "Show score sheet" applies at once, also after the run; the MusicXML file stays once saved.
       final.score = !!(R.score && window.SONGTOMIDI_EXAMPLE_SCORE);
+      if (final.score) R.xml = true;
+      if (R.xml) final.extras.push({ name: base + ".musicxml", kind: "file" });
       if (final.score) {
-        final.extras.push({ name: base + ".musicxml", kind: "file" });
         add("score", Object.assign({}, window.SONGTOMIDI_EXAMPLE_SCORE, { title: R.song.title, artist: R.song.artist || "" }));
       }
     }
@@ -285,7 +287,11 @@
     async stop() { if (run && !run.status) run.stopAt = performance.now() + 700; return { ok: true }; },
     async openFolder() { return { note: "Example only: in the app, this opens the folder " + (run ? run.folder : folder) + " with the file selected." }; },
     async openLog() { return { note: "Example only: in the app, this opens the log file." }; },
-    async savePrefs(p) { if (p && typeof p.folder === "string") folder = p.folder; return { ok: true }; },
+    async savePrefs(p) {
+      if (p && typeof p.folder === "string") folder = p.folder;
+      if (p && run && (p.score === "on" || p.score === "off")) run.score = p.score === "on";
+      return { ok: true };
+    },
     async printScore() { return { ok: true }; },
     async ping() { return { ok: true }; },
     async update() { return updateInfo(); },

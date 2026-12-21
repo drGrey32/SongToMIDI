@@ -185,6 +185,52 @@ def test_a_run_with_the_score_sheet(window):
     assert call("/api/score")[1] == view
 
 
+def test_show_score_sheet_applies_at_once(window, monkeypatch):
+    """The switch in Settings shows the score of a song that is done, and saves its MusicXML file then (once). In a
+    run, it changes what the save step does."""
+    call, backend, _, tmp_path = window
+    song = call("/api/search?q=hotel")[1]["songs"][0]
+    call("/api/options?song=" + song["id"])
+    out = tmp_path / "out"
+    assert call("/api/start", {"song": song["id"], "quality": "best", "folder": str(out)})[0] == 200
+    have, snap = [], None
+    for _ in range(200):
+        snap = call("/api/run?have=" + ",".join(have))[1]
+        have += list(snap["data"])
+        if snap["status"] != "running":
+            break
+        time.sleep(0.02)
+    assert snap["final"]["score"] is False and "musicxml" not in have and not list(out.glob("*.musicxml"))
+
+    call("/api/prefs", {"score": "on"})                     # turned on in the Done view
+    snap = call("/api/run?have=" + ",".join(have))[1]
+    assert snap["final"]["score"] is True and snap["data"]["score"]["title"] == "Hotel California"
+    assert "musicxml" not in snap["data"] and "path" not in snap["final"]
+    files = list(out.glob("*.musicxml"))
+    assert [f.name for f in files] == ["Eagles - Hotel California.musicxml"]
+    assert "<score-partwise" in files[0].read_text(encoding="utf-8")
+    assert {"name": files[0].name, "kind": "file"} in snap["final"]["extras"]
+    have += list(snap["data"])
+
+    call("/api/prefs", {"score": "off"})                    # off: the sheet goes, the saved file stays
+    snap = call("/api/run?have=" + ",".join(have))[1]
+    assert snap["final"]["score"] is False and {"name": files[0].name, "kind": "file"} in snap["final"]["extras"]
+    call("/api/prefs", {"score": "on"})                     # on again: no second file
+    snap = call("/api/run?have=" + ",".join(have))[1]
+    assert snap["final"]["score"] is True and snap["data"] == {} and len(list(out.glob("*.musicxml"))) == 1
+
+    from songtomidi import pipeline
+
+    real = pipeline.Options
+    monkeypatch.setattr(pipeline, "Options", lambda **kw: real(**kw, extra={"hold": True}))
+    call("/api/prefs", {"score": "off"})
+    assert call("/api/start", {"song": song["id"], "quality": "fast", "folder": str(out)})[0] == 200
+    assert backend.run.opts.score is False
+    call("/api/prefs", {"score": "on"})                     # turned on in the Making view
+    assert backend.run.opts.score is True
+    call("/api/stop", {})
+
+
 def test_stop(window, monkeypatch):
     call, backend, _, tmp_path = window
     from songtomidi import pipeline

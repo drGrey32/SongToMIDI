@@ -32,7 +32,11 @@ DEFAULT_TARGET = "songtomidi.pipeline:run"
 # ---- what the window shows, from a RunState ------------------------------------------------------------------------
 
 def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
-    """(view, new data) of a RunState. `have` holds the data keys sent already; new keys are added to it."""
+    """(view, new data) of a RunState. `have` holds the data keys sent already; new keys are added to it.
+
+    final["score"] tells that a score sheet exists. The data always holds it ("score"), so that "Show score sheet" can
+    show it at once also after the run. When the run did not save the MusicXML file, the data holds its text
+    ("musicxml"): the window process saves it when the user turns on "Show score sheet" later."""
     from .merge import stem_title
     from .state import Status
 
@@ -81,7 +85,8 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
                      "extras": [{"name": os.path.basename(x), "kind": "folder" if os.path.isdir(x) else "file"}
                                 for x in state.extras],
                      "note": state.save_note,
-                     "score": bool(state.score is not None and opts_score)}
+                     "score": state.score is not None,
+                     "musicxml": state.musicxml_path}
             for i, roll in enumerate(state.final_rolls):
                 add(f"final:{i}", roll)
             if final["score"] and "score" not in have:
@@ -93,6 +98,14 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
                 except Exception:  # noqa: BLE001  (the MIDI file is saved; only the sheet is missing)
                     log.exception("could not prepare the score sheet for the window")
                     final["score"] = False
+            if final["score"] and not state.musicxml_path and "musicxml" not in have:
+                try:
+                    from .score import to_musicxml
+
+                    data["musicxml"] = to_musicxml(state.score)
+                    have.add("musicxml")
+                except Exception:  # noqa: BLE001
+                    log.exception("could not prepare the MusicXML file")
         save = state.step("save")
         end = save.ended if state.finished else None
         view = {"steps": steps, "remaining": remaining, "stems": stems, "song_seconds": state.song_seconds,
@@ -150,6 +163,9 @@ class ThreadRun:
     def stop(self):
         self.state.stop_requested = True
 
+    def set_score(self, on: bool):
+        self.opts.score = bool(on)
+
     def end(self, wait: float = 0):
         self.state.stop_requested = True
         self.thread.join(wait)
@@ -205,6 +221,8 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
                 os._exit(3)
             if msg == "stop":
                 state.stop_requested = True
+            elif isinstance(msg, tuple) and msg[:1] == ("score",):
+                opts.score = bool(msg[1])     # "Show score sheet" changed in the run: the save step reads it
 
     def reporter():
         while not done.wait(SEND_EVERY):
@@ -340,6 +358,15 @@ class ProcessRun:
     def read(self) -> tuple[dict | None, dict]:
         with self._lock:
             return self.view, self.data
+
+    def set_score(self, on: bool):
+        """ "Show score sheet" changed in the run: the save step of the conversion saves the MusicXML file or not."""
+        if not self.alive:
+            return
+        try:
+            self.conn.send(("score", bool(on)))
+        except Exception:  # noqa: BLE001  (the window process saves the file after the run when it is needed)
+            pass
 
     def stop(self):
         """Ask the conversion to stop; end the process by force when it does not stop in a few seconds."""

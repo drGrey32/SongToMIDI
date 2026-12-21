@@ -185,7 +185,7 @@
     const prefs = { theme: root.dataset.theme, text: root.dataset.text, motion: root.dataset.motion, score: state.scoreOn ? "on" : "off",
       keep: state.choice.keep, signaturePlays: state.signaturePlays };
     try { localStorage.setItem("songtomidi-display", JSON.stringify(prefs)); } catch (e) { /* no storage */ }
-    api.savePrefs(prefs).catch(() => {});
+    return api.savePrefs(prefs).catch(() => {});
   }
 
   /* Settings: a drawer on the right side (COMP-13), the one home of each setting (NAV-07). Each setting applies at
@@ -557,9 +557,9 @@
 
   // ---- 2. Quality ---------------------------------------------------------------------------------------------------
   const KEEP = [
-    ["midi", "Only the MIDI file", ""],
-    ["mp3", "The MIDI file and the song as MP3 (320 kbps)", " and the song as MP3"],
-    ["all", "MIDI, MP3 and a WAV file for each instrument", ", the song as MP3 and a WAV file for each instrument"],
+    ["midi", "Only the MIDI file", []],
+    ["mp3", "The MIDI file and the song as MP3 (320 kbps)", ["the song as MP3"]],
+    ["all", "MIDI, MP3 and a WAV file for each instrument", ["the song as MP3", "a WAV file for each instrument"]],
   ];
 
   function choose(song) {
@@ -715,10 +715,13 @@
     make.disabled = !m;
     note.replaceChildren();
     if (m) {
-      const extra = (KEEP.find((k) => k[0] === state.choice.keep) || KEEP[0])[2];
+      const more = (KEEP.find((k) => k[0] === state.choice.keep) || KEEP[0])[2].slice();
+      if (state.scoreOn) more.push("the score sheet as a MusicXML file");
       const where = el("strong");
       where.append(pathNode(state.choice.folder || o.folder));
-      note.append("Saves ", el("strong", null, o.file_name || "the MIDI file"), extra + " in ", where);
+      note.append("Saves ", el("strong", null, o.file_name || "the MIDI file"));
+      more.forEach((x, i) => note.append((i === more.length - 1 ? " and " : ", ") + x));
+      note.append(" in ", where);
     }
     else if (o && o.error) note.textContent = "Not possible until the problem above is solved.";
     else note.textContent = "Checking what this computer can do…";
@@ -761,7 +764,34 @@
   $("folder-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); useTypedFolder(); } });
 
   const scoreOn = $("score-on");
-  scoreOn.addEventListener("change", () => { state.scoreOn = scoreOn.checked; savePrefs(); });
+  /* "Show score sheet" applies at once (COMP-28): a song that is done shows or hides its score now, and SongToMIDI
+     saves the MusicXML file if it is not saved yet. A song in progress uses the new value when it is done. */
+  scoreOn.addEventListener("change", async () => {
+    state.scoreOn = scoreOn.checked;
+    updateMake();
+    await savePrefs();
+    if (state.view !== "done" || !state.run || state.run.status !== "finished") return;
+    let snap;
+    try { snap = await api.run(Array.from(state.have)); } catch (e) { return; }
+    if (snap.status !== "finished" || state.view !== "done") return;
+    for (const [k, v] of Object.entries(snap.data || {})) { state.data[k] = v; state.have.add(k); }
+    state.run = snap;
+    renderExtras(snap.final || {});
+    setText($("done-note"), (snap.final || {}).note || "");
+    renderScore(snap.final || {});
+    // The sheet is below the tracks: bring it into view, also behind the open drawer, so the change is seen at once.
+    if (!$("score").hidden) goToScore(false);
+  });
+
+  /* The sheet is below the tracks, out of view at 1280 x 720: "Go to score sheet" and the switch bring it into view.
+     renderScore draws in the next frame; scroll in the frame after it, when the page has the height of the sheet. */
+  function goToScore(focus) {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      $("score").scrollIntoView({ block: "start", behavior: root.dataset.motionEffective === "full" ? "smooth" : "auto" });
+      if (focus) $("score-h").focus({ preventScroll: true });
+    }));
+  }
+  $("to-score").addEventListener("click", () => goToScore(true));
 
   $("make").addEventListener("click", () => start());
 
@@ -1231,6 +1261,12 @@
       li.append(el("span", null, r.name), el("span", "count", n(r.notes) + " notes"), el("span", "why", r.reason));
       ul.appendChild(li);
     }
+    renderExtras(f);
+    requestAnimationFrame(redrawAll);
+    renderScore(f);
+  }
+
+  function renderExtras(f) {
     const extras = f.extras || [];
     $("extras").hidden = !extras.length;
     const xl = $("extras-list");
@@ -1240,15 +1276,14 @@
       li.append(icon(x.kind === "folder" ? "folder" : "file"), el("span", null, x.name));
       xl.appendChild(li);
     }
-    requestAnimationFrame(redrawAll);
-    renderScore(f);
   }
 
-  // The score sheet, when "Show score sheet" was on for this run.
+  // The score sheet, when "Show score sheet" is on.
   function renderScore(f) {
     const box = $("score"), view = state.data.score;
     if (state.sheet) { state.sheet.destroy(); state.sheet = null; }
     box.hidden = !(f.score && view);
+    $("to-score").hidden = box.hidden;
     setText($("score-note"), "");
     if (box.hidden) return;
     setText($("sheet-title"), view.title || "");

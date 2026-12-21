@@ -506,7 +506,7 @@ strong, b { font-weight: var(--weight-strong); }
 .switch-row:active .switch { box-shadow: var(--shadow-press); }
 
 /* The score sheet (Done view) */
-.score { margin-top: var(--space-6); }
+.score { margin-top: var(--space-6); scroll-margin-top: calc(var(--header-h) + var(--space-5)); }
 .score-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); }
 .score-head h2 { margin: 0; }
 .score-facts { margin-top: var(--space-1); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); font-variant-numeric: tabular-nums; }

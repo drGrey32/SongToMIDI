@@ -162,7 +162,9 @@ class Backend:
         self.placeholder: dict | None = None  # what the window shows before the conversion process reports
         self.song = None
         self.sid = ""
-        self.want_score = False
+        self.want_score = False               # "Show score sheet" now: it can change in a run and after it
+        self.score_saved = ""                 # the MusicXML file that this process saved after the run
+        self.score_note = ""                  # why that file could not be saved
         self.job: dict = {}                   # the choices of the last conversion (a reloaded page needs them)
         self.result_seen = True
         self.downloader_refreshed = False
@@ -575,6 +577,7 @@ class Backend:
                 self.run = ProcessRun(opts, str(self.settings.path), self.log_path, estimates, song.label,
                                       self.run_target)
             self.song, self.sid, self.want_score, self.result_seen = song, body.get("song"), score, False
+            self.score_saved = self.score_note = ""
             self.job = {"quality": quality, "keep": keep, "folder": folder}
             self._write_journal(song, body)
         return {"ok": True}
@@ -628,13 +631,46 @@ class Backend:
         final = view.get("final")
         if final is not None:
             final = dict(final)
+            if status == "finished" and final.get("score") and self.want_score:
+                self._save_score(final, data)
             final["score"] = bool(final.get("score") and self.want_score)
+            if self.score_saved:
+                final["extras"] = list(final.get("extras") or []) + [
+                    {"name": os.path.basename(self.score_saved), "kind": "file"}]
+            if self.score_note:
+                final["note"] = " ".join(x for x in (final.get("note"), self.score_note) if x)
             final.pop("path", None)
-        out = {k: v for k, v in data.items() if k not in have and (k != "score" or (final and final["score"]))}
+            final.pop("musicxml", None)
+        out = {k: v for k, v in data.items()
+               if k not in have and k != "musicxml" and (k != "score" or (final and final["score"]))}
         return {"status": status, "steps": steps, "remaining": view.get("remaining"), "stems": view.get("stems") or [],
                 "song": self.song_json(self.sid, self.song), "job": self.job, "song_seconds": view.get("song_seconds"),
                 "elapsed": view.get("elapsed", 0), "final": final, "error": error, "silent": silent, "slow": slow,
                 "data": out}
+
+    def _save_score(self, final: dict, data: dict):
+        """"Show score sheet" was turned on after the conversion saved its files: save the MusicXML file now, next to
+        the MIDI file. Once only; a file that could not be saved is no failure (the MIDI file is saved)."""
+        with self.lock:
+            if final.get("musicxml") or self.score_saved or self.score_note:
+                return
+            text, path = data.get("musicxml"), final.get("path")
+            if not text or not path:
+                return
+            from ..audio import unique_path
+            from ..pipeline import _write_whole
+
+            def write(tmp):
+                with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(text)
+            try:
+                dst = unique_path(os.path.splitext(path)[0] + ".musicxml")
+                _write_whole(dst, write)
+                self.score_saved = dst
+                log.info("saved the score sheet after the run: %s", dst)
+            except OSError as e:
+                log.warning("could not save the score sheet after the run: %s", e)
+                self.score_note = f"The MusicXML file could not be saved ({e.strerror or e})."
 
     def score(self) -> dict:
         """The score sheet of the last finished run, ready for the window."""
@@ -681,6 +717,11 @@ class Backend:
         if isinstance(body.get("signaturePlays"), int):
             p["signaturePlays"] = max(0, min(10_000, body["signaturePlays"]))
         self.settings.set("window", p)
+        if body.get("score") in ("on", "off"):
+            # "Show score sheet" applies at once (COMP-28): to the conversion that runs now, and to the last result.
+            self.want_score = body["score"] == "on"
+            if self.running:
+                self.run.set_score(self.want_score)
         if isinstance(body.get("folder"), str) and body["folder"].strip():
             # The folder chosen in Settings: the next start and the terminal version use it too.
             try:

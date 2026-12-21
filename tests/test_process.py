@@ -64,6 +64,15 @@ def test_a_conversion_in_its_own_process(dirs):
     assert "conversion process" in (dirs / "log.txt").read_text()
 
 
+def test_show_score_sheet_reaches_the_conversion_process(dirs):
+    run = start(dirs, "score_switch")
+    assert wait_for(lambda: run.read()[0] is not None)
+    run.set_score(True)
+    assert wait_for(lambda: not run.alive and run.ended_cleanly)
+    assert run.read()[0]["final"]["note"] == "score=True"
+    run.set_score(False)                    # the process has ended: no error
+
+
 def test_stop_asks_first(dirs):
     run = start(dirs, "stoppable")
     assert wait_for(lambda: run.read()[0] is not None)

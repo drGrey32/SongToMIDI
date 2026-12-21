@@ -66,7 +66,7 @@ class Options:
     out_dir: Path
     file_name: str                   # "Artist - Title.mid"
     keep: str = "midi"               # "midi", "mp3" (MIDI + MP3) or "all" (MIDI + MP3 + instrument tracks)
-    score: bool = False              # also save the score sheet as a MusicXML file
+    score: bool = False              # also save the score sheet as a MusicXML file (the window can change it in a run)
     clean_up: bool = True
     device: str = "cpu"
     extra: dict = field(default_factory=dict)
@@ -684,6 +684,7 @@ def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, st
                     f.write(text)
             _write_whole(dst, write_xml)
             state.extras.append(dst)
+            state.musicxml_path = dst
         except Exception:  # noqa: BLE001
             log.exception("could not save the score sheet")
     if opts.keep == "all" and "song" not in stems:

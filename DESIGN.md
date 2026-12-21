@@ -204,7 +204,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
 3. **Show score sheet** (switch, section 4.15).
 4. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-5. **Version**: "SongToMIDI 0.3.3", **Check for updates** or **Install update**, the update line, and **Repair
+5. **Version**: "SongToMIDI 0.3.4", **Check for updates** or **Install update**, the update line, and **Repair
    SongToMIDI** in an installed copy.
 
 No sound.
@@ -218,6 +218,13 @@ An option for the user, off by default. Settings: one switch, "Show score sheet"
 does. The choice is kept with the display settings. When it is on, the Done view shows a
 "Score sheet" section below the tracks, with "Print score" (secondary) and one line of facts: key, time signature,
 tempo and number of bars. The file also gets a MusicXML copy.
+
+The switch applies at once (COMP-28). In the Done view, "on" shows the sheet of that song, saves its MusicXML file if
+it is not saved yet (one time), and scrolls the sheet into view behind the drawer; "off" hides the sheet and keeps the
+file. In the Making view, the conversion gets the new value for its save step. In the Quality view, the note above
+"Make MIDI file" names the MusicXML file. The sheet is below the tracks, so the Done view then also shows "Go to score
+sheet" (secondary, between "Show in folder" and "Convert another song"); it scrolls to the sheet and moves the focus
+to its heading.
 
 The sheet looks like an engraved score: the page colour (`--page`, paper white in Score, dark in Booth) with a 1 px
 `--line` border and `--radius-control`, title and artist centred above the first system, ink in `--text`. The
@@ -262,7 +269,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.3.3", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.3.4", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -377,6 +384,7 @@ See `CLAUDE.md`.
 | 2026-12-20 | Part names and bar numbers at 13 and 12 px in the score sheet | Printed-score convention; they are labels on the music, not text to read |
 | 2026-12-20 | The version and the update button are in the Display popover | One place that the user already knows; the header keeps only the step indicator |
 | 2026-12-21 | Withdrawn: the Display popover. A **Settings** button opens a drawer (COMP-13) with the folder, the files to keep, the score sheet, the display and the version; step 2 is now **Quality** | Owner audit: the user could not find the settings; the popover was cut off in a short window; step 2 needed 2 to 3 screens of scrolling |
+| 2026-12-21 | "Show score sheet" applies at once, also after the conversion; "Go to score sheet" in the Done view | Owner report: the switch did nothing. It changed only the next conversion, and the sheet was out of view below the tracks |
 | 2026-12-21 | Each view fits in 1280 × 720 with no scrolling; lanes 40 px; the Saved view shows only the file and the folder | Owner audit: minimize scrolling, remove repeated information |
 | 2026-12-20 | A closed or crashed conversion shows one notice at the next start, with "Make it again" | The user must not lose the song choice; the notice shows one time only |
 | 2026-12-20 | Close during a conversion asks first; the default is "Keep converting" | A conversion takes minutes; one wrong click must not lose it |
