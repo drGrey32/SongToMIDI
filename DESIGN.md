@@ -177,7 +177,9 @@ asks once, because the lost work cannot be undone (STATE-07); the choices stay a
 
 Three views in a fixed order: **Song**, **Quality**, **Make MIDI file**, with a fourth state of the last view,
 **Saved**. The step indicator in the header shows them; a finished step can be opened again by a click, except while
-a run is busy. The Quality view has one question: 4 radios (separation), fixed from best to quickest (COMP-67). The
+a run is busy. The Quality view has one question: 4 radios (separation), fixed from best to quickest (COMP-67). The radio marked
+"Recommended" is selected before the view opens: the best quality that finishes the song in 5 times its length on this
+computer (`app.auto_quality`), so most users only click Make MIDI file. The
 settings that a user sets one time are in **Settings** (section 4.14), not in the steps.
 
 Each view fits in a 1280 × 720 window with no scrolling, at the standard and at the large text size (measured with
@@ -208,7 +210,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    conversion in progress uses the new value in the steps that did not start yet.
 5. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-6. **Version**: "SongToMIDI 0.5.0", **Check for updates** or **Install update**, the update line, and **Repair
+6. **Version**: "SongToMIDI 0.5.1", **Check for updates** or **Install update**, the update line, and **Repair
    SongToMIDI** in an installed copy.
 
 No sound.
@@ -280,7 +282,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.5.0", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.5.1", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -423,3 +425,5 @@ See `CLAUDE.md`.
 | 2026-12-20 | The search asks three YouTube Music lists at the same time and ranks them by the words | The owner: the search was slow, did not know artists and missed niche songs. Measured: 0.4–0.9 s; band names that are also song titles ("Chicago") now list the band |
 | 2026-12-20 | A search never ends with an empty view: the wide search, other spellings, a link or a file | The owner: a search with no result does not give confidence |
 | 2026-12-20 | A failed download tries up to 3 other copies with the same title, artist and length, and the Done view says so | The user must know where the song came from; a wrong song is worse than a clear failure |
+| 2026-12-21 | The Quality view stays, with the automatic choice selected: the best quality that finishes in 5 × the song's length (20 min for 4 min) | The owner: the users do not change settings and need the best quality in the shortest time; the owner chose 20 minutes and to keep the step |
+| 2026-12-21 | The note writer skips the silent parts of each track | The same notes in less time; the note writer takes the same time for silence as for music |

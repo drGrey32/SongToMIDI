@@ -496,7 +496,7 @@ class Backend:
         return {"folder": str(p.resolve())}
 
     def options(self, sid: str) -> dict:
-        from ..app import step_estimates
+        from ..app import auto_quality, step_estimates
         from ..audio import nice_name
         from ..pipeline import LONG_SECONDS, MAX_SECONDS, models_folder
         from ..separate import MODELS, needs_download, voices_model
@@ -532,7 +532,8 @@ class Backend:
                       "time and memory than a song.")
         return {"hardware": {"name": name, "device": hw.device, "note": hw.note,
                              "action": getattr(hw, "action", "")},
-                "recommended": hw.recommended_quality(), "qualities": qualities,
+                "recommended": auto_quality(hw, self.settings, secs, split=self.prefs().get("split") != "off"),
+                "qualities": qualities,
                 "folder": self.output_dir(), "file_name": base + ".mid", "song_seconds": secs,
                 "length_known": bool(song.seconds), "length_note": length}
 

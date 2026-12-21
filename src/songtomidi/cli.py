@@ -208,8 +208,8 @@ def main(argv=None):
             hw = hw_box["hw"]
             if args.device:
                 hw.device = args.device
-            quality = args.quality or (hw.recommended_quality() if args.yes else app.ask_quality(hw, settings, song.seconds,
-                                                                                         split=not args.no_split))
+            quality = args.quality or (app.auto_quality(hw, settings, song.seconds, split=not args.no_split) if args.yes
+                                       else app.ask_quality(hw, settings, song.seconds, split=not args.no_split))
             keep = args.keep or ("midi" if args.yes else app.ask_keep())
             name = nice_name(f"{song.artist} - {song.title}" if song.artist else song.title) + ".mid"
             if args.out:

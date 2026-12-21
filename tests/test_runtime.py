@@ -383,3 +383,42 @@ def test_pitch_levels_hear_a_note_in_each_track(tmp_path):
         assert lv("piano", "", 0.5, 69) is None and lv("vocals", "", 5.0, 69) is None
     finally:
         lv.close()
+
+
+# ---- the automatic quality and the silence skip ----------------------------------------------------------------------
+
+def test_the_automatic_quality_follows_the_speed_of_this_computer(tmp_path, monkeypatch):
+    from songtomidi import app
+    from songtomidi.hardware import Hardware
+
+    monkeypatch.setattr(app, "models_folder", lambda: str(tmp_path))
+    s = Settings(tmp_path / "settings.json")
+    assert app.auto_quality(Hardware("cuda", "card", 8.0), s, 240) == "best"
+    assert app.auto_quality(Hardware("cuda", "small card", 4.0), s, 240) == "balanced"    # Best runs out of memory
+    assert app.auto_quality(Hardware("mps", "Apple M2", None), s, 240) == "best"
+    # with the built-in guesses no model is quick enough on a processor: the quickest one
+    assert app.auto_quality(Hardware("cpu", "8 cores", None), s, 240) == "fast"
+    # this processor measured a quicker note writer: Best now finishes a 4-minute song in 20 minutes
+    s.data["rates"] = {"notes:cpu": 0.4, "split:best:cpu": 1.0, "voices:best:cpu": 1.0}
+    assert app.auto_quality(Hardware("cpu", "8 cores", None), s, 240) == "best"
+
+
+def test_the_note_writer_skips_silence_and_puts_the_notes_back_in_place():
+    from songtomidi.notes import compact, restore, sound_spans
+
+    rate = 1000
+    x = np.zeros(60 * rate, np.float32)
+    x[10 * rate:20 * rate] = 0.5          # sound from 10 to 20 s and from 40 to 41 s
+    x[40 * rate:41 * rate] = 0.5
+    x[30 * rate:30 * rate + 50] = 0.5 * 10 ** (-50 / 20)       # too quiet to count
+    spans = sound_spans(x, rate)
+    assert [(s / rate, e / rate) for s, e in spans] == [(9.5, 20.5), (39.5, 41.5)]
+    y, where = compact(x, rate, spans)
+    assert len(y) == (11 + 1 + 2) * rate
+    # a note at 12 s in the song is at 2.5 s in the compact audio; one at 40.2 s is at 11 + 1 + 0.7 = 12.7 s
+    found = np.array([[2.5, 3.0, 60, 80], [12.7, 20.0, 62, 80], [11.5, 11.8, 64, 80]])
+    back = restore(found, where)
+    assert back[:, :3].tolist() == [[12.0, 12.5, 60], [40.2, 41.5, 62]]   # cut at the end of its part; the note in
+    # the added silence is dropped
+    # a track with sound nearly all the time is sent whole
+    assert sound_spans(np.full(60 * rate, 0.5, np.float32), rate) is None

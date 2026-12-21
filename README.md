@@ -73,8 +73,9 @@ the Dock to keep it there. You can delete the downloaded ZIP file and the folder
 1. **Choose a song.** Type the name of the song, the artist, or both, and click the correct result. The results show
    while you type. Type only an artist's name to see the best-known songs of that artist. You can also paste a link
    to the song, click **Open an audio file**, or drag an audio file into the window.
-2. **Quality.** Choose how carefully to separate the instruments. Each choice shows how long it takes for this song
-   on your computer. The line next to **Make MIDI file** tells which files are saved and in which folder. Click
+2. **Quality.** SongToMIDI selects the best quality that your computer can do in about 5 times the length of the song
+   (20 minutes for a 4-minute song). It marks this choice **Recommended**. You can choose another one. Each choice
+   shows how long it takes for this song on your computer. The line next to **Make MIDI file** tells which files are saved and in which folder. Click
    **Make MIDI file**.
 3. **Wait.** The window shows each step and the time that is left. To stop, click **Stop** (next to the song name).
 4. **Done.** Click **Show in folder** to see the MIDI file. Open it in a music program, for example BandLab,
@@ -159,7 +160,7 @@ it.
 | SongToMIDI starts with an error | Open **Settings** and click **Repair SongToMIDI**. SongToMIDI closes, checks every part, repairs the parts that do not work and opens again. Your settings and the downloaded models stay. |
 | SongToMIDI does not open | Start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) in the downloaded folder two times. The first time it starts SongToMIDI. The second time it checks and repairs SongToMIDI. |
 | SongToMIDI does not use the NVIDIA graphics card | In step 2, **Quality**, click **Use graphics card** under the note about the graphics card. SongToMIDI closes, finds a PyTorch version that runs on the card (a download of 2 to 4 GB) and opens again. If SongToMIDI says that the graphics driver is too old or does not answer, install the newest driver from [nvidia.com](https://www.nvidia.com/Download/index.aspx), then click **Use graphics card** again. Cards with less than 3.5 GB of memory and very old cards (GTX 600 and 700) cannot be used. |
-| It is very slow | Computers without a graphics card take 20 minutes or more for a song. In step 2, **Quality**, choose **Quick**. |
+| It is very slow | Computers without a graphics card take 20 minutes or more for a song. SongToMIDI then selects **Quick** by itself. After each song it measures the speed of your computer again, so it can select a better quality later. |
 | "There is not enough memory" | Close other programs, then try again. Or choose **Quick** in step 2, **Quality**. |
 | The file cannot be saved in your folder | SongToMIDI saves it in the **SongToMIDI files** folder in your home folder instead, and tells you so. On Windows, the "Controlled folder access" protection can block a folder. |
 | A song is not in the list | Click **Search more places** under the results: SongToMIDI also searches all of YouTube and SoundCloud. If there is still no result, the window shows other spellings to try. You can also paste a link to the song (from YouTube, SoundCloud, Bandcamp, Spotify, Apple Music or Deezer), or open an audio file. |
@@ -266,6 +267,12 @@ Only use music that you have the right to use.
   both channels (same pitch, start within 60 ms) stay in the louder channel, and when 50 % or more of the notes of
   the smaller side are in both, the two become one part. Melody and chords: 3 or more notes that start within 50 ms
   are a chord; each side needs 20 % of the notes and at least 30 notes. Use `--no-split` to turn it off.
+- **Automatic quality** (`app.auto_quality`): the first of Best, Good and Quick whose expected time for the song is at
+  most 5 times its length (the speeds measured on this computer, downloads not counted), else the quickest. Best needs
+  5.5 GB on an NVIDIA card. `--yes` uses this choice.
+- **Silence skip:** the note writer gets only the parts of a track with sound: 50 ms pieces more than 45 dB under the
+  track's 95th percentile are silence; 0.5 s stays before and after each part with sound, silences under 3 s stay,
+  and 1 s of silence joins the parts. The note times are moved back. Nothing is skipped when this saves under 15 %.
 - Models download one time on first use (up to 1.6 GB for Best quality with the vocal split) to the user cache
   folder. Time estimates improve after each run.
 - The conversion runs in its own process. **Stop** asks the process to stop and ends it after 4 s. A crash of the

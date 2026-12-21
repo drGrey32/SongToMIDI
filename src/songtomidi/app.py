@@ -160,7 +160,7 @@ def song_card(song: Song) -> Panel:
 
 def ask_quality(hw: Hardware, settings: Settings, seconds: float | None, split: bool = True) -> str:
     secs = seconds or 210
-    rec = hw.recommended_quality()
+    rec = auto_quality(hw, settings, seconds, split)
     models_dir = models_folder()
     options = []
     for m in MODELS:
@@ -220,18 +220,43 @@ def ask_folder(settings: Settings, file_name: str) -> Path:
 # ---- the run ---------------------------------------------------------------------------------------------------------
 
 def step_estimates(m, device: str, settings: Settings, secs: float, local: bool,
-                   split: bool = True) -> dict[str, float]:
-    """Expected seconds for each step with separation model m on this device (one-time downloads included). split:
-    "Split instruments into parts" (the Vocals track is separated again and gets notes twice)."""
+                   split: bool = True, downloads: bool = True) -> dict[str, float]:
+    """Expected seconds for each step with separation model m on this device (one-time downloads included unless
+    downloads is False). split: "Split instruments into parts" (the Vocals track is separated again and gets notes
+    twice)."""
     sep, runs = 0.0, len(m.stems) or 1
+    first = (lambda x: first_use_seconds(x, models_folder())) if downloads else (lambda x: 0.0)
     if m.filename:
-        sep = settings.estimate("split", f"split:{m.key}:{device}", secs) + first_use_seconds(m, models_folder())
+        sep = settings.estimate("split", f"split:{m.key}:{device}", secs) + first(m)
         voices = voices_model(m) if split else None
         if voices:
-            sep += settings.estimate("split", f"voices:{m.key}:{device}", secs) + first_use_seconds(voices, models_folder())
+            sep += settings.estimate("split", f"voices:{m.key}:{device}", secs) + first(voices)
             runs += 1
     return {"find": 1, "download": 5 if local else 15, "split": sep,
             "notes": settings.estimate("notes", f"notes:{device}", secs, runs), "combine": 2, "save": 1}
+
+
+# The automatic quality: the best separation that finishes a song in at most this many times its length on this
+# computer (a 4-minute song in about 20 minutes). The owner chose 20 minutes for a 4-minute song.
+TIME_BUDGET = 5.0
+AUTO_ORDER = ("best", "balanced", "fast")      # from the cleanest separation to the quickest
+
+
+def auto_quality(hw: Hardware, settings: Settings, secs: float | None, split: bool = True) -> str:
+    """The quality that SongToMIDI chooses by itself: the first of AUTO_ORDER whose expected time for this song, with
+    the speeds that this computer measured, is at most TIME_BUDGET times the song's length. One-time downloads do not
+    count. When no model is quick enough, the quickest one. Best needs 5.5 GB on a graphics card (less runs out of
+    memory on most songs)."""
+    secs = secs or 210
+    times = {}
+    for key in AUTO_ORDER:
+        if key == "best" and hw.device == "cuda" and (hw.memory_gb or 0) < 5.5:
+            continue
+        times[key] = sum(step_estimates(model(key), hw.device, settings, secs, local=True, split=split,
+                                        downloads=False).values())
+        if times[key] <= TIME_BUDGET * secs:
+            return key
+    return min(times, key=times.get)
 
 
 def run_with_screen(opts, settings: Settings, log_path: str) -> RunState:

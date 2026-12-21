@@ -29,13 +29,6 @@ class Hardware:
             return f"{self.name}: Apple chip found, so this will be fairly fast"
         return f"{self.name}: no usable graphics card, so this will be slower"
 
-    def recommended_quality(self) -> str:
-        if self.device == "cuda" and (self.memory_gb or 0) >= 5.5:
-            return "best"
-        if self.device in ("cuda", "mps"):
-            return "balanced"
-        return "fast"
-
 
 MIN_CARD_GB = 3.5          # less graphics memory than this: the models run out of memory on most songs
 
