@@ -242,3 +242,10 @@ def test_a_damaged_check_time_does_not_stop_the_update_check(tmp_path, monkeypat
     s.set("update_checked_at", "yesterday")
     manifest, sig = release(FILES)
     assert update.Updater(s, fetch=fetcher(monkeypatch, manifest, sig)).check()["state"] == "available"
+
+
+def test_every_release_key_is_a_real_public_key():
+    assert update.PUBLIC_KEYS, "a version without a release key can never update again (CLAUDE.md)"
+    for key in update.PUBLIC_KEYS:
+        raw = S.unb64(key)
+        assert len(raw) == 32 and S._decompress(raw) is not None

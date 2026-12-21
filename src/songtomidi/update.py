@@ -42,7 +42,9 @@ SIGNATURE_URL = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/release/late
 TAG_ZIP_URL = "https://github.com/" + REPO + "/archive/refs/tags/{tag}.zip"
 # The public keys that sign the releases (base64 of 32 bytes). tools/release.py keygen makes a key pair; the private
 # key never goes into the repository. Two keys at the same time are possible while a key changes.
-PUBLIC_KEYS: tuple[str, ...] = ()
+PUBLIC_KEYS: tuple[str, ...] = (
+    "K0ZdzBfwZYEzAwARZHFeLJb+vZazRvYWj4Cb4jqsQb0=",     # drGrey32, made 2026-12-21
+)
 CHECK_EVERY = 24 * 3600
 DOWNLOADER_EVERY = 7 * 24 * 3600
 DOWNLOADER_MIN_AGE = 3 * 24 * 3600   # a new yt-dlp version only when it is 3 days old: time for others to find a bad one
