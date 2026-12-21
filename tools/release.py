@@ -1,0 +1,135 @@
+"""Sign a release of SongToMIDI, on the owner's computer (standard library only).
+
+One time:
+    python tools/release.py keygen --out <a file OUTSIDE this folder, for example on a USB stick>
+    Put the public key that it shows into PUBLIC_KEYS in src/songtomidi/update.py, then commit and push.
+
+For each release (after the version in src/songtomidi/__init__.py is the new one and is committed):
+    git tag v<version>
+    python tools/release.py sign --key <the private key file>
+    git add release && git commit -m "Release v<version>"
+    git push origin main v<version>
+
+"sign" makes release/latest.json (every file of the tag with its SHA-256) and release/latest.sig (the Ed25519
+signature of that file). The window installs an update only when the signature agrees with a key in PUBLIC_KEYS and
+every downloaded file agrees with the list. Keep the private key secret and make a copy of it: without it, no copy of
+SongToMIDI accepts a new update; with it, anybody can make one that they accept.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from songtomidi import sign as S  # noqa: E402
+
+
+def git(*args: str) -> bytes:
+    # The same bytes as GitHub's archive: no line-end changes from this computer's settings
+    # and no attribute files of this computer (GitHub reads only the .gitattributes files in the repository)
+    return subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c",
+                           f"core.attributesFile={os.devnull}", *args], cwd=ROOT, check=True,
+                          capture_output=True).stdout
+
+
+def keygen(out: Path) -> int:
+    out = out.expanduser().resolve()
+    if out.is_relative_to(ROOT):
+        print("Put the private key outside the SongToMIDI folder, so that it never goes into git.")
+        return 2
+    if out.exists():
+        print(f"{out} exists already. Choose another file name; an old key must not be lost.")
+        return 2
+    seed = secrets.token_bytes(32)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as f:
+        f.write(S.b64(seed) + "\n")
+    print(f"The private key is in {out}. Keep it secret and make a copy of it in a safe place.")
+    print("Put this public key into PUBLIC_KEYS in src/songtomidi/update.py:")
+    print(f'    "{S.b64(S.public_key(seed))}",')
+    return 0
+
+
+def keys_at(tag: str) -> list[str]:
+    text = git("show", f"{tag}:src/songtomidi/update.py").decode("utf-8")
+    m = re.search(r"PUBLIC_KEYS[^=]*=\s*\((.*?)\)", text, re.S)
+    return re.findall(r'"([A-Za-z0-9+/=]{44})"', m.group(1)) if m else []
+
+
+def tag_files(tag: str) -> dict[str, str]:
+    """{path: SHA-256} of every file that GitHub puts in the archive of the tag."""
+    data = git("archive", "--format=tar", "--prefix=r/", tag)
+    out = {}
+    with tarfile.open(fileobj=io.BytesIO(data)) as t:
+        for m in t.getmembers():
+            if m.issym() or m.islnk():
+                raise SystemExit(f"{m.name} is a link. A release must not have links.")
+            if m.isfile():
+                out[m.name[2:]] = hashlib.sha256(t.extractfile(m).read()).hexdigest()
+    return out
+
+
+def sign(key_file: Path, tag: str | None) -> int:
+    if (ROOT / ".git" / "info" / "attributes").is_file():
+        print(".git/info/attributes changes the files of the archive, and GitHub does not read it. Remove it first.")
+        return 2
+    seed = S.unb64(key_file.expanduser().read_text(encoding="ascii"))
+    public = S.b64(S.public_key(seed))
+    init = (ROOT / "src" / "songtomidi" / "__init__.py").read_text(encoding="utf-8")
+    version = re.search(r'__version__\s*=\s*"([^"]+)"', init).group(1)
+    tag = tag or f"v{version}"
+    try:
+        git("rev-parse", "--verify", f"{tag}^{{commit}}")
+    except subprocess.CalledProcessError:
+        print(f"There is no tag {tag}. Make it first: git tag {tag}")
+        return 2
+    at_tag = git("show", f"{tag}:src/songtomidi/__init__.py").decode("utf-8")
+    tagged = re.search(r'__version__\s*=\s*"([^"]+)"', at_tag).group(1)
+    if f"v{tagged}" != tag:
+        print(f"The tag {tag} has version {tagged}. The tag and the version must be the same.")
+        return 2
+    if public not in keys_at(tag):
+        print("The public key of this private key is not in PUBLIC_KEYS of this version. Copies of this version "
+              "could not check their next update. Add the key, commit, and move the tag first.")
+        return 2
+    info = {"app": S.APP, "version": tagged, "tag": tag, "files": tag_files(tag)}
+    manifest = (json.dumps(info, indent=1, sort_keys=True) + "\n").encode("utf-8")
+    signature = S.sign(seed, manifest)
+    S.check_signature(manifest, S.b64(signature), [public])            # the window does the same check
+    folder = ROOT / "release"
+    folder.mkdir(exist_ok=True)
+    (folder / "latest.json").write_bytes(manifest)
+    (folder / "latest.sig").write_text(S.b64(signature) + "\n", encoding="ascii")
+    print(f"Signed {tag}: {len(info['files'])} files. Now:")
+    print("    git add release")
+    print(f'    git commit -m "Release {tag}"')
+    print(f"    git push origin main {tag}")
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Sign a release of SongToMIDI.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    k = sub.add_parser("keygen", help="make a new key pair (one time)")
+    k.add_argument("--out", required=True, type=Path, help="the private key file, outside this folder")
+    s = sub.add_parser("sign", help="sign the tag of the current version")
+    s.add_argument("--key", required=True, type=Path, help="the private key file")
+    s.add_argument("--tag", help="the tag (default: v<the version in __init__.py>)")
+    a = ap.parse_args(argv)
+    return keygen(a.out) if a.cmd == "keygen" else sign(a.key, a.tag)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

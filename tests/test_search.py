@@ -1,6 +1,7 @@
 """The song search, link reading and download fallback, with fake services (no internet needed)."""
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 
@@ -283,8 +284,17 @@ def test_download_options_choose_the_best_stream(monkeypatch, tmp_path: Path):
     opts = D.options(str(tmp_path), "original", lambda d: None)
     assert opts["format_sort"][:2] == ["lang", "quality"] and "drc" in opts["format"]
     assert "deno" in opts["js_runtimes"] and "cookiefile" not in opts
-    monkeypatch.setattr(D, "cookies_file", lambda: "/x/cookies.txt")
-    assert D.options(str(tmp_path), "original", lambda d: None)["cookiefile"] == "/x/cookies.txt"
+    assert opts["max_filesize"] == D.MAX_BYTES and opts["playlist_items"] == "1" and not opts["enable_file_urls"]
+    assert D.options(str(tmp_path), "original", lambda d: None, "/tmp/c.txt")["cookiefile"] == "/tmp/c.txt"
+    user = tmp_path / "cookies.txt"
+    user.write_text("# Netscape HTTP Cookie File\n")
+    monkeypatch.setattr(D, "cookies_file", lambda: str(user))
+    with D.private_cookies(str(tmp_path)) as copy:            # yt-dlp writes back to a copy, never to the user's file
+        assert copy != str(user) and open(copy).read() == user.read_text()
+        if os.name != "nt":
+            assert os.stat(copy).st_mode & 0o077 == 0
+    assert not os.path.exists(copy) and user.exists()
+    assert D.refuse_live({"is_live": True}) and not D.refuse_live({"duration": 200})
 
 
 def test_window_search_quick_then_wide(tmp_path: Path):
@@ -382,3 +392,93 @@ def test_the_quick_search_asks_once_and_keeps_the_answer():
     s.quick("Hotel  Cali")
     assert ytm.calls == [("music/get_search_suggestions", "hotel cali")]
     assert Searcher(FakeYTM(), wide_none).quick("hotel").songs == []      # no quick list: the full search follows
+
+
+def test_a_pasted_link_to_this_computer_or_the_local_network_is_not_opened():
+    from songtomidi import netguard as N
+
+    def resolver(ip):
+        return lambda host, port, type=0: [(2, 1, 6, "", (ip, port))]
+
+    for ip in ("127.0.0.1", "192.168.1.1", "10.0.0.5", "169.254.169.254", "100.64.0.1", "::1", "fe80::1",
+               "::ffff:192.168.0.1", "0.0.0.0"):
+        with pytest.raises(N.Blocked):
+            N.check_url("http://router.example/", resolver(ip))
+    assert N.check_url("https://music.example/x", resolver("142.250.1.1"))
+    for bad in ("file:///etc/passwd", "ftp://x.example/", "https://"):
+        with pytest.raises(N.Blocked):
+            N.check_url(bad, resolver("142.250.1.1"))
+
+
+def test_a_page_is_read_with_a_limit_and_each_redirect_is_checked():
+    from songtomidi import netguard as N
+
+    class Answer:
+        def __init__(self, status, headers=None, body=b""):
+            self.status_code, self.headers, self.body = status, headers or {}, body
+            self.is_redirect, self.encoding = status in (301, 302), "utf-8"
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, n):
+            for i in range(0, len(self.body), n):
+                yield self.body[i:i + n]
+
+        def close(self):
+            pass
+
+    pages = {"https://a.example/": Answer(302, {"Location": "https://b.example/song"}),
+             "https://b.example/song": Answer(200, body=b"<title>Song</title>"),
+             "https://c.example/": Answer(302, {"Location": "http://127.0.0.1:8080/admin"}),
+             "https://d.example/": Answer(200, body=b"x" * (N.MAX_PAGE + 1))}
+    session = type("S", (), {"get": lambda self, url, **kw: pages[url]})()
+    ips = {"127.0.0.1": "127.0.0.1"}
+    resolve = lambda host, port, type=0: [(2, 1, 6, "", (ips.get(host, "142.250.1.1"), port))]  # noqa: E731
+    page = N.get_page("https://a.example/", {}, 5, session=session, resolve=resolve)
+    assert page.url == "https://b.example/song" and page.text == "<title>Song</title>"
+    with pytest.raises(N.Blocked):
+        N.get_page("https://c.example/", {}, 5, session=session, resolve=resolve)
+    with pytest.raises(N.Blocked, match="too large"):
+        N.get_page("https://d.example/", {}, 5, session=session, resolve=resolve)
+
+
+def test_a_download_that_is_too_large_or_live_has_its_own_message():
+    from songtomidi import download as D
+
+    assert D.problem(D.TooLarge("The download is larger than 1.5 GB.")) == "large"
+    assert D.problem(ValueError("SongToMIDI cannot use a live stream.")) == "live"
+    assert "large" in D.PROBLEMS and "live" in D.PROBLEMS
+
+
+def test_a_file_path_is_never_sent_to_the_search():
+    for path in ("/home/me/Music/so", "C:\\Users\\Mike\\Mus", "~/Music", "..\\a", "file:///x", "%USERPROFILE%\\x"):
+        assert S.looks_like_path(path) and S.clean_query(path) == ""
+    for words in ("AC/DC Thunderstruck", "24/7 song", "Snowman Sia"):
+        assert not S.looks_like_path(words) and S.clean_query(words)
+    assert Searcher(FakeYTM(), wide_none).find("/home/me/Music/my song").songs == []
+
+
+def test_a_vpn_with_fake_addresses_and_a_proxy_do_not_block_links(monkeypatch):
+    import socket
+
+    from songtomidi import netguard as N
+
+    fake = lambda host, port, type=0: [(2, 1, 6, "", ("198.18.0.7", port))]  # noqa: E731
+    assert N.check_url("https://bandcamp.example/track/x", fake)
+    local = lambda host, port, type=0: [(2, 1, 6, "", ("10.0.0.1", port))]  # noqa: E731
+    assert N.check_url("https://open.spotify.com/track/x", local)            # a fixed service: no address check
+
+    def nowhere(host, port, type=0):
+        raise socket.gaierror("no name")
+
+    import os
+
+    for name in list(os.environ):
+        if name.lower().endswith("_proxy"):
+            monkeypatch.delenv(name)
+    with pytest.raises(ConnectionError):
+        N.check_url("https://music.example/x", nowhere)
+    monkeypatch.setenv("https_proxy", "http://proxy.example:8080")
+    assert N.check_url("https://music.example/x", nowhere)                  # the proxy finds the host
+    assert N.Page("u", 200, "é".encode(), "foo-bar").text == "é"              # an unknown character set

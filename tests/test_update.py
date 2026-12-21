@@ -104,3 +104,141 @@ def test_the_installer_waits_for_this_command(tmp_path):
     r = subprocess.run([sys.executable, str(ROOT / "installer.py"), "install", "--update", "--wait-pid", "1",
                         "--repair", "--help"], capture_output=True, text=True)
     assert r.returncode == 0
+
+
+# ---- signed updates --------------------------------------------------------------------------------------------------
+
+import hashlib  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import zipfile  # noqa: E402
+
+from songtomidi import sign as S  # noqa: E402
+
+SEED = bytes(range(32))
+KEY = S.b64(S.public_key(SEED))
+
+
+def test_ed25519_agrees_with_rfc_8032():
+    seed = bytes.fromhex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb")
+    assert S.public_key(seed).hex() == "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
+    sig = S.sign(seed, b"\x72")
+    assert sig.hex() == ("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+                         "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00")
+    assert S.verify(S.public_key(seed), b"\x72", sig)
+    assert not S.verify(S.public_key(seed), b"\x73", sig)
+    s = int.from_bytes(sig[32:], "little") + S._Q                      # the same signature in a second form
+    assert not S.verify(S.public_key(seed), b"\x72", sig[:32] + s.to_bytes(32, "little"))
+
+
+def release(files: dict, version="9.0.0", seed=SEED):
+    info = {"app": "SongToMIDI", "version": version, "tag": f"v{version}",
+            "files": {k: hashlib.sha256(v.encode()).hexdigest() for k, v in files.items()}}
+    manifest = json.dumps(info).encode()
+    return manifest, S.b64(S.sign(seed, manifest))
+
+
+def zip_of(files: dict, top="SongToMIDI-9.0.0") -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, text in files.items():
+            z.writestr(f"{top}/{name}", text)
+    return buf.getvalue()
+
+
+FILES = {"pyproject.toml": "[project]\n", "src/songtomidi/__init__.py": '__version__ = "9.0.0"\n',
+         "installer.py": "print('install')\n", "install.sh": "echo install\n"}
+
+
+def fetcher(monkeypatch, manifest, sig):
+    answers = {update.MANIFEST_URL: manifest, update.SIGNATURE_URL: sig.encode()}
+    monkeypatch.setattr(update, "_read", lambda url, limit, timeout: answers[url])
+    return lambda: update.fetch_latest(keys=(KEY,))
+
+
+def test_only_a_release_signed_with_our_key_counts(monkeypatch):
+    manifest, sig = release(FILES)
+    assert fetcher(monkeypatch, manifest, sig)()["version"] == "9.0.0"
+    other = S.b64(S.sign(bytes(32), manifest))                      # signed, but with another key
+    for bad in ((manifest, other), (manifest.replace(b"9.0.0", b"9.0.1"), sig), (manifest, "not base64!")):
+        try:
+            fetcher(monkeypatch, *bad)()
+        except S.BadRelease:
+            continue
+        raise AssertionError("an unsigned release was accepted")
+    try:
+        update.fetch_latest(keys=())
+        raise AssertionError("no key: no update")
+    except S.BadRelease:
+        pass
+
+
+def install_with(tmp_path, monkeypatch, manifest, sig, data):
+    started = []
+    monkeypatch.setattr(update, "start_installer", lambda cmd, kw, cache, seconds=30: started.append(cmd) or True)
+    monkeypatch.setattr(update.time, "sleep", lambda s: None)
+    u = update.Updater(Settings(tmp_path / "s.json"), can_install=True, fetch=fetcher(monkeypatch, manifest, sig))
+    assert u.check(force=True)["state"] == "available"
+    quit_ = []
+    u.install(tmp_path, 1, lambda: quit_.append(1), download=lambda tag: data)
+    assert wait_for(lambda: u.info()["state"] in ("failed", "starting") and (quit_ or u.info()["state"] == "failed"))
+    return u.info(), started
+
+
+def test_a_signed_update_with_the_same_files_installs(tmp_path, monkeypatch):
+    manifest, sig = release(FILES)
+    info, started = install_with(tmp_path, monkeypatch, manifest, sig, zip_of(FILES))
+    assert info["state"] == "starting" and started
+
+
+def test_an_update_with_a_changed_or_extra_file_does_not_run(tmp_path, monkeypatch):
+    manifest, sig = release(FILES)
+    for files in (dict(FILES, **{"installer.py": "import evil\n"}), dict(FILES, **{"src/songtomidi/evil.py": "x"}),
+                  {k: v for k, v in FILES.items() if k != "install.sh"}):
+        info, started = install_with(tmp_path / str(len(files)) / str(hash(str(files)) % 1000), monkeypatch,
+                                     manifest, sig, zip_of(files))
+        assert info["state"] == "failed" and not started
+        assert "signed list" in info["message"]
+
+
+def test_an_older_signed_version_is_never_installed(tmp_path, monkeypatch):
+    manifest, sig = release(FILES, version="0.0.1")
+    u = update.Updater(Settings(tmp_path / "s.json"), can_install=True, fetch=fetcher(monkeypatch, manifest, sig))
+    assert u.check(force=True)["state"] == "current"
+    try:
+        u.install(tmp_path, 1, lambda: None, download=lambda tag: b"")
+        raise AssertionError("an older version was offered")
+    except RuntimeError:
+        pass
+
+
+def test_the_update_command_quotes_the_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(update.sys, "platform", "linux")
+    monkeypatch.setattr(update.shutil, "which", lambda name: None)
+    folder = tmp_path / 'a"b $(touch PWNED)'
+    cmd, _ = update.installer_command(folder, 7)
+    import shlex
+    assert shlex.split(cmd[-1]) == ["bash", str(folder / "install.sh"), "--update", "--wait-pid", "7"]
+
+
+def test_the_downloader_waits_until_a_release_is_3_days_old():
+    day = 24 * 3600
+    now = 1_000 * day
+
+    def rel(age, yanked=False):
+        from datetime import datetime, timezone
+        t = datetime.fromtimestamp(now - age, timezone.utc).isoformat().replace("+00:00", "Z")
+        return [{"upload_time_iso_8601": t, "yanked": yanked}]
+
+    info = {"releases": {"2026.12.1": rel(10 * day), "2026.12.15": rel(4 * day), "2026.12.19": rel(1 * day),
+                         "2026.12.16": rel(5 * day, yanked=True), "2026.12.20.dev0": rel(9 * day)}}
+    assert update.settled_version(info, now=now) == "2026.12.15"
+    assert update.settled_version(info, now=now, min_age=0.5 * day) == "2026.12.19"
+    assert update.settled_version({"releases": {}}, now=now) == ""
+
+
+def test_a_damaged_check_time_does_not_stop_the_update_check(tmp_path, monkeypatch):
+    s = Settings(tmp_path / "s.json")
+    s.set("update_checked_at", "yesterday")
+    manifest, sig = release(FILES)
+    assert update.Updater(s, fetch=fetcher(monkeypatch, manifest, sig)).check()["state"] == "available"

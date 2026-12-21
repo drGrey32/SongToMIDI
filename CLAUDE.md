@@ -47,6 +47,14 @@ change the window. These values override your own taste.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).
+- Safety and privacy (`SECURITY.md`, keep it true): signed updates (`sign.py`: Ed25519 and the file list;
+  `update.PUBLIC_KEYS`; `tools/release.py` signs on the owner's computer, the private key never goes into the
+  repository), pinned note-writer files (`notes.PINS`), links to public hosts only (`netguard.py`), downloads with a
+  size limit and a private copy of `cookies.txt` (`download.safe_options`, `private_cookies`), a log with no user name
+  (`system.private`), no library telemetry (`cli._quiet_libraries`). The installer pins uv and pip with SHA-256 and
+  uses one package server for each pip command. Never send data about the user to a service that does not need it.
+  Never push a new version to `main` while `update.PUBLIC_KEYS` is empty: the copies that update to it could not
+  update again.
 - `system.py`: the single-instance lock, crash logs, leftovers clean-up, keep-awake. `update.py`: the update check and
   the in-app update. The version is in `src/songtomidi/__init__.py` only.
 

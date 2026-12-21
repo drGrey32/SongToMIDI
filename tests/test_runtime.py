@@ -452,6 +452,7 @@ def test_a_preview_passes_the_stream_on_part_by_part(tmp_path):
     class Answer:
         def __init__(self, status, headers, body=b""):
             self.status_code, self.headers, self.body, self.closed = status, headers, body, False
+            self.is_redirect = status in (301, 302, 303, 307, 308)
 
         def iter_content(self, n):
             yield self.body
@@ -463,8 +464,11 @@ def test_a_preview_passes_the_stream_on_part_by_part(tmp_path):
         def __init__(self):
             self.asked, self.status = [], 206
 
-        def get(self, url, headers, stream, timeout):
+        def get(self, url, headers, stream, timeout, allow_redirects=True):
+            assert not allow_redirects                      # each redirect is checked by the previewer
             self.asked.append((url, headers.get("Range"), headers.get("User-Agent")))
+            if url == "https://hop.example/a":
+                return Answer(302, {"Location": "https://local.example/a"}, b"")
             return Answer(self.status, {"Content-Length": "4", "Content-Range": "bytes 0-3/100"}, b"abcd")
 
     found = []
@@ -474,7 +478,9 @@ def test_a_preview_passes_the_stream_on_part_by_part(tmp_path):
         return Source(url="https://stream.example/a", headers={"User-Agent": "yt-dlp chose this"}, ctype="audio/mp4")
 
     session = Session()
-    p = Previewer(tmp_path, extract=extract, session=session)
+    addresses = {"stream.example": "142.250.1.1", "hop.example": "142.250.1.2", "local.example": "192.168.1.1"}
+    resolve = lambda host, port, type=0: [(2, 1, 6, "", (addresses[host], port))]  # noqa: E731
+    p = Previewer(tmp_path, extract=extract, session=session, resolve=resolve)
     pid = p.prepare("https://music.youtube.com/watch?v=x")
     status, headers, chunks, close = p.open(pid, "bytes=0-3")
     assert status == 206 and b"".join(chunks) == b"abcd"
@@ -489,6 +495,11 @@ def test_a_preview_passes_the_stream_on_part_by_part(tmp_path):
     assert p.prepare("https://music.youtube.com/watch?v=x") != pid and len(found) == 2
     with pytest.raises(PreviewError):
         p.prepare("file:///etc/passwd")
+    # A stream (or a redirect) to the local network is never opened
+    pid = p.prepare("https://music.youtube.com/watch?v=x")
+    p._sources[pid].url = "https://hop.example/a"
+    with pytest.raises(ValueError, match="local network"):
+        p.open(pid)
     assert parse_range("bytes=5-", 10) == (5, 9) and parse_range("bytes=-3", 10) == (7, 9)
     assert parse_range("bytes=20-", 10) is None and parse_range("items=1-2", 10) is None
     assert parse_range("bytes=2-100", 10) == (2, 9)

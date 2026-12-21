@@ -1,0 +1,123 @@
+# Security and privacy of SongToMIDI
+
+This file tells what SongToMIDI sends, what it receives, what it keeps, and how it checks what it downloads. It is for
+users who want to know, and for every person who changes the code. Keep it true: a change to the network traffic, the
+files or the checks changes this file in the same commit.
+
+## 1. Rules
+
+1. SongToMIDI sends no usage data, no crash reports and no data about the user to anybody. It has no account.
+2. SongToMIDI sends to a service only what that service needs for the task that the user started (for example, the
+   words of a search to YouTube Music).
+3. SongToMIDI runs or loads only code and model files that it checked: a signature (the update), a SHA-256 (the models,
+   uv, pip, the Visual C++ runtime on Windows) or a package server over HTTPS (the Python parts).
+4. SongToMIDI accepts connections only from the same computer (127.0.0.1), and only with the window's random key.
+5. A link that the user pastes cannot make SongToMIDI open this computer or a device on the local network.
+
+## 2. Outbound traffic (what goes out)
+
+All connections use HTTPS with a certificate check. No code turns the certificate check off.
+
+| When | Host | What SongToMIDI sends |
+|---|---|---|
+| The user types 3 or more letters, or presses Enter | `music.youtube.com` | The words. Text that looks like a file path is never sent. |
+| A wider search (few good results) | `www.youtube.com`, `api-v2.soundcloud.com` | The words. |
+| **Listen**, or **Make MIDI file** | `www.youtube.com`, `*.googlevideo.com`, SoundCloud hosts | The address of the chosen recording. `cookies.txt` only when the user put one in the settings folder. |
+| The window shows a result | `i.ytimg.com`, `*.googleusercontent.com`, `*.ggpht.com`, `*.sndcdn.com` | A request for the album art. No other image host is allowed (content security policy). |
+| The user pastes a Spotify, Apple Music or Deezer link | `open.spotify.com`, `itunes.apple.com`, `api.deezer.com` | The ID of the song from the link. The share code (`?si=`) is not sent. |
+| The user pastes another link | The host of the link | A normal page request. Only public internet hosts (each redirect is checked), at most 4 MB. |
+| The first conversion with a quality | `github.com` (audio-separator model files) | A download request. |
+| The first conversion | `huggingface.co` and its file servers | A download request for the note writer's 8 files, at one pinned revision. No usage data, and no Hugging Face key of the user. |
+| One time each day, in the background | `raw.githubusercontent.com` | A request for `release/latest.json` and `release/latest.sig`. The User-Agent is `SongToMIDI/<version>` only. |
+| **Install update** | `github.com` (`codeload.github.com`) | A request for the ZIP file of the signed tag. |
+| One time each week (installed copy only) | `pypi.org`, `files.pythonhosted.org` | A request for the yt-dlp release list, then the download of one yt-dlp release that is at least 3 days old. |
+| The installer | `pypi.org`, `files.pythonhosted.org`, `download.pytorch.org`, `github.com` (uv, Python), `aka.ms` (Windows) | Download requests. |
+
+YouTube, SoundCloud and the other services see the computer's IP address, as for every web site. They also see the
+search words and the recordings that the user chooses. This is necessary for the task.
+
+The window page cannot connect to any other host: its content security policy allows scripts, styles, fonts, sound
+and connections from the window's own server only (`'self'`), and pictures from the album-art hosts above.
+
+## 3. Inbound traffic (what comes in)
+
+- One HTTP server, bound to `127.0.0.1` on a random port. Other computers cannot connect to it.
+- It answers only when the `Host` header is `127.0.0.1:<port>` or `localhost:<port>`. So a web page in a browser cannot
+  reach it through DNS rebinding.
+- Each API request must carry the window's random key (24 bytes from `secrets`), compared in constant time. Other web
+  pages do not know the key, so they cannot start, stop or read anything.
+- The print page opens in the user's web browser. It gets its own key, which reads the score sheet only and ends
+  after 30 minutes. The window's key never goes into the browser history.
+- A request body is at most 1 MB (an audio file at most 2 GB). A length that is not a number is refused at once.
+- Static files come from the `static` folder only (a path that leaves the folder gets 404).
+- The window and its conversion process talk through an unnamed pipe of the operating system (`multiprocessing`).
+
+## 4. What SongToMIDI keeps on the computer
+
+| What | Where | Protection |
+|---|---|---|
+| Settings | The settings folder | Written with permissions 0600 (only this user). |
+| `cookies.txt` (only if the user put it there) | The settings folder | SongToMIDI sets it to 0600. yt-dlp gets a private copy (0600) for each run, and the copy is deleted after the run. |
+| The window's key (`window.json`) | The cache folder | 0600. Deleted when the window closes. |
+| Log files (`songtomidi.log` and 3 older ones) | The cache folder | The home folder is written as `~`. Links lose their query, except the parts that name a song (`v`, `list`, `i`). Song titles stay in the log. |
+| `crash.log` | The cache folder | Python tracebacks after a hard crash. They can show the program folder. At most 2 MB. |
+| Work files of a conversion | A temporary folder (0700) | Deleted after the conversion, and at the next start after a crash. |
+| Models | The cache folder and the Hugging Face cache | Checked with SHA-256. |
+
+On macOS and Linux the settings folder, the cache folder and the program folder are 0700 (only this user). The
+uninstaller removes the program, and asks before it removes the models and the settings.
+
+## 5. Checks of downloaded code and data
+
+- **Update of SongToMIDI.** Each release has a list of every file with its SHA-256 (`release/latest.json`) and an
+  Ed25519 signature of that list (`release/latest.sig`). The public key is in `update.PUBLIC_KEYS`; the private key is
+  only on the owner's computer. **Install update** reads the list, checks the signature, refuses a version that is not
+  newer, downloads the tag, and checks every file (no file more, no file less, no file changed) before any file runs. A
+  push to GitHub by somebody else, or a changed file, stops the update. See section 7.
+- **Note writer (dettato).** `notes.PINS`: one revision of each Hugging Face repo and the SHA-256 of each file. A file
+  that does not agree is downloaded again one time, then refused. dettato cannot download a file that is not pinned.
+- **Separation models (audio-separator).** audio-separator 0.49.1 and newer check each model file against the SHA-256
+  in its `model-checksums.json`. SongToMIDI loads only a model whose file is in that list.
+- **yt-dlp.** From PyPI only, as a built package, and only a release that is at least 3 days old (1 day after a failed
+  download): a bad release is usually found and withdrawn in that time. Its JavaScript helper (Deno) runs with
+  `--no-remote`. yt-dlp never reads `file://` links, gives only the first song of a playlist, refuses live streams and
+  stops a download at 1.5 GB.
+- **Installer.** uv is one pinned version, checked with SHA-256. pip is one pinned version, checked with SHA-256. Each
+  pip command uses one package server only (no dependency confusion). A repair installs only the parts that SongToMIDI
+  names. The Visual C++ runtime starts only with a valid Microsoft signature.
+- **Update ZIP.** No path that leaves the folder, no links, at most 300 MB packed and 600 MB unpacked.
+
+## 6. Known limits
+
+- The first installation trusts the ZIP file that the user downloads from GitHub.
+- The Python parts come from PyPI over HTTPS, at the tested versions, but without a hash for each file. When a tested
+  version does not install on a computer, the installer takes the newest version that the parts list allows.
+- A pasted link is checked before each request, but the name of a host can point to another address a moment later
+  (DNS rebinding). yt-dlp follows the redirects of a pasted link by itself.
+- The address check does not apply to the fixed services (YouTube, SoundCloud, Spotify, Apple, Deezer), and it accepts
+  198.18.0.0/15, which VPNs in "fake IP" mode use. When only a proxy can find a host, the proxy finds it and there is
+  no address to check.
+- Song titles and search words stay in the log file on the computer.
+
+## 7. Release steps (owner only)
+
+One time: `python tools/release.py keygen --out <a file outside the repository>`. Put the public key that it shows into
+`PUBLIC_KEYS` in `src/songtomidi/update.py`. Keep the private key secret, and keep a copy in a safe place. Without it,
+no installed copy accepts a new update. With it, anybody can make an update that the copies accept.
+
+For each release:
+
+```bash
+git tag v<version>
+python tools/release.py sign --key <the private key file>
+git add release && git commit -m "Release v<version>"
+git push origin main v<version>
+```
+
+When uv or pip get a new version, change `UV_VERSION` and its hashes in `install.sh` and `install.ps1`, and
+`PIP_VERSION` and `PIP_SHA256` in `installer.py`. When dettato gets new models, change `notes.PINS`.
+
+## 8. Report a problem
+
+Open an issue on GitHub with the words "security" in the title, and do not put the details of an attack in it. The
+owner then asks for the details in private.

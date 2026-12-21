@@ -205,6 +205,21 @@ again.
 
 The in-app update and the download link above need the GitHub page of SongToMIDI to be public.
 
+SongToMIDI installs only an update that the maker of SongToMIDI signed. It checks every file of the update before the
+update starts, and it never installs an older version.
+
+## Privacy and safety
+
+- SongToMIDI sends no data about you and no usage data to anybody. It has no account.
+- Your search words go to YouTube Music (and to YouTube and SoundCloud for a wider search). A file path that you type
+  never goes to the search.
+- SongToMIDI downloads only from known places, and it checks the models and the updates before it uses them.
+- Only this computer can connect to the SongToMIDI window. A link that you paste cannot open a device on your home
+  network.
+- The log file has no user name: your home folder shows as `~`.
+
+[SECURITY.md](SECURITY.md) lists every connection, every file that SongToMIDI keeps, and every check.
+
 ## Where SongToMIDI keeps its files
 
 | What | Windows | Mac | Linux |
@@ -336,10 +351,12 @@ Only use music that you have the right to use.
   SoundCloud) with the same title, artist and a length within 3 %; not after a network or disk problem.
 - **YouTube Music Premium (256 kbps):** export the cookies of a browser that is signed in to YouTube Music Premium to
   a `cookies.txt` file (Netscape format), and put it in the settings folder. SongToMIDI then downloads the 256 kbps
-  formats. Keep this file private: it gives access to your account.
+  formats. Keep this file private: it gives access to your account. SongToMIDI makes the file readable for you only,
+  and gives yt-dlp a private copy for each run (yt-dlp writes the file back when it ends).
 - `installer.py` (standard library only) installs, updates and repairs. It moves an install in the old place (the
   `.venv` in the download folder) to the program folder, and skips the package install when the dependencies did
-  not change. `python installer.py where` shows the folders. `SONGTOMIDI_HOME` changes the program folder.
+  not change. `python installer.py where` shows the folders. `SONGTOMIDI_HOME` changes the program folder: give a
+  full path to a new or empty folder, or to a SongToMIDI program folder.
 - The installer picks the PyTorch build for the computer. NVIDIA: it reads the card, its generation and the driver's
   CUDA version (nvidia-smi, else Windows or `/proc`), reads the CUDA builds for this Python from the PyTorch server,
   and tries up to 3 of them (the newest PyTorch that the driver runs, cu126, then one the driver runs without minor
@@ -347,7 +364,10 @@ Only use music that you have the right to use.
   the processor build and keeps the reason in `install.json` (`gpu_setup`); it tries again when the driver changes,
   or with `installer.py install --gpu` (the window's **Use graphics card**). The standard build on Apple chips, and
   the processor build in all other cases. If no Python 3.11–3.13 is found, it
-  installs a private Python with [uv](https://github.com/astral-sh/uv) in `.tools`.
+  installs a private Python with [uv](https://github.com/astral-sh/uv) in `.tools` (one pinned uv version, checked
+  with SHA-256).
+- Safety: signed updates (`sign.py`, `tools/release.py`), pinned model files (`notes.PINS`), links to public hosts only
+  (`netguard.py`), a log with no user name (`system.private`). The details are in [SECURITY.md](SECURITY.md).
 
 ### Terminal
 

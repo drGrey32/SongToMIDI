@@ -29,24 +29,68 @@ _REPOS = {"transcriber": "kobimusic/dettato", "evidence": "kobimusic/dettato-evi
           "grouper": "kobimusic/dettato-grouper", "drums": "kobimusic/dettato-drums"}
 
 
+# Pinned: one revision of each repo, and the SHA-256 of each file (the same values that Hugging Face shows). A file is
+# used only when its hash agrees, so a changed or damaged model file never runs, even when the repo on Hugging Face
+# changes. A new dettato version with new models needs new values here.
+PINS = {
+    "kobimusic/dettato": ("a0d1e354d282c4ed458b83b287065587979b053e", {
+        "config.json": "d56621d0485d9372c96a5a49279217bed7848b3a6c0290af44caf9f63facb0ff",
+        "model.safetensors": "696d22c5341c6e3df1bdb5670cb7945b65aa36f06811dfa5dfe73dc06cd53be5"}),
+    "kobimusic/dettato-evidence": ("5633f28ee330a48bc31bdd3f9f98bb1a71206141", {
+        "config.json": "5052292c6442556ffc86a849842b227f8a78a31580caa69b63057b2462c769cd",
+        "model.safetensors": "25f06767a6ad72a9d409701b11ae500bd54622b3d7ddde8dd51152a148a3833a"}),
+    "kobimusic/dettato-grouper": ("5a94cea2329f53228d7bcf1fd6a9f8d9778cc75b", {
+        "config.json": "025e37426753b3b6b648d905d004bad94d4bce49f81511d7125fc37dd468e667",
+        "model.safetensors": "4d46f18dc59201d4392b5ee31a3e0640ea89268cf1fa7b8b087dcd910193e07c"}),
+    "kobimusic/dettato-drums": ("97801f2328e32e4c87b12586aa81121f62cacacb", {
+        "config.json": "99e1e546a015c9527cde1e58d52e0a6f00ba41f375c685604abd54dd4a0b61e2",
+        "model.safetensors": "fbdf6243f721dc2e445270671a9361104028d331b6b9d4641ce24102cdef9613"}),
+}
+_checked: dict[tuple[str, int, float], bool] = {}     # (path, size, time) -> hash agrees (hash each file once)
+
+
+class UnknownModel(RuntimeError):
+    """A model file that is not pinned, or whose hash does not agree."""
+
+
 def _repos() -> dict[str, str]:
     try:
         from dettato.hub import REPOS
 
-        return dict(REPOS)
+        repos = dict(REPOS)
     except Exception:  # noqa: BLE001
-        return dict(_REPOS)
+        repos = dict(_REPOS)
+    unknown = [r for r in repos.values() if r not in PINS]
+    if unknown:
+        raise UnknownModel(f"the note writer asks for models that this version does not know: {', '.join(unknown)}")
+    return repos
+
+
+def file_ok(path: str, expected: str) -> bool:
+    import hashlib
+
+    st = os.stat(path)
+    key = (path, st.st_size, st.st_mtime)
+    if key not in _checked:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        _checked[key] = h.hexdigest() == expected
+    return _checked[key]
 
 
 def cached_weights() -> dict[tuple[str, str], str] | None:
-    """{(stage, file name): path} when every file of the note writer is on this computer, else None."""
+    """{(stage, file name): path} when every file of the note writer is on this computer with the pinned hash, else
+    None."""
     from huggingface_hub import try_to_load_from_cache
 
     found = {}
     for stage, repo in _repos().items():
+        revision, hashes = PINS[repo]
         for name in WEIGHT_FILES:
-            path = try_to_load_from_cache(repo, name)
-            if not isinstance(path, str) or not os.path.isfile(path):
+            path = try_to_load_from_cache(repo, name, revision=revision)
+            if not isinstance(path, str) or not os.path.isfile(path) or not file_ok(path, hashes[name]):
                 return None
             found[(stage, name)] = path
     return found
@@ -75,8 +119,15 @@ def prepare_weights(on_file: Callable[[int, int], None] | None = None):
         for i, (_stage, repo, name) in enumerate(items):
             if on_file:
                 on_file(i, len(items))
-            hf_hub_download(repo, name)
+            revision, hashes = PINS[repo]
+            path = hf_hub_download(repo, name, revision=revision)
+            if not file_ok(path, hashes[name]):               # damaged: get it again once
+                path = hf_hub_download(repo, name, revision=revision, force_download=True)
+                if not file_ok(path, hashes[name]):
+                    raise UnknownModel(f"the file {name} of {repo} does not have the expected SHA-256")
         paths = cached_weights()
+        if paths is None:
+            raise UnknownModel("the files of the note writer could not be checked")
     if paths:
         _use_local(paths)
 
@@ -89,10 +140,13 @@ def _use_local(paths: dict[tuple[str, str], str]):
     original = getattr(hub.fetch, "songtomidi_original", hub.fetch)
 
     def fetch(stage, filename, revision=None):
+        if os.environ.get("DETTATO_WEIGHTS"):          # the user's own copies (for experts; see dettato.hub)
+            return original(stage, filename, revision)
         path = paths.get((stage, filename))
-        if path and revision is None and not os.environ.get("DETTATO_WEIGHTS") and os.path.isfile(path):
+        if path and os.path.isfile(path):
             return path
-        return original(stage, filename, revision)
+        # Never a download of a file that is not pinned (dettato would take the newest one on Hugging Face)
+        raise UnknownModel(f"the note writer asks for a file that is not checked: {stage}/{filename}")
 
     fetch.songtomidi_original = original
     hub.fetch = fetch

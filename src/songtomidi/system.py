@@ -191,6 +191,48 @@ def keep_awake(reason: str = "SongToMIDI is converting a song"):
 
 # ---- logs and crashes ----------------------------------------------------------------------------------------------
 
+# The log stays on this computer, but users send it to a helper. So it has no user name (the home folder is "~") and no
+# private parts of links: only the parts that name a song are kept (YouTube "v" and "list", Apple "i"). A stream link
+# from YouTube has the computer's IP address in its query, and a share link has a code that names the user.
+_URL = re.compile(r"https?://[^\s'\"<>()\[\]]+", re.I)
+_KEEP_QUERY = ("v", "list", "i")
+
+
+def _short_url(m: re.Match) -> str:
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    try:
+        parts = urlsplit(m.group(0))
+        query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if k in _KEEP_QUERY])
+        return urlunsplit((parts.scheme, parts.hostname or "", parts.path, query, ""))
+    except ValueError:
+        return m.group(0).split("?")[0]
+
+
+def _home_pattern() -> re.Pattern | None:
+    forms = set()
+    for home in (os.path.expanduser("~"), str(Path.home())):
+        if home and len(home) > 3:
+            forms |= {home, os.path.realpath(home), home.replace("\\", "/")}
+    if not forms:
+        return None
+    alts = "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True))
+    return re.compile(f"(?:{alts})(?![\\w.-])", re.I if os.name == "nt" else 0)
+
+
+_HOME = _home_pattern()
+
+
+def private(text: str) -> str:
+    """text for the log: the home folder as "~", and links without their private parts."""
+    text = _URL.sub(_short_url, text)
+    return _HOME.sub("~", text) if _HOME else text
+
+
+class PrivateFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return private(super().format(record))
+
 def rotate_logs(path: Path, keep: int = LOG_KEEP):
     """songtomidi.log -> songtomidi.1.log -> ... so the log of a run that crashed is still there after the next start."""
     path = Path(path)
@@ -207,8 +249,8 @@ def rotate_logs(path: Path, keep: int = LOG_KEEP):
 
 def describe_computer() -> str:
     """One line for the top of the log: which SongToMIDI, which system, which Python."""
-    return (f"SongToMIDI {__version__} · {platform.system()} {platform.release()} ({platform.machine()}) · "
-            f"Python {platform.python_version()} · {sys.executable} · program folder {APP_ROOT}")
+    return private(f"SongToMIDI {__version__} · {platform.system()} {platform.release()} ({platform.machine()}) · "
+                   f"Python {platform.python_version()} · {sys.executable} · program folder {APP_ROOT}")
 
 
 def setup_logging(log_path: Path, append: bool = False) -> str:
@@ -219,7 +261,7 @@ def setup_logging(log_path: Path, append: bool = False) -> str:
     if not append:
         rotate_logs(log_path)
     handler = logging.FileHandler(log_path, mode="a" if append else "w", encoding="utf-8")
-    handler.setFormatter(logging.Formatter("%(asctime)s %(process)d %(levelname)s %(name)s: %(message)s"))
+    handler.setFormatter(PrivateFormatter("%(asctime)s %(process)d %(levelname)s %(name)s: %(message)s"))
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(logging.INFO)

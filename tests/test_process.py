@@ -265,7 +265,13 @@ def test_update_check_once_a_day(tmp_path):
     u = Updater(s, can_install=True, fetch=lambda: calls.append(1) or "99.0.0")
     assert u.check()["state"] == "available" and u.info()["latest"] == "99.0.0"
     assert u.check()["state"] == "available" and len(calls) == 1         # not again today
-    assert Updater(Settings(tmp_path / "s.json"), can_install=True).info()["state"] == "available"  # remembered
+    from songtomidi import update
+
+    update.PUBLIC_KEYS, keys = ("k",), update.PUBLIC_KEYS
+    try:
+        assert Updater(Settings(tmp_path / "s.json"), can_install=True).info()["state"] == "available"  # remembered
+    finally:
+        update.PUBLIC_KEYS = keys
     u.check(force=True)
     assert len(calls) == 2
 
@@ -325,11 +331,16 @@ def test_install_update_starts_the_installer_and_quits(tmp_path, monkeypatch):
 
     monkeypatch.setattr(update.subprocess, "Popen", popen)
     monkeypatch.setattr(update.time, "sleep", lambda s: None)
-    u = update.Updater(Settings(tmp_path / "s.json"), can_install=True, fetch=lambda: "9.0.0")
-    files = {"SongToMIDI-main/pyproject.toml": "x",
-             "SongToMIDI-main/src/songtomidi/__init__.py": '__version__ = "9.0.0"\n',
-             "SongToMIDI-main/install.sh": "", "SongToMIDI-main/install.ps1": ""}
-    u.install(tmp_path / "cache", 4242, lambda: quit_.append(1), download=lambda: zip_of(files))
+    import hashlib
+
+    files = {"SongToMIDI-9.0.0/pyproject.toml": "x",
+             "SongToMIDI-9.0.0/src/songtomidi/__init__.py": '__version__ = "9.0.0"\n',
+             "SongToMIDI-9.0.0/install.sh": "", "SongToMIDI-9.0.0/install.ps1": ""}
+    signed = {"version": "9.0.0", "tag": "v9.0.0",          # the signature itself: tests/test_update.py
+              "files": {k.split("/", 1)[1]: hashlib.sha256(v.encode()).hexdigest() for k, v in files.items()}}
+    u = update.Updater(Settings(tmp_path / "s.json"), can_install=True, fetch=lambda: signed)
+    u.check(force=True)
+    u.install(tmp_path / "cache", 4242, lambda: quit_.append(1), download=lambda tag: zip_of(files))
     assert wait_for(lambda: quit_, 10)
     cmd = " ".join(started[0])
     assert "4242" in cmd and ("install.sh" in cmd or "installer.py" in cmd or "SongToMIDI-update" in cmd)
@@ -352,10 +363,12 @@ def test_the_downloader_update_runs_only_in_an_installed_copy(tmp_path, monkeypa
     monkeypatch.setattr(update, "installed_copy", lambda: False)
     assert not update.refresh_downloader(s, run=fake)
     monkeypatch.setattr(update, "installed_copy", lambda: True)
-    assert update.refresh_downloader(s, run=fake)
-    assert "yt-dlp[default]" in ran[0] and "--upgrade" in ran[0]
-    assert not update.refresh_downloader(s, run=fake)               # once a week
-    assert update.refresh_downloader(s, force=True, run=fake)
+    new = lambda force: "2999.1.1"  # noqa: E731
+    assert update.refresh_downloader(s, run=fake, latest=new)
+    assert "yt-dlp[default]==2999.1.1" in ran[0] and "https://pypi.org/simple" in ran[0]
+    assert not update.refresh_downloader(s, run=fake, latest=new)               # once a week
+    assert update.refresh_downloader(s, force=True, run=fake, latest=new)
+    assert not update.refresh_downloader(s, force=True, run=fake, latest=lambda force: "")   # none old enough
 
 
 # ---- the window: the record of an interrupted conversion ------------------------------------------------------------

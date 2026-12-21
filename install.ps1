@@ -49,6 +49,26 @@ try {
     if (Test-Path -LiteralPath $srcDir) { Get-ChildItem -LiteralPath $srcDir -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue }
 } catch {}
 
+# SONGTOMIDI_HOME (another program folder): a full path to a new or empty folder, or to a SongToMIDI program folder.
+# The installer replaces and removes files in the program folder, so it must not be a folder with other files.
+if ($env:SONGTOMIDI_HOME) {
+    $homeHint = "Set SONGTOMIDI_HOME to a new, empty folder, or remove SONGTOMIDI_HOME to use the usual program folder."
+    if ($env:SONGTOMIDI_HOME -notmatch '^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)') {
+        Fail "SONGTOMIDI_HOME must be a full path, for example C:\SongToMIDI. It is: $env:SONGTOMIDI_HOME" $homeHint
+    }
+    $full = [IO.Path]::GetFullPath($env:SONGTOMIDI_HOME).TrimEnd('\')
+    if ($full -match '^[A-Za-z]:$' -or $full -ieq "$env:USERPROFILE".TrimEnd('\')) {
+        Fail "SONGTOMIDI_HOME cannot be $full. Use a folder for SongToMIDI only." $homeHint
+    }
+    if (Test-Path -LiteralPath $full -PathType Leaf) { Fail "SONGTOMIDI_HOME is a file, not a folder: $full" $homeHint }
+    if (Test-Path -LiteralPath $full -PathType Container) {
+        $names = @(Get-ChildItem -LiteralPath $full -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        $other = @($names | Where-Object { $_ -ne ".tools" })
+        if ($other.Count -gt 0 -and $names -notcontains "install.json" -and $names -notcontains ".songtomidi-home") {
+            Fail "The folder $full is not empty, and it is not a SongToMIDI program folder." $homeHint
+        }
+    }
+}
 $appHome = if ($env:SONGTOMIDI_HOME) { $env:SONGTOMIDI_HOME } else { Join-Path $env:LOCALAPPDATA "Programs\SongToMIDI" }
 $tools = Join-Path $appHome ".tools"
 $uvExe = Join-Path $tools "uv\uv.exe"
@@ -72,17 +92,30 @@ function Find-PrivatePython {
     if ($LASTEXITCODE -eq 0 -and $found) { return Test-Python ("$($found | Select-Object -Last 1)").Trim() @() }
     return $null
 }
+# uv gets the private Python. One exact uv version: the SHA-256 value is from the .sha256 file of this release
+# (https://github.com/astral-sh/uv/releases/download/<version>/<file>.sha256). uv itself checks the SHA-256 of the
+# Python that it downloads.
+$uvVersion = "0.14.0"
+$uvSha256 = "4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f"     # uv-x86_64-pc-windows-msvc.zip
 function Get-PrivatePython {
     New-Item -ItemType Directory -Force -Path $tools | Out-Null
     if (-not (Test-Path -LiteralPath $uvExe)) {
-        $zip = Join-Path $tools "uv.zip"
+        # A new folder in the user's own TEMP folder for the download
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) ("SongToMIDI-uv-" + [Guid]::NewGuid().ToString("N"))
+        $zip = Join-Path $tmp "uv.zip"
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip" -OutFile $zip -ErrorAction Stop
+            New-Item -ItemType Directory -Path $tmp -ErrorAction Stop | Out-Null
+            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/astral-sh/uv/releases/download/$uvVersion/uv-x86_64-pc-windows-msvc.zip" -OutFile $zip -ErrorAction Stop
+            $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash
+            if ($hash -ne $uvSha256) {
+                Say "The downloaded uv does not have the correct SHA-256. The installer does not use it." "Red"
+                return $null
+            }
             Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $tools "uv") -Force -ErrorAction Stop
         } catch {
             Say "The private Python could not be downloaded ($($_.Exception.Message))." "Yellow"
             return $null
-        } finally { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
+        } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
         if (-not (Test-Path -LiteralPath $uvExe)) { return $null }
     }
     & $uvExe python install $pyTarget

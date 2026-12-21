@@ -8,6 +8,9 @@ the stream is the one that YouTube gives to everyone, at about 128 kbps.
 
 A source with no single stream to pass on (SoundCloud gives HLS parts) is downloaded into the cache folder first, and
 the window plays that file. These files are deleted when the window closes, and the next start deletes old ones.
+
+Safety: a stream address must be https to a public internet host (each redirect too), and yt-dlp gets the same safe
+options and a private copy of cookies.txt as a download (download.py).
 """
 from __future__ import annotations
 
@@ -15,12 +18,16 @@ import logging
 import os
 import re
 import shutil
+import socket
 import threading
 import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urljoin
+
+from .netguard import MAX_REDIRECTS, check_url
 
 log = logging.getLogger("songtomidi")
 
@@ -56,16 +63,19 @@ def _extract(url: str, folder: Path, pid: str) -> Source:
     """yt-dlp: the stream address and its headers, or (for HLS and similar) a downloaded file."""
     from yt_dlp import YoutubeDL
 
-    from .download import _QuietLogger, cookies_file, js_runtimes
+    from .download import _QuietLogger, private_cookies, refuse_live, safe_options
 
-    opts = {"format": PREVIEW_FORMAT, "format_sort": ["lang", "quality"], "quiet": True, "no_warnings": True,
-            "noprogress": True, "noplaylist": True, "logger": _QuietLogger(), "socket_timeout": 15,
-            "extractor_retries": 1, "js_runtimes": js_runtimes()}
-    cookies = cookies_file()
-    if cookies:
-        opts["cookiefile"] = cookies
-    with YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+    opts = {**safe_options(), "format": PREVIEW_FORMAT, "format_sort": ["lang", "quality"], "quiet": True,
+            "no_warnings": True, "noprogress": True, "logger": _QuietLogger(), "socket_timeout": 15,
+            "extractor_retries": 1}
+    with private_cookies() as cookies:
+        if cookies:
+            opts["cookiefile"] = cookies
+        with YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    why = refuse_live(info)
+    if why:
+        raise PreviewError(why)
     if info.get("_type") == "playlist" and info.get("entries"):
         info = next(e for e in info["entries"] if e)
     fmt = (info.get("requested_formats") or [info])[0]
@@ -99,8 +109,9 @@ class Previewer:
 
     extract: a function(url, folder, id) -> Source (the tests give their own). session: a requests-like session."""
 
-    def __init__(self, folder: Path, extract=None, session=None):
+    def __init__(self, folder: Path, extract=None, session=None, resolve=None):
         self.folder = Path(folder)
+        self._resolve = resolve or socket.getaddrinfo
         self._extract = extract or _extract
         self._session = session
         self._lock = threading.Lock()
@@ -168,7 +179,18 @@ class Previewer:
         headers = dict(src.headers)
         if range_header:
             headers["Range"] = range_header
-        r = session.get(src.url, headers=headers, stream=True, timeout=(5, 20))
+        url = src.url
+        for _ in range(MAX_REDIRECTS + 1):        # each address must be a public host (not the local network)
+            check_url(url, self._resolve)
+            r = session.get(url, headers=headers, stream=True, timeout=(5, 20), allow_redirects=False)
+            if not (r.is_redirect and r.headers.get("Location")):
+                break
+            r.close()
+            url = urljoin(url, r.headers["Location"])
+            if not url.startswith("https://"):
+                raise PreviewError("the stream moved to an address without https")
+        else:
+            raise PreviewError("too many redirects")
         if r.status_code not in (200, 206):
             r.close()
             if r.status_code in (403, 410):       # the address expired: the next prepare() finds a new one

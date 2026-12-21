@@ -331,7 +331,11 @@
   let found = [], active = -1, stale = false, searchSeq = 0, searchTimer = 0, slowTimer = 0;
 
   function looksLikeLink(t) { return /^https?:\/\//i.test(t.trim()) || /^spotify:/i.test(t.trim()); }
-  function looksLikePath(t) { return AUDIO.test(t.trim().replace(/^["']|["']$/g, "")) && /[\\/]/.test(t); }
+  // A path is never sent to the search on the internet (it has the user's name and folders in it). "AC/DC" is no path.
+  function looksLikePath(t) {
+    const s = t.trim().replace(/^["']|["']$/g, "");
+    return (AUDIO.test(s) && /[\\/]/.test(s)) || /^(~|\/|\\|\.{1,2}[\\/]|[A-Za-z]:[\\/]|file:|%[A-Za-z]+%)/.test(s) || s.includes("\\");
+  }
 
   function message(kind, text, action) {
     msg.replaceChildren();

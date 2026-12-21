@@ -31,6 +31,9 @@ STATIC = Path(__file__).resolve().parent / "static"
 AUDIO_TYPES = ("*.mp3", "*.wav", "*.flac", "*.m4a", "*.ogg", "*.opus", "*.aac", "*.aiff", "*.aif", "*.wma", "*.webm",
                "*.mp4")
 MAX_UPLOAD = 2 * 1024 ** 3
+# The page shows album art only from these hosts (the same list is in the content security policy)
+THUMB_HOSTS = ("ytimg.com", "googleusercontent.com", "ggpht.com", "sndcdn.com")
+PRINT_TOKEN_S = 30 * 60        # the print page in the web browser can read the score sheet for 30 minutes
 def _stems(value) -> list[str]:
     """The parts left out of the score sheet: part names ("Drums", "Vocals · backing"), from the window or the
     settings file."""
@@ -183,6 +186,7 @@ class Backend:
         self.last_seen = time.monotonic()
         self.bye_at: float | None = None
         self.url = ""                         # the window's address, with the token
+        self.print_tokens: dict[str, float] = {}   # print page key -> end time: it reads the score sheet only
         self.native = False                   # True in the pywebview window, which cannot print
         self.quit_requested = False
         self.close_ok = False                 # the user agreed to close while a conversion runs
@@ -237,9 +241,22 @@ class Backend:
         return self.song_json(sid, song)
 
     @staticmethod
+    def safe_thumb(url: str) -> str:
+        """The album art address when it is https on a known image host, else "" (the page then shows no picture)."""
+        from urllib.parse import urlsplit
+
+        try:
+            parts = urlsplit(url or "")
+            host = (parts.hostname or "").lower()
+        except ValueError:
+            return ""
+        ok = parts.scheme == "https" and any(host == h or host.endswith("." + h) for h in THUMB_HOSTS)
+        return url if ok and not parts.username and not parts.port else ""
+
+    @staticmethod
     def song_json(sid: str, song) -> dict:
         return {"id": sid, "title": song.title, "artist": song.artist, "album": song.album, "seconds": song.seconds,
-                "length": song.length, "thumb": song.thumb, "path": bool(song.path),
+                "length": song.length, "thumb": Backend.safe_thumb(song.thumb), "path": bool(song.path),
                 "kind": getattr(song, "kind", "Song"), "source": getattr(song, "source", "")}
 
     def _song(self, sid: str):
@@ -744,7 +761,14 @@ class Backend:
         import webbrowser
 
         self.score()
-        if not self.url or not webbrowser.open(self.url.replace("/?t=", "/print.html?t=")):
+        # The web browser keeps the address in its history, so it gets its own key: it can read the score sheet only,
+        # for 30 minutes. The key of the window itself never goes to the web browser.
+        key = secrets.token_urlsafe(24)
+        now = time.monotonic()
+        with self.lock:
+            self.print_tokens = {k: end for k, end in self.print_tokens.items() if end > now}
+            self.print_tokens[key] = now + PRINT_TOKEN_S
+        if not self.url or not webbrowser.open(self.url.split("/?")[0] + "/print.html?t=" + key):
             raise ApiError("SongToMIDI could not open the web browser to print the score.",
                            "Open the MusicXML file in a music program and print it from there.")
         return {"ok": True}
@@ -953,7 +977,9 @@ def _finite(obj):
 def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
     token = secrets.token_urlsafe(24)
     page = (STATIC / "index.html").read_text(encoding="utf-8")
-    csp = ("default-src 'self'; img-src 'self' https: data:; style-src 'self'; font-src 'self'; connect-src 'self'; "
+    thumbs = " ".join(f"https://{h} https://*.{h}" for h in THUMB_HOSTS)
+    csp = (f"default-src 'self'; img-src 'self' data: {thumbs}; style-src 'self'; font-src 'self'; "
+           "connect-src 'self'; media-src 'self'; object-src 'none'; "
            f"script-src 'self' {_inline_script_hash(page)}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
     class Handler(BaseHTTPRequestHandler):
@@ -987,12 +1013,25 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
             port = self.server.server_address[1]
             return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
 
-        def _authorised(self, query: dict) -> bool:
-            given = self.headers.get("X-SongToMIDI") or (query.get("t") or [""])[0]
-            return secrets.compare_digest(given, token)
+        def _authorised(self, query: dict, path: str = "", method: str = "GET") -> bool:
+            given = (self.headers.get("X-SongToMIDI") or (query.get("t") or [""])[0]).encode("utf-8", "replace")
+            if secrets.compare_digest(given, token.encode("ascii")):
+                return True
+            if path == "/api/score" and method == "GET":        # the print page in the web browser
+                now = time.monotonic()
+                with backend.lock:
+                    keys = [k for k, end in backend.print_tokens.items() if end > now]
+                return any(secrets.compare_digest(given, k.encode("ascii")) for k in keys)
+            return False
+
+        def _length(self) -> int:
+            raw = (self.headers.get("Content-Length") or "0").strip()
+            if not raw.isdigit():
+                raise ApiError("The request is not valid.")
+            return int(raw)
 
         def _body(self) -> dict:
-            n = int(self.headers.get("Content-Length") or 0)
+            n = self._length()
             if n > 1 << 20:
                 raise ApiError("The request is too large.")
             raw = self.rfile.read(n) if n else b""
@@ -1026,7 +1065,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 except Exception:  # noqa: BLE001
                     log.exception("could not serve %s", url.path)
                     return self._send(500, PROBLEM_PAGE, "text/html; charset=utf-8")
-            if not self._authorised(query):
+            if not self._authorised(query, url.path, method):
+                self.close_connection = True
                 return self._json(403, {"message": "Not allowed."})
             backend.last_seen = time.monotonic()
             if url.path == "/api/preview-audio" and method == "GET":
@@ -1063,8 +1103,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 if name == "update":
                     return backend.updater.info()
             elif name == "upload":
-                return backend.upload(unquote(self.headers.get("X-File-Name") or ""), self.rfile.read,
-                                      int(self.headers.get("Content-Length") or 0))
+                return backend.upload(unquote(self.headers.get("X-File-Name") or ""), self.rfile.read, self._length())
             elif name == "bye":
                 backend.bye_at = time.monotonic()
                 return {"ok": True}
@@ -1188,7 +1227,14 @@ def _write_marker(cache: Path, info: dict):
     try:
         marker = cache / "window.json"
         tmp = marker.with_suffix(".tmp")
-        tmp.write_text(json.dumps(info), encoding="utf-8")
+        try:
+            tmp.unlink()
+        except FileNotFoundError:
+            pass
+        # It holds the window's key: only this user can read it
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(info))
         os.replace(tmp, marker)
     except OSError as e:
         log.info("could not write window.json: %s", e)
@@ -1230,9 +1276,14 @@ def _is_songtomidi(pid: int) -> bool:
     window.json can belong to another program now)."""
     try:
         if sys.platform == "win32":
-            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
-                                 text=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
-            return "python" in (out or "").lower()
+            # The full command line (the image name "python" alone can be another Python program of the user)
+            out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                                  "(Get-CimInstance Win32_Process -Filter \"ProcessId=$([int]$env:STM_PID)\")"
+                                  ".CommandLine"], capture_output=True, text=True, timeout=30,
+                                 env=dict(os.environ, STM_PID=str(int(pid))),
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout or ""
+            low = out.lower()
+            return "python" in low and ("start.pyw" in low or "songtomidi" in low)
         if Path(f"/proc/{pid}/cmdline").exists():
             text = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
         else:

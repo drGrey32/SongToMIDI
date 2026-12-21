@@ -10,7 +10,8 @@ readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.11,<3.14"
 dependencies = [
     "dettato>=2.0.1",
-    "audio-separator[cpu]>=0.49",
+    # 0.49.1 and newer check the SHA-256 of each model file
+    "audio-separator[cpu]>=0.49.1",
     # audio-separator is made for librosa 0.10 and 0.11, and it imports audioread: librosa 1.0 does not bring it
     "librosa>=0.10,<1",
     "audioread>=3",

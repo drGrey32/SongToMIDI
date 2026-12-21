@@ -168,8 +168,20 @@ def same_name(a: str, b: str) -> bool:
     return a2 == b2 or difflib.SequenceMatcher(None, a2, b2).ratio() >= 0.85
 
 
+_PATH = re.compile(r"""^\s*["']?(~|/|\\|\.{1,2}[\\/]|[A-Za-z]:[\\/]|file:|%[A-Za-z]+%)|\\""")
+
+
+def looks_like_path(text: str) -> bool:
+    """A file or folder path (also one that is not complete yet): it has the user's name and folders in it, so it is
+    never sent to a search on the internet. "AC/DC" is not a path."""
+    return bool(_PATH.search(text or ""))
+
+
 def clean_query(text: str) -> str:
-    """What the user typed, ready for a search: no quotes, "song by artist" as "song artist", no "lyrics"."""
+    """What the user typed, ready for a search: no quotes, "song by artist" as "song artist", no "lyrics". A path
+    gives "" (no search)."""
+    if looks_like_path(text):
+        return ""
     t = re.sub(r"[\"“”«»]", " ", text or "")
     t = re.sub(r"\s+by\s+", " ", t, flags=re.I)
     t = re.sub(r"\b(official\s+(music\s+)?video|lyrics?\s+video|with\s+lyrics|lyrics|mp3|full\s+song)\b", " ", t,
@@ -724,11 +736,10 @@ def _host(url: str) -> str:
 
 
 def _get(url: str, **kw):
-    import requests
+    """A page of a music service or of a pasted link: public hosts only, every redirect checked, at most 4 MB."""
+    from .netguard import get_page
 
-    r = requests.get(url, timeout=TIMEOUT, headers=_HEADERS, **kw)
-    r.raise_for_status()
-    return r
+    return get_page(url, _HEADERS, TIMEOUT, limit=4 * 1024 * 1024)
 
 
 def song_from_url(url: str, searcher: Searcher) -> Song:
@@ -745,6 +756,9 @@ def song_from_url(url: str, searcher: Searcher) -> Song:
         return _song_from_apple(url, searcher)
     if host.endswith("deezer.com"):
         return _song_from_deezer(url, searcher)
+    from .netguard import check_url
+
+    check_url(url)                  # not this computer or the local network (Blocked is a ValueError: a message)
     try:
         return _song_from_ydl(url)
     except Exception as e:  # noqa: BLE001

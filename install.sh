@@ -15,6 +15,26 @@ fail() {
   exit 1
 }
 
+# SONGTOMIDI_HOME (another program folder): a full path to a new or empty folder, or to a SongToMIDI program folder.
+# The installer replaces and removes files in the program folder, so it must not be a folder with other files.
+if [ -n "${SONGTOMIDI_HOME:-}" ]; then
+  case "$SONGTOMIDI_HOME" in "~"|"~/"*) SONGTOMIDI_HOME="$HOME${SONGTOMIDI_HOME#\~}" ;; esac
+  export SONGTOMIDI_HOME
+  HOME_HINT="Set SONGTOMIDI_HOME to a new, empty folder, or remove SONGTOMIDI_HOME to use the usual program folder."
+  case "$SONGTOMIDI_HOME" in /*) ;; *) fail "SONGTOMIDI_HOME must be a full path. It is: $SONGTOMIDI_HOME" "$HOME_HINT" ;; esac
+  REAL="$(cd "$SONGTOMIDI_HOME" 2>/dev/null && pwd -P || printf '%s' "$SONGTOMIDI_HOME")"
+  if [ "$REAL" = "/" ] || [ "$REAL" = "$(cd "$HOME" 2>/dev/null && pwd -P)" ]; then
+    fail "SONGTOMIDI_HOME cannot be $REAL. Use a folder for SongToMIDI only." "$HOME_HINT"
+  fi
+  if [ -e "$SONGTOMIDI_HOME" ] && [ ! -d "$SONGTOMIDI_HOME" ]; then
+    fail "SONGTOMIDI_HOME is a file, not a folder: $SONGTOMIDI_HOME" "$HOME_HINT"
+  fi
+  if [ -d "$SONGTOMIDI_HOME" ] && [ ! -e "$SONGTOMIDI_HOME/install.json" ] && [ ! -e "$SONGTOMIDI_HOME/.songtomidi-home" ] \
+     && [ -n "$(ls -A "$SONGTOMIDI_HOME" 2>/dev/null | grep -vx '\.tools')" ]; then
+    fail "The folder $SONGTOMIDI_HOME is not empty, and it is not a SongToMIDI program folder." "$HOME_HINT"
+  fi
+fi
+
 OS="$(uname -s)"; ARCH="$(uname -m)"
 if [ "$OS" = "Darwin" ]; then
   [ "$ARCH" = "arm64" ] || fail "This Mac has an Intel processor. SongToMIDI needs a Mac with Apple silicon (M1 or newer)." \
@@ -45,24 +65,42 @@ private_python() {
   [ -n "$uv" ] || return 1
   UV_PYTHON_PREFERENCE=only-managed "$uv" python find 3.12 2>/dev/null
 }
-get_private_python() {
-  local uvt url uv
+# uv gets the private Python. One exact uv version: the SHA-256 values are from the .sha256 files of this release
+# (https://github.com/astral-sh/uv/releases/download/<version>/<file>.sha256). uv itself checks the SHA-256 of the
+# Python that it downloads.
+UV_VERSION="0.14.0"
+file_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+  else return 1; fi
+}
+get_private_python() {   # runs in $( ): messages go to stderr, the path of the Python to stdout
+  local uvt sum url uv tmp got
+  umask 077              # the private Python: only this user can change it
   case "$OS-$ARCH" in
-    Darwin-arm64) uvt="aarch64-apple-darwin" ;;
-    Linux-x86_64) uvt="x86_64-unknown-linux-gnu" ;;
-    Linux-aarch64|Linux-arm64) uvt="aarch64-unknown-linux-gnu" ;;
+    Darwin-arm64) uvt="aarch64-apple-darwin"; sum="9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1" ;;
+    Linux-x86_64) uvt="x86_64-unknown-linux-gnu"; sum="5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9" ;;
+    Linux-aarch64|Linux-arm64)
+      uvt="aarch64-unknown-linux-gnu"; sum="8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef" ;;
     *) return 1 ;;
   esac
   mkdir -p "$TOOLS" || return 1
-  url="https://github.com/astral-sh/uv/releases/latest/download/uv-$uvt.tar.gz"
-  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 "$url" -o "$TOOLS/uv.tar.gz"
-  else wget -q "$url" -O "$TOOLS/uv.tar.gz"; fi || { rm -f "$TOOLS/uv.tar.gz"; return 1; }
-  tar -xzf "$TOOLS/uv.tar.gz" -C "$TOOLS"; local ok=$?
-  rm -f "$TOOLS/uv.tar.gz"
+  tmp="$(mktemp -d 2>/dev/null || mktemp -d -t songtomidi)" || return 1
+  url="https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$uvt.tar.gz"
+  if command -v curl >/dev/null 2>&1; then curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "$url" -o "$tmp/uv.tar.gz"
+  else wget -q --https-only "$url" -O "$tmp/uv.tar.gz"; fi || { rm -rf "$tmp"; return 1; }
+  got="$(file_sha256 "$tmp/uv.tar.gz")"
+  if [ "$got" != "$sum" ]; then
+    rm -rf "$tmp"
+    printf '\033[1;31m  %s\033[0m\n' "The downloaded uv does not have the correct SHA-256. The installer does not use it." >&2
+    return 1
+  fi
+  tar -xzf "$tmp/uv.tar.gz" -C "$TOOLS"; local ok=$?
+  rm -rf "$tmp"
   [ $ok -eq 0 ] || return 1
   uv="$(find "$TOOLS" -maxdepth 3 -name uv -type f | head -n 1)"
   [ -n "$uv" ] || return 1
-  UV_PYTHON_PREFERENCE=only-managed "$uv" python install 3.12 || return 1
+  UV_PYTHON_PREFERENCE=only-managed "$uv" python install 3.12 >&2 || return 1
   private_python
 }
 system_python() {

@@ -2,6 +2,7 @@
 that fails, a second start, a search that newer words replace. A problem must give an answer with words, never a
 closed connection or a blank window."""
 import json
+import os
 import logging
 import subprocess
 import sys
@@ -304,3 +305,59 @@ def test_a_replaced_wide_search_is_not_kept_as_empty():
             again = s._wide_jobs("first words", ("ytsearch",))
             assert not again["ytsearch"].cancelled()      # asked again: it searches again
     S._wide_executor()
+
+
+def test_the_print_page_key_reads_only_the_score_sheet(server, monkeypatch):
+    make, srv = server
+    backend, base, call = make()
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
+    backend.url = base + "/?t=" + backend.test_token
+    backend.score = lambda: {"parts": []}
+    status, _ = call("/api/print-score", {})
+    assert status == 200 and opened and backend.test_token not in opened[0]     # the window's key stays in the window
+    key = opened[0].split("t=")[1]
+
+    def get(path, k):
+        req = urllib.request.Request(base + path, headers={"X-SongToMIDI": k})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    assert get("/api/score", key) == 200
+    assert get("/api/hello", key) == 403 and get("/api/run", key) == 403
+    backend.print_tokens[key] = 0                                            # 30 minutes later
+    assert get("/api/score", key) == 403
+    assert get("/api/hello", "é" * 10) == 403                                 # no crash on other characters
+
+
+def test_a_wrong_length_is_refused(server):
+    make, _ = server
+    backend, base, _ = make()
+    import http.client
+
+    port = int(base.rsplit(":", 1)[1])
+    for length in ("-1", "abc"):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        c.putrequest("POST", "/api/prefs")
+        c.putheader("X-SongToMIDI", backend.test_token)
+        c.putheader("Content-Length", length)
+        c.endheaders()
+        r = c.getresponse()                        # an answer at once (the old code waited for ever on "-1")
+        assert r.status == 400
+        c.close()
+
+
+def test_the_window_key_file_is_private_and_album_art_comes_from_known_hosts(tmp_path):
+    from songtomidi.gui import server as srv
+
+    srv._write_marker(tmp_path, {"url": "http://127.0.0.1:1/?t=k", "token": "k"})
+    if os.name != "nt":
+        assert (tmp_path / "window.json").stat().st_mode & 0o077 == 0
+    assert srv.Backend.safe_thumb("https://i.ytimg.com/vi/x/hq.jpg")
+    assert srv.Backend.safe_thumb("https://lh3.googleusercontent.com/abc")
+    for bad in ("http://i.ytimg.com/x.jpg", "https://evil.example/x.jpg", "https://ytimg.com.evil.example/x",
+                "https://user@i.ytimg.com/x", "javascript:alert(1)", ""):
+        assert srv.Backend.safe_thumb(bad) == ""

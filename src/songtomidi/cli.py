@@ -17,6 +17,9 @@ def _quiet_libraries():
     os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
     os.environ.setdefault("PYTHONWARNINGS", "ignore")
     warnings.filterwarnings("ignore")
+    # No usage data to Hugging Face or other libraries, and no Hugging Face sign-in key of the user with a download
+    for name in ("HF_HUB_DISABLE_TELEMETRY", "DISABLE_TELEMETRY", "DO_NOT_TRACK", "HF_HUB_DISABLE_IMPLICIT_TOKEN"):
+        os.environ[name] = "1"
 
 
 def _system_certificates():
@@ -146,6 +149,7 @@ def main(argv=None):
     from .settings import Settings
 
     console = app.console
+    from rich.markup import escape
     settings = Settings()
     searcher = Searcher()
 
@@ -175,14 +179,14 @@ def main(argv=None):
                     if looks_like_file(query):
                         song = song_from_file(query)
                     elif looks_like_missing_file(query):
-                        console.print(f"[red]SongToMIDI cannot find the file {query}[/]")
+                        console.print(f"[red]SongToMIDI cannot find the file {escape(query)}[/]")
                         return 1
                     elif looks_like_url(query):
                         song = song_from_url(query, searcher)
                     else:
                         found = searcher.search(query, limit=6)
                         if not found:
-                            console.print(f"[red]SongToMIDI found no song for “{query}”. Check the spelling, "
+                            console.print(f"[red]SongToMIDI found no song for “{escape(query)}”. Check the spelling, "
                                           "or paste a link to the song.[/]")
                             return 1
                         song = found[0]
@@ -240,7 +244,7 @@ def main(argv=None):
     except Exception as e:  # noqa: BLE001
         logging.getLogger("songtomidi").exception("the terminal version stopped")
         console.print(f"\n[red]SongToMIDI had an unexpected problem ({type(e).__name__}).[/]\n"
-                      f"Start it again. If the problem stays, ask for help and give this file: {log_path}")
+                      f"Start it again. If the problem stays, ask for help and give this file: {escape(str(log_path))}")
         return 1
     finally:
         instance.release()

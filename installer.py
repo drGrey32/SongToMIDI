@@ -51,6 +51,13 @@ QUICK_AGAIN = 5 * 60     # seconds: a second start of the downloaded folder in t
 NEW_VENV_GB = 9          # PyTorch with graphics-card support, the models' parts, and room for pip to unpack
 UPDATE_GB = 1
 TORCH_INDEX = "https://download.pytorch.org/whl/"
+PYPI_INDEX = "https://pypi.org/simple"
+# pip itself: one exact version, checked against the SHA-256 of its wheel on PyPI (pip-26.3.1-py3-none-any.whl).
+PIP_VERSION = "26.3.1"
+PIP_SHA256 = "5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb"
+# The Microsoft Visual C++ runtime. The installer starts it only when Microsoft signed it (Authenticode).
+VC_URL = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+HOME_MARK = ".songtomidi-home"     # the installer writes this file in the program folder that it uses
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SongToMIDI"
 POWERSHELL = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" /
                  "powershell.exe") if WIN else "powershell"
@@ -147,6 +154,39 @@ def app_home() -> Path:
     if MAC:
         return Path.home() / "Library" / "Application Support" / APP / "App"
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / APP / "app"
+
+
+def check_home(home: Path):
+    """Stop when SONGTOMIDI_HOME is not a safe program folder. The installer replaces and removes files in the
+    program folder, so it must not be a folder with the files of the user or of another program."""
+    raw = os.environ.get("SONGTOMIDI_HOME")
+    if not raw:
+        return                       # the usual program folder: its name is SongToMIDI, in the user's own folders
+    hint = "Set SONGTOMIDI_HOME to a new, empty folder, or remove SONGTOMIDI_HOME to use the usual program folder."
+    if not Path(raw).expanduser().is_absolute():
+        raise Failed(f"SONGTOMIDI_HOME must be a full path. It is: {raw}", hint)
+    real = home.resolve()
+    if real.parent == real or real == Path.home().resolve():
+        raise Failed(f"SONGTOMIDI_HOME cannot be {real}. Use a folder for SongToMIDI only.", hint)
+    if real.exists() and not real.is_dir():
+        raise Failed(f"SONGTOMIDI_HOME is a file, not a folder: {real}", hint)
+    if real.is_dir():
+        names = {p.name for p in real.iterdir()}
+        # A folder that the installer used before has install.json or the mark. Only .tools: install.sh or
+        # install.ps1 put a private Python there before this step.
+        if names - {".tools"} and not names & {"install.json", HOME_MARK}:
+            raise Failed(f"The folder {real} is not empty, and it is not a SongToMIDI program folder.", hint)
+
+
+def make_private(path: Path):
+    """macOS and Linux: only this user can open the folder. Other users cannot read or change the program."""
+    if WIN:
+        return
+    try:
+        if path.is_dir() and not path.is_symlink() and path.stat().st_uid == os.getuid():
+            os.chmod(path, 0o700)
+    except OSError as e:
+        log(f"cannot make {path} private: {e}")
 
 
 def cache_home() -> Path:
@@ -288,11 +328,15 @@ def app_is_open() -> bool:
         return True
     lock.release()
     info = read_json(cache_home() / "window.json")
-    if info.get("url") and info.get("token"):
+    url = str(info.get("url") or "")
+    # The window of SongToMIDI is on this computer only. Never send the token to another address.
+    local = re.match(r"http://(127\.0\.0\.1|localhost|\[::1\]):\d+(/|$)", url)
+    if local and info.get("token"):
         try:
-            req = urllib.request.Request(info["url"].split("/?")[0] + "/api/ping", data=b"{}", method="POST",
+            req = urllib.request.Request(url.split("/?")[0].rstrip("/") + "/api/ping", data=b"{}", method="POST",
                                          headers={"X-SongToMIDI": info["token"], "Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=2) as r:
+            # No proxy: the token must not leave this computer.
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=2) as r:
                 return r.status == 200
         except Exception:  # noqa: BLE001
             return False
@@ -400,6 +444,13 @@ def copy_code(source: Path, home: Path):
         else:
             continue
         items.append(name)
+    if not WIN:
+        # The copies keep the permissions of the downloaded files: other users must not be able to change them.
+        for root, dirs, files in os.walk(stage):
+            for n in dirs + files:
+                q = os.path.join(root, n)
+                if not os.path.islink(q):
+                    os.chmod(q, os.stat(q).st_mode & ~0o022)
     old.mkdir()
     moved = []
     try:
@@ -940,14 +991,7 @@ def install_torch(py: Path, py_tag: str, previous: dict, force_gpu: bool = False
     errors, downloaded = [], False
     for tag in tags:
         say(f"Installing PyTorch for the graphics card ({tag}). This is a large download (2 to 4 GB)...")
-        # --force-reinstall: pip downloads the new PyTorch first and removes the old one only when the new one is
-        # there, so a lost connection never leaves the program without PyTorch.
-        args = ["install", torch_spec(tag), "--index-url", TORCH_INDEX + tag] + (["--force-reinstall"] if works else [])
-        if not WIN and tag in _BUILDS:
-            # Linux: the newest builds need NVIDIA parts that only PyPI has (cupti-python for CUDA 13.5). The exact
-            # version above keeps pip from taking a PyTorch from PyPI.
-            args += ["--extra-index-url", "https://pypi.org/simple"]
-        if pip(py, *args, tries=2) != 0:
+        if torch_from_server(py, tag, reinstall=works) != 0:
             errors.append(f"{tag}: the download did not work")
             say("That did not work. Trying the next version.", "warn")
             continue
@@ -975,6 +1019,37 @@ def install_torch(py: Path, py_tag: str, previous: dict, force_gpu: bool = False
     if _install_build(py, "cpu", TORCH_INDEX + "cpu", works, cpu_after_gpu=True, must=not works):
         return True, result
     return downloaded, result           # a graphics-card version that loads also calculates on the processor
+
+
+def torch_from_server(py: Path, tag: str, reinstall: bool) -> int:
+    """Install the PyTorch build for graphics cards with this CUDA tag. Each pip command uses one package server only:
+    two servers in one command let a part with the same name come from the wrong server (dependency confusion).
+    --force-reinstall: pip downloads the new PyTorch first and removes the old one only when the new one is there, so
+    a lost connection never leaves the program without PyTorch."""
+    spec, again = torch_spec(tag), (["--force-reinstall"] if reinstall else [])
+    if WIN or tag not in _BUILDS:
+        return pip(py, "install", spec, "--index-url", TORCH_INDEX + tag, *again, tries=2)
+    # Linux: the newest builds need NVIDIA parts that only PyPI has (cupti-python for CUDA 13.5). First PyTorch
+    # itself, the exact version, from the PyTorch server only. Then its parts from PyPI only: pip reads them from the
+    # PyTorch that is installed now (with the conditions for this computer), and PyPI has no PyTorch with this exact
+    # version, so pip keeps the PyTorch from the PyTorch server.
+    code = pip(py, "install", spec, "--index-url", TORCH_INDEX + tag, "--no-deps", *again, tries=2)
+    if code != 0:
+        return code
+    log(f"the parts of {spec}: from {PYPI_INDEX} only")
+    return pip(py, "install", spec, "--index-url", PYPI_INDEX, tries=2)
+
+
+def update_pip(py: Path):
+    """pip itself: the exact version PIP_VERSION, checked against its SHA-256. Only when the pip in .venv is older."""
+    m = re.match(r"pip (\S+)", (run([py, "-m", "pip", "--version"], quiet=True, timeout=120).stdout or "").strip())
+    if m and parse_version(m.group(1)) >= parse_version(PIP_VERSION):
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        req = Path(tmp) / "pip.txt"
+        req.write_text(f"pip=={PIP_VERSION} --hash=sha256:{PIP_SHA256}\n", encoding="utf-8")
+        if pip(py, "install", "--require-hashes", "--only-binary", ":all:", "--quiet", "-r", req) != 0:
+            say("pip could not be updated. The installer goes on with the pip that is there.", "warn")
 
 
 def _install_build(py: Path, name: str, index: str | None, works: bool, cpu_after_gpu: bool = False,
@@ -1031,9 +1106,29 @@ PACKAGE_OF = {"yaml": "pyyaml", "sklearn": "scikit-learn", "PIL": "pillow", "web
               "google.protobuf": "protobuf", "dateutil": "python-dateutil", "attr": "attrs"}
 
 
-def repair_parts(py: Path, missing: list[str]) -> bool:
+def part_name(name: str) -> str:
+    """The standard form of a part name (PEP 503): "PyYAML" and "pyyaml" are the same part."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def own_parts(source: Path) -> set[str]:
+    """The parts that SongToMIDI itself names: pyproject.toml, tested-versions.txt, PACKAGE_OF and the window part."""
+    try:
+        lines = dependencies(source)
+    except Exception:  # noqa: BLE001
+        lines = []
+    names = set()
+    for line in [*lines, *tested_versions(source), *PACKAGE_OF.values(), "pywebview"]:
+        m = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", line)
+        if m:
+            names.add(part_name(m.group(1)))
+    return names
+
+
+def repair_parts(py: Path, missing: list[str], source: Path | None = None) -> bool:
     """Repair the parts that the self-test names: install a part that is missing (a new version of one part can stop
-    bringing another), and install a part again when it is there but does not load. True when it did something."""
+    bringing another), and install a part again when it is there but does not load. True when it did something.
+    Only the parts that SongToMIDI names are installed: a name from an error message can be any name."""
     absent, broken = [], []
     for text in missing:
         m = re.search(r"No module named '([\w.]+)'", text)
@@ -1048,6 +1143,14 @@ def repair_parts(py: Path, missing: list[str]) -> bool:
         dists = last_line(run([py, "-c", code, *broken], quiet=True, timeout=120).stdout, "dists=").split()
         broken = [d for d in dists if d.lower() != "torch"]     # PyTorch has its own step
     absent, broken = list(dict.fromkeys(absent)), list(dict.fromkeys(broken))
+    allowed = own_parts(source or SOURCE)
+    other = [n for n in absent + broken if part_name(n) not in allowed]
+    if other:
+        log("not installed (not a part of SongToMIDI): " + " ".join(other))
+        say("These names are not parts of SongToMIDI, so the installer does not install them: " + ", ".join(other),
+            "plain")
+    absent = [n for n in absent if part_name(n) in allowed]
+    broken = [n for n in broken if part_name(n) in allowed]
     if not absent and not broken:
         return False
     say("Repairing some parts: " + ", ".join(absent + broken) + "...", "warn")
@@ -1059,24 +1162,41 @@ def repair_parts(py: Path, missing: list[str]) -> bool:
     return done
 
 
+# Windows checks the signature of the file. The path goes in an environment variable, not in the command text.
+SIGNATURE_CHECK = ("$s = Get-AuthenticodeSignature -LiteralPath $env:S_FILE; 'status=' + $s.Status;"
+                   " 'subject=' + [string]$s.SignerCertificate.Subject")
+
+
+def microsoft_signed(path: Path) -> bool:
+    """True when the file has a valid Authenticode signature of Microsoft Corporation."""
+    r = run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", SIGNATURE_CHECK], quiet=True, timeout=120,
+            env=dict(os.environ, S_FILE=str(path)))
+    status, subject = last_line(r.stdout, "status="), last_line(r.stdout, "subject=")
+    log(f"signature of {path.name}: {status} {subject}")
+    return r.returncode == 0 and status == "Valid" and \
+        re.search(r"(^|,\s*)O=Microsoft Corporation(,|$)", subject) is not None
+
+
 def vc_runtime():
     """Install the Microsoft Visual C++ runtime (once per installer run)."""
     if _VC_DONE:
         return
     _VC_DONE.append(True)
     say("PyTorch needs the Microsoft Visual C++ runtime. Installing it (Windows asks for permission)...", "warn")
-    exe = Path(tempfile.gettempdir()) / "vc_redist.x64.exe"
+    folder = Path(tempfile.mkdtemp(prefix="SongToMIDI-vc-"))     # a new folder that only this user can change
+    exe = folder / "vc_redist.x64.exe"
     try:
-        download_file("https://aka.ms/vs/17/release/vc_redist.x64.exe", exe)
+        download_file(VC_URL, exe)
+        if not microsoft_signed(exe):
+            say("The downloaded Visual C++ runtime does not have a valid Microsoft signature. The installer does not "
+                "start it.", "warn")
+            return
         r = run([exe, "/install", "/passive", "/norestart"], timeout=900)
         log(f"vc_redist -> {r.returncode}")      # 0, 1638 (a newer one is there) and 3010 (restart later) are all fine
     except Exception as e:  # noqa: BLE001
         say(f"The Visual C++ runtime could not be installed: {e}", "warn")
     finally:
-        try:
-            exe.unlink(missing_ok=True)
-        except OSError:
-            pass
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def download_file(url: str, dest: Path, timeout: float = 60):
@@ -1142,8 +1262,7 @@ def install_parts(home: Path, source: Path, repair: bool, force_gpu: bool = Fals
     if free_gb(home) < UPDATE_GB:
         raise Failed(f"The disk is full ({free_gb(home):.1f} GB free).", "Delete files that you do not need, then try again.")
     wait_for_internet()
-    if pip(py, "install", "--upgrade", "pip", "--quiet") != 0:
-        say("pip could not be updated. The installer goes on with the pip that is there.", "warn")
+    update_pip(py)
     new_torch, gpu_setup = install_torch(py, tag, previous, force_gpu)
     ensure_compiler(py)
     say("Installing the other parts of SongToMIDI...")
@@ -1159,7 +1278,11 @@ def install_parts(home: Path, source: Path, repair: bool, force_gpu: bool = Fals
         pins.write_text(torch_pin + "".join(t + "\n" for t in tested), encoding="utf-8")
         code = pip(py, "install", "-r", req, "-c", pins, tries=1 if tested else 2)
         if code != 0 and tested:
-            say("Trying the newest versions of these parts...", "warn")
+            # Some computers need this (a part with no tested version for this system). The parts list and the
+            # package server stay the same: only the tested versions are not used.
+            say("The tested versions of the parts do not install on this computer. Trying the newest versions "
+                "that the parts list allows, from the same package server...", "warn")
+            log("not used now: the tested versions " + " ".join(tested))
             pins.write_text(torch_pin, encoding="utf-8")
             code = pip(py, "install", "-r", req, "-c", pins, tries=2)
         if code != 0:
@@ -1177,7 +1300,7 @@ def install_parts(home: Path, source: Path, repair: bool, force_gpu: bool = Fals
         vc_runtime()
         result = self_test(py, source)
     for _ in range(2):
-        if result.get("ok") or not repair_parts(py, result.get("missing", [])):
+        if result.get("ok") or not repair_parts(py, result.get("missing", []), source):
             break
         result = self_test(py, source)
     if not result.get("ok"):
@@ -1232,8 +1355,23 @@ def shortcuts(home: Path, version: str):
         apps.mkdir(parents=True, exist_ok=True)
         (apps / "songtomidi.desktop").write_text(
             "[Desktop Entry]\nType=Application\nName=SongToMIDI\nComment=Make a MIDI file from a song\n"
-            f'Exec="{venv_python(home)}" "{home / "start.pyw"}"\nIcon={icon / "icon.svg"}\nTerminal=false\n'
-            "Categories=AudioVideo;Audio;\n", encoding="utf-8")
+            f"Exec={desktop_arg(venv_python(home))} {desktop_arg(home / 'start.pyw')}\n"
+            f"Icon={desktop_text(icon / 'icon.svg')}\nTerminal=false\nCategories=AudioVideo;Audio;\n", encoding="utf-8")
+
+
+def desktop_text(value) -> str:
+    """A value for a .desktop file (the Desktop Entry Specification): a backslash, a line break or a tab in a path
+    must not change the entry."""
+    return str(value).replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
+
+
+def desktop_arg(value) -> str:
+    """One argument in the Exec line of a .desktop file: in quotes, with the characters that the specification
+    reserves escaped, so a folder name cannot add a command."""
+    text = str(value)
+    for c in ("\\", '"', "`", "$"):
+        text = text.replace(c, "\\" + c)
+    return desktop_text('"' + text.replace("%", "%%") + '"')
 
 
 def folder_kb(path: Path) -> int:
@@ -1294,15 +1432,24 @@ def install(args) -> int:
         raise Failed(f"This installer needs Python 3.11 to 3.13; it runs with {sys.version.split()[0]}.")
     if not (source / "pyproject.toml").is_file() or not version:
         raise Failed("Some files of SongToMIDI are missing.", "Extract the whole ZIP file, then start the installer there.")
+    check_home(home)
 
     lock = FileLock(cache_home() / "install.lock")
     if not lock.acquire():
         raise Failed("Another SongToMIDI installer is running.", "Wait until it is finished.")
     start_after = False
+    # The files and folders that the installer makes: only this user can read and change them. SongToMIDI itself
+    # starts with the umask from before (the MIDI files that it makes are for the user to share).
+    old_umask = None if WIN else os.umask(0o077)
     try:
         same_folder = source == home.resolve() if home.exists() else False
         record = read_json(home / "install.json")
         installed = str(record.get("version") or "")
+        if args.update and installed and parse_version(version) < parse_version(installed):
+            # An update never installs an older version (an older version can have problems that are repaired).
+            # A repair uses the same version.
+            raise Failed(f"This update ({version}) is older than the installed SongToMIDI ({installed}). The "
+                         "installer does not install an older version.", "Use the newest version of SongToMIDI.")
         quick = cache_home() / "quick-start.json"
         again = time.time() - float(read_json(quick).get("at") or 0) < QUICK_AGAIN
         if installed and not same_folder and not args.repair and not args.update and not again and \
@@ -1329,6 +1476,10 @@ def install(args) -> int:
                 else f"SongToMIDI {version} is installed already. Checking it.")
         say(f"Program folder: {home}", "plain")
         home.mkdir(parents=True, exist_ok=True)
+        (home / HOME_MARK).touch()
+        for folder in (home, home.parent if home.parent.name == APP else None, cache_home()):
+            if folder is not None:
+                make_private(folder)
 
         moved_from = None
         if not venv_python(home).exists():
@@ -1367,6 +1518,8 @@ def install(args) -> int:
             start_after = True
         return 0
     finally:
+        if old_umask is not None:
+            os.umask(old_umask)
         lock.release()                 # first: SongToMIDI does not start while an installer holds this lock
         if start_after:
             launch(home)

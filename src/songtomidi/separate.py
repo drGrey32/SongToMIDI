@@ -245,6 +245,8 @@ def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
             with open(os.devnull, "w") as null, contextlib.redirect_stdout(null), contextlib.redirect_stderr(null):
                 sep = Separator(log_level=logging.ERROR, model_file_dir=models_dir, output_dir=out_dir,
                                 output_format="WAV", use_soundfile=True)
+            _no_telemetry()
+            require_checksum(sep, choice.filename)
             sep.load_model(model_filename=choice.filename)
             files = sep.separate(wav)
             del sep
@@ -260,6 +262,25 @@ def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
             continue
         stems[key] = path
     return stems
+
+
+def require_checksum(sep, filename: str):
+    """audio-separator checks each model file against the SHA-256 in its own model-checksums.json, but it lets a file
+    with no listed checksum through. SongToMIDI loads only a model whose file has a listed checksum."""
+    sums = sep.get_model_checksums() if hasattr(sep, "get_model_checksums") else {}
+    if filename not in sums:
+        raise RuntimeError(f"The model file {filename} has no published SHA-256, so SongToMIDI does not use it. "
+                           "Repair SongToMIDI (Settings, Repair).")
+
+
+def _no_telemetry():
+    """onnxruntime (loaded by audio-separator) can send usage events on Windows: turn them off."""
+    try:
+        import onnxruntime
+
+        onnxruntime.disable_telemetry_events()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str,
@@ -278,6 +299,8 @@ def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str,
             with open(os.devnull, "w") as null, contextlib.redirect_stdout(null), contextlib.redirect_stderr(null):
                 sep = Separator(log_level=logging.ERROR, model_file_dir=models_dir, output_dir=out_dir,
                                 output_format="WAV", use_soundfile=True)
+            _no_telemetry()
+            require_checksum(sep, choice.voices)
             sep.load_model(model_filename=choice.voices)
             files = sep.separate(vocals)
             del sep

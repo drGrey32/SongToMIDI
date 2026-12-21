@@ -38,6 +38,12 @@ def _real(p: Path) -> Path:
     Python from the Microsoft Store silently redirects AppData writes into its own package folder. Python itself sees
     the file in both places, but other programs (ffmpeg) and the user only find it at the real path."""
     p.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        try:
+            if p.stat().st_mode & 0o077:
+                os.chmod(p, 0o700)        # the settings, the logs and the window's key: for this user only
+        except OSError:
+            pass
     return Path(os.path.realpath(p))
 
 

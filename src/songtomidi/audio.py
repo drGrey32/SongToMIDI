@@ -234,14 +234,19 @@ def rms(x: np.ndarray) -> float:
 
 
 NAME_BYTES = 180     # file systems allow 255 bytes per name; room is kept for " (2)", " - instrument tracks", ".musicxml"
-RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))}
+RESERVED = {"con", "prn", "aux", "nul", "conin$", "conout$", *(f"com{i}" for i in "0123456789¹²³"),
+            *(f"lpt{i}" for i in "0123456789¹²³")}
 
 
 def nice_name(text: str, max_bytes: int = NAME_BYTES) -> str:
     """A file name that works on Windows, macOS and Linux: no forbidden characters, not a name that Windows keeps for
     itself ("CON", "AUX", ...), and at most max_bytes bytes in UTF-8 (a title in Japanese takes 3 bytes a letter)."""
+    import unicodedata
+
     bad = '<>:"/\\|?*'
-    cleaned = "".join("_" if c in bad or ord(c) < 32 else c for c in text or "").strip(" .")
+    # No control characters, and no invisible format characters (U+202E turns "dim.exe" into "exe.mid" on screen)
+    cleaned = "".join("_" if c in bad or ord(c) < 32 or ord(c) == 127 else c for c in text or ""
+                      if unicodedata.category(c) != "Cf").strip(" .")
     while len(cleaned.encode("utf-8")) > max_bytes:
         cleaned = cleaned[:-1]
     cleaned = cleaned.rstrip(" .")

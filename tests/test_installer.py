@@ -328,6 +328,8 @@ class TorchBox:
 
     def pip(self, py, *a, **kw):
         self.pips.append(a)
+        if a[0] == "install" and a[1].startswith("torch") and installer.PYPI_INDEX in a:
+            return 0                       # the parts of PyTorch, from PyPI
         if a[0] == "install" and a[1].startswith("torch") and self.downloads_work:
             self.tag = a[a.index("--index-url") + 1].rsplit("/", 1)[-1]
             self.cuda = "" if self.tag == "cpu" else "12.x"
@@ -335,7 +337,8 @@ class TorchBox:
         return 0 if not a[1].startswith("torch") else 1
 
     def tags(self):
-        return [a[a.index("--index-url") + 1].rsplit("/", 1)[-1] for a in self.pips if a[1].startswith("torch")]
+        return [a[a.index("--index-url") + 1].rsplit("/", 1)[-1] for a in self.pips
+                if a[1].startswith("torch") and installer.PYPI_INDEX not in a]
 
 
 def test_a_processor_only_pytorch_is_replaced_when_there_is_a_card(monkeypatch):
@@ -343,9 +346,39 @@ def test_a_processor_only_pytorch_is_replaced_when_there_is_a_card(monkeypatch):
     new, setup = installer.install_torch(Path("py"), "3.12", {})
     assert new and setup["result"] == "used" and box.tags() == ["cu126"]
     assert box.pips[0][1] == "torch==2.14.1+cu126"                 # the exact build: never a PyTorch from PyPI
-    assert ("--extra-index-url" in box.pips[0]) == (not installer.WIN)
     # the new PyTorch is downloaded before the old one goes: no "uninstall" first
     assert "--force-reinstall" in box.pips[0]
+    # One package server per pip command (no dependency confusion).
+    for a in box.pips:
+        assert "--extra-index-url" not in a and a.count("--index-url") <= 1
+    if not installer.WIN:
+        # Linux: PyTorch alone from the PyTorch server, then its parts from PyPI only (cupti-python for CUDA 13.5).
+        assert "--no-deps" in box.pips[0] and installer.TORCH_INDEX + "cu126" in box.pips[0]
+        assert box.pips[1][:2] == ("install", "torch==2.14.1+cu126") and installer.PYPI_INDEX in box.pips[1]
+        assert "--force-reinstall" not in box.pips[1]
+
+
+def test_windows_gets_pytorch_and_its_parts_from_the_pytorch_server(monkeypatch):
+    box = TorchBox(monkeypatch, start="", runs_on_card={"cu126"})
+    monkeypatch.setattr(installer, "WIN", True)
+    installer.install_torch(Path("py"), "3.12", {})
+    assert len(box.pips) == 1 and "--no-deps" not in box.pips[0] and installer.PYPI_INDEX not in box.pips[0]
+
+
+def test_pytorch_without_its_parts_is_a_failed_download(monkeypatch):
+    box = TorchBox(monkeypatch, start=None, runs_on_card={"cu126", "cu118"})
+    monkeypatch.setattr(installer, "WIN", False)
+    real = box.pip
+
+    def no_pypi(py, *a, **kw):
+        if installer.PYPI_INDEX in a and "cu126" in a[1]:
+            box.pips.append(a)
+            return 1
+        return real(py, *a, **kw)
+
+    monkeypatch.setattr(installer, "pip", no_pypi)
+    new, setup = installer.install_torch(Path("py"), "3.12", {})
+    assert new and setup["result"] == "used" and box.tags() == ["cu126", "cu118"]
 
 
 def test_the_next_version_is_tried_when_one_does_not_run_on_the_card(monkeypatch):
@@ -463,21 +496,42 @@ def test_a_missing_part_is_installed_and_a_broken_part_installed_again(monkeypat
     assert not installer.repair_parts(Path("py"), [])
 
 
+def test_a_repair_installs_only_the_parts_of_songtomidi(monkeypatch):
+    """A module name in an error message can be any name: pip installs only the parts that SongToMIDI names."""
+    pips = []
+    monkeypatch.setattr(installer, "pip", lambda py, *a, **kw: pips.append(a) or 0)
+    monkeypatch.setattr(installer, "run", fake_run("dists=evil-dist librosa\n"))
+    assert installer.repair_parts(Path("py"), ["x: ModuleNotFoundError: No module named 'evil_package'",
+                                               "y: ModuleNotFoundError: No module named 'PIL'",
+                                               "z: ModuleNotFoundError: No module named 'Soundfile'",
+                                               "w: ImportError: cannot import name 'q'"], ROOT)
+    flat = [x for a in pips for x in a]
+    assert "evil_package" not in flat and "evil-dist" not in flat
+    assert ("install", "pillow", "Soundfile") in pips
+    assert ("install", "--force-reinstall", "--no-deps", "librosa") in pips
+    pips.clear()
+    assert not installer.repair_parts(Path("py"), ["No module named 'evil_package'"], ROOT) and pips == []
+    assert {"librosa", "pyyaml", "pywebview", "audio-separator", "opencv-python"} <= installer.own_parts(ROOT)
+
+
 def test_the_tested_versions_come_first_then_the_newest(env, monkeypatch, tmp_path):
     home, calls, _ = env
     monkeypatch.undo()
     src = download(tmp_path, "0.4.0")
     (src / installer.TESTED).write_text("# tested\nlibrosa==0.11.0\ntorch==2.0\n", encoding="utf-8")
     venv.create(home / ".venv", with_pip=False, symlinks=True)
-    seen = []
+    seen, calls_of_pip = [], []
 
     def fake_pip(py, *a, **kw):
         if a[:2] == ("install", "-r"):
+            calls_of_pip.append(a)
             seen.append(Path(a[4]).read_text(encoding="utf-8"))
             return 1 if len(seen) == 1 else 0           # the tested versions do not fit this computer
         return 0
 
+    logged = []
     monkeypatch.setattr(installer, "pip", fake_pip)
+    monkeypatch.setattr(installer, "log", logged.append)
     monkeypatch.setattr(installer, "self_test", lambda py, src: {"ok": True, "gpu": "none"})
     monkeypatch.setattr(installer, "install_torch", lambda *a, **kw: (False, {}))
     monkeypatch.setattr(installer, "ensure_compiler", lambda py: None)
@@ -485,6 +539,10 @@ def test_the_tested_versions_come_first_then_the_newest(env, monkeypatch, tmp_pa
     installer.install_parts(home, src, repair=False)
     assert "librosa==0.11.0" in seen[0] and "torch==2.0" not in seen[0]
     assert "librosa" not in seen[1]
+    # The second try uses the same package server: no other server is added.
+    for a in calls_of_pip:
+        assert not {"--index-url", "--extra-index-url", "--find-links", "-f", "-i"} & set(map(str, a))
+    assert any("not used now" in line and "librosa==0.11.0" in line for line in logged)     # the log tells it
 
 
 def test_the_downloaded_folder_starts_the_installed_copy_at_once(env, monkeypatch, tmp_path):
@@ -585,3 +643,181 @@ def test_the_window_note_for_a_card_that_is_not_used(monkeypatch):
     monkeypatch.setattr(hardware, "_gpu_setup", lambda: {})
     hw = hardware._card_note(hardware.Hardware("cpu", "16 processor cores", None), "Click “Use graphics card” now.")
     assert hw.action == "" and hw.note == "Start the SongToMIDI installer again now."   # no button: no "Click"
+
+
+# ---- safety --------------------------------------------------------------------------------------------------------
+
+def test_songtomidi_home_must_be_a_safe_folder(env, monkeypatch, tmp_path):
+    home, calls, _ = env
+    src = download(tmp_path, "0.4.0")
+
+    def refused(value) -> bool:
+        monkeypatch.setenv("SONGTOMIDI_HOME", str(value))
+        calls["parts"] = 0
+        return run_install(monkeypatch, src) == 1 and calls["parts"] == 0
+
+    assert refused("relative/folder")
+    assert refused(Path.home()) and refused(Path(Path.home().anchor))
+    user_files = tmp_path / "Documents"
+    (user_files / "src").mkdir(parents=True)
+    (user_files / "README.md").write_text("the user's own file")
+    assert refused(user_files)
+    assert (user_files / "README.md").read_text() == "the user's own file" and (user_files / "src").is_dir()
+    a_file = tmp_path / "a-file"
+    a_file.write_text("x")
+    assert refused(a_file)
+    # A new folder, an empty folder, a folder with only the private Python, and a program folder: these are good.
+    for good in (tmp_path / "new", tmp_path / "empty", tmp_path / "tools-only"):
+        if good.name != "new":
+            good.mkdir()
+        if good.name == "tools-only":
+            (good / ".tools").mkdir()
+        monkeypatch.setenv("SONGTOMIDI_HOME", str(good))
+        assert run_install(monkeypatch, src) == 0 and (good / installer.HOME_MARK).is_file()
+    assert run_install(monkeypatch, src, "--repair") == 0           # the same folder again (install.json is there)
+
+
+def test_the_program_folder_is_private(env, monkeypatch, tmp_path):
+    if installer.WIN:
+        pytest.skip("Windows: the folder permissions come from %LOCALAPPDATA%")
+    home, calls, _ = env
+    before = os.umask(0o022)
+    try:
+        assert run_install(monkeypatch, download(tmp_path, "0.4.0")) == 0
+        assert os.umask(0o022) == 0o022                              # SongToMIDI starts with the umask from before
+    finally:
+        os.umask(before)
+    assert home.stat().st_mode & 0o077 == 0 and installer.cache_home().stat().st_mode & 0o077 == 0
+    assert (home / "install.json").stat().st_mode & 0o077 == 0
+    assert (home / "start.pyw").stat().st_mode & 0o022 == 0
+
+
+def test_an_update_never_installs_an_older_version(env, monkeypatch, tmp_path):
+    home, calls, _ = env
+    assert run_install(monkeypatch, download(tmp_path, "0.5.0", "new")) == 0
+    assert run_install(monkeypatch, download(tmp_path, "0.4.9", "old"), "--update") == 1
+    assert run_install(monkeypatch, download(tmp_path, "0.4.9", "old2"), "--update", "--repair") == 1
+    assert installer.version_of(home) == "0.5.0"
+    result = installer.read_json(installer.cache_home() / "update-result.json")
+    assert result["ok"] is False and "older" in result["message"]
+    assert run_install(monkeypatch, download(tmp_path, "0.5.0", "same"), "--update", "--repair") == 0
+    assert run_install(monkeypatch, download(tmp_path, "0.5.1", "newer"), "--update") == 0
+    assert installer.version_of(home) == "0.5.1"
+
+
+def test_pip_is_updated_to_one_exact_checked_version(monkeypatch):
+    seen = []
+
+    def fake_pip(py, *a, **kw):
+        seen.append(a)
+        req = Path(a[a.index("-r") + 1])
+        seen.append(req.read_text(encoding="utf-8"))
+        return 0
+
+    monkeypatch.setattr(installer, "pip", fake_pip)
+    monkeypatch.setattr(installer, "run", fake_run("pip 24.0 from /x (python 3.12)\n"))
+    installer.update_pip(Path("py"))
+    assert "--require-hashes" in seen[0] and "--only-binary" in seen[0] and "--upgrade" not in seen[0]
+    assert seen[1].strip() == f"pip=={installer.PIP_VERSION} --hash=sha256:{installer.PIP_SHA256}"
+    assert len(installer.PIP_SHA256) == 64
+    seen.clear()
+    monkeypatch.setattr(installer, "run", fake_run(f"pip {installer.PIP_VERSION} from /x (python 3.12)\n"))
+    installer.update_pip(Path("py"))
+    assert seen == []                                               # the same or a newer pip: nothing to do
+
+
+def test_the_visual_c_runtime_starts_only_with_a_microsoft_signature(monkeypatch):
+    started, checks, folders = [], [], []
+
+    def fake_download(url, dest):
+        assert url.startswith("https://") and dest.parent.name.startswith("SongToMIDI-vc-")
+        folders.append(dest.parent)
+        dest.write_bytes(b"MZ")
+
+    def fake_run(cmd, quiet=False, **kw):
+        if str(cmd[0]) == installer.POWERSHELL:
+            checks.append((cmd, kw.get("env", {}).get("S_FILE")))
+            return subprocess.CompletedProcess(cmd, 0, answer[0], "")
+        started.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(installer, "download_file", fake_download)
+    monkeypatch.setattr(installer, "run", fake_run)
+    microsoft = "status=Valid\nsubject=CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US\n"
+    for answer, runs in ((["status=NotSigned\nsubject=\n"], False), (["status=HashMismatch\n" + microsoft[13:]], False),
+                         (["status=Valid\nsubject=CN=Evil, O=Evil Corporation Microsoft Corporation\n"], False),
+                         ([microsoft], True)):
+        installer._VC_DONE.clear()
+        started.clear()
+        installer.vc_runtime()
+        assert bool(started) == runs
+        cmd, path = checks[-1]
+        assert path and path not in " ".join(map(str, cmd))           # the path is not in the command text
+        assert not folders[-1].exists()                              # the download is removed
+    installer._VC_DONE.clear()
+
+
+def test_the_window_token_goes_to_this_computer_only(env, monkeypatch):
+    sent = []
+
+    class Opener:
+        def open(self, req, timeout=0):
+            sent.append(req.full_url)
+            raise OSError("no answer")
+
+    monkeypatch.setattr(installer.urllib.request, "build_opener", lambda *a: Opener())
+    monkeypatch.setattr(installer.urllib.request, "urlopen", lambda *a, **kw: sent.append("urlopen"))
+    for url in ("https://example.com/?t=1", "http://127.0.0.1.example.com:80/", "http://10.0.0.1:8080/?t=1"):
+        installer.write_json(installer.cache_home() / "window.json", {"url": url, "token": "secret"})
+        assert not installer.app_is_open()
+    assert sent == []
+    installer.write_json(installer.cache_home() / "window.json", {"url": "http://127.0.0.1:5000/?t=1", "token": "s"})
+    assert not installer.app_is_open() and sent == ["http://127.0.0.1:5000/api/ping"]
+
+
+def test_a_folder_name_cannot_change_the_desktop_entry():
+    assert installer.desktop_arg("/home/a/app/start.pyw") == '"/home/a/app/start.pyw"'
+    odd = '/home/a/x" ; rm -rf ~ ; "$HOME`id`%f\n'
+    arg = installer.desktop_arg(odd)
+    assert "\n" not in arg and arg.startswith('"') and arg.endswith('"')
+    assert '\\\\"' in arg and "\\\\$" in arg and "\\\\`" in arg and "%%f" in arg
+
+
+UV_ASSETS = ("uv-aarch64-apple-darwin.tar.gz", "uv-x86_64-unknown-linux-gnu.tar.gz", "uv-aarch64-unknown-linux-gnu.tar.gz",
+             "uv-x86_64-pc-windows-msvc.zip")
+
+
+def test_the_scripts_get_one_uv_version_and_check_it():
+    import re
+
+    sh, ps = (ROOT / "install.sh").read_text(encoding="utf-8"), (ROOT / "install.ps1").read_text(encoding="utf-8")
+    for text in (sh, ps):
+        assert "releases/latest" not in text
+        assert re.search(r"(?i)uv_?version\s*=\s*\"\d+\.\d+\.\d+\"", text)
+    for asset in UV_ASSETS:
+        script = ps if asset.endswith(".zip") else sh
+        triple = asset.split("uv-")[1].split(".")[0]
+        assert triple in script and re.search(r"[0-9a-fA-F]{64}", script)
+    assert len(set(re.findall(r"\b[0-9a-f]{64}\b", sh))) == 3
+    assert "sha256sum" in sh and "shasum -a 256" in sh and "Get-FileHash" in ps
+    assert "--proto '=https'" in sh
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bash")
+def test_install_sh_refuses_a_uv_download_with_another_sha256(tmp_path):
+    """install.sh with a fake curl that gives a changed file: uv is not unpacked and not started."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "curl").write_text("#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && { echo bad > \"$2\"; shift; }; shift; done\n")
+    (bin_dir / "curl").chmod(0o755)
+    for name in ("python3", "python3.11", "python3.12", "python3.13"):
+        (bin_dir / name).write_text("#!/bin/sh\nexit 1\n")
+        (bin_dir / name).chmod(0o755)
+    home = tmp_path / "app"
+    path = f"{bin_dir}:/usr/bin:/bin"
+    r = subprocess.run(["bash", str(ROOT / "install.sh")], capture_output=True, text=True, timeout=60,
+                       env={"PATH": path, "HOME": str(tmp_path), "SONGTOMIDI_HOME": str(home), "TMPDIR": str(tmp_path)}, stdin=subprocess.DEVNULL)
+    if "This installer is for macOS and Linux" in r.stdout or "Intel processor" in r.stdout:
+        pytest.skip("not a computer for install.sh")
+    assert r.returncode == 1 and "SHA-256" in r.stderr + r.stdout
+    assert not list((home / ".tools").glob("uv*")) if (home / ".tools").exists() else True

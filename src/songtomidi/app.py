@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
 
@@ -72,11 +73,12 @@ def menu(question: str, options: list[tuple[str, str]], default: str | None = No
 
 
 def _numbered_menu(question, options, default):
+    import html
     import re
 
     console.print(f"[bold bright_cyan]{question}[/]")
     for i, (_, lab) in enumerate(options, 1):
-        console.print(f"  [bold]{i}[/]. {re.sub(r'<[^>]+>', '', lab)}")
+        console.print(f"  [bold]{i}[/]. {escape(html.unescape(re.sub(r'<[^>]+>', '', lab)))}")
     d = next((i for i, (v, _) in enumerate(options, 1) if v == default), 1)
     while True:
         try:
@@ -122,10 +124,10 @@ def ask_song(searcher: Searcher) -> Song:
             if looks_like_url(text):
                 with console.status("Reading the link…"):
                     return song_from_url(text, searcher)
-            with console.status(f"Searching for “{text}”…"):
+            with console.status(f"Searching for “{escape(text)}”…"):
                 results = searcher.search(text, limit=6)
         except ValueError as e:
-            console.print(f"[yellow]{e}[/]")
+            console.print(f"[yellow]{escape(str(e))}[/]")
             continue
         except Exception as e:  # noqa: BLE001
             log.warning("search failed: %s", e)
@@ -133,8 +135,8 @@ def ask_song(searcher: Searcher) -> Song:
             continue
         if not results:
             tips = searcher.suggestions(text) if hasattr(searcher, "suggestions") else []
-            console.print(f"[yellow]SongToMIDI found no song for “{text}”. Check the spelling, or type fewer words."
-                          + (f" Try: {', '.join(tips)}." if tips else "")
+            console.print(f"[yellow]SongToMIDI found no song for “{escape(text)}”. Check the spelling, or type fewer "
+                          "words." + (f" Try: {escape(', '.join(tips))}." if tips else "")
                           + " You can also paste a link to the song, or drag in an audio file.[/]")
             continue
         options = [(str(i), f"<b>{esc(s.title)}</b> — {esc(s.artist)}  <style fg='#8a8a8a'>{esc(s.album)} {s.length}</style>")
