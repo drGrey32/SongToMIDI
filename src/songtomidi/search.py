@@ -330,6 +330,26 @@ class Searcher:
         if q:
             self._wide_jobs(q, ("ytsearch", "scsearch"))
 
+    def quick(self, query: str, limit: int = 8) -> Found:
+        """The songs that YouTube Music shows under its search field while the user types: one small request, about
+        0.1 s (the full search takes about 0.5 s). No lengths, and only up to about 5 songs: the window shows them at
+        once, and then the full search replaces them."""
+        q = clean_query(query)
+        if not q:
+            return Found([])
+        key = ("quick", fold(q) or q.lower(), limit)
+        with self._cache_lock:
+            if key in self._cache:
+                return self._copy(self._cache[key])
+        try:
+            raw = self._ytm("_send_request", "music/get_search_suggestions", {"input": q})
+        except AttributeError:            # a YTMusic-like object without it (the tests): no quick list
+            return Found([])
+        cands = [(s, i) for i, s in enumerate(_quick_songs(raw))]
+        found = self._rank(q, cands, limit)
+        found.weak = False                # the full search decides about the wide search
+        return self._copy(self._cached(key, lambda: found))
+
     def suggestions(self, query: str) -> list[str]:
         """Other spellings from YouTube Music, for a search that found nothing."""
         q = clean_query(query)
@@ -556,6 +576,52 @@ def _from_ytm(r: dict) -> Song | None:
                 f"https://music.youtube.com/watch?v={vid}", kind="Song" if song else "Video",
                 thumb=_thumb(r.get("thumbnails")), source="YouTube Music",
                 official=song or vtype == "MUSIC_VIDEO_TYPE_OMV", plays=_count(r.get("views")))
+
+
+def _quick_songs(raw) -> list[Song]:
+    """The songs and videos in YouTube Music's answer for the search field (music/get_search_suggestions). Each item
+    has three columns: the title; "Song • Artist • 2.7B plays" or "Video • 469K views"; the album. Artists, albums and
+    playlists are left out. An answer in another form gives an empty list."""
+    out = []
+    try:
+        sections = (raw or {}).get("contents") or []
+        items = [it for s in sections for it in (s.get("searchSuggestionsSectionRenderer") or {}).get("contents") or []]
+    except AttributeError:
+        return out
+    for it in items:
+        try:
+            m = it.get("musicResponsiveListItemRenderer")
+            if not m:
+                continue
+            watch = (m.get("navigationEndpoint") or {}).get("watchEndpoint") or {}
+            vid = watch.get("videoId")
+            if not vid or not re.fullmatch(r"[\w-]{11}", vid):
+                continue
+            vtype = (((watch.get("watchEndpointMusicSupportedConfigs") or {}).get("watchEndpointMusicConfig") or {})
+                     .get("musicVideoType") or "")
+            cols = [[r.get("text") or "" for r in
+                     ((c.get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}).get("runs") or []]
+                    for c in m.get("flexColumns") or []]
+            if not cols or not cols[0]:
+                continue
+            title = "".join(cols[0]).strip()
+            info = [t.strip() for t in (cols[1] if len(cols) > 1 else []) if t.strip() and t.strip() not in ("•", "&", ",")]
+            kind_word = info[0] if info else ""
+            if kind_word not in ("Song", "Video"):
+                continue
+            rest = info[1:]
+            plays = rest.pop() if rest and re.search(r"\b(plays?|views?)$", rest[-1], re.I) else ""
+            album = "".join(cols[2]).strip() if len(cols) > 2 else ""
+            song = kind_word == "Song" or vtype == "MUSIC_VIDEO_TYPE_ATV"
+            thumbs = ((((m.get("thumbnail") or {}).get("musicThumbnailRenderer") or {}).get("thumbnail") or {})
+                      .get("thumbnails"))
+            out.append(Song(title or "Unknown title", ", ".join(rest), album if song else "", None,
+                            f"https://music.youtube.com/watch?v={vid}", kind="Song" if song else "Video",
+                            thumb=_thumb(thumbs), source="YouTube Music",
+                            official=song or vtype == "MUSIC_VIDEO_TYPE_OMV", plays=_count(plays)))
+        except (AttributeError, TypeError):
+            continue
+    return out
 
 
 def _count(text) -> int:

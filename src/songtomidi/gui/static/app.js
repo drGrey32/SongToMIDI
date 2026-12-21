@@ -30,6 +30,9 @@
     return {
       hello: (page) => call("/api/hello?page=" + encodeURIComponent(page || "")),
       search: (q, wide, signal) => call("/api/search?q=" + encodeURIComponent(q) + (wide ? "&wide=1" : ""), undefined, null, signal),
+      quick: (q, signal) => call("/api/search?quick=1&q=" + encodeURIComponent(q), undefined, null, signal),
+      preview: (song) => call("/api/preview?song=" + encodeURIComponent(song)),
+      previewSrc: (id) => "/api/preview-audio?id=" + encodeURIComponent(id) + "&t=" + encodeURIComponent(token),
       resolve: (text) => call("/api/resolve", { text }),
       upload: (file) => call("/api/upload", null, { name: file.name, data: file }),
       pickFile: () => call("/api/pick-file", {}),
@@ -255,6 +258,7 @@
     const next = views[name], prev = views[state.view];
     if (!next) return;
     if (!opts.fromHistory && location.hash !== "#" + HASH[name]) history[opts.replace ? "replaceState" : "pushState"](null, "", "#" + HASH[name]);
+    if (name !== "song") stopPreview();     // the sound of a search result plays only in the Song view
     if (prev === next) { updateSteps(); return; }
     // Finish a running transition at once (MOT-07).
     clearTimeout(viewTimer);
@@ -391,11 +395,33 @@
       const len = el("div", "result-len", s.length || "");
       if (s.length) len.setAttribute("aria-label", "Length " + s.length);
       li.append(art, text, len);
+      if (!s.path) {
+        // Listen before the choice: the right recording, not a live version or a cover
+        const b = el("button", "btn quiet listen");
+        b.type = "button";
+        b.dataset.key = previewKey(s);
+        b.addEventListener("click", (e) => { e.stopPropagation(); togglePreview(s); });
+        b.addEventListener("pointerdown", (e) => e.stopPropagation());
+        // The pointer on the button: find the sound now (2 to 5 s), so it starts sooner after the click
+        // (after 300 ms on it: a pointer that only moves over the list must not ask YouTube for every song)
+        let rest = 0;
+        b.addEventListener("pointerenter", () => { rest = setTimeout(() => warmPreview(s), 300); });
+        b.addEventListener("pointerleave", () => clearTimeout(rest));
+        b.addEventListener("focus", () => warmPreview(s));
+        li.appendChild(b);
+        len.dataset.key = b.dataset.key;
+        len.dataset.length = s.length || "";
+      } else {
+        li.classList.add("no-listen");
+      }
       li.addEventListener("click", () => choose(s));
       li.addEventListener("pointermove", () => setActive(i, false));
       results.appendChild(li);
     });
     results.hidden = list.length === 0;
+    // The song that plays stays in the list, or it stops
+    if (preview.key && !list.some((s) => previewKey(s) === preview.key)) stopPreview();
+    paintListen();
     q.setAttribute("aria-expanded", String(list.length > 0));
     q.removeAttribute("aria-activedescendant");
     if (was) {
@@ -420,6 +446,104 @@
 
   let searchAbort = null;
 
+  // ---- The quick list: the songs that YouTube Music shows under its own search field (about 0.1 s). They show at
+  // once; the full search (about 0.5 s, with the lengths) replaces them.
+  let quickSeq = 0, quickTimer = 0, quickAbort = null, fullFor = "";
+  async function runQuick(text) {
+    const seq = ++quickSeq;
+    if (quickAbort) quickAbort.abort();
+    const abort = typeof AbortController === "function" ? new AbortController() : null;
+    quickAbort = abort;
+    try {
+      const r = await (api.quick ? api.quick(text, abort ? abort.signal : undefined) : { songs: [] });
+      if (seq !== quickSeq || fullFor === text || q.value.trim() !== text) return;
+      if (r.songs && r.songs.length) showResults(r.songs);
+    } catch (e) { /* only a head start: the full search shows the problem, if there is one */ }
+  }
+  function stopQuick() {
+    quickSeq++;
+    clearTimeout(quickTimer);
+    if (quickAbort) quickAbort.abort();
+  }
+
+  // ---- Listen to a result before the choice ------------------------------------------------------------------------
+  const player = new Audio();
+  player.preload = "auto";
+  const preview = { key: null, state: "idle", seq: 0, song: null, retried: false };
+  function previewKey(s) { return s.url || s.id; }
+
+  function paintListen() {
+    for (const b of results.querySelectorAll("button.listen")) {
+      const on = b.dataset.key === preview.key ? preview.state : "idle";
+      if (b.dataset.state === on) continue;
+      b.dataset.state = on;
+      const title = b.closest(".result").querySelector(".result-title").textContent;
+      b.replaceChildren(icon(on === "playing" ? "stop" : on === "loading" ? "busy" : "play", on === "loading" ? "busy" : ""),
+        document.createTextNode(on === "idle" ? "Listen" : on === "loading" ? "Loading" : "Stop"));
+      b.setAttribute("aria-busy", String(on === "loading"));
+      b.setAttribute("aria-label", (on === "idle" ? "Listen to " : "Stop ") + title);
+    }
+    paintTime();
+  }
+  function paintTime() {
+    for (const len of results.querySelectorAll(".result-len[data-key]")) {
+      const mine = len.dataset.key === preview.key && preview.state === "playing";
+      const text = mine ? clock(player.currentTime) + (len.dataset.length ? " / " + len.dataset.length : "") : len.dataset.length;
+      if (len.textContent !== text) len.textContent = text;
+    }
+  }
+
+  async function startPreview(s, again) {
+    const seq = ++preview.seq;
+    preview.key = previewKey(s);
+    preview.song = s;
+    preview.state = "loading";
+    paintListen();
+    try {
+      const r = await api.preview(s.id);
+      if (seq !== preview.seq) return;
+      player.src = api.previewSrc(r.id);
+      await player.play();
+      if (seq !== preview.seq) return;
+      preview.retried = !!again;
+      preview.state = "playing";
+      paintListen();
+    } catch (e) {
+      if (seq !== preview.seq) return;
+      stopPreview();
+      message("error", e && e.name === "NotAllowedError" ? "The window did not let SongToMIDI play the sound. Click Listen again."
+        : e instanceof ApiError ? words(e) : "SongToMIDI cannot play this song. Select the song to make the MIDI file.");
+    }
+  }
+  const warmed = new Set();
+  function warmPreview(s) {
+    if (warmed.has(s.id) || warmed.size > 40 || !api.preview) return;
+    warmed.add(s.id);
+    api.preview(s.id).catch(() => warmed.delete(s.id));
+  }
+  function togglePreview(s) {
+    if (preview.key === previewKey(s) && preview.state !== "idle") { stopPreview(); return; }
+    stopPreview();
+    startPreview(s, false);
+  }
+  function stopPreview() {
+    preview.seq++;
+    preview.key = null;
+    preview.song = null;
+    preview.state = "idle";
+    if (player.getAttribute("src")) { player.pause(); player.removeAttribute("src"); player.load(); }
+    paintListen();
+  }
+  player.addEventListener("ended", stopPreview);
+  player.addEventListener("timeupdate", paintTime);
+  player.addEventListener("error", () => {
+    if (preview.state !== "playing" || !preview.song) return;
+    // The stream address of YouTube expires after some hours: find a new one once
+    const s = preview.song;
+    if (preview.retried) { stopPreview(); message("error", "SongToMIDI cannot play this song. Select the song to make the MIDI file."); return; }
+    startPreview(s, true);
+  });
+
   // The quick search first (YouTube Music, about half a second). When nothing matches the words well, the wide search
   // follows at once (all of YouTube and SoundCloud too). There is always a next step: other spellings, a link or a file.
   let pendingSince = 0;
@@ -440,6 +564,7 @@
       const r = await api.search(text, !!wide, abort ? abort.signal : undefined);
       if (seq !== searchSeq) return;
       clearTimeout(slowTimer);
+      fullFor = text;
       const list = r.songs || [];
       if (!r.wide && (!list.length || r.weak)) {
         if (list.length) showResults(list);
@@ -468,6 +593,7 @@
     } catch (e) {
       if (seq !== searchSeq || (e && e.name === "AbortError")) return;
       clearTimeout(slowTimer);
+      fullFor = text;
       showResults([]);
       moreButton("");
       message("error", words(e), { label: "Search again", run: () => runSearch(text, wide) });
@@ -476,6 +602,8 @@
 
   q.addEventListener("input", () => {
     clearTimeout(searchTimer);
+    stopQuick();
+    fullFor = "";
     // The list on screen is for the old words: Enter must not pick from it unless the user moves to a row.
     stale = true;
     setActive(-1);
@@ -489,9 +617,10 @@
       message("info", looksLikeLink(text) ? "Press Enter to open this link." : looksLikePath(text) ? "Press Enter to open this file." : "");
       return;
     }
-    // Wait for a pause in the typing: each search asks YouTube Music three questions, and slow typing must not
-    // queue searches for every part of a word.
-    searchTimer = setTimeout(() => runSearch(text), 600);
+    // The quick list after each key (one small request), the full search after a short pause in the typing (it asks
+    // YouTube Music three questions, and fast typing must not queue them for every part of a word).
+    quickTimer = setTimeout(() => runQuick(text), 60);
+    searchTimer = setTimeout(() => runSearch(text), 300);
   });
 
   q.addEventListener("keydown", (e) => {
@@ -569,6 +698,8 @@
     if (state.running || !song) return;     // a late answer (an upload, a link) must not change a running conversion
     searchSeq++;                            // and answers that come after this choice are old
     if (searchAbort) searchAbort.abort();
+    stopQuick();
+    stopPreview();
     clearTimeout(searchTimer);
     clearTimeout(slowTimer);
     state.song = song;

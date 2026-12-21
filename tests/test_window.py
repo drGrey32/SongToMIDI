@@ -335,3 +335,62 @@ def test_split_instruments_into_parts(window):
     assert backend.prefs()["split"] == "off"
     call("/api/prefs", {"split": "maybe"})
     assert backend.prefs()["split"] == "off"
+
+
+def test_the_quick_list_and_listening_to_a_result(window, tmp_path):
+    """The quick list has no lengths; a song chosen from it gets the length of the same recording in the full list.
+    Listen: the window gets an id, then the sound in parts (Range), from a file or passed on from a stream."""
+    from songtomidi.preview import Previewer, Source
+
+    call, backend, base, _ = window
+    assert call("/api/search?quick=1&q=hotel")[1]["songs"] == []      # this searcher has no quick list
+    from songtomidi.search import Found
+
+    quick_song = Song("Hotel California", "Eagles", "", None, "https://music.youtube.com/watch?v=x")
+    backend.searcher.quick = lambda q, limit=8: Found([quick_song])
+    status, body, _ = call("/api/search?quick=1&q=hotel")
+    assert status == 200 and body["quick"] and body["songs"][0]["seconds"] is None
+    qid = body["songs"][0]["id"]
+    call("/api/search?q=hotel")                                       # the full list has the same recording
+    assert call("/api/options?song=" + qid)[1]["length_known"] is True
+
+    sound = tmp_path / "sound.m4a"
+    sound.write_bytes(bytes(range(256)) * 40)
+    made = []
+
+    def extract(url, folder, pid):
+        made.append(url)
+        return Source(path=str(sound), ctype="audio/mp4")
+
+    backend.previewer = Previewer(tmp_path / "preview", extract=extract)
+    status, body, _ = call("/api/preview?song=" + qid)
+    assert status == 200 and made == ["https://music.youtube.com/watch?v=x"]
+    pid = body["id"]
+    assert call("/api/preview?song=" + qid)[1]["id"] == pid and len(made) == 1     # found once
+
+    def audio(headers=None, token=None):
+        req = urllib.request.Request(f"{base}/api/preview-audio?id={pid}&t={token or window_token(call)}",
+                                     headers=headers or {})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, r.read(), r.headers
+        except urllib.error.HTTPError as e:
+            return e.code, b"", e.headers
+
+    status, data, headers = audio({"Range": "bytes=10-19"})
+    assert status == 206 and data == bytes(range(10, 20)) and headers["Content-Range"] == "bytes 10-19/10240"
+    assert headers["Content-Type"] == "audio/mp4"
+    status, data, _ = audio()
+    assert status == 200 and len(data) == 10240
+    assert audio(token="wrong")[0] == 403
+    pid_saved, pid = pid, "unknown"
+    assert audio()[0] == 404
+    pid = pid_saved
+
+    file_song = backend._keep_song(Song("Mine", path=str(sound)))
+    assert call("/api/preview?song=" + file_song["id"])[0] == 400
+
+
+def window_token(call):
+    """The token that the window fixture's call() sends."""
+    return call.__defaults__[1]

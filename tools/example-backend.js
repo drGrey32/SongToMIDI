@@ -44,13 +44,14 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
 
-  const VERSION = "0.5.2";
+  const VERSION = "0.6.0";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
   let nextId = 1, firstUse = true, folder = "C:\\Users\\You\\Music\\SongToMIDI", run = null;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  let previewUrl = "";
   function keep(s) {
     const id = "ex" + nextId++;
     const song = { id, title: s[0], artist: s[1], album: s[2], seconds: s[3], length: clock(s[3]), thumb: "", path: !!s[4], kind: s[5] || "Song" };
@@ -255,6 +256,35 @@
       const artist = (CATALOGUE.find((s) => s[1].toLowerCase() === q.trim().toLowerCase()) || [])[1] || "";
       const suggestions = wide && !list.length ? ["hotel california eagles", "hotel california"] : [];
       return { songs: list.slice(0, 8).map(keep), artist, weak: weak && list.length > 0 || (!wide && !list.length), wide: !!wide, suggestions };
+    },
+    async quick(q) {
+      // Like YouTube Music's list under its search field: at once, a few songs, no lengths
+      await wait(60 + Math.random() * 60);
+      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+      const list = CATALOGUE.filter((s) => words.every((w) => (s[0] + " " + s[1]).toLowerCase().includes(w))).slice(0, 4);
+      return { songs: list.map((s) => ({ ...keep(s), seconds: null, length: "" })), quick: true };
+    },
+    async preview(id) {
+      await wait(700);
+      if (!songs.has(id)) fail("That song is no longer in the list. Search for it again.");
+      return { id };
+    },
+    previewSrc(id) {
+      // An example sound: 20 s of a soft chord (the real window plays the song)
+      if (!previewUrl) {
+        const rate = 22050, n = rate * 20, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+        const text = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+        text(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true);
+        v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+        v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, "data"); v.setUint32(40, n * 2, true);
+        for (let i = 0; i < n; i++) {
+          const t = i / rate, beat = (t % 0.5) / 0.5;
+          const x = (Math.sin(2 * Math.PI * 220 * t) + Math.sin(2 * Math.PI * 277.2 * t) + Math.sin(2 * Math.PI * 329.6 * t)) / 3;
+          v.setInt16(44 + i * 2, Math.round(x * Math.exp(-3 * beat) * 6000), true);
+        }
+        previewUrl = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+      }
+      return previewUrl;
     },
     async resolve(text) {
       await wait(500);

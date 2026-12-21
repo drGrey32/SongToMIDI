@@ -40,7 +40,9 @@ change the window. These values override your own taste.
   stay in the platformdirs folders, so an update never moves or downloads them again.
 - The conversion runs in a child process (`worker.ProcessRun`). The window process never imports torch.
 - `search.py`: one search asks three YouTube Music lists in parallel and ranks them by the words (`match()`); the wide
-  search adds YouTube and SoundCloud through yt-dlp. `download.py` picks the stream (`FORMAT`, `FORMAT_SORT`) and
+  search adds YouTube and SoundCloud through yt-dlp. `Searcher.quick()` gives the songs under YouTube Music's own
+  search field (about 0.1 s) while the user types. `preview.py`: **Listen** on a result; yt-dlp finds the stream and
+  the window server passes it on (`/api/preview-audio`, HTTP Range). `download.py` picks the stream (`FORMAT`, `FORMAT_SORT`) and
   classifies errors (`problem()`); `pipeline._download_some_copy` tries other copies after a failed download.
 - `system.py`: the single-instance lock, crash logs, leftovers clean-up, keep-awake. `update.py`: the update check and
   the in-app update. The version is in `src/songtomidi/__init__.py` only.

@@ -210,7 +210,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    conversion in progress uses the new value in the steps that did not start yet.
 5. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-6. **Version**: "SongToMIDI 0.5.2", **Check for updates** or **Install update**, the update line, and **Repair
+6. **Version**: "SongToMIDI 0.6.0", **Check for updates** or **Install update**, the update line, and **Repair
    SongToMIDI** in an installed copy.
 
 No sound.
@@ -282,7 +282,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.5.2", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.6.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -294,7 +294,12 @@ Added for the search:
 
 - **Search states** (Song view, the message line above the results): nothing while results come in under 600 ms;
   "Searching…" after 600 ms; "The search takes longer than usual. SongToMIDI waits for the answer." after 7.6 s.
-  Typing waits 250 ms before a search; a new search cancels the request of the one before.
+  The quick list (YouTube Music's own list under its search field, about 0.1 s, no lengths) shows 60 ms after each
+  key; the full search starts after a 300 ms pause and replaces it. A new search cancels the request of the one before.
+- **Listen** (result row, last column): a quiet button, 120 × 48 px, play icon and "Listen"; "Loading" with the busy
+  icon while yt-dlp finds the stream; "Stop" with the stop icon in `--accent-text` while it plays, and the length
+  column shows "0:12 / 6:31". One song plays at a time. The sound stops at the end, on **Stop**, on a choice, when
+  the song leaves the list and when the Song view closes. A file on this computer has no Listen button.
 - **Artist line**: "Songs by <artist>" when the words are an artist's name.
 - **Source tag** (result row, before the artist): "Video" or "SoundCloud", 1 px `--line-strong` border,
   `--radius-mark`, label size. An official recording has no tag.
@@ -427,4 +432,6 @@ See `CLAUDE.md`.
 | 2026-12-20 | A failed download tries up to 3 other copies with the same title, artist and length, and the Done view says so | The user must know where the song came from; a wrong song is worse than a clear failure |
 | 2026-12-21 | The Quality view stays, with the automatic choice selected: the best quality that finishes in 5 × the song's length (20 min for 4 min) | The owner: the users do not change settings and need the best quality in the shortest time; the owner chose 20 minutes and to keep the step |
 | 2026-12-21 | The note writer skips the silent parts of each track | The same notes in less time; the note writer takes the same time for silence as for music |
+| 2026-12-21 | The quick list from YouTube Music's search field shows while the user types; the full search follows after 300 ms | The owner: results came about 2 s after typing (600 ms wait, then the full search). Measured now: first rows 0.1–0.3 s after a key, lengths after about 1 s |
+| 2026-12-21 | **Listen** on each result plays the song before the choice | The owner: pick the right recording before the download; a wrong song costs the whole conversion |
 | 2026-12-21 | "Keep all" also saves the audio of each part (lead and backing vocals, left and right guitar) as WAV | The owner asked for it; WAV keeps the exact audio and timing in every music program |

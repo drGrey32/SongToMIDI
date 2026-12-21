@@ -272,8 +272,8 @@ def work_folder_owner(name: str) -> int | None:
 
 
 def clear_leftovers(cache: Path, models: Path | None = None, max_age: float = 86400):
-    """Removes work folders and half-downloaded model files of processes that do not run any more, and dropped files
-    and update downloads older than a day. Call it only while the instance lock is held."""
+    """Removes work folders and half-downloaded model files of processes that do not run any more, and dropped files,
+    update downloads and preview files older than a day. Call it only while the instance lock is held."""
     now = time.time()
 
     def old(p: Path, age: float = max_age) -> bool:
@@ -296,7 +296,7 @@ def clear_leftovers(cache: Path, models: Path | None = None, max_age: float = 86
             if (m and not pid_alive(int(m.group(1)))) or old(p):
                 with contextlib.suppress(OSError):
                     p.unlink()
-    for sub in ("dropped", "update"):
+    for sub in ("dropped", "update", "preview"):
         for p in (Path(cache) / sub).glob("*"):
             if old(p):
                 if p.is_dir():

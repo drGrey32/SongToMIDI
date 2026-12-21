@@ -327,3 +327,58 @@ def test_wide_search_does_not_wait_for_soundcloud():
     gate.set()
     second = s.find_wide("garage demo", patience=2)
     assert not second.pending and {x.source for x in second.songs} == {"YouTube", "SoundCloud"}
+
+
+def _suggest_item(title, info, album=None, vid="abcdefghijk", vtype="MUSIC_VIDEO_TYPE_ATV", page=None):
+    cols = [{"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": title}]}}},
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": t} for t in info]}}}]
+    if album is not None:
+        cols.append({"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": album}]}}})
+    nav = ({"browseEndpoint": {"browseEndpointContextSupportedConfigs": {"x": {"pageType": page}}}} if page else
+           {"watchEndpoint": {"videoId": vid, "watchEndpointMusicSupportedConfigs": {
+               "watchEndpointMusicConfig": {"musicVideoType": vtype}}}})
+    thumbs = {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [
+        {"url": "https://lh3.googleusercontent.com/a=w60-h60"}]}}}
+    return {"musicResponsiveListItemRenderer": {"flexColumns": cols, "navigationEndpoint": nav, "thumbnail": thumbs}}
+
+
+def _suggest_answer(*items):
+    return {"contents": [{"searchSuggestionsSectionRenderer": {"contents": [
+                {"searchSuggestionRenderer": {"suggestion": {"runs": [{"text": "hotel california"}]}}}]}},
+            {"searchSuggestionsSectionRenderer": {"contents": list(items)}}]}
+
+
+def test_the_quick_list_reads_the_songs_under_the_search_field():
+    from songtomidi.search import _quick_songs
+
+    raw = _suggest_answer(
+        _suggest_item("Hotel California", ["Song", " • ", "Eagles", " • ", "1B plays"], "Legacy", vid="BciS5krYL80"),
+        _suggest_item("Chicago Freestyle", ["Song", " • ", "Drake", " & ", "Giveon", " • ", "370M plays"], "Dark Lane"),
+        _suggest_item("Rats Song - Jerma985", ["Video", " • ", "469K views"], "", vid="cZH_jDIjWV4",
+                      vtype="MUSIC_VIDEO_TYPE_UGC"),
+        _suggest_item("Eagles", ["Artist"], page="MUSIC_PAGE_TYPE_ARTIST"),
+        _suggest_item("Hell Freezes Over", ["Album", " • ", "Eagles", " • ", "1994"], page="MUSIC_PAGE_TYPE_ALBUM"),
+        _suggest_item("Bad id", ["Song", " • ", "X"], vid="not an id"))
+    songs = _quick_songs(raw)
+    assert [(s.title, s.artist, s.kind, s.seconds) for s in songs] == [
+        ("Hotel California", "Eagles", "Song", None), ("Chicago Freestyle", "Drake, Giveon", "Song", None),
+        ("Rats Song - Jerma985", "", "Video", None)]
+    assert songs[0].url == "https://music.youtube.com/watch?v=BciS5krYL80" and songs[0].album == "Legacy"
+    assert songs[0].plays == 1_000_000_000 and songs[0].thumb.endswith("w240-h240") and songs[0].official
+    assert not songs[2].official
+    assert _quick_songs({"contents": "changed"}) == [] and _quick_songs(None) == []
+
+
+def test_the_quick_search_asks_once_and_keeps_the_answer():
+    class QuickYTM(FakeYTM):
+        def _send_request(self, endpoint, body):
+            self.calls.append((endpoint, body["input"]))
+            return _suggest_answer(_suggest_item("Hotel California", ["Song", " • ", "Eagles"], "Hotel California"))
+
+    ytm = QuickYTM()
+    s = Searcher(ytm, wide_none)
+    found = s.quick("hotel cali")
+    assert [x.title for x in found.songs] == ["Hotel California"] and not found.weak
+    s.quick("Hotel  Cali")
+    assert ytm.calls == [("music/get_search_suggestions", "hotel cali")]
+    assert Searcher(FakeYTM(), wide_none).quick("hotel").songs == []      # no quick list: the full search follows

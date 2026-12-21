@@ -442,3 +442,69 @@ def test_keep_all_saves_the_audio_of_each_part(tmp_path):
     assert sorted(p.name for p in folder.iterdir()) == [
         "Bass.wav", "Guitar - left.wav", "Guitar - right.wav", "Guitar.wav",
         "Vocals - backing.wav", "Vocals - lead.wav", "Vocals.wav"]
+
+
+def test_a_preview_passes_the_stream_on_part_by_part(tmp_path):
+    """The window's player asks for parts (Range); the answer of the stream goes on with its length and range. An
+    expired address (403) makes the next prepare() find a new one."""
+    from songtomidi.preview import KEEP_S, Previewer, PreviewError, Source, parse_range
+
+    class Answer:
+        def __init__(self, status, headers, body=b""):
+            self.status_code, self.headers, self.body, self.closed = status, headers, body, False
+
+        def iter_content(self, n):
+            yield self.body
+
+        def close(self):
+            self.closed = True
+
+    class Session:
+        def __init__(self):
+            self.asked, self.status = [], 206
+
+        def get(self, url, headers, stream, timeout):
+            self.asked.append((url, headers.get("Range"), headers.get("User-Agent")))
+            return Answer(self.status, {"Content-Length": "4", "Content-Range": "bytes 0-3/100"}, b"abcd")
+
+    found = []
+
+    def extract(url, folder, pid):
+        found.append(url)
+        return Source(url="https://stream.example/a", headers={"User-Agent": "yt-dlp chose this"}, ctype="audio/mp4")
+
+    session = Session()
+    p = Previewer(tmp_path, extract=extract, session=session)
+    pid = p.prepare("https://music.youtube.com/watch?v=x")
+    status, headers, chunks, close = p.open(pid, "bytes=0-3")
+    assert status == 206 and b"".join(chunks) == b"abcd"
+    assert headers == {"Content-Type": "audio/mp4", "Accept-Ranges": "bytes", "Content-Length": "4",
+                       "Content-Range": "bytes 0-3/100"}
+    assert session.asked == [("https://stream.example/a", "bytes=0-3", "yt-dlp chose this")]
+    assert p.prepare("https://music.youtube.com/watch?v=x") == pid and len(found) == 1
+    session.status = 403
+    with pytest.raises(PreviewError):
+        p.open(pid)
+    assert p.source(pid).made == -KEEP_S
+    assert p.prepare("https://music.youtube.com/watch?v=x") != pid and len(found) == 2
+    with pytest.raises(PreviewError):
+        p.prepare("file:///etc/passwd")
+    assert parse_range("bytes=5-", 10) == (5, 9) and parse_range("bytes=-3", 10) == (7, 9)
+    assert parse_range("bytes=20-", 10) is None and parse_range("items=1-2", 10) is None
+    assert parse_range("bytes=2-100", 10) == (2, 9)
+
+
+def test_preview_files_are_deleted_when_the_window_closes(tmp_path):
+    from songtomidi.preview import Previewer, Source
+
+    def extract(url, folder, pid):
+        folder.mkdir(parents=True, exist_ok=True)
+        f = folder / f"{pid}.opus"
+        f.write_bytes(b"x")
+        return Source(path=str(f), ctype="audio/ogg")
+
+    p = Previewer(tmp_path / "preview", extract=extract)
+    pid = p.prepare("https://soundcloud.com/a/b")
+    assert (tmp_path / "preview" / f"{pid}.opus").exists()
+    p.clear()
+    assert not (tmp_path / "preview").exists()

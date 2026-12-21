@@ -70,9 +70,11 @@ the Dock to keep it there. You can delete the downloaded ZIP file and the folder
 
 ## Make a MIDI file
 
-1. **Choose a song.** Type the name of the song, the artist, or both, and click the correct result. The results show
-   while you type. Type only an artist's name to see the best-known songs of that artist. You can also paste a link
-   to the song, click **Open an audio file**, or drag an audio file into the window.
+1. **Choose a song.** Type the name of the song, the artist, or both, and click the correct result. The first results
+   show while you type, and the lengths come about 1 second later. Click **Listen** on a result to hear it before
+   you choose it (for example, to find the studio recording and not a live version). Click **Stop** to stop it. Type
+   only an artist's name to see the best-known songs of that artist. You can also paste a link to the song, click
+   **Open an audio file**, or drag an audio file into the window.
 2. **Quality.** SongToMIDI selects the best quality that your computer can do in about 5 times the length of the song
    (20 minutes for a 4-minute song). It marks this choice **Recommended**. You can choose another one. Each choice
    shows how long it takes for this song on your computer. The line next to **Make MIDI file** tells which files are saved and in which folder. Click
@@ -283,6 +285,14 @@ Only use music that you have the right to use.
 - One copy runs at a time (an OS file lock on `instance.lock`). Files are written to a temporary name and then
   renamed, so a crash never leaves half a MIDI file. Settings are merged on save. Work folders and half-downloaded
   models of a crashed run are removed at the next start. `crash.log` keeps the stack of a hard crash.
+- **Quick list:** after each key (60 ms), the window asks for the songs that YouTube Music shows under its own search
+  field (`music/get_search_suggestions`, one request, about 0.1 s). They have no lengths. After a 300 ms pause in the
+  typing, the full search replaces them. A song chosen from the quick list gets its length from the full list.
+- **Listen:** yt-dlp finds the audio stream of the result (M4A/AAC first, which every window engine plays; 2 to 5 s,
+  started already when the pointer stays 300 ms on **Listen**). The window's own server passes the stream on part by
+  part (HTTP Range), so the page loads sound only from its own server. A source with no single stream (SoundCloud HLS)
+  is downloaded to `<cache>/preview` first; these files are deleted when the window closes. An expired stream address
+  is found again once.
 - **Search:** one search asks three YouTube Music lists at the same time (songs, the unfiltered list for the "top
   result", and videos), about 0.4 s in all, with a 5 s connect and 10 s read time-out and one retry. The results are
   ranked by how well they match the words (typing errors and unfinished words count), with official recordings first

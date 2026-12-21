@@ -193,6 +193,7 @@ class Backend:
         self.hellos = 0                       # how many times a page asked /api/hello (the start watchdog reads it)
         self.page = ""                        # the newest page: an older page (another window) closes itself
         self.minimized = False                # the native window is minimized (set by its events)
+        self.previewer = None                 # preview.Previewer, made at the first "Listen"
         self._detect_fn = detect
         self._hw_thread: threading.Thread | None = None
         self._hw_lock = threading.Lock()
@@ -245,6 +246,13 @@ class Backend:
         song = self.songs.get(sid or "")
         if song is None:
             raise ApiError("That song is no longer in the list. Search for it again.", status=404)
+        if not song.seconds and song.url:
+            # A song from the quick list has no length; the full search usually found the same recording with it
+            with self.lock:
+                other = next((s for s in reversed(list(self.songs.values()))
+                              if s.url == song.url and s.seconds), None)
+            if other is not None:
+                song.seconds = other.seconds
         return song
 
     def _hardware(self):
@@ -369,8 +377,9 @@ class Backend:
                 "folder": self.output_dir(),
                 "update": self.updater.info(), "interrupted": interrupted, "updated": updated}
 
-    def search(self, q: str, wide: bool = False) -> dict:
-        """The quick search (YouTube Music), or with wide the search of all of YouTube and SoundCloud too."""
+    def search(self, q: str, wide: bool = False, quick: bool = False) -> dict:
+        """The quick search (YouTube Music), or with wide the search of all of YouTube and SoundCloud too. quick: only
+        the songs that YouTube Music shows while the user types (about 0.1 s), with no lengths."""
         from ..search import Found, is_network_error
 
         q = (q or "").strip()
@@ -378,6 +387,15 @@ class Backend:
             return {"songs": [], "artist": "", "weak": False, "wide": wide, "suggestions": []}
         if len(q) > 300:
             raise ApiError("That text is too long for a search. Type the song name and the artist.")
+        if quick:
+            # Only a head start for the full search, which comes next: a problem here shows nothing
+            try:
+                found = self.searcher.quick(q, 8) if hasattr(self.searcher, "quick") else Found([])
+            except Exception as e:  # noqa: BLE001
+                log.info("quick search failed: %s", e)
+                found = Found([])
+            return {"songs": [self._keep_song(s) for s in found.songs], "artist": "", "weak": False, "wide": False,
+                    "pending": False, "suggestions": [], "quick": True}
         try:
             if hasattr(self.searcher, "find"):
                 # The window asks for the wide search itself when the quick search is weak, for the newest words only
@@ -851,6 +869,44 @@ class Backend:
             threading.Thread(target=self.close_window, daemon=True).start()
         return {"ok": True}
 
+    def end_previews(self):
+        if self.previewer is not None:
+            self.previewer.clear()
+
+    # -- listening to a result before the choice
+    def _get_previewer(self):
+        with self.lock:
+            if self.previewer is None:
+                from ..preview import Previewer
+                from ..settings import cache_dir
+
+                self.previewer = Previewer(cache_dir() / "preview")
+            return self.previewer
+
+    def preview(self, sid: str) -> dict:
+        """Find the audio stream of a search result (2 to 5 s): the window then plays /api/preview-audio?id=..."""
+        from ..search import is_network_error
+
+        song = self._song(sid)
+        if song.path or not song.url:
+            raise ApiError("This song is a file on this computer.", status=400)
+        try:
+            return {"id": self._get_previewer().prepare(song.url)}
+        except Exception as e:  # noqa: BLE001
+            log.warning("no preview for %s: %s", song.url, e)
+            from ..download import problem
+
+            if is_network_error(e):
+                raise ApiError("SongToMIDI cannot reach the internet.", "Check the internet connection, then try "
+                               "again.", status=502) from e
+            kind = problem(e)
+            hint = {"age": "YouTube shows this video only to users who are signed in.",
+                    "region": "YouTube does not show this video in your country.",
+                    "gone": "This video is no longer on YouTube.",
+                    "blocked": "YouTube refused the request. Try again in a few minutes."}.get(
+                        kind, "Try again, or select the song to make the MIDI file.")
+            raise ApiError("SongToMIDI cannot play this song.", hint, status=502) from e
+
     def end_run(self):
         run = self.run
         if run is not None and run.alive:
@@ -973,6 +1029,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
             if not self._authorised(query):
                 return self._json(403, {"message": "Not allowed."})
             backend.last_seen = time.monotonic()
+            if url.path == "/api/preview-audio" and method == "GET":
+                return self._preview_audio((query.get("id") or [""])[0])
             try:
                 result = self._api(method, url.path[5:], query)
                 return self._json(200, result)
@@ -993,9 +1051,11 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 if name == "hello":
                     return backend.hello(q("page"))
                 if name == "search":
-                    return backend.search(q("q"), wide=q("wide") == "1")
+                    return backend.search(q("q"), wide=q("wide") == "1", quick=q("quick") == "1")
                 if name == "options":
                     return backend.options(q("song"))
+                if name == "preview":
+                    return backend.preview(q("song"))
                 if name == "run":
                     return backend.snapshot([k for k in q("have").split(",") if k])
                 if name == "score":
@@ -1027,6 +1087,38 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 if name in actions:
                     return actions[name]()
             raise ApiError("Unknown request.", status=404)
+
+        def _preview_audio(self, pid: str):
+            """The sound of a search result, passed on part by part as the window's audio player asks for it."""
+            if backend.previewer is None:
+                return self._send(404, b"", "text/plain")
+            try:
+                status, headers, chunks, close = backend.previewer.open(pid, self.headers.get("Range") or "")
+            except Exception as e:  # noqa: BLE001
+                from ..preview import PreviewError
+
+                log.info("preview stream: %s", e)
+                return self._send(404 if isinstance(e, PreviewError) else 502, b"", "text/plain")
+            try:
+                self.send_response(status)
+                for k, v in headers.items():
+                    self.send_header(k, v)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if "Content-Length" not in headers:
+                    self.send_header("Connection", "close")
+                    self.close_connection = True
+                self.end_headers()
+                if self.command != "HEAD":
+                    for b in chunks:
+                        self.wfile.write(b)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                self.close_connection = True          # the player stopped or jumped to another place
+            except Exception as e:  # noqa: BLE001
+                log.info("preview stream ended: %s", e)
+                self.close_connection = True
+            finally:
+                close()
 
         def _static(self, path: str):
             if path in ("/", "/index.html"):
@@ -1291,6 +1383,7 @@ def _main(log_path: str, lock=None, first: bool = True) -> int:
             return _show(backend, server, url)
         finally:
             backend.end_run()
+            backend.end_previews()
             try:
                 if _read_marker(cache).get("pid") == os.getpid():
                     marker.unlink()
