@@ -69,7 +69,7 @@ persistent navigation is needed; a three-step indicator shows the place in the t
 |---|---|---|
 | Density | Low: 18 px body, 48 px controls, 72 px result rows | Audience of 40–60 with reading glasses; at most 7 choices in one view |
 | Colourfulness | Neutral chrome, one green accent, six instrument colours in the lanes only | Colour is reserved for the song's own tracks (TELL-93) |
-| Alignment | Narrower than 1200 px: one 800 px column, centred. 1200 px and wider: a 360 px side pane on the left edge and a main pane with the rest of the width (section 7) | A wide or full-screen window shows more of the music (LAYOUT-01, LAYOUT-19); lists of text keep lines under 75 characters |
+| Alignment | One 880 px column in the middle of the window, all text on its left edge. The Making and Saved views use the full width, to 1600 px, from a 1200 px window (section 7) | One left edge (LAYOUT-16); a wide window shows more of the music (LAYOUT-19) |
 | Shape | Radius 10 for controls and rows, 18 for floating layers, 4 for marks | Close to Windows 11 Fluent 2 (4/8) and macOS 27 controls without copying either |
 | Motion | Instant for frequent actions; 150–240 ms for view and popup changes; one 400 ms signature | MOT-03 frequency bands (table in 4.6) |
 
@@ -121,7 +121,7 @@ count, the tracking curve below, and `font-synthesis: none`.
 | Body and controls | `--type-body` | 18 / 28 px | 400; strong 600 | 0 |
 | Title 3 (groups, running step) | `--type-title-3` | 22 / 28 px | 600 | −0.005 em |
 | Title 2 (view titles) | `--type-title-2` | 28 / 36 px | 600 | −0.01 em |
-| Display (time left only) | `--type-display` | 40 / 48 px | 500 | −0.02 em |
+| Display ("Choose a song" and the time left) | `--type-display` | 40 / 48 px | 500 | −0.02 em |
 
 Tracking source: [Opinion], a curve that tightens 0.005 em per step above the body; Atkinson has wide sidebearings
 and no published tracking table. Title weight 600, not 700: the face's 700 fills the counters at 28 px (TELL-81).
@@ -130,9 +130,10 @@ Body 18 px: the audience includes older adults (TYPE-12).
 ### 4.4 Space, size, shape
 
 Space scale (4 px base): 4, 8, 12, 16, 24, 32, 48, 64. Inside a group 8–12, between groups 32–48 (SPACE-03).
-Controls 48 px high, the search field 56 px, result rows 72 px, lanes 40 px with 4 px between them. Radius: 4 marks (lanes, swatches, the
+Controls 48 px high, the search field 56 px, result rows 72 px. The lanes share the height that the window has left: 40 to 72 px each, with 4 px
+between them (28 px at least in a window lower than 640 px); a lane that is alone is up to 280 px high. Radius: 4 marks (lanes, swatches, the
 progress bar), 10 controls and rows, 18 floating layers (18 − 8 px padding = 10 for the rows inside, SURF-21), and a
-full round only for radio dots and step markers.
+full round only for radio dots and switches (SURF-20).
 
 ### 4.5 Icons
 
@@ -159,8 +160,18 @@ Settings, Display, Motion: System (follows the system), Reduced (fades of 150 ms
 
 ### 4.7 Platform floor and tokens
 
-Targets: Windows 11 26H2 (WebView2, Chromium) and macOS 27 (WKWebView), at 1280 × 720 or more; the window opens at
-1120 × 800 and has a minimum of 960 × 680. Linux and a browser tab are fallbacks. Every value is in
+Targets: Windows 11 26H2 (WebView2, Chromium) and macOS 27 (WKWebView), at 1280 × 720 or more. Linux and a browser tab
+are fallbacks. The window (`gui/place.py`):
+
+- **Size**: 1160 × 820 px at the first start, in the middle of the free part of the screen (the part without the
+  taskbar), with at least 16 px around it. It never opens over an edge of the free part, at any display scale. When
+  the free part is lower than 640 px (for example a Full HD screen at 200 %), the window opens maximized.
+- **Smallest size**: 720 × 480 px, and never more than the free part.
+- **Next start** (Windows): the size of the last window, also maximized, made to fit the screen of that moment.
+- **Title bar**: `--page` with `--text` on Windows 11; light or dark as the page on Windows 10. The icon is the app mark.
+- **Start page**: "Starting SongToMIDI…" in the colours of the page, so that the window does not flash.
+
+ Every value is in
 `src/songtomidi/gui/static/tokens.css`. No asset comes from another host; the album art in search results is the
 user's content and comes from YouTube Music.
 
@@ -182,8 +193,11 @@ a run is busy. The Quality view has one question: 4 radios (separation), fixed f
 computer (`app.auto_quality`), so most users only click Make MIDI file. The
 settings that a user sets one time are in **Settings** (section 4.14), not in the steps.
 
-Each view fits in a 1280 × 720 window with no scrolling, at the standard and at the large text size (measured with
-the test page: Song, Quality, Making with 7 lanes, Saved without the score sheet). The action bar stays in view.
+Each view fits in a 1120 × 760 window with no scrolling (measured with the test page: Song, Quality, Making with 7
+lanes, Saved without the score sheet). In a lower window the action bar stays in view over the qualities.
+
+**Words.** A text is in the window only when the user needs it for the next step. A label is not repeated by a
+placeholder, a heading by a sentence, or a mark by a word.
 
 ### 4.12 Light, depth and background
 
@@ -201,16 +215,16 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
 
 1. **Save MIDI files in**: the folder and **Change folder**. The Quality view repeats the folder next to Make MIDI file
    with its own **Change folder** (a link row to the same setting).
-2. **Files to keep**: Only the MIDI file (default), the MIDI file and the song as MP3 (320 kbps), MIDI, MP3 and a WAV
-   file for each instrument and part ("Vocals - lead.wav", "Guitar - left.wav"; melody and chords share one sound).
+2. **Files to keep**: "MIDI" (default), "MIDI and the song as MP3" (320 kbps), "MIDI, MP3 and one WAV for each track"
+   ("Vocals - lead.wav", "Guitar - left.wav"; melody and chords share one sound).
 3. **Show score sheet** (switch, section 4.15).
-4. **Split instruments into parts** (switch, on by default): "Gives an instrument two tracks when the song has two
-   parts: lead and backing vocals, left and right guitar, or melody and chords." The Quality view shows the
+4. **Split instruments into parts** (switch, on by default): "Lead and backing vocals, left and right guitar,
+   melody and chords". The Quality view shows the
    times and the one-time downloads with the switch as it is now (the voices model: 127 MB, 913 MB for Best). A
    conversion in progress uses the new value in the steps that did not start yet.
 5. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-6. **Version**: "SongToMIDI 0.8.2", **Check for updates** or **Install update**, the update line, and **Repair
+6. **Version**: "SongToMIDI 0.9.0", **Check for updates** or **Install update**, the update line, and **Repair
    SongToMIDI** in an installed copy.
 
 No sound.
@@ -222,19 +236,19 @@ the lanes.
 
 An option for the user, off by default. Settings: one switch, "Show score sheet", with one line that says what it
 does. The choice is kept with the display settings. When it is on, the Done view shows a
-"Score sheet" section below the tracks, with "Print score" (secondary) and one line of facts: key, time signature,
-tempo and number of bars. The file also gets a MusicXML copy.
+"Score sheet" section below the tracks, with "Print score" (secondary). The tempo, the time signature and the key are on
+the line of "Tracks". The file also gets a MusicXML copy.
 
-**Parts in the score**: one checkbox for each part of the song, with the swatch of its lane, under the facts (shown
+**Parts in the score**: one checkbox for each part of the song, with the swatch of its lane (shown
 when the song has 2 parts or more). The sheet, "Print score" and the MusicXML file have the parts that are checked;
 the choice applies at once and is kept for the next song (the stems that are left out). The last checked part cannot
 be cleared: "Keep at least one part in the score." When none of the parts of a song is chosen, all are shown.
 
 The switch applies at once (COMP-28). In the Done view, "on" shows the sheet of that song, saves its MusicXML file if
 it is not saved yet (one time), and scrolls the sheet into view behind the drawer; "off" hides the sheet and keeps the
-file. In the Making view, the conversion gets the new value for its save step. In the Quality view, the note above
+file. In the Making view, the conversion gets the new value for its save step. In the Quality view, the line next to
 "Make MIDI file" names the MusicXML file. The sheet is below the tracks, so the Done view then also shows "Go to score
-sheet" (secondary, between "Show in folder" and "Convert another song"); it scrolls to the sheet and moves the focus
+sheet" (quiet, the last button of the row); it scrolls to the sheet and moves the focus
 to its heading.
 
 The sheet looks like an engraved score: the page colour (`--page`, paper white in Score, dark in Booth) with a 1 px
@@ -258,8 +272,9 @@ pywebview window it opens `print.html` in the browser).
 
 ## 5. Signature moment
 
-**The song opens into its instruments.** When the Separate step finishes, the single "Whole song" lane opens into one
-lane per instrument: each lane moves from the place of the song lane to its own place, 40 ms after the one above, on a
+**The song opens into its instruments.** Until then the song is one waveform over the full width, 160 to 280 px high,
+and a line moves through it as the work moves. When the Separate step finishes, the waveform closes to a lane and opens
+into one lane per instrument: each lane moves from the place of the song lane to its own place, 40 ms after the one above, on a
 400 ms spring with damping ratio 0.85, and shows that instrument's real loudness. It is the end of the longest step and
 shows its result. It plays in full once per session; after 10 full plays (counted on this computer) it is a 150 ms
 fade. Under reduced motion it is a 150 ms fade.
@@ -274,19 +289,19 @@ fade. Under reduced motion it is a 150 ms fade.
 
 Components (no gallery page yet; see section 14): button (primary, secondary, quiet, danger) in rest, hover, pressed,
 focus and busy; text field; radio row with a time and a description; result row; song header; step indicator; lane
-(waiting, waveform, writing, notes as blocks); switch ("Show score sheet", "Large text"); score sheet; progress bar;
-label/value grid; Settings drawer; dialog; inline message (error, caution).
+(waiting, waveform, writing, notes as blocks); switch ("Show score sheet", "Large text"); score sheet; progress bar in
+5 parts; Settings drawer; dialog; inline message (error, caution).
 
 Added for crash safety and updates:
 
-- **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One sentence and at
+- **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One row: one sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.8.2", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.9.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
-- **Now note** (Making view, under the step): a caution line when a step sends no report for 60 s or takes 2.5 times
+- **Now note** (Making view, under the progress bar): a caution line when a step sends no report for 60 s or takes 2.5 times
   its estimate. It tells the user to wait, and when to click **Stop**.
 - **Closed screen**: the page after the app closed in a browser tab. One sentence: "SongToMIDI is closed. You can close this window."
 
@@ -300,10 +315,9 @@ Added for the search:
   icon while yt-dlp finds the stream; "Stop" with the stop icon in `--accent-text` while it plays, and the length
   column shows "0:12 / 6:31". One song plays at a time. The sound stops at the end, on **Stop**, on a choice, when
   the song leaves the list and when the Song view closes. A file on this computer has no Listen button.
-- **Artist line**: "Songs by <artist>" when the words are an artist's name.
 - **Source tag** (result row, before the artist): "Video" or "SoundCloud", 1 px `--line-strong` border,
   `--radius-mark`, label size. An official recording has no tag.
-- **Search more places** (under the results, quiet button, with "Is your song not in the list?"): the wide search of
+- **Search more places** (under the results, quiet button): the wide search of
   YouTube and SoundCloud. When the quick search matches nothing well, the wide search starts by itself.
 - **No match** (message line): "SongToMIDI found no song for “<words>”." with what to do next, and up to 3 quiet
   buttons "Search for “<other spelling>”". Close matches only: "These are the closest results. If your song is not
@@ -313,28 +327,27 @@ Added for the search:
 
 Header 64 px: the app mark and name (link to the Song view), the step indicator, the Settings button.
 
-The layout grid (LAYOUT-23). Page margin 24 px (16 px under 1024 px), 8 px unit, 48 px gutter between the panes.
+The layout grid (LAYOUT-23). Page margin 24 px, 8 px unit, one column.
 
-| Window width | Frame | Song | Quality | Making | Saved |
-|---|---|---|---|---|---|
-| under 1200 px | One 800 px column, centred | Title, search, results | Song row, Quality | Song row, rail, progress, lanes | Facts, buttons, other files, tracks, score |
-| 1200 px and wider | Side pane 360 px + main pane (the rest) | Side: title. Main (≤ 880 px): search, results | Side: picture 128 px, title, way back. Main (≤ 880 px): Quality | Side: picture, title, Stop, the rail as a list. Main: progress, lanes | Side: facts, buttons, other files. Main: tracks, notes left out, score |
+| View | Width | Content, from the top |
+|---|---|---|
+| Song | 880 px | Title at the display size, label, one row with the search field and **Open an audio file**, results |
+| Quality | 880 px | Picture, title and **Choose another song**; 4 qualities; **Make MIDI file**, the folder and **Change folder** |
+| Making | 880 px; from a 1200 px window the full width to 1600 px | Picture, title and **Stop**; the time left at the display size, one line of detail, the progress bar; lanes |
+| Saved | as Making | "MIDI file saved", the file and its folder, other files, buttons; Tracks with tempo, time and key; notes left out; score |
 
-The side pane is the same in every step: the song and its state, and the buttons for it. The main pane holds the work.
-The tracks and the score sheet take the full main width (LAYOUT-19): at 1920 px a lane plot is about 1100 px wide and
-a line of the score has 6–9 bars. Lists of text stop at 880 px (TYPE-19). The track list sizes its columns by its own
-width (container query, LAYOUT-29): under 640 px, names 104 px and values 112 px; from 720 px, names 176 px. Tested at 853 × 480, 1024 × 576,
-1280 × 720, 1366 × 768, 1920 × 1080 and 2560 × 1440 with no sideways scroll.
+**Progress bar.** One bar in 5 parts (2 : 4 : 4 : 2 : 2, near the real share of the time), each with the word of its
+step under it. It is the only progress bar (STATE-05). "Do not separate" has 4 parts. A failed part has the danger colour
+and its icon, and the time left goes away.
 
-The song header has the way back (Quality view) or Stop (Making view) at the end of its row (in the side pane: under
-the title), so no row is spent on it. The Quality view has an action bar fixed at the bottom of the window: **Make MIDI file**, one line that
-says which files are saved and in which folder, and **Change folder** (quiet), so the main action is always in view.
+**Lanes.** Name, plot, result. The result column shows only results: "804 notes", "Silent". The lane that is in work
+has the line. The columns are in rem, so that they grow with Large text.
 
-The Making view shows no text that repeats another part: the step title, the time left, the progress bar and one line
-of detail; "Done" and "Now" on the rail are for screen readers only (the marks show the state). After a failure before
-the audio is downloaded, the lanes are hidden. The Saved view shows the file and the folder only; the tracks and
-their note counts are in the lanes. "Tempo and key" gives the tempo, the time signature and the key as the MIDI file
-has them, for a music program that does not read them from the file.
+**A low window** (lower than 640 px, for example 960 × 490 on a Full HD screen at 200 %): header 56 px, display text
+at 28 px, picture 48 px, smaller gaps, lanes from 28 px. The controls keep 48 px.
+
+Tested at 768 × 380, 960 × 490, 1093 × 555, 1120 × 760, 1160 × 780 (large text), 1536 × 816 and
+2560 × 1380 with no sideways scroll.
 
 ## 10. Voice
 
@@ -406,6 +419,10 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-22 | The window opens inside the free part of the screen at each display scale, and keeps its size (4.7) | Owner report: the lower third of the window was under the taskbar. The window toolkit multiplies the size by the display scale and does not compare it with the screen |
+| 2026-12-22 | Withdrawn: the two panes. One column with one left edge; the tracks still take the full width | Owner request: a major polish. The side pane left large empty areas and put the buttons far from the work |
+| 2026-12-22 | The song is one tall waveform until it opens into lanes; one progress bar in 5 parts replaces the list of steps, the bar and the lane bars | One job had 3 progress marks (STATE-05); the longest wait showed one 40 px lane in an empty window |
+| 2026-12-22 | Removed: the placeholder, the drag hint, "Songs by", "Is your song not in the list?", the score facts, the help lines, the hardware line when nothing is wrong | Owner request: no unnecessary, redundant or obvious text |
 | 2026-12-21 | Two panes from 1200 px: the song and its state on the left, the work on the right; tracks and score take the full width | Owner request: the window must use a full screen and a narrow window, not stay in the middle (LAYOUT-01, LAYOUT-19) |
 | 2026-12-21 | "Parts in the score": checkboxes under the score facts; the sheet, the print and the MusicXML file follow them | Owner request: choose which instruments are in the score sheet |
 | 2026-12-21 | The MIDI file starts with bar 1 at 0 s and the song's tempo; one tempo for a steady song, a smoothed tempo map for a song that changes speed; the saved MP3 and WAV files move with the notes | Owner report: BandLab read a tempo far too high (it reads only the first tempo of the file, which was the squeezed lead-in) |

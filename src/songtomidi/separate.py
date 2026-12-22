@@ -46,13 +46,13 @@ MODELS = [
                # lead vocals vs. the rest: median 8.4 dB SDR on audio-separator's test set (6_HP: 4.6 dB)
                "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt", 913),
     SplitModel("balanced", "Good quality", 3, ("vocals", "drums", "bass", "guitar", "piano", "other"), "htdemucs_6s.yaml",
-               "The same six tracks, quicker, but instruments bleed into each other more.", 55,
+               "The same six tracks, but the instruments mix more.", 55,
                "6_HP-Karaoke-UVR.pth", 127),
     SplitModel("fast", "Quick", 3, ("vocals", "drums", "bass", "other"), "htdemucs.yaml",
-               "Four tracks: vocals, drums, bass, and everything else together.", 84,
+               "Four tracks: vocals, drums, bass and the rest.", 84,
                "6_HP-Karaoke-UVR.pth", 127),
     SplitModel("none", "Do not separate", 1, (), None,
-               "Fastest. Writes notes from the whole song at once, so instruments are mixed up much more often.", 0),
+               "Notes from the whole song at once. The instruments are often mixed up.", 0),
 ]
 
 

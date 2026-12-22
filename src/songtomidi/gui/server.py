@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import inspect
 import json
 import logging
 import mimetypes
@@ -192,6 +193,7 @@ class Backend:
         self.close_ok = False                 # the user agreed to close while a conversion runs
         self.close_window = None              # set by the window: closes it
         self.raise_window = None              # set by the window: brings it to the front
+        self.paint_window = None              # set by the window: the title bar in the colours of the page
         self.hw = None
         self.hw_error: Exception | None = None
         self.hellos = 0                       # how many times a page asked /api/hello (the start watchdog reads it)
@@ -803,6 +805,8 @@ class Backend:
         if isinstance(body.get("signaturePlays"), int):
             p["signaturePlays"] = max(0, min(10_000, body["signaturePlays"]))
         self.settings.set("window", p)
+        if self.paint_window:
+            self.paint_window(p["theme"])                # the title bar follows Settings, Colours
         if body.get("split") in ("on", "off") and self.running:
             self.run.set_split(body["split"] == "on")       # the steps that did not start yet follow it (COMP-28)
         if body.get("score") in ("on", "off"):
@@ -1185,9 +1189,10 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
 
 # ---- the window --------------------------------------------------------------------------------------------------
 
-def _browser_window(url: str) -> bool:
+def _browser_window(url: str, saved: dict | None = None) -> bool:
     """Open the page in a browser window with no tabs or address bar (Edge or Chrome app mode), else any browser."""
     from ..settings import cache_dir
+    from .place import browser_arguments
 
     candidates = []
     if sys.platform == "win32":
@@ -1204,7 +1209,7 @@ def _browser_window(url: str) -> bool:
     for exe in candidates:
         if exe.is_file():
             try:
-                subprocess.Popen([str(exe), f"--app={url}", "--window-size=1120,800",
+                subprocess.Popen([str(exe), f"--app={url}", *browser_arguments(saved),
                                   f"--user-data-dir={cache_dir() / 'window-profile'}", "--no-first-run"])
                 return True
             except OSError:
@@ -1480,19 +1485,44 @@ def _webview2_present() -> bool:
     return False
 
 
-SPLASH = """<!doctype html><html><head><meta charset="utf-8"><title>SongToMIDI</title><style>
-html { color-scheme: light dark; }
-/* The values of --page and --text in static/tokens.css (this page shows before the files can load) */
-body { margin: 0; height: 100vh; display: grid; place-items: center; background: oklch(0.985 0.002 85);
-       color: oklch(0.225 0.004 85); font: 500 22px/1.4 "Atkinson Hyperlegible Next", system-ui, sans-serif; }
-@media (prefers-color-scheme: dark) { body { background: oklch(0.185 0.003 85); color: oklch(0.930 0.004 85); } }
-p { margin: 0; }
-</style></head><body><p>Starting SongToMIDI…</p></body></html>"""
+def _splash(theme: str) -> str:
+    """The page that shows before the window can load its files, in the colours of the window."""
+    from .place import PAGE, TEXT
+
+    def colours(dark: bool) -> str:
+        return f"body {{ background: {PAGE[dark]}; color: {TEXT[dark]}; }}"
+    style = colours(theme == "dark")
+    if theme == "system":
+        style += f" @media (prefers-color-scheme: dark) {{ {colours(True)} }}"
+    return ('<!doctype html><html><head><meta charset="utf-8"><title>SongToMIDI</title><style>'
+            'body { margin: 0; height: 100vh; display: grid; place-items: center; '
+            'font: 500 22px/1.4 "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif; } p { margin: 0; } '
+            + style + "</style></head><body><p>Starting SongToMIDI…</p></body></html>")
+
 
 WATCHDOG_SECONDS = 30     # no page in the native window after this time: the window opens in a browser instead
 
 
+def _screen(webview) -> tuple[int, int] | None:
+    """The size of the screen, on macOS and Linux. On Windows gui/place.py measures it when the window exists."""
+    if sys.platform == "win32":
+        return None
+    try:
+        return int(webview.screens[0].width), int(webview.screens[0].height)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _window_icon(webview) -> dict:
+    """Windows: the icon of SongToMIDI for the title bar and the taskbar, in place of the icon of Python."""
+    if sys.platform == "win32" and "icon" in inspect.signature(webview.start).parameters:
+        return {"icon": str(STATIC / "icon.ico")}
+    return {}
+
+
 def _show(backend: Backend, server, url: str) -> int:
+    from . import place
+
     try:
         import webview
     except Exception:  # noqa: BLE001  (not installed, or its parts do not load on this computer)
@@ -1504,10 +1534,21 @@ def _show(backend: Backend, server, url: str) -> int:
             dialogs = WebviewDialogs(webview)
             backend.dialogs = dialogs
             backend.native = True
+            theme, saved = backend.prefs()["theme"], backend.settings.data.get("window_size")
+            size = place.start_size(_screen(webview), saved)
             # A small start page shows at once; the window loads SongToMIDI when the window is on the screen.
-            window = webview.create_window("SongToMIDI", html=SPLASH, width=1120, height=800, min_size=(960, 680),
-                                           background_color="#FBFBFA", text_select=True)
+            window = webview.create_window("SongToMIDI", html=_splash(theme), width=size["width"], height=size["height"],
+                                           min_size=(size["min_width"], size["min_height"]),
+                                           background_color=place.background(theme), text_select=True)
             dialogs.window = window
+
+            def before_show():
+                place.place(window, saved)
+                place.paint_title_bar(window, theme)
+
+            if getattr(window.events, "before_show", None) is not None:
+                window.events.before_show += before_show
+            backend.paint_window = lambda theme: place.paint_title_bar(window, theme)
             asked = {"at": 0.0}
 
             def on_closing():
@@ -1519,6 +1560,7 @@ def _show(backend: Backend, server, url: str) -> int:
                         log.info("closed with a second click during a conversion")
                         backend.close_ok = True
                         threading.Thread(target=backend.end_run, daemon=True).start()
+                        keep_size()
                         return None
                     asked["at"] = now
 
@@ -1533,7 +1575,17 @@ def _show(backend: Backend, server, url: str) -> int:
                             backend.quit(force=True)
                     threading.Thread(target=ask, daemon=True).start()
                     return False
+                keep_size()
                 return None
+
+            def keep_size():
+                now = place.current(window)
+                if now:
+                    backend.settings.set("window_size", now)
+                    try:
+                        backend.settings.save()
+                    except OSError as e:
+                        log.info("could not save the size of the window: %s", e)
 
             def bring_to_front():
                 if backend.minimized:                     # restore() would also make a maximized window smaller
@@ -1552,6 +1604,7 @@ def _show(backend: Backend, server, url: str) -> int:
                     shown = getattr(window.events, "shown", None)
                     if shown is not None:
                         shown.wait(15)
+                    place.keep_on_screen(window)
                     window.load_url(url)
                 except Exception:  # noqa: BLE001
                     log.exception("could not load the page into the window")
@@ -1575,18 +1628,18 @@ def _show(backend: Backend, server, url: str) -> int:
                     event += set_minimized(value)
             backend.close_window = window.destroy
             backend.raise_window = bring_to_front
-            webview.start(load_page)
+            webview.start(load_page, **_window_icon(webview))
             if not fallback["browser"]:
                 return 0
         except Exception:  # noqa: BLE001  (no GUI toolkit for pywebview on this computer)
             log.exception("pywebview could not open a window; using a browser window")
         backend.native = False
-        backend.close_window = backend.raise_window = None
+        backend.close_window = backend.raise_window = backend.paint_window = None
         backend.dialogs = NoDialogs()
 
     main_thread = MainThread()
     backend.dialogs = TkDialogs(main_thread)
-    if not _browser_window(url):
+    if not _browser_window(url, backend.settings.data.get("window_size")):
         _tell("SongToMIDI could not open a window: no web browser was found.\n\n"
               "Install Microsoft Edge, Google Chrome or Firefox, then start SongToMIDI again.")
         return 1

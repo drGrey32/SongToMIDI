@@ -17,9 +17,11 @@ change the window. These values override your own taste.
 - Type: Atkinson Hyperlegible Next, weights 400, 500 and 600. Sizes 14, 16, 18, 22, 28 and 40 px
   (`--type-*` tokens); body and controls 18 px. Display, Text size, Large makes all sizes 112.5 %.
 - Space: 4, 8, 12, 16, 24, 32, 48, 64 px. Controls 48 px high, rows 72 px.
-- Layout: under 1200 px, one column of 800 px. From 1200 px, a 360 px side pane (the song, its state, its buttons) and
-  a main pane with the rest of the width; the tracks and the score take the full main width, lists of text stop at
-  880 px (DESIGN.md 7). Test at 853 × 480 up to 2560 × 1440 with no sideways scroll.
+- Layout: one column of 880 px with one left edge; from 1200 px the Making and Saved views take the full width, to
+  1600 px (DESIGN.md 7). The lanes share the free height. Test at 768 × 380 up to 2560 × 1440 with no sideways scroll.
+- Window: `gui/place.py` sets the size and the place inside the free part of the screen, at each display scale, before
+  the window shows (DESIGN.md 4.7). Never give pywebview a fixed size: it multiplies it by the display scale.
+- Text: no text that repeats a heading, a label, an icon or a button. One progress bar per job.
 - Radius: 4, 10 and 18 px only, and 999 px for the progress bar.
 - Motion: hover in at once, out 120 ms; state 150 ms; popover 160 ms in, 110 ms out; view 240 ms in, 160 ms out with
   24 px travel; dialog 220 ms. Always use the `--dur-*` and `--ease-*` tokens. Reduced and Off modes must keep working.

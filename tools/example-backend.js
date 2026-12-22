@@ -28,9 +28,9 @@
   const FAIL = ["Blocked recording (example of a failed download)", "Example artist", "", 200];
   const MODELS = [
     ["best", "Best quality", "Six clean tracks: vocals, drums, bass, guitar, piano and the rest.", 700, 0.20, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
-    ["balanced", "Good quality", "The same six tracks, quicker, but instruments bleed into each other more.", 0, 0.06, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
-    ["fast", "Quick", "Four tracks: vocals, drums, bass, and everything else together.", 0, 0.04, ["vocals", "drums", "bass", "other"]],
-    ["none", "Do not separate", "Fastest. Writes notes from the whole song at once, so instruments are mixed up much more often.", 0, 0, []],
+    ["balanced", "Good quality", "The same six tracks, but the instruments mix more.", 0, 0.06, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
+    ["fast", "Quick", "Four tracks: vocals, drums, bass and the rest.", 0, 0.04, ["vocals", "drums", "bass", "other"]],
+    ["none", "Do not separate", "Notes from the whole song at once. The instruments are often mixed up.", 0, 0, []],
   ];
   const STEPS = [
     ["find", "Find", "Finding the song", "Finds the song you typed, so that the correct recording is downloaded."],
@@ -44,7 +44,7 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
 
-  const VERSION = "0.8.2";
+  const VERSION = "0.9.0";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();

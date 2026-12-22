@@ -57,14 +57,14 @@
   <a class="brand" href="#song" id="brand"><svg class="icon mark" aria-hidden="true"><use href="#i-mark" /></svg><span>SongToMIDI</span></a>
   <nav class="steps" aria-label="Steps">
     <ol>
-      <li><button class="step" type="button" data-step="song"><span class="step-mark"><span class="n">1</span><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span class="step-word">Song</span></button></li>
-      <li><button class="step" type="button" data-step="quality"><span class="step-mark"><span class="n">2</span><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span class="step-word">Quality</span></button></li>
-      <li><button class="step" type="button" data-step="making"><span class="step-mark"><span class="n">3</span><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg></span><span class="step-word">Make MIDI file</span></button></li>
+      <li><button class="step" type="button" data-step="song"><span class="n" aria-hidden="true">1</span><span class="step-word">Song</span></button></li>
+      <li><button class="step" type="button" data-step="quality"><span class="n" aria-hidden="true">2</span><span class="step-word">Quality</span></button></li>
+      <li><button class="step" type="button" data-step="making"><span class="n" aria-hidden="true">3</span><span class="step-word">MIDI file</span></button></li>
     </ol>
   </nav>
   <div class="bar-end">
     <span class="example-tag" id="example-tag" hidden>Example data only</span>
-    <button class="btn secondary" type="button" id="settings-btn" aria-haspopup="dialog" aria-controls="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>Settings</button>
+    <button class="btn quiet" type="button" id="settings-btn" aria-haspopup="dialog" aria-controls="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>Settings</button>
   </div>
 </header>
 
@@ -72,8 +72,6 @@
 
   <!-- 1. Song -->
   <section class="view" id="view-song" data-view="song" aria-labelledby="song-h">
-    <div class="side">
-    <h1 id="song-h" tabindex="-1">Choose a song</h1>
     <div class="notice" id="notice" role="status" hidden>
       <p class="notice-text" id="notice-text"></p>
       <div class="buttons">
@@ -81,27 +79,23 @@
         <button class="btn quiet" type="button" id="notice-close">Close</button>
       </div>
     </div>
-    </div>
-    <div class="main">
-    <label class="field-label" for="q">Song name and artist, or a link to the song</label>
-    <div class="search">
-      <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
-      <input id="q" type="text" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list"
-        autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="For example: hotel california eagles">
-    </div>
-    <div class="search-alt">
+    <h1 class="display" id="song-h" tabindex="-1">Choose a song</h1>
+    <label class="field-label" for="q">Name and artist, or a link to the song</label>
+    <div class="find">
+      <div class="search">
+        <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+        <input id="q" type="text" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list"
+          autocomplete="off" spellcheck="false" enterkeyhint="search">
+      </div>
       <button class="btn secondary" type="button" id="open-file"><svg class="icon" aria-hidden="true"><use href="#i-file" /></svg>Open an audio file</button>
-      <p class="hint">You can also drag an audio file into this window.</p>
     </div>
     <div class="message" id="search-message" role="status" aria-live="polite"></div>
     <ul class="results" id="results" role="listbox" aria-label="Songs found" hidden></ul>
     <div class="search-more" id="search-more" hidden></div>
-    </div>
   </section>
 
   <!-- 2. Quality -->
   <section class="view" id="view-quality" data-view="quality" aria-labelledby="set-title" hidden>
-    <div class="side">
     <div class="song-head">
       <div class="art" id="set-art"></div>
       <div class="song-head-text">
@@ -110,24 +104,22 @@
       </div>
       <button class="btn quiet head-end" type="button" data-go="song"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>Choose another song</button>
     </div>
-    </div>
 
-    <section class="group main" aria-labelledby="g-quality">
+    <section class="group" aria-labelledby="g-quality">
       <h2 id="g-quality">Quality</h2>
-      <p class="group-note" id="hw-line"></p>
+      <p class="group-note" id="hw-line" role="status"></p>
       <div class="choices" role="radiogroup" aria-labelledby="g-quality" id="quality"></div>
     </section>
 
-    <div class="action-bar">
+    <div class="action-bar" id="action-bar">
       <button class="btn primary" type="button" id="make">Make MIDI file</button>
-      <p class="action-note" id="make-note"></p>
+      <p class="action-note" id="make-note" role="status"></p>
       <button class="btn quiet" type="button" id="bar-folder"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Change folder</button>
     </div>
   </section>
 
   <!-- 3. Make MIDI file (running, failed) -->
-  <section class="view" id="view-making" data-view="making" aria-labelledby="run-title" hidden>
-    <div class="side">
+  <section class="view wide" id="view-making" data-view="making" aria-labelledby="run-title" hidden>
     <div class="song-head">
       <div class="art" id="run-art"></div>
       <div class="song-head-text">
@@ -139,25 +131,13 @@
       </div>
     </div>
 
-    <ol class="rail" id="rail" aria-label="Progress"></ol>
-    </div>
-
-    <div class="main">
     <div class="now" id="now">
-      <div class="now-text">
-        <h2 id="now-title"></h2>
-      </div>
-      <div class="eta" id="eta">
-        <span class="eta-value" id="eta-value"></span>
-        <span class="eta-label" id="eta-label"></span>
-      </div>
-      <div class="progress" id="progress" role="progressbar" aria-labelledby="now-title" aria-valuemin="0" aria-valuemax="100">
-        <div class="progress-fill" id="progress-fill"></div>
-      </div>
+      <h2 class="display num" id="now-title"></h2>
       <p class="now-phase" id="now-phase"></p>
-      <p class="now-note" id="now-note" role="status" hidden></p>
-      <p class="action-result" id="now-note-wait" role="status"></p>
     </div>
+    <ol class="rail" id="rail" aria-label="Progress"></ol>
+    <p class="now-note" id="now-note" role="status" hidden></p>
+    <p class="action-result" id="now-note-wait" role="status"></p>
 
     <div class="problem" id="problem" role="alert" hidden>
       <div class="problem-head"><svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg><h2 id="problem-title"></h2></div>
@@ -176,31 +156,32 @@
       <h2 class="vh" id="tracks-h">Tracks</h2>
       <div class="lanes" id="lanes"></div>
     </section>
-    </div>
   </section>
 
   <!-- 3b. Saved -->
-  <section class="view" id="view-done" data-view="done" aria-labelledby="done-h" hidden>
-    <div class="side">
-    <h1 id="done-h" tabindex="-1">MIDI file saved</h1>
-    <dl class="facts" id="facts"></dl>
+  <section class="view wide" id="view-done" data-view="done" aria-labelledby="done-h" hidden>
+    <div class="song-head">
+      <div class="art" id="done-art"></div>
+      <div class="song-head-text">
+        <h1 id="done-h" tabindex="-1">MIDI file saved</h1>
+        <p class="file-name" id="done-file"></p>
+        <p class="hint" id="done-folder"></p>
+      </div>
+    </div>
+    <ul class="files" id="files" aria-label="Other files saved"></ul>
     <div class="buttons">
       <button class="btn primary" type="button" id="show-folder"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Show in folder</button>
-      <button class="btn secondary" type="button" id="to-score" hidden><svg class="icon" aria-hidden="true"><use href="#i-note" /></svg>Go to score sheet</button>
       <button class="btn secondary" type="button" id="again">Convert another song</button>
+      <button class="btn quiet" type="button" id="to-score" hidden><svg class="icon" aria-hidden="true"><use href="#i-note" /></svg>Go to score sheet</button>
     </div>
     <p class="action-result" id="show-folder-note" role="status"></p>
     <p class="action-result" id="done-note" role="status"></p>
 
-    <section class="extras" id="extras" aria-labelledby="extras-h" hidden>
-      <h2 id="extras-h">Other files saved</h2>
-      <ul id="extras-list"></ul>
-    </section>
-    </div>
-
-    <div class="main">
     <section class="tracks" aria-labelledby="final-h">
-      <h2 id="final-h">Tracks in the file</h2>
+      <div class="tracks-head">
+        <h2 id="final-h">Tracks</h2>
+        <p class="tracks-music num" id="done-music"></p>
+      </div>
       <div class="lanes" id="final-lanes"></div>
     </section>
 
@@ -214,11 +195,9 @@
         <h2 id="score-h" tabindex="-1">Score sheet</h2>
         <button class="btn secondary" type="button" id="print-score"><svg class="icon" aria-hidden="true"><use href="#i-print" /></svg>Print score</button>
       </div>
-      <p class="score-facts" id="score-facts"></p>
       <fieldset class="parts" id="score-parts">
-        <legend>Parts in the score</legend>
+        <legend class="vh">Parts in the score</legend>
         <div class="parts-list" id="score-parts-list"></div>
-        <p class="parts-help" id="parts-help">Print score and the MusicXML file have the same parts.</p>
       </fieldset>
       <p class="action-result" id="score-note" role="status"></p>
       <div class="sheet" id="sheet">
@@ -229,7 +208,6 @@
         <div class="sheet-systems" id="sheet-systems" role="img"></div>
       </div>
     </section>
-    </div>
   </section>
 </main>
 
@@ -261,24 +239,21 @@
       <div class="opts" role="radiogroup" aria-labelledby="s-keep" id="keep"></div>
     </section>
 
-    <section class="set-group" aria-label="Score sheet">
-      <label class="switch-row">
-        <span class="switch-text">
-          <span class="switch-name">Show score sheet</span>
-          <span class="switch-desc" id="score-desc">Shows the notes as printed music, and saves a MusicXML file for programs such as MuseScore.</span>
-        </span>
-        <input type="checkbox" role="switch" id="score-on" aria-describedby="score-desc">
-        <span class="switch" aria-hidden="true"></span>
-      </label>
-    </section>
-
-    <section class="set-group" aria-label="Parts">
+    <section class="set-group" aria-label="Tracks and score">
       <label class="switch-row">
         <span class="switch-text">
           <span class="switch-name">Split instruments into parts</span>
-          <span class="switch-desc" id="split-desc">Gives an instrument two tracks when the song has two parts: lead and backing vocals, left and right guitar, or melody and chords.</span>
+          <span class="switch-desc" id="split-desc">Lead and backing vocals, left and right guitar, melody and chords</span>
         </span>
         <input type="checkbox" role="switch" id="split-on" aria-describedby="split-desc">
+        <span class="switch" aria-hidden="true"></span>
+      </label>
+      <label class="switch-row">
+        <span class="switch-text">
+          <span class="switch-name">Show score sheet</span>
+          <span class="switch-desc" id="score-desc">Printed music, and a MusicXML file for programs such as MuseScore</span>
+        </span>
+        <input type="checkbox" role="switch" id="score-on" aria-describedby="score-desc">
         <span class="switch" aria-hidden="true"></span>
       </label>
     </section>
@@ -319,7 +294,7 @@
 
 <dialog class="dialog" id="stop-dialog" aria-labelledby="stop-h">
   <h2 id="stop-h">Stop this conversion</h2>
-  <p id="stop-text">The work done so far is lost. Your choices stay as they are.</p>
+  <p id="stop-text">The work done so far is lost.</p>
   <div class="buttons end">
     <button class="btn secondary" type="button" id="stop-cancel">Keep converting</button>
     <button class="btn danger" type="button" id="stop-confirm">Stop and discard</button>
@@ -328,7 +303,7 @@
 
 <dialog class="dialog" id="close-dialog" aria-labelledby="close-h">
   <h2 id="close-h">Close SongToMIDI</h2>
-  <p>The MIDI file is not finished. If you close SongToMIDI now, the conversion stops and the work done so far is lost.</p>
+  <p>The conversion stops, and the work done so far is lost.</p>
   <div class="buttons end">
     <button class="btn secondary" type="button" id="close-cancel">Keep converting</button>
     <button class="btn danger" type="button" id="close-confirm">Stop and close</button>

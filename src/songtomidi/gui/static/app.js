@@ -183,7 +183,7 @@
     colourCache.clear();
     redrawAll();
   }
-  darkQuery.addEventListener("change", applyDisplay);
+  darkQuery.addEventListener("change", () => { applyDisplay(); savePrefs(); });      // savePrefs: the title bar follows
   lessMotionQuery.addEventListener("change", applyDisplay);
 
   function savePrefs() {
@@ -297,7 +297,7 @@
       if (i === where) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
       const target = b.dataset.step === "making" && finished ? "done" : b.dataset.step;
       b.disabled = !canGo(target) && i !== where;
-      let label = b.querySelector(".step-word").textContent + (done ? ", done" : i === where ? ", current step" : "");
+      const label = b.querySelector(".step-word").textContent + (done ? ", done" : i === where ? ", current step" : "");
       b.setAttribute("aria-label", label);
     }
   }
@@ -368,7 +368,7 @@
     const b = el("button", "btn quiet", "Search more places");
     b.type = "button";
     b.addEventListener("click", () => runSearch(text, true));
-    more.append(el("p", "hint", "Is your song not in the list?"), b);
+    more.append(b);
     more.hidden = false;
   }
 
@@ -591,7 +591,6 @@
         return;
       }
       if (r.weak) message("info", "These are the closest results. If your song is not here, paste a link to the song, or open an audio file.");
-      else if (r.artist) message("info", "Songs by " + r.artist);
       else message("", "");
       moreButton(r.wide ? "" : text);
     } catch (e) {
@@ -693,9 +692,9 @@
 
   // ---- 2. Quality ---------------------------------------------------------------------------------------------------
   const KEEP = [
-    ["midi", "Only the MIDI file", []],
-    ["mp3", "The MIDI file and the song as MP3 (320 kbps)", ["the song as MP3"]],
-    ["all", "MIDI, MP3 and a WAV file for each instrument and part", ["the song as MP3", "a WAV file for each instrument and part"]],
+    ["midi", "MIDI", []],
+    ["mp3", "MIDI and the song as MP3", ["the song as MP3"]],
+    ["all", "MIDI, MP3 and one WAV for each track", ["the song as MP3", "one WAV for each track"]],
   ];
 
   function choose(song) {
@@ -711,26 +710,24 @@
     state.choice.quality = null;
     artNode($("set-art"), song);
     setText($("set-title"), song.title);
-    // A sentence, not "A · B · C" (TELL-11): "Eagles. 6:31 long, from YouTube Music."
-    const from = song.path ? "a file on this computer" : "from YouTube Music";
-    setText($("set-source"), (song.artist ? song.artist + ". " : "") + (song.length ? song.length + " long, " + from : from.charAt(0).toUpperCase() + from.slice(1)) + ".");
+    // Where it comes from only when that is a surprise: a video, SoundCloud or a file
+    const from = song.path ? "an audio file" : song.kind === "Video" ? "a video" : song.kind === "SoundCloud" ? "from SoundCloud" : "";
+    const about = [song.artist, song.length, from].filter(Boolean).join(", ");
+    setText($("set-source"), about.charAt(0).toUpperCase() + about.slice(1));
     renderQuality();
     show("quality");
     loadOptions(song);
   }
 
   async function loadOptions(song) {
-    const wait = setTimeout(() => { if (state.song === song && !state.options) setText($("hw-line"), "Checking what this computer can do…"); }, 400);
     try {
       const o = await api.options(song.id);
-      clearTimeout(wait);
       if (state.song !== song) return;
       state.options = o;
       if (!state.choice.quality || !o.qualities.some((x) => x.key === state.choice.quality)) state.choice.quality = o.recommended;
       if (!state.choice.folder) state.choice.folder = o.folder;
       renderQuality();
     } catch (e) {
-      clearTimeout(wait);
       if (state.song !== song) return;
       if (e.status === 503) {                 // PyTorch is still starting (the first start can take minutes): ask again
         setText($("hw-line"), words(e));
@@ -749,8 +746,7 @@
     hw.className = "group-note";
     hw.replaceChildren();
     if (!o) {
-      hw.textContent = "";
-      box.appendChild(el("p", "choices-wait", "The time for each choice shows when the check of this computer is complete."));
+      box.appendChild(el("p", "choices-wait", "Checking what this computer can do…"));
       updateMake();
       return;
     }
@@ -764,7 +760,6 @@
         const song = state.song;
         state.options = null;
         renderQuality();
-        setText($("hw-line"), "Checking what this computer can do…");
         try { await api.hardwareCheck(); } catch (e) { /* the next question shows the problem */ }
         if (song) loadOptions(song);
       });
@@ -777,9 +772,8 @@
       updateMake();
       return;
     }
-    hw.textContent = (o.length_known === false
-      ? "The length of this file is not known, so the times are for a song of " + clock(o.song_seconds) + " on this computer"
-      : "Times for this song on this computer") + " (" + o.hardware.name + ").";
+    // The times are for this song on this computer: a line about them only when they are not
+    if (o.length_known === false) hw.textContent = "The length of this file is not known. The times are for a song of " + clock(o.song_seconds) + ".";
     for (const text of [o.length_note, o.hardware.note]) {
       if (!text) continue;
       const note = el("p", "group-note caution extra");
@@ -807,14 +801,12 @@
       const head = el("span", "choice-head");
       const name = el("span", "choice-name", m.label);
       if (m.key === o.recommended) {
-        const tag = el("span", "choice-tag");
-        tag.append(icon("check"), el("span", null, "Recommended"));
-        name.append(tag);
+        name.append(el("span", "choice-tag", "Recommended"));
       }
       // "Split instruments into parts" adds the voices model (one-time download) and the time to split the vocals.
       const mb = (m.download_mb || 0) + (state.splitOn ? m.voices_mb || 0 : 0);
       head.append(name, el("span", "choice-time", about(state.splitOn || m.seconds_one == null ? m.seconds : m.seconds_one)));
-      body.append(head, el("span", "choice-desc", m.blurb + (mb ? " The first use downloads " + n(mb) + "\u00a0MB." : "")));
+      body.append(head, el("span", "choice-desc", m.blurb + (mb ? " Downloads " + n(mb) + "\u00a0MB one time." : "")));
       label.append(input, body);
       box.appendChild(label);
     }
@@ -848,24 +840,29 @@
     api.savePrefs({ folder }).catch(() => {});
   }
 
-  /* Next to "Make MIDI file": what is saved and where. The time is on the chosen row above. */
+  /* Next to "Make MIDI file": the folder, and the other files that the user keeps. The time is on the chosen row above. */
   function updateMake() {
     const o = state.options, make = $("make"), note = $("make-note");
     const m = o && o.qualities && o.qualities.find((x) => x.key === state.choice.quality);
     make.disabled = !m;
+    $("bar-folder").hidden = !m;
     note.replaceChildren();
     if (m) {
       const more = (KEEP.find((k) => k[0] === state.choice.keep) || KEEP[0])[2].slice();
-      if (state.scoreOn) more.push("the score sheet as a MusicXML file");
-      const where = el("strong");
-      where.append(pathNode(state.choice.folder || o.folder));
-      note.append("Saves ", el("strong", null, o.file_name || "the MIDI file"));
-      more.forEach((x, i) => note.append((i === more.length - 1 ? " and " : ", ") + x));
-      note.append(" in ", where);
+      if (state.scoreOn) more.push("the score as MusicXML");
+      note.append("Saves in ", pathNode(state.choice.folder || o.folder));
+      if (more.length) note.append(", with " + (more.length > 1 ? more.slice(0, -1).join(", ") + " and " : "") + more[more.length - 1]);
     }
-    else if (o && o.error) note.textContent = "Not possible until the problem above is solved.";
-    else note.textContent = "Checking what this computer can do…";
+    markOver();
   }
+  /* The button row has an edge only while the choices are under it. */
+  function markOver() {
+    const row = $("action-bar"), list = $("quality");
+    if (state.view === "quality") row.toggleAttribute("data-over", list.getBoundingClientRect().bottom > row.getBoundingClientRect().top + 1);
+  }
+  window.addEventListener("scroll", markOver, { passive: true });
+  new ResizeObserver(markOver).observe($("view-quality"));
+  window.addEventListener("resize", markOver);
 
   async function changeFolder(from) {
     try {
@@ -934,7 +931,7 @@
     if (snap.status !== "finished" || state.view !== "done") return false;
     for (const [k, v] of Object.entries(snap.data || {})) { state.data[k] = v; state.have.add(k); }
     state.run = snap;
-    renderExtras(snap.final || {});
+    renderFiles(snap.final || {});
     setText($("done-note"), (snap.final || {}).note || "");
     return true;
   }
@@ -1013,7 +1010,10 @@
     state.data = {};
     state.stemsShown = false;
     $("lanes").replaceChildren();
-    $("progress-fill").dataset.step = "";
+    $("rail").replaceChildren();
+    setText($("now-title"), "Starting…");
+    $("now-phase").replaceChildren();
+    $("now-phase").dataset.v = "";
     $("problem").hidden = true;
     $("run-tracks").hidden = false;
     $("now").hidden = false;
@@ -1072,40 +1072,22 @@
     renderRail(snap);
     const step = snap.steps.find((s) => s.status === "active") || snap.steps.find((s) => s.status === "failed");
     if (step && snap.status !== "failed") {
-      setText($("now-title"), step.doing);
       const phase = $("now-phase");
-      const text = step.phase || "";
+      const text = step.phase || step.doing;
       const detail = step.detail || "";
       if (phase.dataset.v !== text + "|" + detail) {
         phase.dataset.v = text + "|" + detail;
         phase.replaceChildren(text);
-        if (detail) phase.append(text ? ". " : "", el("span", "detail", detail.replace(/ · /g, ", ")));
+        if (detail) phase.append(". ", el("span", "detail", detail.replace(/ · /g, ", ")));
       }
-      const pct = Math.round((step.fraction || 0) * 100);
-      const fill = $("progress-fill");
-      if (fill.dataset.step !== step.key) {      // a new step starts from its own 0, with no backward slide
-        fill.dataset.step = step.key;
-        fill.style.transition = "none";
-        fill.style.transform = "scaleX(" + (step.fraction || 0) + ")";
-        fill.getBoundingClientRect();
-        fill.style.transition = "";
-      } else fill.style.transform = "scaleX(" + (step.fraction || 0) + ")";
-      $("progress").setAttribute("aria-valuenow", String(pct));
-      $("progress").setAttribute("aria-valuetext", pct + " percent of this step");
     }
     // The time left changes at most once a second (MOT-13).
     const now = performance.now();
-    if (now - lastEtaPaint > 1000 || !$("eta-value").textContent) {
+    if (now - lastEtaPaint > 1000) {
       lastEtaPaint = now;
-      if (snap.status === "stopping") {
-        // the note writer cannot stop in the middle of a track: say so, so a long wait does not look like a fault
-        setText($("eta-value"), "");
-        setText($("eta-label"), step && step.key === "notes" ? "Stopping when this track is done…" : "Stopping…");
-      }
-      else if (snap.remaining !== null && snap.remaining !== undefined) {
-        setText($("eta-value"), etaValue(snap.remaining));
-        setText($("eta-label"), "left (estimated)");
-      } else { setText($("eta-value"), ""); setText($("eta-label"), ""); }
+      // the note writer cannot stop in the middle of a track: say so, so a long wait does not look like a fault
+      setText($("now-title"), snap.status === "stopping" ? (step && step.key === "notes" ? "Stopping when this track is done…" : "Stopping…")
+        : snap.remaining !== null && snap.remaining !== undefined ? etaText(snap.remaining) : step ? step.doing : "Starting…");
     }
     const note = $("now-note");
     const noteText = snap.status !== "running" ? "" : snap.silent
@@ -1120,32 +1102,35 @@
     renderLanes(snap, $("lanes"), false);
   }
 
-  function etaValue(sec) {
-    const s = Math.max(0, Math.round(sec));
-    if (s < 60) return "< 1\u00a0min";
-    if (s < 3600) return Math.round(s / 60) + "\u00a0min";
-    return Math.floor(s / 3600) + "\u00a0h " + Math.round((s % 3600) / 60) + "\u00a0min";
+  function etaText(sec) {
+    const left = about(Math.round(sec / 60) * 60);
+    return sec < 60 ? "Less than 1\u00a0min left" : left.charAt(0).toUpperCase() + left.slice(1) + " left";
   }
 
+  /* The steps as one progress bar in parts: a full part is done, the part that fills is the step that runs now. */
   function renderRail(snap) {
     const rail = $("rail");
-    const steps = snap.steps.filter((s) => s.key !== "find");
+    // "Do not separate" has no Separate step
+    const steps = snap.steps.filter((s) => s.key !== "find" && s.status !== "skipped" && !(s.key === "split" && state.choice.quality === "none"));
     if (rail.children.length !== steps.length) {
       rail.replaceChildren();
       for (const s of steps) {
         const li = el("li");
-        const mark = el("span", "rail-mark");
-        mark.append(icon("check", "i-ok"), icon("close", "i-bad"));
-        li.append(mark, el("span", "rail-word", s.title), el("span", "rail-state"));
+        li.dataset.step = s.key;
+        const track = el("span", "rail-bar"), word = el("span", "rail-word");
+        track.append(el("i"));
+        track.setAttribute("aria-hidden", "true");
+        word.append(icon("check", "i-ok"), icon("close", "i-bad"), el("span", null, s.title));
+        li.append(track, word, el("span", "vh"));
         rail.appendChild(li);
       }
     }
     steps.forEach((s, i) => {
-      const li = rail.children[i];
-      li.dataset.state = s.status === "done" ? "done" : s.status;
-      const word = { done: "Done", active: "Now", failed: "Failed", skipped: "Skipped", waiting: "" }[s.status] || "";
-      setText(li.querySelector(".rail-state"), word);
-      if (s.status === "active") li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+      const li = rail.children[i], fraction = s.fraction || 0, now = s.status === "active";
+      li.dataset.state = s.status;
+      li.querySelector("i").style.transform = "scaleX(" + (s.status === "done" ? 1 : now || s.status === "failed" ? fraction : 0) + ")";
+      setText(li.lastChild, now ? "now, " + Math.round(fraction * 100) + " percent" : { done: "done", failed: "failed" }[s.status] || "");
+      if (now) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
     });
   }
 
@@ -1223,6 +1208,10 @@
     const lanes = showStems ? laneOrder(snap) : [{ key: "song", title: STEMS.song }];
     const songStem = (snap.stems || []).find((s) => s.key === "song");
     const newOnes = [];
+    const solo = box.hasAttribute("data-solo") && box.querySelector(".lane-plot");
+    const was = solo ? solo.getBoundingClientRect() : null;
+    box.toggleAttribute("data-solo", lanes.length === 1);
+    box.style.setProperty("--n", lanes.length);
     for (const item of lanes) {
       let lane = box.querySelector('.lane[data-stem="' + item.key + '"]');
       if (!lane) {
@@ -1233,7 +1222,7 @@
       const stem = item.key === "song" ? songStem : item;
       updateLane(lane, item.key, stem, snap);
     }
-    if (newOnes.length && !state.stemsShown) { state.stemsShown = true; signature(box, newOnes); }
+    if (newOnes.length && !state.stemsShown) { state.stemsShown = true; signature(box, newOnes, was); }
   }
 
   function makeLane(key, title) {
@@ -1257,32 +1246,25 @@
   function updateLane(lane, key, stem, snap) {
     const value = lane.querySelector(".lane-value");
     const split = snap.steps.find((s) => s.key === "split");
-    const dl = snap.steps.find((s) => s.key === "download");
-    let st = "wave", text = "", bar = null;
+    /* The value column has results only: the notes of a finished track, or why it has none. The line in the waveform
+       shows how far the track is; the words for that are for screen readers. */
+    let st = "wave", text = "", work = "", at = null;
     if (key === "song") {
-      if (!state.data["env:song"]) text = dl && dl.status === "active" ? "Downloading" : "Waiting for the audio";
-      else if (split && split.status === "active") { text = "Listening"; bar = split.fraction; }
-      else if (stem && stem.status === "active") { text = "Writing notes"; bar = stem.fraction; }
+      if (split && split.status === "active") { work = "Listening"; at = split.fraction || 0; }
+      else if (stem && stem.status === "active") { work = "Writing notes"; at = stem.fraction || 0; }
       else if (stem && stem.status === "done") { st = "notes"; text = n(stem.notes) + " notes"; }
-      else text = clock(snap.song_seconds);
-      lane.dataset.playhead = split && split.status === "active" ? String(split.fraction || 0) : "";
     } else if (stem.skipped_reason) {
       st = "quiet";
-      text = /almost silent/i.test(stem.skipped_reason) ? "Almost silent: no notes" : "No notes: the track could not be read";
-    } else if (stem.status === "active") { text = "Writing notes"; bar = stem.fraction; }
+      text = /almost silent/i.test(stem.skipped_reason) ? "Silent" : "Not readable";
+    } else if (stem.status === "active") { work = "Writing notes"; at = stem.fraction || 0; }
     else if (stem.status === "done") { st = "notes"; text = n(stem.notes) + " notes"; }
-    else text = "Waiting";
+    else work = "Waiting";
+    lane.dataset.playhead = at === null ? "" : String(at);
     if (lane.dataset.state !== st) lane.dataset.state = st;
-    const sig = text + "|" + (bar === null ? "" : Math.round(bar * 100));
-    if (value.dataset.v !== sig) {
-      value.dataset.v = sig;
-      value.replaceChildren(st === "notes" ? el("strong", null, text) : text);
-      if (bar !== null) {
-        const b = el("span", "lane-bar"), i = el("i");
-        i.style.transform = "scaleX(" + bar + ")";
-        b.appendChild(i);
-        value.appendChild(b);
-      }
+    if (value.dataset.v !== text + "|" + work) {
+      value.dataset.v = text + "|" + work;
+      value.replaceChildren(text);
+      if (work) value.append(el("span", "vh", work));
     }
     drawLane(lane);
   }
@@ -1325,7 +1307,7 @@
   function drawWave(c, env, tone, upto) {
     const g = c.getContext("2d");
     g.clearRect(0, 0, c.width, c.height);
-    if (!env || !env.length) return;
+    if (!env || !env.length) { env = [0]; upto = 0; }         // no sound yet: a quiet line
     const dpr = devicePixelRatio || 1;
     const step = Math.max(2, Math.round(3 * dpr)), barW = Math.max(1, step - Math.round(dpr));
     const cols = Math.floor(c.width / step);
@@ -1339,7 +1321,7 @@
       g.fillStyle = upto === null || i / cols <= upto ? tone : muted;
       g.fillRect(i * step, Math.round(mid - half), barW, Math.max(1, Math.round(half * 2)));
     }
-    if (upto !== null) {
+    if (upto) {
       g.fillStyle = colour("--text");
       g.fillRect(Math.round(upto * c.width), 0, Math.max(1, Math.round(1.5 * dpr)), c.height);
     }
@@ -1370,7 +1352,7 @@
   }
 
   /* The signature moment (DESIGN.md section 5): the song lane opens into its instrument lanes. */
-  function signature(box, lanes) {
+  function signature(box, lanes, was) {
     const songLane = box.querySelector('.lane[data-stem="song"]');
     if (!songLane || state.view !== "making") return;
     const full = !state.signatureThisSession && state.signaturePlays < 10 && root.dataset.motionEffective === "full";
@@ -1378,10 +1360,16 @@
     if (!dur) return;
     const from = songLane.getBoundingClientRect().top;
     const easing = full ? cssValue("--ease-signature") : "linear";
+    if (full && was) {          // the tall picture of the whole song closes to the height of one lane
+      const plot = songLane.querySelector(".lane-plot"), to = plot.getBoundingClientRect();
+      plot.animate([{ transformOrigin: "right top", transform: "scale(" + was.width / to.width + ", " + was.height / to.height + ")" },
+        { transformOrigin: "right top", transform: "none" }], { duration: dur, easing });
+      songLane.querySelector(".lane-name").animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], { duration: dur });
+    }
     lanes.forEach((lane, i) => {
       const dy = from - lane.getBoundingClientRect().top;
       const frames = full ? [{ transform: "translateY(" + dy + "px)", opacity: 0 }, { transform: "none", opacity: 1 }] : [{ opacity: 0 }, { opacity: 1 }];
-      lane.animate(frames, { duration: dur, delay: full ? i * ms("--stagger-signature") : 0, easing: easing, fill: "backwards" });
+      lane.animate(frames, { duration: dur, delay: full ? i * ms("--stagger-signature") : 0, easing, fill: "backwards" });
     });
     if (full) { state.signatureThisSession = true; state.signaturePlays++; savePrefs(); }
   }
@@ -1389,12 +1377,10 @@
   // ---- 3b. Saved --------------------------------------------------------------------------------------------------------
   function renderDone(snap) {
     const f = snap.final || {};
-    const facts = $("facts");
-    facts.replaceChildren();
-    const rows = [["File", f.file], ["Folder", f.folder]];
-    for (const [k, v] of rows) { const dd = el("dd"); dd.append(pathNode(v)); facts.append(el("dt", null, k), dd); }
-    // What a music program needs (BandLab reads the tempo; some programs ask for it): as the MIDI file has it.
-    if (f.music) facts.append(el("dt", null, "Tempo and key"), el("dd", null, f.music));
+    artNode($("done-art"), state.song);
+    setText($("done-file"), f.file || "");
+    $("done-folder").replaceChildren(pathNode(f.folder));
+    setText($("done-music"), f.music || "");      // for a music program that does not read it from the file
     setText($("done-note"), f.note || "");
     const box = $("final-lanes");
     box.replaceChildren();
@@ -1405,14 +1391,15 @@
       lane.dataset.state = "notes";
       lane.dataset.tone = t.stem;
       const value = lane.querySelector(".lane-value");
-      value.appendChild(el("strong", null, n(t.notes) + " notes"));
+      setText(value, n(t.notes) + " notes");
       box.appendChild(lane);
     });
+    box.style.setProperty("--n", Math.max(1, (f.tracks || []).length));
     const removed = f.removed || [];
     $("removed").hidden = !removed.length;
     $("removed").open = false;
     // Whole parts (leaks, ringing drums) and single notes (heard from another track, ghost notes): count the notes.
-    setText($("removed-summary"), "Left out of the file (" + n(removed.reduce((a, r) => a + (r.notes || 0), 0)) + " notes)");
+    setText($("removed-summary"), "Left out: " + n(removed.reduce((a, r) => a + (r.notes || 0), 0)) + " notes");
     const ul = $("removed-list");
     ul.replaceChildren();
     for (const r of removed) {
@@ -1420,20 +1407,19 @@
       li.append(el("span", null, r.name), el("span", "count", n(r.notes) + " notes"), el("span", "why", r.reason));
       ul.appendChild(li);
     }
-    renderExtras(f);
+    renderFiles(f);
     requestAnimationFrame(redrawAll);
     renderScore(f);
   }
 
-  function renderExtras(f) {
-    const extras = f.extras || [];
-    $("extras").hidden = !extras.length;
-    const xl = $("extras-list");
-    xl.replaceChildren();
-    for (const x of extras) {
+  function renderFiles(f) {
+    const list = $("files");
+    list.replaceChildren();
+    list.hidden = !(f.extras || []).length;
+    for (const x of f.extras || []) {
       const li = el("li");
       li.append(icon(x.kind === "folder" ? "folder" : "file"), el("span", null, x.name));
-      xl.appendChild(li);
+      list.appendChild(li);
     }
   }
 
@@ -1511,7 +1497,6 @@
     setText($("sheet-artist"), view.artist || "");
     $("sheet-artist").hidden = !view.artist;
     const facts = window.SongToMIDIScore ? window.SongToMIDIScore.describe(view) : "";
-    setText($("score-facts"), facts);
     $("sheet-systems").setAttribute("aria-label", "Score sheet: " + facts);
     drawSheet();
   }

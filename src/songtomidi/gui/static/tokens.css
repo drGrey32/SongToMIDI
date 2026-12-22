@@ -101,13 +101,14 @@
   --control-h: 48px;          /* every button and field: a 48 px target for this audience */
   --field-h: 56px;            /* the song search field */
   --row-h: 72px;              /* a search result */
-  --lane-h: 40px;             /* one track in the multitrack view */
-  --column: 800px;            /* one column, in windows narrower than 1200 px */
-  --side-w: 360px;            /* 1200 px and wider: the side pane (the song, its state, the main buttons) */
-  --main-text: 880px;         /* the most width for lists of text in the main pane (search results, quality) */
-  --art-large: 128px;         /* the song picture in the side pane (1:1) */
+  --lane-h: 40px;             /* one track in the multitrack view: the least height, */
+  --lane-max: 72px;           /* and the most, in a tall window */
+  --column: 880px;            /* one column: the song, the quality */
+  --column-wide: 1600px;      /* 1200 px and wider: the most width for the tracks and the score */
+  --art-head: 64px;           /* the song picture in the head of a view (1:1) */
   --page-margin: var(--space-5); /* role: the space between the window edge and the content */
   --header-h: 64px;
+  --header-h-short: 56px;     /* in a window lower than 640 px */
   --drawer-w: 480px;          /* the Settings drawer (COMP-13) */
 
   /* ---- Radius by role: 4 marks, 10 controls and rows, 18 floating layers (18 − 8 padding = 10) ---- */
@@ -176,6 +177,11 @@
   --shadow-float: 0 0 0 1px oklch(0.420 0.008 85), 0 8px 16px oklch(0.080 0.002 85 / 0.30);
   --shadow-bar: 0 -1px 0 oklch(0.330 0.008 85);
   --shadow-press: inset 0 1px 0 oklch(0.080 0.002 85 / 0.30);
+}
+
+/* A short window: a lower picture and lower lanes. The controls keep their size. */
+@media (max-height: 640px) {
+  :root { --art-head: 48px; --lane-h: 28px; }
 }
 
 /* Text size setting: "Large" makes every rem size 12.5 % bigger. */

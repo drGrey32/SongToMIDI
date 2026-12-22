@@ -52,7 +52,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   SongToMIDI removes it. A guitar that really plays the same notes as the voice is about as loud, so it stays.
 - **Ghost notes:** a pitched note shorter than 80 ms, with a confidence under 40 % of the median of its part, and with
   no other note of its part within 1 s, is removed. Drum ghost notes stay: they are music.
-- The window lists everything that was removed under **Left out of the file**. To keep everything, use
+- The window lists everything that was removed under **Left out**. To keep everything, use
   `--no-clean-up`.
 - **Score engine:** beat tracking from the note onsets (autocorrelation tempo, dynamic-programming beats, half-time
   check from kick and snare), metre from the accents on the beats, key by Krumhansl–Kessler profiles, spelling on the
