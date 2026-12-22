@@ -1,6 +1,6 @@
 /* Example backend for the SongToMIDI test page (tools/build_test_page.py). It answers like gui/server.py, with
    simulated songs, times, sounds and notes, so the navigation can be tested in a browser. Nothing is downloaded
-   or saved. A run takes about 30 s. Search for "fail" to get a song whose download fails. */
+   or saved. A run takes about 45 s. Search for "fail" to get a song whose download fails. */
 "use strict";
 
 (function () {
@@ -42,9 +42,9 @@
   ];
   const TITLES = { vocals: "Vocals", drums: "Drums", bass: "Bass", guitar: "Guitar", piano: "Piano", other: "Other", song: "Song" };
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
-  const SIM = { download: 4, split: 8, notePerStem: 2, combine: 1, save: 0.6 };
+  const SIM = { download: 4, split: 14, notePerStem: 4, combine: 1.2, save: 0.6 };
 
-  const VERSION = "0.9.0";
+  const VERSION = "0.10.0";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -129,7 +129,7 @@
       if (d[0] === "split" && !len) status = t >= start ? "skipped" : "waiting";
       else if (t >= end) { status = "done"; fraction = 1; }
       else if (t >= start) { status = "active"; fraction = (t - start) / len; current = { key: d[0], start, len }; }
-      return { key: d[0], title: d[1], doing: d[2], explain: d[3], status, fraction, summary: "", phase: "", detail: "", _start: start, _len: len };
+      return { key: d[0], title: d[1], doing: d[2], explain: d[3], status, fraction, summary: "", phase: "", detail: "", now: {}, fact: "", _start: start, _len: len };
     });
     if (R.stopAt && now >= R.stopAt) R.status = "stopped";
     if (R.fails && t >= 2.2) { R.status = "failed"; }
@@ -141,32 +141,66 @@
 
     // Live text of the running step, with example numbers.
     const secs = R.song.seconds, scale = R.estimate / at;
+    const live = [], first = R.model[0] === "best" && R.firstUse, passes = R.model[0] === "best" ? 1 : 2;
+    const heard = stemKeys.filter((k) => k !== "piano"), voicesFrom = R.split ? 0.82 : 1, listenFrom = first ? 0.35 : 0.06;
     for (const s of steps) {
+      if (s.status === "done") s.fact = { download: clock(secs) + " long", split: heard.length + " tracks" }[s.key] || "";
       if (s.status !== "active") continue;
       if (s.key === "download") {
         const mb = 9.4, done = Math.min(mb, s.fraction / 0.8 * mb);
         s.phase = s.fraction < 0.8 ? "Downloading the best-quality audio" : "Making a high-quality MP3 (320 kbps)";
-        s.detail = s.fraction < 0.8 ? done.toFixed(1) + " MB of " + mb.toFixed(1) + " MB, 2.3 MB/s" : "source: 160 kbps opus";
+        s.detail = s.fraction < 0.8 ? done.toFixed(1) + " MB of " + mb.toFixed(1) + " MB, 2.3 MB/s" : "";
+        s.now = s.fraction < 0.8 ? { key: "song", at: done / mb } : { key: "ready" };
       } else if (s.key === "split") {
         const fr = s.fraction;
-        if (R.model[0] === "best" && R.firstUse && fr < 0.3) { s.phase = "Getting the separation model (one-time download)"; s.detail = Math.round(fr / 0.3 * 700) + " MB of 700 MB"; }
-        else { s.phase = "Listening and pulling the instruments apart"; s.detail = "listening at " + clock(secs * fr) + " of " + clock(secs); }
+        if (first && fr < 0.3) { s.phase = "Getting the separation model (one-time download)"; s.detail = Math.round(fr / 0.3 * 700) + " MB of 700 MB"; s.now = { key: "model", at: fr / 0.3 }; }
+        else if (fr < listenFrom) { s.phase = "Loading the separation model"; s.now = { key: "load" }; }
+        else if (fr < voicesFrom) {
+          // Like the real models: the sound comes in pieces, each a little after the other
+          const all = (fr - listenFrom) / (voicesFrom - listenFrom) * passes, pass = Math.floor(all), at = Math.floor((all - pass) * 30) / 30;
+          s.phase = "Listening and pulling the instruments apart";
+          s.now = { key: "listen", at, pass: pass + 1, passes };
+        } else { s.phase = "Splitting lead and backing vocals"; s.now = { key: "voices", stem: "vocals", at: Math.floor((fr - voicesFrom) / (1 - voicesFrom) * 20) / 20 }; }
+        live.push(Math.max(0, Math.min(30, Math.floor((fr - listenFrom) / (voicesFrom - listenFrom) * passes * 30))));
       } else if (s.key === "notes") {
         const todo = stemKeys.length ? stemKeys.filter((k) => k !== "piano") : ["song"];
         const i = Math.min(todo.length - 1, Math.floor(s.fraction * todo.length));
         s.phase = "Track " + (i + 1) + " of " + todo.length + ": " + (TITLES[todo[i]] || "Song");
-        s.detail = ["Listening for notes", "Double-checking every note", "Sorting notes by instrument", "Finding drum hits"][Math.min(3, Math.floor((s.fraction * todo.length - i) * 4))];
-      } else if (s.key === "combine") s.phase = "Joining the tracks and removing leaks";
-      else if (s.key === "save") s.phase = "Writing the MIDI file";
+        const own = s.fraction * todo.length - i, stage = own < 0.8 ? 0 : own < 0.87 ? 1 : own < 0.94 ? 2 : 3;
+        s.now = { key: "write", stem: todo[i], group: "", n: i + 1, of: todo.length, stage, at: stage ? null : Math.floor(own / 0.8 * 24) / 24 };
+      } else if (s.key === "combine") { s.phase = "Joining the tracks and removing leaks"; s.now = { key: "combine" }; }
+      else if (s.key === "save") { s.phase = "Writing the MIDI file"; s.now = { key: "save" }; }
     }
 
     // Sound and notes appear as the steps finish.
     const dl = steps[1], split = steps[2], notesStep = steps[3];
     const stems = [];
+    // The first draft of the notes, in 24 pieces, up to where the note writer is
+    const nowNotes = notesStep.status === "active" ? notesStep.now : {};
+    const found = {};
+    (stemKeys.length ? heard : ["song"]).forEach((k, i) => {
+      const upTo = k === "drums" ? 0 : notesStep.status === "done" || i + 1 < nowNotes.n ? 24 : i + 1 === nowNotes.n ? (nowNotes.stage ? 24 : nowNotes.at * 24) : 0;
+      const all = R.rolls[k], piece = Array.from({ length: 24 }, () => []);
+      found[k] = 0;
+      if (!upTo) return;
+      for (let j = 0; j < all.length; j += 3) {
+        const at = Math.min(23, Math.floor(all[j] / secs * 24));
+        if (at < upTo) { piece[at].push(all[j], all[j + 1], all[j + 2]); found[k]++; }
+      }
+      piece.forEach((v, at) => { if (at < upTo && v.length) add("draft:" + k + ":" + at, v); });
+    });
+    if (split.status === "active") {
+      for (let c = 0; c < (live[0] || 0); c++) {
+        const v = {};
+        for (const k of stemKeys) v[k] = R.env[k].slice(c * 8, c * 8 + 8);
+        add("live:" + c, { at: c * 8, v });
+      }
+      for (const k of stemKeys) stems.push({ key: k, title: TITLES[k], status: "waiting", notes: 0, found: 0, presence: null, skipped_reason: "", fraction: 0 });
+    }
     if (dl.status === "done" || (dl.status === "active" && dl.fraction > 0.9)) add("env:song", R.env.song);
     if (!stemKeys.length) {
       const st = notesStep.status === "done" ? "done" : notesStep.status === "active" ? "active" : "waiting";
-      stems.push({ key: "song", title: "Song", status: st, notes: st === "done" ? R.rolls.song.length / 3 : 0, presence: 1, skipped_reason: "", fraction: notesStep.fraction });
+      stems.push({ key: "song", title: "Song", status: st, found: found.song || 0, notes: st === "done" ? R.rolls.song.length / 3 : 0, presence: 1, skipped_reason: "", fraction: notesStep.fraction });
       if (st === "done") add("roll:song", R.rolls.song);
     } else if (split.status === "done") {
       const todo = stemKeys.filter((k) => k !== "piano");
@@ -178,9 +212,14 @@
         const local = (t - notesStep._start - j * per) / per;
         const st = quiet ? "waiting" : notesStep.status === "done" || local >= 1 ? "done" : local >= 0 && notesStep.status === "active" ? "active" : "waiting";
         if (st === "done") add("roll:" + k, R.rolls[k]);
-        stems.push({ key: k, title: TITLES[k], status: st, notes: st === "done" ? R.rolls[k].length / 3 : 0, presence: quiet ? 0.02 : 0.5,
+        stems.push({ key: k, title: TITLES[k], status: st, found: found[k] || 0, notes: st === "done" ? R.rolls[k].length / 3 : 0, presence: quiet ? 0.02 : 0.5,
           skipped_reason: quiet ? "almost silent: this song has no real part for it" : "", fraction: st === "active" ? Math.min(0.95, local) : st === "done" ? 1 : 0 });
       }
+    }
+
+    if (notesStep.status !== "waiting") {
+      const sum = stems.reduce((a, s) => a + (s.notes || s.found || 0), 0);
+      notesStep.fact = sum ? sum.toLocaleString("en-US") + " notes" : "";
     }
 
     let remaining = null;

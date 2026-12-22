@@ -12,7 +12,9 @@ The short version is in the [README](../README.md). This page tells everything.
 2. **Quality.** SongToMIDI selects the best quality that your computer can do in about 5 times the length of the song
    (20 minutes for a 4-minute song). It marks this choice **Recommended**. You can choose another one. Each choice
    shows how long it takes for this song on your computer. Click **Make MIDI file**.
-3. **Wait.** The window shows each step and the time that is left. To stop, click **Stop** (next to the song name).
+3. **Wait.** The window shows what happens now, what comes next, the time that is left and the time when the file is
+   ready. You see each instrument appear in its own track, and then its notes. The first notes are a draft: SongToMIDI
+   checks them before it saves the file. To stop, click **Stop** (next to the song name).
 4. **Done.** Click **Show in folder** to see the MIDI file. Open it in a music program, for example BandLab,
    GarageBand, MuseScore, Logic, Cubase or FL Studio. The line next to **Tracks** shows the tempo (BPM), the time
    signature and the key of the MIDI file. The music program reads them from the file. If a program does not, type them in.

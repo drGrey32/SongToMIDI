@@ -224,7 +224,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    conversion in progress uses the new value in the steps that did not start yet.
 5. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-6. **Version**: "SongToMIDI 0.9.0", **Check for updates** or **Install update**, the update line, and **Repair
+6. **Version**: "SongToMIDI 0.10.0", **Check for updates** or **Install update**, the update line, and **Repair
    SongToMIDI** in an installed copy.
 
 No sound.
@@ -273,10 +273,9 @@ pywebview window it opens `print.html` in the browser).
 ## 5. Signature moment
 
 **The song opens into its instruments.** Until then the song is one waveform over the full width, 160 to 280 px high,
-and a line moves through it as the work moves. When the Separate step finishes, the waveform closes to a lane and opens
-into one lane per instrument: each lane moves from the place of the song lane to its own place, 40 ms after the one above, on a
-400 ms spring with damping ratio 0.85, and shows that instrument's real loudness. It is the end of the longest step and
-shows its result. It plays in full once per session; after 10 full plays (counted on this computer) it is a 150 ms
+with the names of the tracks that come under it. When the first separated sound arrives, the waveform closes to a lane
+and opens into one lane per instrument: each lane moves from the place of the song lane to its own place, 40 ms after the one above, on a
+400 ms spring with damping ratio 0.85, and then fills with that instrument's real sound. It plays in full once per session; after 10 full plays (counted on this computer) it is a 150 ms
 fade. Under reduced motion it is a 150 ms fade.
 
 ### Identity carriers
@@ -284,6 +283,31 @@ fade. Under reduced motion it is a 150 ms fade.
 1. The app mark: three waveform bars that become two note blocks (audio to MIDI).
 2. The multitrack view with the signature moment.
 3. MIDI green on the one primary action.
+
+### The wait shows the work
+
+The conversion takes 1 to 20 minutes, and the user looks at it with nothing to do: too little demand (PSY-52). The fix is
+the work itself: each result shows at the moment that it exists. There is no animation that fills the time (TELL-42).
+
+| Wait | What the user sees | Where it comes from |
+|---|---|---|
+| Song download | A line that gets longer; then the sound of the song grows from the left | Bytes; the loudness of the song |
+| Model download (one time) | MB, the time left from the real speed, and the tracks that come | Bytes; the choice of quality |
+| Separate | The song opens into its tracks (the signature), and each track fills with its own sound behind the line | Each piece that the model returns (`live.LiveSound`) |
+| Lead and backing vocals | The line goes through the Vocals track | The model's own steps |
+| Notes | Behind the line, the sound gives way to its notes; the note count goes up | The first draft of the note writer (`live.LiveNotes`); 84 % and 93 % of it were also in the final notes (2 measured songs) |
+| Check, sort, drums | The words say which check runs; then the final notes replace the draft | The stage of the note writer |
+
+- **What happened, what happens, what comes**: a finished step has its result under its name ("6:31 long", "5 tracks",
+  "1,204 notes"). The text under the time left says what runs, how far it is, what it is for, and what is next. The next
+  track has the word "Next".
+- **How far**: the time left, the time of day when the file is ready (from 2 minutes), and the percent or the count of the
+  step. The times come from the measured speed of this run when there is one.
+- **Motion**: the line moves to the place that the work reached, in about the time that the last piece took, and never past
+  it (STATE-06). A new bar or note grows in 420 ms and is darker for 1.1 s, like wet ink. When no result comes, nothing
+  moves, and no picture is drawn. The one sign that turns is the icon of the running step (2.4 s for one turn, STATE-41).
+  Reduced: no travel and no growth. Off: the icon does not turn.
+- A picture that cannot be made is left out. It never stops the conversion and never changes the MIDI file.
 
 ## 6. Components
 
@@ -297,7 +321,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One row: one sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.9.0", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.10.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -333,15 +357,15 @@ The layout grid (LAYOUT-23). Page margin 24 px, 8 px unit, one column.
 |---|---|---|
 | Song | 880 px | Title at the display size, label, one row with the search field and **Open an audio file**, results |
 | Quality | 880 px | Picture, title and **Choose another song**; 4 qualities; **Make MIDI file**, the folder and **Change folder** |
-| Making | 880 px; from a 1200 px window the full width to 1600 px | Picture, title and **Stop**; the time left at the display size, one line of detail, the progress bar; lanes |
+| Making | 880 px; from a 1200 px window the full width to 1600 px | Picture, title and **Stop**; the time left at the display size and the time of day, what runs and what is next, the progress bar with the results; lanes |
 | Saved | as Making | "MIDI file saved", the file and its folder, other files, buttons; Tracks with tempo, time and key; notes left out; score |
 
 **Progress bar.** One bar in 5 parts (2 : 4 : 4 : 2 : 2, near the real share of the time), each with the word of its
 step under it. It is the only progress bar (STATE-05). "Do not separate" has 4 parts. A failed part has the danger colour
 and its icon, and the time left goes away.
 
-**Lanes.** Name, plot, result. The result column shows only results: "804 notes", "Silent". The lane that is in work
-has the line. The columns are in rem, so that they grow with Large text.
+**Lanes.** Name, plot, result. The result column shows results ("804 notes", "Silent") and the word "Next" on the track
+that comes next. The lane that is in work has the line. The columns are in rem, so that they grow with Large text.
 
 **A low window** (lower than 640 px, for example 960 × 490 on a Full HD screen at 200 %): header 56 px, display text
 at 28 px, picture 48 px, smaller gaps, lanes from 28 px. The controls keep 48 px.
@@ -419,6 +443,7 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-22 | The wait shows the work: live sound for each track, a live first draft of the notes, results under each step, what is next, and the time of day when the file is ready (5) | Owner request: more engaging and informative than a countdown and a cursor. HighBar bans decoration in a wait and asks for useful partial results (PSY-52, STATE-05), so the pictures are real results only |
 | 2026-12-22 | The window opens inside the free part of the screen at each display scale, and keeps its size (4.7) | Owner report: the lower third of the window was under the taskbar. The window toolkit multiplies the size by the display scale and does not compare it with the screen |
 | 2026-12-22 | Withdrawn: the two panes. One column with one left edge; the tracks still take the full width | Owner request: a major polish. The side pane left large empty areas and put the buttons far from the work |
 | 2026-12-22 | The song is one tall waveform until it opens into lanes; one progress bar in 5 parts replaces the list of steps, the bar and the lane bars | One job had 3 progress marks (STATE-05); the longest wait showed one 40 px lane in an empty window |

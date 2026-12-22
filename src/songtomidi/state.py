@@ -41,6 +41,9 @@ class Step:
     started: float | None = None
     ended: float | None = None
     progress_fn: object = None      # optional () -> 0..1, for steps whose progress is worked out from parts
+    left: tuple[float, float] | None = None     # (seconds left, when this was measured), better than the estimate
+    now: dict = field(default_factory=dict)     # what runs, for the window: {"key": "listen", "at": 0..1, ...}
+    fact: str = ""                  # the result in 1 to 3 words: "6:31 long", "5 tracks", "1,204 notes"
 
     @property
     def elapsed(self) -> float:
@@ -67,6 +70,8 @@ class Step:
         """Seconds left, or None when there is nothing to go on."""
         if self.status != Status.ACTIVE:
             return None
+        if self.left is not None:
+            return max(1.0, self.left[0] - (time.monotonic() - self.left[1]))
         p = self.fraction() if (self.progress is not None or callable(self.progress_fn)) else None
         if p is not None and p > 0.04:
             return max(0.0, self.elapsed * (1 - p) / p)
@@ -94,10 +99,15 @@ class Stem:
     ended: float | None = None
     estimate: float | None = None
 
+    progress: float | None = None        # 0..1, when the note writer reports how far it is
+    found: int = 0                       # notes in the first draft so far
+
     def fraction(self) -> float:
-        """Note writing on this track: 1 when done, else time spent / time expected (held below 0.95)."""
+        """Note writing on this track: 1 when done, else measured, else time spent / time expected (below 0.95)."""
         if self.status in (Status.DONE, Status.SKIPPED):
             return 1.0
+        if self.status == Status.ACTIVE and self.progress is not None:
+            return max(0.0, min(0.99, self.progress))
         if self.status != Status.ACTIVE or self.started is None or not self.estimate:
             return 0.0
         return min(0.95, (time.monotonic() - self.started) / self.estimate)
@@ -160,6 +170,11 @@ class RunState:
         self.stopped = False
         self.started = time.monotonic()
         self.notes_total = 0
+        self.bits: dict[str, object] = {}     # results of a step that still runs, each sent once (live.py)
+
+    def add_bit(self, kind: str, value):
+        with self.lock:
+            self.bits[f"{kind}:{len(self.bits)}"] = value
 
     def check_stop(self):
         """Called from progress callbacks and between steps: ends the run when the user asked to stop."""
@@ -173,12 +188,14 @@ class RunState:
         with self.lock:
             s = self.step(key)
             s.status, s.started, s.phase, s.progress, s.detail, s.sub = Status.ACTIVE, time.monotonic(), phase, None, "", 0
+            s.left, s.now, s.fact = None, {}, ""
             if estimate is not None:
                 s.estimate = estimate
 
-    def finish(self, key: str, summary: str):
+    def finish(self, key: str, summary: str, fact: str = ""):
         with self.lock:
             s = self.step(key)
+            s.left, s.now, s.fact = None, {}, fact
             s.status, s.ended, s.summary, s.progress = Status.DONE, time.monotonic(), summary, 1.0
             self.history.append((s.title, summary, s.elapsed))
 

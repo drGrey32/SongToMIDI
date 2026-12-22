@@ -53,7 +53,7 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
             steps.append({"key": s.key, "title": s.title, "doing": s.doing, "explain": s.explain,
                           "status": s.status.value, "summary": s.summary, "phase": s.phase, "detail": s.detail,
                           "fraction": round(s.fraction(), 4), "elapsed": round(s.elapsed, 1),
-                          "estimate": s.estimate})
+                          "estimate": s.estimate, "now": s.now, "fact": s.fact})
             if s.status == Status.ACTIVE:
                 remaining = s.remaining()
             elif s.status == Status.WAITING:
@@ -61,6 +61,8 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
         if remaining is not None:
             remaining += after
         add("env:song", state.song_envelope)
+        for k, v in state.bits.items():
+            add(k, v)
         stems = []
         for k in list(state.stem_order):
             stem = state.stems.get(k)
@@ -71,7 +73,7 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
                 add(f"roll:{k}", stem.roll)
             stems.append({"key": k, "title": stem_title(k), "status": stem.status.value, "notes": stem.notes,
                           "presence": stem.presence, "skipped_reason": stem.skipped_reason,
-                          "fraction": round(stem.fraction(), 4)})
+                          "fraction": round(stem.fraction(), 4), "found": stem.found})
         final = None
         if state.finished and state.output_path:
             lines = state.merge_lines

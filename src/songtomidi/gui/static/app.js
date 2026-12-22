@@ -158,6 +158,8 @@
     have: new Set(),     // data the window already has (envelopes and note rolls)
     data: {},            // "env:vocals" -> array, "roll:vocals" -> array
     stemsShown: false,
+    live: {},                    // what the running step found so far: the loudness of each instrument,
+    drafts: {},                  // and the first draft of the notes of each track
     signaturePlays: 0,
     signatureThisSession: false,
     scoreOn: false,      // "Show score sheet" (Settings), kept between sessions
@@ -929,7 +931,7 @@
     let snap;
     try { snap = await api.run(Array.from(state.have)); } catch (e) { return false; }
     if (snap.status !== "finished" || state.view !== "done") return false;
-    for (const [k, v] of Object.entries(snap.data || {})) { state.data[k] = v; state.have.add(k); }
+    for (const [k, v] of Object.entries(snap.data || {})) { if (!keepLive(k, v)) state.data[k] = v; state.have.add(k); }
     state.run = snap;
     renderFiles(snap.final || {});
     setText($("done-note"), (snap.final || {}).note || "");
@@ -1009,11 +1011,16 @@
     state.have = new Set();
     state.data = {};
     state.stemsShown = false;
+    state.live = {};
+    state.drafts = {};
+    $("coming").hidden = true;
     $("lanes").replaceChildren();
     $("rail").replaceChildren();
     setText($("now-title"), "Starting…");
     $("now-phase").replaceChildren();
     $("now-phase").dataset.v = "";
+    setText($("now-why"), "");
+    setText($("now-ready"), "");
     $("problem").hidden = true;
     $("run-tracks").hidden = false;
     $("now").hidden = false;
@@ -1050,7 +1057,7 @@
       pollTimer = setTimeout(poll, e.gone ? POLL_BACKOFF[pollFails - 1] : 1000);
       return;
     }
-    for (const [k, v] of Object.entries(snap.data || {})) { state.data[k] = v; state.have.add(k); }
+    for (const [k, v] of Object.entries(snap.data || {})) { if (!keepLive(k, v)) state.data[k] = v; state.have.add(k); }
     if (snap.job && !state.choice.quality) Object.assign(state.choice, snap.job);
     state.run = snap;
     renderRun(snap);
@@ -1073,8 +1080,8 @@
     const step = snap.steps.find((s) => s.status === "active") || snap.steps.find((s) => s.status === "failed");
     if (step && snap.status !== "failed") {
       const phase = $("now-phase");
-      const text = step.phase || step.doing;
-      const detail = step.detail || "";
+      const [text, detail, why] = nowWords(step, snap);
+      setText($("now-why"), [why, nextWords(step, snap)].filter(Boolean).join(" "));
       if (phase.dataset.v !== text + "|" + detail) {
         phase.dataset.v = text + "|" + detail;
         phase.replaceChildren(text);
@@ -1088,6 +1095,7 @@
       // the note writer cannot stop in the middle of a track: say so, so a long wait does not look like a fault
       setText($("now-title"), snap.status === "stopping" ? (step && step.key === "notes" ? "Stopping when this track is done…" : "Stopping…")
         : snap.remaining !== null && snap.remaining !== undefined ? etaText(snap.remaining) : step ? step.doing : "Starting…");
+      setText($("now-ready"), snap.status === "running" ? readyText(snap.remaining) : "");
     }
     const note = $("now-note");
     const noteText = snap.status !== "running" ? "" : snap.silent
@@ -1107,6 +1115,61 @@
     return sec < 60 ? "Less than 1\u00a0min left" : left.charAt(0).toUpperCase() + left.slice(1) + " left";
   }
 
+  /* The time of day when the file is ready: with a long wait, the user can plan with it. */
+  let readyAt = 0;
+  function readyText(sec) {
+    if (sec === null || sec === undefined || sec < 120) { readyAt = 0; return ""; }
+    const round = sec > 900 ? 300000 : 60000, at = Date.now() + sec * 1000;
+    if (Math.abs(at - readyAt) > round * 0.8) readyAt = Math.ceil(at / round) * round;       // no jumps to and fro
+    return "Ready at about " + new Date(readyAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
+  /* What happens now: [the work, how far it is, what it is for]. The key comes from the engine (Step.now). */
+  const ONE_TIME = "This download happens one time only.";
+  const NOW = {
+    song: ["", "SongToMIDI takes the best sound that is available."],
+    file: ["Reading your audio file"],
+    ready: ["Getting the audio ready"],
+    mp3: ["Making the MP3 file"],
+    writer: ["Getting the note writer", ONE_TIME],
+    model: ["Getting the separation model", ONE_TIME],
+    load: ["Loading the separation model"],
+    listen: ["Pulling the instruments apart", "Each instrument gets a track of its own."],
+    measure: ["Measuring each instrument", "An instrument that is not in the song gets no notes."],
+    "voices-model": ["Getting the voices model", ONE_TIME],
+    voices: ["Splitting the lead and backing vocals", "Each of the two gets a track of its own."],
+    "load-writer": ["Loading the note writer"],
+    combine: ["Putting the tracks together", "Notes that leaked in from another track go out."],
+    save: ["Writing the MIDI file"],
+  };
+  const WRITE = [["Finding the notes", "This is a first draft."], ["Checking the notes", "Wrong notes go out, and missed notes come in."],
+    ["Sorting the notes", "Each sound in the track gets its own notes."], ["Looking for drum hits", ""]];
+  function nowWords(step, snap) {
+    const now = step.now || {}, secs = snap.song_seconds;
+    if (now.key === "write") {
+      const [text, why] = WRITE[Math.max(0, Math.min(3, now.stage || 0))];
+      const draft = now.stem !== "drums" || now.stage;           // the drum hits come in the last stage, not as a draft
+      return [text + ": " + (STEMS[now.stem] || "Song") + (now.group ? ", " + now.group + " part" : ""), now.of > 1 ? "Track " + now.n + " of " + now.of : "", draft ? why : ""];
+    }
+    const [text, why] = NOW[now.key] || ["", ""];
+    const detail = now.key === "listen" ? (now.at !== null && secs ? clock(now.at * secs) + " of " + clock(secs) : "") : step.detail || "";
+    if (now.key === "listen" && now.pass > 1) return ["Listening a second time", detail, "The second pass makes the tracks cleaner."];
+    return [text || step.phase || step.doing, detail, why || ""];
+  }
+  const NEXT = { split: "Next: pull the instruments apart.", notes: "Next: write the notes.", combine: "Next: put the tracks together.", save: "Next: save the MIDI file." };
+  function nextStem(snap) {
+    const list = (snap.stems || []).filter((s) => s.status === "waiting" && !s.skipped_reason);
+    return (snap.stems || []).some((s) => s.status === "active") ? list[0] : null;
+  }
+  function nextWords(step, snap) {
+    const stem = step.key === "notes" && nextStem(snap);
+    if (stem) return "Next: " + (STEMS[stem.key] || stem.title) + ".";
+    const key = step.now && step.now.key;
+    if (step.key === "split" && (key === "model" || key === "load")) return NEXT.split;
+    const next = snap.steps.find((s) => s.status === "waiting" && !(s.key === "split" && state.choice.quality === "none"));
+    return next && NEXT[next.key] || "";
+  }
+
   /* The steps as one progress bar in parts: a full part is done, the part that fills is the step that runs now. */
   function renderRail(snap) {
     const rail = $("rail");
@@ -1120,8 +1183,8 @@
         const track = el("span", "rail-bar"), word = el("span", "rail-word");
         track.append(el("i"));
         track.setAttribute("aria-hidden", "true");
-        word.append(icon("check", "i-ok"), icon("close", "i-bad"), el("span", null, s.title));
-        li.append(track, word, el("span", "vh"));
+        word.append(icon("check", "i-ok"), icon("close", "i-bad"), icon("busy", "i-now"), el("span", null, s.title));
+        li.append(track, word, el("span", "rail-fact"), el("span", "vh"));
         rail.appendChild(li);
       }
     }
@@ -1129,7 +1192,8 @@
       const li = rail.children[i], fraction = s.fraction || 0, now = s.status === "active";
       li.dataset.state = s.status;
       li.querySelector("i").style.transform = "scaleX(" + (s.status === "done" ? 1 : now || s.status === "failed" ? fraction : 0) + ")";
-      setText(li.lastChild, now ? "now, " + Math.round(fraction * 100) + " percent" : { done: "done", failed: "failed" }[s.status] || "");
+      setText(li.querySelector(".rail-fact"), s.fact || (now ? Math.floor(fraction * 100) + "\u00a0%" : ""));
+      setText(li.lastChild, now ? "now" : { done: "done", failed: "failed" }[s.status] || "");
       if (now) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
     });
   }
@@ -1204,7 +1268,8 @@
   }
 
   function renderLanes(snap, box) {
-    const showStems = (snap.stems || []).some((s) => s.key !== "song" && state.data["env:" + s.key]);
+    const showStems = (snap.stems || []).some((s) => s.key !== "song" && (state.data["env:" + s.key] || state.live[s.key]));
+    renderComing(snap, showStems);
     const lanes = showStems ? laneOrder(snap) : [{ key: "song", title: STEMS.song }];
     const songStem = (snap.stems || []).find((s) => s.key === "song");
     const newOnes = [];
@@ -1223,6 +1288,20 @@
       updateLane(lane, item.key, stem, snap);
     }
     if (newOnes.length && !state.stemsShown) { state.stemsShown = true; signature(box, newOnes, was); }
+  }
+
+  /* Before the song opens into its tracks: which tracks come. */
+  function renderComing(snap, shown) {
+    const ul = $("coming"), split = snap.steps.find((s) => s.key === "split");
+    const list = shown || !split || split.status !== "active" ? [] : (snap.stems || []).filter((s) => s.key !== "song");
+    ul.hidden = !list.length;
+    if (ul.children.length === list.length) return;
+    ul.replaceChildren(...list.map((s) => {
+      const li = el("li"), sw = el("span", "swatch");
+      sw.style.setProperty("--c", "var(--" + (STEMS[s.key] ? s.key : "other") + ")");
+      li.append(sw, STEMS[s.key] || s.title);
+      return li;
+    }));
   }
 
   function makeLane(key, title) {
@@ -1245,28 +1324,102 @@
 
   function updateLane(lane, key, stem, snap) {
     const value = lane.querySelector(".lane-value");
-    const split = snap.steps.find((s) => s.key === "split");
-    /* The value column has results only: the notes of a finished track, or why it has none. The line in the waveform
-       shows how far the track is; the words for that are for screen readers. */
-    let st = "wave", text = "", work = "", at = null;
-    if (key === "song") {
-      if (split && split.status === "active") { work = "Listening"; at = split.fraction || 0; }
-      else if (stem && stem.status === "active") { work = "Writing notes"; at = stem.fraction || 0; }
-      else if (stem && stem.status === "done") { st = "notes"; text = n(stem.notes) + " notes"; }
-    } else if (stem.skipped_reason) {
+    const step = snap.steps.find((s) => s.status === "active" || s.status === "failed");
+    const now = (step && step.status === "active" && step.now) || {};
+    /* The value column has results only: the notes found, or why there are none. The words for the work are for screen
+       readers; the picture shows it (drawPicture). */
+    let st = "wave", text = "", work = "", mode = "still", at = null;
+    const mine = now.stem === key;
+    if (stem && stem.skipped_reason) {
       st = "quiet";
       text = /almost silent/i.test(stem.skipped_reason) ? "Silent" : "Not readable";
-    } else if (stem.status === "active") { work = "Writing notes"; at = stem.fraction || 0; }
-    else if (stem.status === "done") { st = "notes"; text = n(stem.notes) + " notes"; }
-    else work = "Waiting";
-    lane.dataset.playhead = at === null ? "" : String(at);
+    } else if (stem && stem.status === "done") { st = "notes"; text = n(stem.notes) + " notes"; }
+    else if (now.key === "write" && mine) {
+      work = "Writing notes";
+      mode = key === "drums" ? "read" : "write";              // the drum hits come all at once, at the end
+      at = now.at === undefined ? 0 : now.at;
+      text = stem && stem.found ? n(stem.found) + " notes" : "";
+    } else if (now.key === "listen") { work = "Listening"; mode = key === "song" ? "read" : "fill"; at = now.at; }
+    else if (now.key === "voices" && mine) { work = "Splitting"; mode = "read"; at = now.at; }
+    else if (key === "song" && !state.data["env:song"]) { mode = "get"; at = now.key === "song" ? now.at || 0 : null; }
+    else if (stem && stem.status === "waiting") {
+      work = "Waiting";
+      if (nextStem(snap) === stem) text = "Next";
+    }
     if (lane.dataset.state !== st) lane.dataset.state = st;
     if (value.dataset.v !== text + "|" + work) {
       value.dataset.v = text + "|" + work;
       value.replaceChildren(text);
-      if (work) value.append(el("span", "vh", work));
+      if (work) value.append(el("span", "vh", " " + work));
     }
+    aim(lane, mode, at);
     drawLane(lane);
+  }
+
+  // ---- The live pictures: what the running step finds, as it finds it -------------------------------------------------
+  /* Everything that moves here is a result that just arrived (STATE-06, MOT-01): the line goes to the place that the
+     work reached, a bar grows when its sound is measured, a note shows when it is found. New marks are darker for a
+     moment and then take the colour of their track. When nothing arrives, nothing moves, and no frame is drawn. */
+  const GROW = 420, FRESH = 1100, FRAME = 32;
+  const RANGE = { song: [30, 90], vocals: [50, 76], bass: [28, 52], guitar: [40, 76], piano: [40, 84], other: [40, 84] };
+
+  function keepLive(key, value) {
+    if (key.startsWith("live:")) {
+      for (const [stem, list] of Object.entries(value.v)) {
+        const all = state.live[stem] = state.live[stem] || [];
+        list.forEach((v, i) => { all[value.at + i] = v; });
+      }
+      return true;
+    }
+    if (key.startsWith("draft:")) {
+      const stem = key.split(":")[1], all = state.drafts[stem] = state.drafts[stem] || [];
+      for (const v of value) all.push(v);
+      return true;
+    }
+    return false;
+  }
+
+  const pictures = new WeakMap();
+  function picture(lane) {
+    let p = pictures.get(lane);
+    if (!p) pictures.set(lane, p = { mode: "still", shown: null, from: 0, to: null, start: 0, time: 0, sample: 0, bars: [], notes: [] });
+    return p;
+  }
+
+  /* The line of a lane goes to `at` (0 to 1; null: no line). It takes about as long as the last piece of work took, so
+     it moves evenly; it never goes past the work that is done. */
+  function aim(lane, mode, at) {
+    const p = picture(lane), now = performance.now(), full = root.dataset.motionEffective === "full";
+    const moving = p.shown !== null && p.shown < 1 && p.mode !== "get" && p.mode !== "still";
+    if (at === null || at === undefined) {
+      if (moving && full && (mode === "still" || mode === p.mode)) {        // the work on this lane is over: go to the end
+        if (p.to !== 1) Object.assign(p, { from: p.shown, to: 1, start: now, time: 400 });
+        return;
+      }
+      if (mode !== p.mode || p.shown === null || p.shown >= 1) Object.assign(p, { mode, shown: null, to: null });
+      return;
+    }
+    if (mode !== p.mode || p.shown === null || at < p.to - 0.02) {           // new work, or the next pass
+      Object.assign(p, { mode, shown: full && at < 0.2 ? 0 : at, to: null, sample: now - 300 });
+    }
+    if (at === p.to) return;
+    const time = full ? Math.max(250, Math.min(2500, (now - p.sample) * 0.9)) : 0;
+    Object.assign(p, { from: p.shown, to: at, start: now, time, sample: now });
+  }
+
+  function advance(p, now) {
+    if (p.to === null || p.shown === null) return false;
+    const k = p.time ? Math.min(1, (now - p.start) / p.time) : 1;
+    p.shown = p.from + (p.to - p.from) * k;
+    return k < 1;
+  }
+
+  let frame = 0, lastFrame = 0;
+  function animate(now) {
+    frame = 0;
+    if (now - lastFrame < FRAME) { frame = requestAnimationFrame(animate); return; }     // about 30 pictures a second
+    lastFrame = now;
+    for (const lane of document.querySelectorAll('#lanes .lane[data-moving]')) drawLane(lane, true);
   }
 
   // Canvas drawing at the real device pixel size (ICON-29).
@@ -1290,50 +1443,109 @@
     const plot = lane.querySelector(".lane-plot");
     const size = sizes.get(plot);
     if (!size || !size[0]) return;
-    const [w, h] = size;
-    const env = state.data["env:" + key];
+    const [w, h] = size, p = picture(lane), now = performance.now();
+    const env = state.data["env:" + key] || state.live[key], draft = state.drafts[key];
     const roll = state.data["roll:" + key] || state.data["final:" + key];
-    const head = lane.dataset.playhead || "";
-    const sig = [w, h, !!env, !!roll, head.slice(0, 5), root.dataset.scheme].join("|");
+    const sig = [w, h, env ? env.length + (state.data["env:" + key] ? "e" : "l") : "", draft ? draft.length : "", !!roll, p.mode, p.to, root.dataset.scheme].join("|");
     if (!force && lane.dataset.drawn === sig) return;
     lane.dataset.drawn = sig;
-    const tone = key === "song" ? "--song" : "--" + (STEMS[key] ? key : "other");
+    const tone = colour(key === "song" ? "--song" : "--" + (STEMS[key] ? key : "other"));
     const wave = lane.querySelector(".wave"), rc = lane.querySelector(".roll");
     for (const c of [wave, rc]) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
-    drawWave(wave, env, colour(tone), head === "" ? null : parseFloat(head));
-    if (roll) drawRoll(rc, roll, colour(tone), state.run ? state.run.song_seconds : 0);
+    const seconds = state.run ? state.run.song_seconds : 0;
+    let moving = advance(p, now);
+    moving = drawPicture(wave, p, env, p.mode === "write" || roll ? draft : null, tone, key, seconds, now) || moving;
+    if (roll) drawRoll(rc, roll, tone, seconds, noteRange(key, roll));
+    lane.toggleAttribute("data-moving", moving);
+    if (moving && !frame) frame = requestAnimationFrame(animate);
   }
 
-  function drawWave(c, env, tone, upto) {
+  function noteRange(key, ...rolls) {
+    let [lo, hi] = RANGE[key] || [36, 88];
+    for (const r of rolls) for (let i = 2; r && i < r.length; i += 3) { if (r[i] < lo) lo = r[i]; if (r[i] > hi) hi = r[i]; }
+    return key === "drums" ? null : [lo, hi];
+  }
+
+  /* One lane: its sound as bars, and the notes found in it so far. p.mode:
+     get: the song arrives (a line that gets longer);   still: the sound of the track;
+     fill: the track gets its sound, up to the line;    read: the line goes through the sound;
+     write: behind the line, the sound gives way to its notes. -> true while something still moves */
+  function drawPicture(c, p, env, draft, tone, key, seconds, now) {
     const g = c.getContext("2d");
     g.clearRect(0, 0, c.width, c.height);
-    if (!env || !env.length) { env = [0]; upto = 0; }         // no sound yet: a quiet line
-    const dpr = devicePixelRatio || 1;
+    const dpr = devicePixelRatio || 1, full = root.dataset.motionEffective === "full";
     const step = Math.max(2, Math.round(3 * dpr)), barW = Math.max(1, step - Math.round(dpr));
-    const cols = Math.floor(c.width / step);
-    const mid = c.height / 2, amp = c.height / 2 - 4 * dpr;
-    const muted = colour("--line-strong");
-    for (let i = 0; i < cols; i++) {
-      const a = Math.floor((i * env.length) / cols), b = Math.max(a + 1, Math.floor(((i + 1) * env.length) / cols));
-      let v = 0;
-      for (let j = a; j < b; j++) v = Math.max(v, env[j]);
-      const half = Math.max(dpr * 0.75, v * amp);
-      g.fillStyle = upto === null || i / cols <= upto ? tone : muted;
+    const cols = Math.floor(c.width / step), mid = c.height / 2, amp = c.height / 2 - 4 * dpr;
+    const muted = colour("--line-strong"), text = colour("--text");
+    const line = p.shown === null ? (p.mode === "write" ? 1 : null) : p.shown;
+    const count = env ? (state.data["env:song"] || env).length : 0;
+    let moving = false;
+    const bar = (i, half, fill, alpha) => {
+      g.globalAlpha = alpha;
+      g.fillStyle = fill;
       g.fillRect(i * step, Math.round(mid - half), barW, Math.max(1, Math.round(half * 2)));
+    };
+    for (let i = 0; i < cols; i++) {
+      const at = i / cols, behind = line !== null && at <= line;
+      let v = null;
+      if (count) {
+        const a = Math.floor(at * count), b = Math.max(a + 1, Math.floor(((i + 1) / cols) * count));
+        for (let j = a; j < b; j++) if (env[j] !== undefined) v = Math.max(v || 0, env[j]);
+      }
+      if (v === null || (p.mode === "fill" && !behind && p.bars[i] === undefined)) {       // no sound yet: a quiet line
+        bar(i, p.mode === "get" && behind ? 3 * dpr : dpr * 0.5, p.mode === "get" && behind ? tone : muted, 1);
+        continue;
+      }
+      // A bar grows when its sound shows for the first time. The first picture of the song grows from the left.
+      if (p.bars[i] === undefined) p.bars[i] = !full ? -1e6 : p.mode === "fill" ? now : key === "song" ? now + at * 500 : -1e6;
+      const age = now - p.bars[i], grown = 1 - Math.pow(1 - Math.max(0, Math.min(1, age / GROW)), 3);
+      const half = Math.max(dpr * 0.5, v * amp * grown);
+      const alpha = p.mode === "write" ? (behind ? 0.18 : 1) : p.mode === "fill" && !behind ? 0.4 : 1;
+      bar(i, half, p.mode === "read" && line !== null && !behind ? muted : tone, alpha);
+      if (age < FRESH) {
+        moving = true;
+        if (p.mode === "fill") bar(i, half, text, 0.55 * (1 - Math.max(0, age) / FRESH));
+      }
     }
-    if (upto) {
-      g.fillStyle = colour("--text");
-      g.fillRect(Math.round(upto * c.width), 0, Math.max(1, Math.round(1.5 * dpr)), c.height);
+    if (draft && seconds) {
+      const [lo, hi] = noteRange(key, draft) || [36, 88], pad = 4 * dpr;
+      const rowH = (c.height - 2 * pad) / (hi - lo + 1), blockH = Math.max(1.5 * dpr, Math.min(4 * dpr, rowH));
+      for (let i = 0, k = 0; i < draft.length; i += 3, k++) {
+        const at = draft[i] / seconds;
+        if (p.notes[k] === undefined) {
+          if (line !== null && at > line) continue;
+          p.notes[k] = full ? now : -1e6;
+        }
+        const age = now - p.notes[k], grown = Math.min(1, age / GROW);
+        const x = at * c.width, w = Math.max(2 * dpr, (draft[i + 1] / seconds - at) * c.width * grown);
+        const y = c.height - pad - (draft[i + 2] - lo + 0.5) * rowH - blockH / 2;
+        g.globalAlpha = 1;
+        g.fillStyle = tone;
+        g.fillRect(x, y, w, blockH);
+        if (age < FRESH) {
+          moving = true;
+          g.globalAlpha = 1 - age / FRESH;
+          g.fillStyle = text;
+          g.fillRect(x, y, w, blockH);
+        }
+      }
     }
+    g.globalAlpha = 1;
+    if (p.shown && p.shown < 1 && p.mode !== "get" && p.mode !== "still") {
+      g.fillStyle = text;
+      g.fillRect(Math.round(p.shown * c.width), 0, Math.max(1, Math.round(1.5 * dpr)), c.height);
+    }
+    return moving;
   }
 
   /* roll: flat array [onset, offset, pitch, ...] in seconds and MIDI note numbers. */
-  function drawRoll(c, roll, tone, seconds) {
+  function drawRoll(c, roll, tone, seconds, range) {
     const g = c.getContext("2d");
     g.clearRect(0, 0, c.width, c.height);
     if (!roll.length || !seconds) return;
     let lo = 127, hi = 0;
     for (let i = 2; i < roll.length; i += 3) { lo = Math.min(lo, roll[i]); hi = Math.max(hi, roll[i]); }
+    if (range) [lo, hi] = range;                       // the same rows as the first draft
     const dpr = devicePixelRatio || 1, pad = 4 * dpr;
     const span = Math.max(12, hi - lo + 1);
     const rowH = (c.height - 2 * pad) / span;
@@ -1707,7 +1919,7 @@
         state.song = h.run.song;
         state.have = new Set();
         state.data = {};
-        for (const [k, v] of Object.entries(h.run.data || {})) { state.data[k] = v; state.have.add(k); }
+        for (const [k, v] of Object.entries(h.run.data || {})) { if (!keepLive(k, v)) state.data[k] = v; state.have.add(k); }
         state.run = h.run;
         renderDone(h.run);
         show("done", { replace: true });

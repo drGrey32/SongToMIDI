@@ -370,6 +370,8 @@ strong, b { font-weight: var(--weight-strong); }
 
 /* ---- Making view ---------------------------------------------------------------------------------------------- */
 .now { margin-top: var(--space-5); }
+.now-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--space-5); }
+.now-ready, .now-why { font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .now-phase { margin-top: var(--space-1); font-variant-numeric: tabular-nums; }
 .now-phase .detail { color: var(--text-2); }
 /* One progress bar in five parts, one for each step; the two long steps have the most room. */
@@ -384,6 +386,17 @@ strong, b { font-weight: var(--weight-strong); }
   font-size: var(--type-label);
   line-height: var(--lh-label);
   color: var(--text-2);
+}
+.rail-fact {
+  min-height: var(--lh-caption);
+  margin-top: calc(-1 * var(--space-2));
+  font-size: var(--type-caption);
+  font-weight: var(--weight-text);
+  line-height: var(--lh-caption);
+  letter-spacing: var(--track-caption);
+  color: var(--text-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .rail li[data-step="split"], .rail li[data-step="notes"] { flex-grow: 4; }
 .rail-bar { height: 8px; overflow: hidden; border-radius: var(--radius-mark); background: var(--surface-3); }
@@ -400,6 +413,9 @@ strong, b { font-weight: var(--weight-strong); }
 .rail li[data-state="done"], .rail li[data-state="active"], .rail li[data-state="failed"] { color: var(--text); }
 .rail li[data-state="active"], .rail li[data-state="failed"] { font-weight: var(--weight-strong); }
 .rail li[data-state="done"] .i-ok, .rail li[data-state="failed"] .i-bad { display: block; }
+/* The one sign that the work goes on while no result arrives (STATE-41: one turn in 2.4 s) */
+.rail li[data-state="active"] .i-now { display: block; animation: turn 2400ms var(--ease-time) infinite; }
+:root[data-motion-effective="off"] .i-now { animation: none; }
 .rail li[data-state="failed"] .rail-bar i { background: var(--danger); }
 .rail li[data-state="failed"] .i-bad { color: var(--danger); }
 
@@ -484,7 +500,7 @@ strong, b { font-weight: var(--weight-strong); }
 /* The tracks share the free height of the window: --n lanes (app.js), each from --lane-h to --lane-max. --above is the
    height of all the rest of the view. */
 .lanes {
-  --above: calc(230px + 10.5rem);
+  --above: calc(230px + 13.25rem);
   --lane: clamp(var(--lane-h), (100dvh - var(--above)) / var(--n, 7) - var(--space-1), var(--lane-max));
   display: grid;
   gap: var(--space-1);
@@ -515,6 +531,10 @@ strong, b { font-weight: var(--weight-strong); }
 .lanes[data-solo] .lane-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .lanes[data-solo] .lane-value { display: none; }
 .lanes[data-solo] .lane-plot { height: clamp(96px, 100dvh - var(--above), 280px); }
+/* The tracks that come, while the song is still one sound */
+.coming { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); margin-top: var(--space-3); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.coming[hidden] { display: none; }
+.coming li { display: flex; align-items: center; gap: var(--space-2); }
 .lane-plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity var(--dur-lane) var(--ease-out); }
 .lane-plot .roll { opacity: 0; }
 .lane[data-state="notes"] .wave { opacity: 0; }
@@ -738,6 +758,7 @@ strong, b { font-weight: var(--weight-strong); }
   .tracks { margin-top: var(--space-5); }
   #view-making .tracks { margin-top: var(--space-3); }
   #view-done > .buttons { margin-top: var(--space-3); }
+  .now-why, .rail-fact { display: none; }
   .lanes { --above: calc(150px + 8.75rem); }
   #final-lanes { --above: calc(236px + 10rem); }
 }

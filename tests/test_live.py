@@ -1,0 +1,205 @@
+"""Results of a step before it is finished (live.py): the sound of the instruments and the first draft of the notes."""
+from __future__ import annotations
+
+import types
+
+import numpy as np
+import pytest
+
+from songtomidi import separate as sep
+from songtomidi import worker
+from songtomidi.live import DRAFT_MAX, LiveNotes, LiveSound
+from songtomidi.notes import in_song
+from songtomidi.state import RunState, Status, Stem
+
+
+def _bits(state, kind):
+    return [v for k, v in state.bits.items() if k.startswith(kind + ":")]
+
+
+def test_each_result_is_sent_once():
+    state = RunState("Song")
+    state.add_bit("live", {"at": 0, "v": {"bass": [0.5]}})
+    have: set = set()
+    _view, new = worker.view_of(state, False, have)
+    assert list(new) == ["live:0"]
+    state.add_bit("draft:bass", np.array([[0.0, 0.5, 40]]))
+    _view, new = worker.view_of(state, False, have)
+    assert list(new) == ["draft:bass:1"] and worker._plain(new["draft:bass:1"]) == [0.0, 0.5, 40.0]
+    assert worker.view_of(state, False, have)[1] == {}
+
+
+def test_the_view_says_what_runs_and_what_was_found():
+    state = RunState("Song")
+    state.start("split")
+    state.step("split").now = {"key": "listen", "at": 0.5, "pass": 1, "passes": 2}
+    state.stems["bass"], state.stem_order = Stem("bass", found=12), ["bass"]
+    view, _ = worker.view_of(state, False, set())
+    split = next(s for s in view["steps"] if s["key"] == "split")
+    assert split["now"]["key"] == "listen" and view["stems"][0]["found"] == 12
+    state.finish("split", "Separated 6 tracks", "5 tracks")
+    split = next(s for s in worker.view_of(state, False, set())[0]["steps"] if s["key"] == "split")
+    assert split["now"] == {} and split["fact"] == "5 tracks"
+
+
+def test_draft_notes_come_in_a_limited_number_of_pieces():
+    state = RunState("Song")
+    draft = LiveNotes(state, "vocals", 7200.0)
+    for i in range(1800):                                      # two hours, a piece of the note writer every 4 s
+        draft.add(np.array([[i * 4.0, i * 4.0 + 1, 60.0]] * 8), i * 4.0, last=i == 1799)
+    pieces = _bits(state, "draft:vocals")
+    assert len(pieces) <= 151 and DRAFT_MAX <= sum(len(p) for p in pieces) <= DRAFT_MAX + 200
+
+
+def test_a_time_in_the_compact_audio_goes_back_to_the_song():
+    where = [(10.0, 0.0, 5.0), (60.0, 6.0, 4.0)]               # sound at 10-15 s and at 60-64 s, 1 s between them
+    assert in_song(2.0, where) == 12.0 and in_song(5.5, where) == 60.0 and in_song(7.0, where) == 61.0
+    assert in_song(99.0, where) == 64.0 and in_song(3.0, None) == 3.0
+
+
+def test_the_measured_progress_of_a_track_and_the_time_left():
+    stem = Stem("bass", estimate=1.0, started=0.0, status=Status.ACTIVE)
+    stem.progress = 0.4
+    assert stem.fraction() == 0.4
+    state = RunState("Song")
+    state.start("split", 1000)
+    import time
+
+    state.step("split").left = (90.0, time.monotonic())
+    assert 89 < state.step("split").remaining() <= 90
+
+
+def test_a_broken_picture_never_stops_the_separation():
+    state = RunState("Song")
+    live = LiveSound(state, np.ones(240), 100.0)
+    live.add(0.0, 44100, None, None, ["bass"])
+    live.add(0.0, 44100, None, None, ["bass"])
+    assert live.broken and not state.bits
+
+    class Model:
+        sources, samplerate = ["Bass", "Drums"], 100
+
+        def forward(self, mix):
+            return types.SimpleNamespace(ndim=4, shape=(1, 2, 2, 100))
+
+    def fails(*_a):
+        raise ValueError("no picture")
+
+    undo: list = []
+    original = Model.forward
+    sep._pass_on(Model, undo, fails, lambda m: (["bass", "drums"], 100.0), float)
+    sep._Hub.item = 50
+    assert Model().forward("mix").ndim == 4                    # the result comes back, although the picture failed
+    seen = []
+    sep._pass_on(Model, undo, lambda *a: seen.append(a[0]), lambda m: (["bass", "drums"], 100.0), float)
+    Model().forward("mix")
+    assert seen == [0.5]                                       # 50 samples at 100 Hz: the piece starts at 0.5 s
+    for owner, name, old in reversed(undo):
+        setattr(owner, name, old)
+    assert Model.forward is original
+
+
+def test_the_loudness_of_each_instrument_is_on_the_scale_of_the_song():
+    torch = pytest.importorskip("torch")
+    state = RunState("Song")
+    levels = np.linspace(0.2, 1.0, 10)
+    live = LiveSound(state, levels, 10.0)                      # 10 columns of 1 s
+    t = torch.arange(300) / 100.0
+    tone = torch.sin(2 * torch.pi * 10 * t)
+    mix = (3 * tone).expand(1, 2, -1)                          # the model works at a level of its own
+    out = torch.stack([0.5 * 3 * tone, 0.25 * 3 * tone]).view(1, 2, 1, -1).expand(1, 2, 2, -1)
+    live.add(4.0, 100.0, mix, out, ["bass", "drums"])
+    (bit,) = _bits(state, "live")
+    assert bit["at"] == 4
+    assert np.allclose(bit["v"]["bass"], 0.5 * levels[4:7], atol=0.01)
+    assert np.allclose(bit["v"]["drums"], 0.25 * levels[4:7], atol=0.01)
+
+
+def test_demucs_gives_its_pieces_to_the_window():
+    """A stand-in for audio-separator's demucs/apply.py: apply_model() calls itself by its global name for each piece."""
+    module = types.ModuleType("apply")
+    exec(  # noqa: S102
+        "def apply_model(model, mix, shifts=1, split=True):\n"
+        "    if split:\n"
+        "        return [apply_model(model, m, shifts=0, split=False) for m in model.pieces(mix)]\n"
+        "    return model.out\n", module.__dict__)
+    class Model:
+        sources, samplerate, out = ["Bass", "Drums"], 100, np.zeros((1, 2, 2, 50))
+
+        def pieces(self, _mix):
+            for start in (30, 230):                            # 0.3 s into the 0.5 s of silence before the song
+                yield types.SimpleNamespace(tensor=np.zeros((1, 2, 400)), offset=start, length=50)
+
+    seen, undo = [], []
+    original = module.apply_model
+    sep._pass_on_demucs(module, undo, lambda start, rate, mix, out, names: seen.append((round(start, 3), mix.shape[-1], names)),
+                        moved=True)
+    assert len(module.apply_model(Model(), "song")) == 2
+    assert seen == [(-0.2, 50, ["bass", "drums"]), (1.8, 50, ["bass", "drums"])]
+    assert undo == [(module, "apply_model", original)]
+
+
+def test_the_note_writer_reports_a_draft_and_measured_progress(tmp_path, monkeypatch):
+    """The real NoteWriter with a stand-in for dettato: pieces of 8 s that start every 2 s."""
+    import sys
+
+    from songtomidi import notes, pipeline
+    from songtomidi.search import Song
+    from songtomidi.settings import Settings
+
+    class Tensor(np.ndarray):
+        def cpu(self):
+            return self
+
+        def numpy(self):
+            return np.asarray(self)
+
+    class Transcriber:
+        def _layout(self, n, hop_frac):
+            return 128000, 400, 0, list(range(0, n + 64000, 32000)), 64000, 200
+
+        def windows(self, audio, hop_frac=0.25, batch=2, taps=()):
+            starts = self._layout(len(audio), hop_frac)[3]
+            for i in range(0, len(starts), batch):
+                part = starts[i:i + batch]
+                yield part, {"onset": np.zeros((len(part), 1)).view(Tensor)}, {}
+
+        def notes(self, _maps):                                  # one note each second of the piece
+            on = np.arange(8.0) + 0.5
+            return {"onset": on, "offset": on + 0.4, "pitch": np.full(8, 60)}
+
+        def run(self, audio):
+            return list(self.windows(audio))
+
+    class Dettato:
+        def __init__(self):
+            self.transcriber = Transcriber()
+
+        def transcribe(self, x, rate):
+            seen.append([])
+            self.transcriber.run(np.zeros(int(len(x) / rate * 16000)))
+            track = types.SimpleNamespace(name="piano", program=0, notes=np.array([[0.5, 1.0, 60, 80]]), is_drum=False)
+            return types.SimpleNamespace(tracks=[track])
+
+    seen: list = []
+    fake = types.ModuleType("dettato")
+    fake.Dettato = types.SimpleNamespace(from_pretrained=lambda _device: Dettato())
+    monkeypatch.setitem(sys.modules, "dettato", fake)
+    monkeypatch.setattr(notes.NoteWriter, "free", lambda self: None)
+    import soundfile as sf
+
+    state = RunState("Song")
+    state.song_seconds, state.stem_order = 20.0, ["bass", "piano"]
+    for k in state.stem_order:
+        sf.write(str(tmp_path / f"{k}.wav"), np.sin(np.arange(20 * 8000) / 5).astype(np.float32) * 0.3, 8000)
+        state.stems[k] = Stem(k, str(tmp_path / f"{k}.wav"))
+    opts = pipeline.Options(song=Song("Song"), quality="fast", out_dir=tmp_path, file_name="Song.mid")
+    step, fractions = state.step("notes"), []
+    add = state.add_bit
+    monkeypatch.setattr(state, "add_bit", lambda kind, v: (fractions.append((step.fraction(), step.now["at"])), add(kind, v)))
+    pipeline._notes(state, opts, {k: state.stems[k].path for k in state.stem_order}, Settings(tmp_path / "s.json"))
+    draft = np.concatenate(_bits(state, "draft:bass"))
+    assert np.allclose(np.sort(draft[:, 0]), np.arange(20) + 0.5)       # each second one time, at its place in the song
+    assert state.stems["bass"].found == 20 and step.fact == "2 notes"
+    assert [f for f, _ in fractions] == sorted(f for f, _ in fractions) and fractions[-1][1] == 1.0
+    assert len(seen) == 2

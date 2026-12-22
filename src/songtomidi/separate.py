@@ -6,6 +6,7 @@ forwards every step to the screen, so the screen can show exactly how much of th
 from __future__ import annotations
 
 import contextlib
+import functools
 import logging
 import os
 import re
@@ -116,6 +117,7 @@ class _Hub:
     """Where the swapped-in tqdm bars report to. `callback(kind, done, total)`; kind is "download" or "work"."""
     callback: Callable[[str, float, float | None], None] | None = None
     bars_started = 0
+    item = None             # what the bar's loop works on now: the start of the piece, for a Roformer (see _hear)
 
 
 class _ReportingTqdm(_tqdm_module.tqdm):
@@ -130,6 +132,7 @@ class _ReportingTqdm(_tqdm_module.tqdm):
 
     def __iter__(self):
         for item in self.iterable:
+            _Hub.item = item
             yield item
             self.update(1)
 
@@ -187,6 +190,75 @@ def _patch_tqdm():
     return restore
 
 
+@contextlib.contextmanager
+def _hear(sep, on_sound):
+    """While a separation runs, give on_sound(start s, sample rate, mix, instruments, names) each piece of the song as
+    the model returns it. audio-separator has no way to ask for this, so the call of the model passes it on. The
+    result of the separation does not change; when this version of audio-separator is different, there is no live
+    picture."""
+    undo = []
+    try:
+        if on_sound is not None:
+            instance = getattr(sep, "model_instance", None)
+            settings = getattr(instance, "model_data_cfgdict", None)
+            if settings is not None:                                    # a Roformer: its loop goes over the start samples
+                model = getattr(instance, "model_run", None)
+                names = [str(x).lower() for x in settings.training.instruments]
+                rate = float(getattr(instance, "sample_rate", 0) or 44100)
+                _pass_on(type(model), undo, on_sound, lambda _m: (names, rate), lambda item: float(item))
+            else:                                                       # Demucs
+                from audio_separator.separator.uvr_lib_v5.demucs import apply
+
+                _pass_on_demucs(apply, undo, on_sound, moved=bool(getattr(instance, "shifts", 0)))
+    except Exception as e:  # noqa: BLE001
+        log.info("no live picture of the separation: %s", e)
+    try:
+        yield
+    finally:
+        for owner, name, old in undo:
+            setattr(owner, name, old)
+
+
+def _pass_on(cls, undo, on_sound, about, start_of):
+    old = cls.forward
+
+    @functools.wraps(old)
+    def forward(self, mix, *args, **kwargs):
+        out = old(self, mix, *args, **kwargs)
+        try:
+            names, rate = about(self)
+            if out.ndim == 4 and out.shape[1] == len(names):
+                on_sound(start_of(_Hub.item) / rate, rate, mix, out, names)
+        except Exception as e:  # noqa: BLE001  (a picture must never stop a separation)
+            log.debug("no live picture of this piece: %s", e)
+        return out
+
+    cls.forward = forward
+    undo.append((cls, "forward", old))
+
+
+def _pass_on_demucs(apply, undo, on_sound, moved: bool):
+    """apply_model() calls itself for each piece of the song (split=False); that call has the piece and its result.
+    moved: each pass ("shift") has 0.5 s of silence before the song and starts at a random place in it."""
+    old = apply.apply_model
+
+    @functools.wraps(old)
+    def apply_model(model, mix, *args, **kwargs):
+        out = old(model, mix, *args, **kwargs)
+        try:
+            names = [str(x).lower() for x in getattr(model, "sources", ())]
+            if kwargs.get("split") is False and hasattr(mix, "offset") and out.ndim == 4 and out.shape[1] == len(names):
+                rate = float(model.samplerate)
+                heard = mix.tensor[..., mix.offset:mix.offset + mix.length]
+                on_sound(mix.offset / rate - (0.5 if moved else 0.0), rate, heard, out, names)
+        except Exception as e:  # noqa: BLE001  (a picture must never stop a separation)
+            log.debug("no live picture of this piece: %s", e)
+        return out
+
+    apply.apply_model = apply_model
+    undo.append((apply, "apply_model", old))
+
+
 # ---- separation ----------------------------------------------------------------------------------------------------
 
 def stem_key(path: str) -> str:
@@ -231,8 +303,9 @@ def _processor_only(device: str):
 
 
 def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
-             on_progress: Callable[[str, float, float | None], None], device: str = "") -> dict[str, str]:
-    """Split `wav` into stems. Returns {stem key: wav path}. on_progress(kind, done, total) as in _Hub."""
+             on_progress: Callable[[str, float, float | None], None], device: str = "", on_sound=None) -> dict[str, str]:
+    """Split `wav` into stems. Returns {stem key: wav path}. on_progress(kind, done, total) as in _Hub; on_sound gets
+    the sound of the instruments piece by piece (_hear)."""
     from audio_separator.separator import Separator
 
     os.makedirs(out_dir, exist_ok=True)
@@ -248,7 +321,8 @@ def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
             _no_telemetry()
             require_checksum(sep, choice.filename)
             sep.load_model(model_filename=choice.filename)
-            files = sep.separate(wav)
+            with _hear(sep, on_sound):
+                files = sep.separate(wav)
             del sep
     finally:
         _Hub.callback = None

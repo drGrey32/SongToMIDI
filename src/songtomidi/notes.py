@@ -227,7 +227,23 @@ def restore(notes: np.ndarray, where: list[tuple[float, float, float]]) -> np.nd
     return out[keep]
 
 
+DRAFT_FROM_S, DRAFT_TO_S = 2.0, 6.0     # the note writer listens to pieces of 8 s: their middle 4 s are the most exact
+
+
+def in_song(at: float, where) -> float:
+    """A time in the compact audio -> the time in the full track (see compact)."""
+    if where is None:
+        return at
+    for src, dst, length in where:
+        if at < dst + length:
+            return src + max(0.0, at - dst)
+    return where[-1][0] + where[-1][2] if where else at
+
+
 class NoteWriter:
+    measures = False       # True: on_draft() is called, so the progress is measured
+    on_draft = None        # optional (notes (N, 3), how far 0..1, where in the track s): the first draft, piece by piece
+
     def __init__(self, device: str, on_stage: Callable[[int], None]):
         from dettato import Dettato
 
@@ -241,6 +257,8 @@ class NoteWriter:
                 log.info("dettato has no %s.%s; that stage will not be shown", part, method)
                 continue
             setattr(obj, method, self._announce(idx, fn))
+        self._where, self._length = None, 0.0
+        self._watch(getattr(self.model, "transcriber", None))
 
     def _announce(self, idx: int, fn):
         @functools.wraps(fn)
@@ -254,10 +272,59 @@ class NoteWriter:
             return fn(*args, **kwargs)
         return wrapper
 
+    def _watch(self, transcriber):
+        """Reads the notes of every second piece as the transcriber gives it. The pieces are 8 s long and start every
+        2 s, so the middle 4 s of every second piece cover the whole track. The final notes come from all the pieces
+        together; the draft is close to them and is for the window only."""
+        original = getattr(transcriber, "windows", None)
+        if original is None or not hasattr(transcriber, "notes") or not hasattr(transcriber, "_layout"):
+            log.info("dettato has no transcriber.windows; the first draft of the notes will not be shown")
+            return
+
+        @functools.wraps(original)
+        def windows(audio, hop_frac=0.25, *args, **kwargs):
+            starts, pad = [], 0
+            try:
+                _w, _fw, _t, starts, pad, _g = transcriber._layout(len(audio), hop_frac)
+            except Exception:  # noqa: BLE001
+                log.info("no draft of the notes", exc_info=True)
+            rate = 16000.0
+            stretch = self._length * rate / len(audio) if self._length and len(audio) else 1.0     # its tuning
+            count = 0
+            for ss, probs, taps in original(audio, hop_frac, *args, **kwargs):
+                yield ss, probs, taps
+                count += len(ss)
+                if not starts or self.on_draft is None:
+                    continue
+                try:
+                    found = [self._draft(transcriber, probs, k, (s0 - pad) / rate, stretch, len(audio) / rate)
+                             for k, s0 in enumerate(ss) if starts.index(s0) % 2 == 0]
+                    notes = np.concatenate(found) if found else np.zeros((0, 3))
+                    if self._where is not None:
+                        notes = restore(notes, self._where)
+                    at = min(self._length or 1e9, max(0.0, ((ss[-1] - pad) / rate + DRAFT_TO_S) * stretch))
+                    self.on_draft(notes, min(1.0, count / len(starts)), in_song(at, self._where))
+                except Stopped:
+                    raise
+                except Exception:  # noqa: BLE001  (the draft is for the window only)
+                    starts = []
+                    log.info("no draft of the notes", exc_info=True)
+        transcriber.windows = windows
+        self.measures = True
+
+    @staticmethod
+    def _draft(transcriber, probs, k: int, start: float, stretch: float, end: float) -> np.ndarray:
+        r = transcriber.notes({name: p[k].cpu().numpy() for name, p in probs.items()})
+        on = r["onset"]
+        keep = (on >= DRAFT_FROM_S) & (on < DRAFT_TO_S) & (on + start >= 0) & (on + start < end)
+        return np.stack([(on[keep] + start) * stretch, (r["offset"][keep] + start) * stretch,
+                         r["pitch"][keep].astype(np.float64)], 1)
+
     def transcribe(self, path: str, fade=None):
         """-> dettato.Transcription (tracks with notes as (N, 4) arrays: onset s, offset s, pitch, velocity). The
         silent parts of the track are not sent to the note writer (sound_spans). fade: the song's fade-out
         (dynamics.Fade), turned up again so that the note writer hears its notes."""
+        self._where, self._length = None, 0.0
         try:
             import soundfile as sf
 
@@ -269,8 +336,10 @@ class NoteWriter:
             return self.model.transcribe(path)
         spans = sound_spans(x, int(rate))
         if spans is None:
+            self._length = len(x) / rate
             return self.model.transcribe(x, int(rate))
         y, where = compact(x, int(rate), spans)
+        self._where, self._length = where, len(y) / rate
         log.info("note writer: %s has sound in %.0f of %.0f s; the rest is skipped", os.path.basename(path),
                  len(y) / rate, len(x) / rate)
         result = self.model.transcribe(y, int(rate))

@@ -132,8 +132,12 @@
     </div>
 
     <div class="now" id="now">
-      <h2 class="display num" id="now-title"></h2>
+      <div class="now-head">
+        <h2 class="display num" id="now-title"></h2>
+        <p class="now-ready num" id="now-ready"></p>
+      </div>
       <p class="now-phase" id="now-phase"></p>
+      <p class="now-why" id="now-why"></p>
     </div>
     <ol class="rail" id="rail" aria-label="Progress"></ol>
     <p class="now-note" id="now-note" role="status" hidden></p>
@@ -155,6 +159,7 @@
     <section class="tracks" id="run-tracks" aria-labelledby="tracks-h">
       <h2 class="vh" id="tracks-h">Tracks</h2>
       <div class="lanes" id="lanes"></div>
+      <ul class="coming" id="coming" aria-label="Tracks to come" hidden></ul>
     </section>
   </section>
 
