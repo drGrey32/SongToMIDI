@@ -79,3 +79,19 @@ def score_switch(state, opts, settings):
         time.sleep(0.02)
     state.save_note = f"score={opts.score}"
     quick(state, opts, settings)
+
+
+def slow_last_report(state, opts, settings):
+    """The progress thread takes the note data of the finished song, but needs some time to send it (a long song has
+    big note arrays). The conversion ends in the meantime: the data must still reach the window."""
+    from songtomidi import worker
+
+    plain = worker._plain
+
+    def slow(values):
+        time.sleep(0.6)
+        return plain(values)
+
+    worker._plain = slow
+    quick(state, opts, settings)
+    time.sleep(worker.SEND_EVERY + 0.1)      # the progress thread has the final data now, and is busy with it

@@ -64,6 +64,14 @@ def test_a_conversion_in_its_own_process(dirs):
     assert "conversion process" in (dirs / "log.txt").read_text()
 
 
+def test_the_last_report_is_never_lost(dirs):
+    """The note blocks of the Done view: the data of the last report must arrive before the process ends."""
+    run = start(dirs, "slow_last_report")
+    assert wait_for(lambda: not run.alive and run.ended_cleanly)
+    view, data = run.read()
+    assert view["finished"] and {"final:0", "env:song", "env:bass"} <= set(data)
+
+
 def test_show_score_sheet_reaches_the_conversion_process(dirs):
     run = start(dirs, "score_switch")
     assert wait_for(lambda: run.read()[0] is not None)

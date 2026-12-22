@@ -223,8 +223,12 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
             conn.send((kind, payload))
 
     def report():
-        view, new = view_of(state, opts.score, have)
-        send("view", (view, {k: _plain(v) for k, v in new.items()}))
+        # One report at a time, from the read to the end of the send. Else the progress thread can take the data of
+        # the finished song (view_of marks it as sent), and the process ends before that thread sends it: the Done
+        # view then has no note blocks.
+        with send_lock:
+            view, new = view_of(state, opts.score, have)
+            conn.send(("view", (view, {k: _plain(v) for k, v in new.items()})))
 
     def listen():
         while True:
