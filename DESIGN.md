@@ -294,11 +294,15 @@ the work itself: each result shows at the moment that it exists. There is no ani
 | Song download | A line that gets longer; then the sound of the song grows from the left | Bytes; the loudness of the song |
 | Model download (one time) | MB, the time left from the real speed, and the tracks that come | Bytes; the choice of quality |
 | Separate | The song opens into its tracks (the signature), and each track fills with its own sound behind the line | Each piece that the model returns (`live.LiveSound`) |
-| Lead and backing vocals | The line goes through the Vocals track | The model's own steps |
+| Lead and backing vocals | The line goes through the Vocals track; then the track opens into "Vocals · lead" and "Vocals · backing", each with its own sound (the left and the right guitar: the same) | The model's own steps; the loudness of each part (`Stem.parts`) |
 | Notes | Behind the line, the sound gives way to its notes; the note count goes up | The first draft of the note writer (`live.LiveNotes`); 84 % and 93 % of it were also in the final notes (2 measured songs) |
 | Check and sort | The words say which check runs; then the final notes replace the draft | The stage of the note writer |
 | Drums | "Finding the drum hits"; then all the hits come at once | Only the drum model runs on the Drums track, and it runs on no other track: `merge.plan` drops all other results |
 
+- **The same tracks to the end**: a lane opens into its parts when the split exists, 240 ms from the place of its track.
+  When the tracks of the file are known ("Combine"), the lanes become these tracks ("Guitar · melody", "Other · strings"),
+  so the Saved view has the same list and no new names. This list comes less than 0.3 s before the end: when a name is
+  new, it stays for 700 ms before the Saved view opens (not with Motion off). From 8 lanes on, a lane can be 28 px high to stay in view.
 - **What happened, what happens, what comes**: a finished step has its result under its name ("6:31 long", "5 tracks",
   "1,204 notes"). The text under the time left says what runs, how far it is, what it is for, and what is next. The next
   track has the word "Next".
@@ -451,6 +455,7 @@ See `CLAUDE.md`.
 | 2026-12-22 | Withdrawn: the two panes. One column with one left edge; the tracks still take the full width | Owner request: a major polish. The side pane left large empty areas and put the buttons far from the work |
 | 2026-12-22 | The song is one tall waveform until it opens into lanes; one progress bar in 5 parts replaces the list of steps, the bar and the lane bars | One job had 3 progress marks (STATE-05); the longest wait showed one 40 px lane in an empty window |
 | 2026-12-22 | Removed: the placeholder, the drag hint, "Songs by", "Is your song not in the list?", the score facts, the help lines, the hardware line when nothing is wrong | Owner request: no unnecessary, redundant or obvious text |
+| 2026-12-23 | The lanes of the wait open into the parts of a track when the split is made, and become the tracks of the file in "Combine"; the text names only work that counts (5) | Owner report: the text always said "drum hits", and the last screen had more parts for a track than the wait showed |
 | 2026-12-21 | Two panes from 1200 px: the song and its state on the left, the work on the right; tracks and score take the full width | Owner request: the window must use a full screen and a narrow window, not stay in the middle (LAYOUT-01, LAYOUT-19) |
 | 2026-12-21 | "Parts in the score": checkboxes under the score facts; the sheet, the print and the MusicXML file follow them | Owner request: choose which instruments are in the score sheet |
 | 2026-12-21 | The MIDI file starts with bar 1 at 0 s and the song's tempo; one tempo for a steady song, a smoothed tempo map for a song that changes speed; the saved MP3 and WAV files move with the notes | Owner report: BandLab read a tempo far too high (it reads only the first tempo of the file, which was the squeezed lead-in) |

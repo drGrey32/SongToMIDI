@@ -71,16 +71,25 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
             add(f"env:{k}", stem.envelope)
             if stem.status == Status.DONE:
                 add(f"roll:{k}", stem.roll)
+            for part in stem.parts:
+                add(f"env:{part.key}", part.envelope)
+                if part.status == Status.DONE:
+                    add(f"roll:{part.key}", part.roll)
             stems.append({"key": k, "title": stem_title(k), "status": stem.status.value, "notes": stem.notes,
                           "presence": stem.presence, "skipped_reason": stem.skipped_reason,
-                          "fraction": round(stem.fraction(), 4), "found": stem.found})
+                          "fraction": round(stem.fraction(), 4), "found": stem.found,
+                          "parts": [{"name": p.key.partition("/")[2], "status": p.status.value, "notes": p.notes,
+                                     "found": p.found} for p in stem.parts]})
+        tracks = [{"name": t[0], "notes": t[1], "stem": t[3]} for t in state.final_tracks]
+        for i, roll in enumerate(state.final_rolls if tracks else []):
+            add(f"final:{i}", roll)
         final = None
         if state.finished and state.output_path:
             lines = state.merge_lines
             final = {"file": os.path.basename(state.output_path), "folder": os.path.dirname(state.output_path),
                      "path": state.output_path,
                      "notes": sum(t[1] for t in state.final_tracks),
-                     "tracks": [{"name": t[0], "notes": t[1], "stem": t[3]} for t in state.final_tracks],
+                     "tracks": tracks,
                      "removed": [{"name": ln.name, "notes": ln.notes,
                                   "reason": (f"Added to the {ln.into} track: " if ln.into else "") + ln.reason}
                                  for ln in lines if not ln.kept and ln.notes],
@@ -90,8 +99,6 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
                      "music": _music(state),
                      "score": state.score is not None,
                      "musicxml": state.musicxml_path}
-            for i, roll in enumerate(state.final_rolls):
-                add(f"final:{i}", roll)
             if final["score"] and "score" not in have:
                 try:
                     from .score import to_view
@@ -106,7 +113,7 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
                 have.add("score_raw")
         save = state.step("save")
         end = save.ended if state.finished else None
-        view = {"steps": steps, "remaining": remaining, "stems": stems, "song_seconds": state.song_seconds,
+        view = {"steps": steps, "remaining": remaining, "stems": stems, "tracks": tracks, "song_seconds": state.song_seconds,
                 "elapsed": round((end or time.monotonic()) - state.started, 1), "final": final,
                 "finished": state.finished, "stopped": state.stopped, "stop_requested": state.stop_requested,
                 "error": state.error, "error_hint": state.error_hint}

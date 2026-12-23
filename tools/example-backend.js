@@ -139,6 +139,11 @@
       for (const x of steps.slice(2)) { x.status = "waiting"; x.fraction = 0; }
     }
 
+    // "Split instruments into parts": the example splits the Vocals track into lead and backing vocals. As the real
+    // note writer does, the lead vocals come first, then the backing vocals.
+    const halves = { lead: [], backing: [] };
+    if (stemKeys.length && R.split) for (let j = 0; j < R.rolls.vocals.length; j += 3) halves[j / 3 % 3 === 2 ? "backing" : "lead"].push(...R.rolls.vocals.slice(j, j + 3));
+
     // Live text of the running step, with example numbers.
     const secs = R.song.seconds, scale = R.estimate / at;
     const live = [], first = R.model[0] === "best" && R.firstUse, passes = R.model[0] === "best" ? 1 : 2;
@@ -167,8 +172,12 @@
         const i = Math.min(todo.length - 1, Math.floor(s.fraction * todo.length));
         s.phase = "Track " + (i + 1) + " of " + todo.length + ": " + (TITLES[todo[i]] || "Song");
         const own = s.fraction * todo.length - i, stage = todo[i] === "drums" ? 3 : own < 0.8 ? 0 : own < 0.87 ? 1 : 2;
-        s.now = { key: "write", stem: todo[i], group: "", n: i + 1, of: todo.length, stage, at: stage ? null : Math.floor(own / 0.8 * 24) / 24 };
-      } else if (s.key === "combine") { s.phase = "Joining the tracks and removing leaks"; s.now = { key: "combine" }; }
+        s.now = { key: "write", stem: todo[i], group: todo[i] === "vocals" && R.split ? "lead" : "", n: i + 1, of: todo.length, stage, at: stage ? null : Math.floor(own / 0.8 * 24) / 24 };
+        if (s.now.group) {
+          const second = own >= 0.5, half = second ? own * 2 - 1 : own * 2, st = half < 0.8 ? 0 : half < 0.9 ? 1 : 2;
+          Object.assign(s.now, { group: second ? "backing" : "lead", stage: st, at: st ? null : Math.floor(half / 0.8 * 24) / 24 });
+        }
+      } else if (s.key === "combine") { s.phase = "Joining the tracks and removing leaks"; s.now = { key: s.fraction < 0.9 ? "combine" : "beats" }; }
       else if (s.key === "save") { s.phase = "Writing the MIDI file"; s.now = { key: "save" }; }
     }
 
@@ -178,9 +187,11 @@
     // The first draft of the notes, in 24 pieces, up to where the note writer is
     const nowNotes = notesStep.status === "active" ? notesStep.now : {};
     const found = {};
-    (stemKeys.length ? heard : ["song"]).forEach((k, i) => {
-      const upTo = k === "drums" ? 0 : notesStep.status === "done" || i + 1 < nowNotes.n ? 24 : i + 1 === nowNotes.n ? (nowNotes.stage ? 24 : nowNotes.at * 24) : 0;
-      const all = R.rolls[k], piece = Array.from({ length: 24 }, () => []);
+    const keysOf = (k) => k === "vocals" && R.split ? ["vocals/lead", "vocals/backing"] : [k];
+    (stemKeys.length ? heard : ["song"]).forEach((stem, i) => keysOf(stem).forEach((k, half) => {
+      const second = nowNotes.group === "backing";
+      const upTo = i + 1 === nowNotes.n && half === 0 && second ? 24 : i + 1 === nowNotes.n && half === 1 && !second ? 0 : k === "drums" ? 0 : notesStep.status === "done" || i + 1 < nowNotes.n ? 24 : i + 1 === nowNotes.n ? (nowNotes.stage ? 24 : nowNotes.at * 24) : 0;
+      const all = k.includes("/") ? halves[k.slice(7)] : R.rolls[k], piece = Array.from({ length: 24 }, () => []);
       found[k] = 0;
       if (!upTo) return;
       for (let j = 0; j < all.length; j += 3) {
@@ -188,7 +199,7 @@
         if (at < upTo) { piece[at].push(all[j], all[j + 1], all[j + 2]); found[k]++; }
       }
       piece.forEach((v, at) => { if (at < upTo && v.length) add("draft:" + k + ":" + at, v); });
-    });
+    }));
     if (split.status === "active") {
       for (let c = 0; c < (live[0] || 0); c++) {
         const v = {};
@@ -212,7 +223,15 @@
         const local = (t - notesStep._start - j * per) / per;
         const st = quiet ? "waiting" : notesStep.status === "done" || local >= 1 ? "done" : local >= 0 && notesStep.status === "active" ? "active" : "waiting";
         if (st === "done") add("roll:" + k, R.rolls[k]);
-        stems.push({ key: k, title: TITLES[k], status: st, found: found[k] || 0, notes: st === "done" ? R.rolls[k].length / 3 : 0, presence: quiet ? 0.02 : 0.5,
+        const parts = keysOf(k).length < 2 ? [] : ["lead", "backing"].map((name) => {
+          const notes = halves[name], second = nowNotes.group === "backing";
+          const ps = st === "done" || (st === "active" && name === "lead" && second) ? "done" : st === "active" && (name === "lead") === !second ? "active" : "waiting";
+          add("env:vocals/" + name, R.env.vocals.map((v, c) => v * (name === "lead" ? 0.9 : 0.35 + 0.15 * Math.sin(c / 9))));
+          if (ps === "done") add("roll:vocals/" + name, notes);
+          return { name, status: ps, notes: ps === "done" ? notes.length / 3 : 0, found: found["vocals/" + name] || 0 };
+        });
+        if (parts.length) found[k] = parts.reduce((a, p) => a + p.found, 0);
+        stems.push({ key: k, title: TITLES[k], parts, status: st, found: found[k] || 0, notes: st === "done" ? R.rolls[k].length / 3 : 0, presence: quiet ? 0.02 : 0.5,
           skipped_reason: quiet ? "almost silent: this song has no real part for it" : "", fraction: st === "active" ? Math.min(0.95, local) : st === "done" ? 1 : 0 });
       }
     }
@@ -225,20 +244,25 @@
     let remaining = null;
     if (current) remaining = (current.len * (1 - (t - current.start) / current.len) + steps.filter((s) => s.status === "waiting").reduce((a, s) => a + s._len, 0)) * scale;
 
-    let final = null;
-    if (R.status === "finished") {
+    let final = null, tracks = [];
+    if (R.status === "finished" || steps[4].status === "done" || steps[4].fraction >= 0.9) {
       const keys = stemKeys.length ? stemKeys.filter((k) => k !== "piano") : ["song"];
       final = { file: niceName(R.song), folder: R.folder, notes: 0, tracks: [], removed: [], extras: [],
         music: "96 BPM, 4/4 time, G major" };          // the same as the example score sheet
       keys.forEach((k) => {
         const count = R.rolls[k].length / 3;
         if (k === "vocals" && R.split) {
-          // "Split instruments into parts": the example splits the Vocals track into lead and backing vocals
-          const lead = [], backing = [];
-          for (let j = 0; j < R.rolls[k].length; j += 3) (j / 3 % 3 === 2 ? backing : lead).push(...R.rolls[k].slice(j, j + 3));
+          const { lead, backing } = halves;
           final.tracks.push({ name: "Vocals · lead", notes: lead.length / 3, stem: k }, { name: "Vocals · backing", notes: backing.length / 3, stem: k });
           add("final:" + (final.tracks.length - 2), lead);
           add("final:" + (final.tracks.length - 1), backing);
+        } else if (k === "guitar" && R.split) {
+          // ... and the Guitar track into melody and chords
+          const roll = R.rolls[k], melody = [], chords = [];
+          for (let j = 0; j < roll.length; j += 3) (roll[j] < secs * 0.35 ? melody : chords).push(...roll.slice(j, j + 3));
+          final.tracks.push({ name: "Guitar · melody", notes: melody.length / 3, stem: k }, { name: "Guitar · chords", notes: chords.length / 3, stem: k });
+          add("final:" + (final.tracks.length - 2), melody);
+          add("final:" + (final.tracks.length - 1), chords);
         } else {
           final.tracks.push({ name: k === "song" ? "Song" : TITLES[k], notes: count, stem: k });
           add("final:" + (final.tracks.length - 1), R.rolls[k]);
@@ -251,6 +275,10 @@
         final.removed.push({ name: "Guitar", notes: 14, reason: "notes of the Vocals track heard in this track: the same notes are at least 4 times louder there" });
         final.removed.push({ name: "Bass", notes: 3, reason: "ghost notes: very short, unsure and with no other notes near them" });
       }
+      tracks = final.tracks;
+      if (R.status !== "finished") final = null;
+    }
+    if (final) {
       const base = niceName(R.song).replace(/\.mid$/, "");
       if (R.keep !== "midi") final.extras.push({ name: base + ".mp3", kind: "file" });
       if (R.keep === "all" && stemKeys.length) final.extras.push({ name: base + " - instrument tracks", kind: "folder" });
@@ -267,7 +295,7 @@
     return {
       status,
       steps: steps.map(({ _start, _len, ...s }) => ({ ...s, fraction: Math.round(s.fraction * 10000) / 10000 })),
-      remaining, stems, final,
+      remaining, stems, tracks, final,
       song: R.song, song_seconds: secs,
       elapsed: Math.min(t, at) * scale,
       error: status === "failed" ? { message: "YouTube did not let SongToMIDI download this song, and SongToMIDI found no other copy.", hint: "This can happen on a VPN or on a shared network. Wait a few minutes, then try again. You can also open an audio file of the song.\n(Details: this is an example failure.)" } : null,

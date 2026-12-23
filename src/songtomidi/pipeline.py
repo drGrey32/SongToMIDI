@@ -511,6 +511,15 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
     return stems
 
 
+def _open_parts(state: RunState, st: Stem, subs: list[tuple[str, str]]):
+    """The track is split: each part gets a lane of its own in the window, with its own sound."""
+    parts = []
+    for group, path in subs:
+        env = A.envelope(A.read_mono(path)[0], ENV_COLUMNS)
+        parts.append(Stem(f"{st.key}/{group}", path, np.clip(env / max(1e-9, state.song_env_scale), 0, 1)))
+    st.subs, st.parts = subs, parts
+
+
 def _split_parts(state: RunState, choice, work: Path, settings: Settings, device: str, main_share: float) -> list[str]:
     """"Split instruments into parts": the Vocals track into lead and backing vocals (a second separation), the
     Guitar track into the left and the right guitar (its two channels, when they hold different sounds). Each split is
@@ -570,7 +579,7 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
             share = A.rms(A.read_mono(backing)[0]) / max(1e-9, A.rms(A.read_mono(vocals.path)[0]))
             log.info("backing vocals: %.2f of the Vocals track", share)
             if share >= VOICES_MIN:
-                vocals.subs = [("lead", lead), ("backing", backing)]
+                _open_parts(state, vocals, [("lead", lead), ("backing", backing)])
                 done.append("lead and backing vocals")
         except Stopped:
             raise
@@ -591,7 +600,7 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
                 (work / "sides").mkdir(exist_ok=True)
                 left, right = str(work / "sides" / "guitar_left.wav"), str(work / "sides" / "guitar_right.wav")
                 A.write_channels(guitar.path, left, right)
-                guitar.subs = [("left", left), ("right", right)]
+                _open_parts(state, guitar, [("left", left), ("right", right)])
                 done.append("the left and right guitar")
         except Exception as e:  # noqa: BLE001
             log.warning("could not split the guitar channels: %s", e)
@@ -670,6 +679,8 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
         if draft[0] is not None:                 # the drum hits come from another model, at the end
             draft[0].add(notes, at, share >= 1)
             st.found += len(notes)
+            if st.parts:
+                st.parts[turn["run"]].found += len(notes)
         step.fact = f"{sum(state.stems[k].notes or state.stems[k].found for k in todo):,} notes"
 
     device = opts.device
@@ -688,7 +699,6 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
         first_stage = 3 if want[k] == "drums" else 0
         st.status, st.started, st.stage = Status.ACTIVE, time.monotonic(), first_stage
         ps: list[Part] = []
-        draft[0] = LiveNotes(state, k, secs) if k != "drums" else None
         turn["run"], turn["runs"] = 0, max(1, len(st.subs))
         # None: time spent / time expected (the drum model does not report how far it is)
         st.progress = 0.0 if getattr(writer, "measures", False) and want[k] != "drums" else None
@@ -696,6 +706,10 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
             for turn["run"], (group, path) in enumerate(st.subs or [("", stems[k])]):
                 step.now = {"key": "write", "stem": k, "group": group, "n": n, "of": len(todo),
                             "stage": first_stage, **slow}
+                part = st.parts[turn["run"]] if st.parts else None
+                if part:
+                    part.status = Status.ACTIVE
+                draft[0] = LiveNotes(state, part.key if part else k, secs) if k != "drums" else None
                 before = st.found
                 label = f"Track {n} of {len(todo)}: {stem_title(k)}" + (f", {group} part" if group else "")
                 step.phase = label
@@ -713,11 +727,16 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                     writer = NoteWriter(device, on_stage)
                     writer.on_draft = on_draft
                     st.stage, st.found = first_stage, before
+                    if part:
+                        part.found = 0
                     slow["slow"] = True
                     step.now = {**step.now, "stage": first_stage, "at": None, **slow}
                     result = writer.transcribe(path, fade, want[k])
-                ps += [Part(t.name, int(t.program), np.asarray(t.notes, np.float64), bool(t.is_drum), group)
-                       for t in result.tracks]
+                here = [Part(t.name, int(t.program), np.asarray(t.notes, np.float64), bool(t.is_drum), group)
+                        for t in result.tracks]
+                ps += here
+                if part:
+                    part.notes, part.roll, part.status = sum(len(p.notes) for p in here), roll_of(here), Status.DONE
         except Stopped:
             raise
         except Exception as e:  # noqa: BLE001  (one odd track must not cost the others)
@@ -728,6 +747,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
             log.error("could not write the notes of %s: %s\n%s", k, e, traceback.format_exc())
             st.ended, st.status = time.monotonic(), Status.SKIPPED
             st.skipped_reason = "the note writer could not read this track"
+            st.parts = []
             failed.append(k)
             continue
         st.ended, st.status = time.monotonic(), Status.DONE
@@ -790,9 +810,10 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], fade=
             if not ins.is_drum:
                 ins.control_changes += [pretty_midi.ControlChange(11, v, t) for t, v in curve]
     secs = state.song_seconds or 1
+    # The window shows these tracks from now on, before the beats are found and the file is saved (worker.view_of)
+    state.final_rolls = [roll_of([p]) for _stem, p, line in planned if line.kept]
     state.final_tracks = [(line.name, line.notes, density(p.notes, secs, ENV_COLUMNS), stem)
                           for stem, p, line in planned if line.kept]
-    state.final_rolls = [roll_of([p]) for _stem, p, line in planned if line.kept]
     step = state.step("combine")
     step.phase, step.now = "Finding the tempo and the beats", {"key": "beats"}
     state.score = _score(opts, planned)

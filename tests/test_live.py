@@ -236,3 +236,21 @@ def test_the_note_writer_runs_only_the_models_that_count(tmp_path, monkeypatch):
     assert writer.transcribe(path, None, "notes").found == ["note"] and ran == ["pitched"] and stages == []
     assert writer.transcribe(path, None, "drums").found == ["hit"] and ran == ["pitched", "drums"] and stages == [3]
     assert writer.transcribe(path).found == ["note", "hit"]
+
+
+def test_the_window_gets_the_parts_of_a_track_and_then_the_tracks_of_the_file():
+    """The lanes of the wait open into parts, so the Saved view has no track that the wait did not show."""
+    state, have = RunState("Song"), set()
+    vocals = Stem("vocals", "v.wav", np.ones(4), status=Status.ACTIVE)
+    vocals.parts = [Stem("vocals/lead", "l.wav", np.ones(4), status=Status.DONE, notes=3, roll=np.zeros((3, 3))),
+                    Stem("vocals/backing", "b.wav", np.ones(4), found=2)]
+    state.stems, state.stem_order = {"vocals": vocals}, ["vocals"]
+    view, data = worker.view_of(state, False, have)
+    assert [(p["name"], p["status"], p["notes"], p["found"]) for p in view["stems"][0]["parts"]] \
+        == [("lead", "done", 3, 0), ("backing", "waiting", 0, 2)]
+    assert {"env:vocals/lead", "env:vocals/backing", "roll:vocals/lead"} <= set(data) and "roll:vocals/backing" not in data
+    assert view["tracks"] == [] and view["final"] is None
+    state.final_rolls, state.final_tracks = [np.zeros((3, 3))], [("Vocals", 3, np.ones(4), "vocals")]
+    view, data = worker.view_of(state, False, have)                 # the run still finds the beats and saves the file
+    assert view["tracks"] == [{"name": "Vocals", "notes": 3, "stem": "vocals"}] and list(data) == ["final:0"]
+    assert view["final"] is None

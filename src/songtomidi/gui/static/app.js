@@ -1011,6 +1011,7 @@
     state.have = new Set();
     state.data = {};
     state.stemsShown = false;
+    state.openedAt = -PARTS_SEEN;
     state.live = {};
     state.drafts = {};
     $("coming").hidden = true;
@@ -1062,8 +1063,15 @@
     state.run = snap;
     renderRun(snap);
     if (snap.status === "running" || snap.status === "stopping") pollTimer = setTimeout(poll, 250);
-    else finishRun(snap);
+    else {
+      /* The tracks of the file come less than 0.3 s before the end. When a lane opened into other tracks, keep them in
+         view for a moment, so that the user sees which track each part comes from. */
+      const hold = snap.status === "finished" && state.view === "making" && !document.hidden && ms("--dur-view-enter") ? state.openedAt + PARTS_SEEN - performance.now() : 0;
+      if (hold > 0) { $("stop").disabled = true; pollTimer = setTimeout(() => finishRun(snap), hold); }
+      else finishRun(snap);
+    }
   }
+  const PARTS_SEEN = 700;
 
   function finishRun(snap) {
     state.running = false;
@@ -1165,13 +1173,13 @@
   }
   const NEXT = { split: "Next: pull the instruments apart.", voices: "Next: split the lead and backing vocals.", notes: "Next: write the notes.", combine: "Next: put the tracks together.", save: "Next: save the MIDI file." };
   function nextStem(snap) {
-    const list = (snap.stems || []).filter((s) => s.status === "waiting" && !s.skipped_reason);
-    return (snap.stems || []).some((s) => s.status === "active") ? list[0] : null;
+    const all = laneItems(snap);
+    return all.some((s) => s.status === "active") ? all.find((s) => s.status === "waiting" && !s.skipped_reason) : null;
   }
   const nextStep = (snap) => snap.steps.find((s) => s.status === "waiting" && !(s.key === "split" && state.choice.quality === "none"));
   function nextWords(step, snap) {
     const stem = step.key === "notes" && nextStem(snap);
-    if (stem) return "Next: " + (STEMS[stem.key] || stem.title) + ".";
+    if (stem) return "Next: " + stem.title.replace(" · ", ", ") + (stem.group ? " part." : ".");
     const key = step.now && step.now.key;
     if (step.key === "split" && (key === "model" || key === "load")) return NEXT.split;
     if (key === "voices-model" || key === "load-voices" || step.now && step.now.then === "voices") return NEXT.voices;
@@ -1271,33 +1279,73 @@
   });
 
   // ---- Lanes: the song, its instruments, their notes ------------------------------------------------------------------
-  function laneOrder(snap) {
-    const list = [{ key: "song", title: STEMS.song }];
-    for (const s of snap.stems || []) if (s.key !== "song") list.push(s);
+  /* One item for each lane under the song. A track that is split has a lane for each part ("Vocals · lead"). When the
+     tracks of the file are known, the lanes are these tracks: the Saved view then shows the same list. */
+  function laneItems(snap) {
+    if ((snap.tracks || []).length && !snap.tracks.some((t) => t.stem === "song"))
+      return snap.tracks.map((t, i) => ({ key: "final-" + i, stem: t.stem, title: t.name, status: "done", notes: t.notes }));
+    const list = [];
+    for (const s of snap.stems || []) {
+      const title = STEMS[s.key] || s.title;
+      if (s.key === "song") continue;
+      if (!(s.parts || []).length) list.push(Object.assign({}, s, { stem: s.key, group: "", title }));
+      else for (const p of s.parts) list.push({ key: s.key + "/" + p.name, stem: s.key, group: p.name, title: title + " · " + p.name, status: p.status, notes: p.notes, found: p.found });
+    }
     return list;
+  }
+
+  function countLanes(box, count) {
+    box.style.setProperty("--n", count);
+    box.toggleAttribute("data-many", count > 7);
   }
 
   function renderLanes(snap, box) {
     const showStems = (snap.stems || []).some((s) => s.key !== "song" && (state.data["env:" + s.key] || state.live[s.key]));
     renderComing(snap, showStems);
-    const lanes = showStems ? laneOrder(snap) : [{ key: "song", title: STEMS.song }];
+    const lanes = [{ key: "song", stem: "song", title: STEMS.song }].concat(showStems ? laneItems(snap) : []);
     const songStem = (snap.stems || []).find((s) => s.key === "song");
     const newOnes = [];
     const solo = box.hasAttribute("data-solo") && box.querySelector(".lane-plot");
     const was = solo ? solo.getBoundingClientRect() : null;
     box.toggleAttribute("data-solo", lanes.length === 1);
-    box.style.setProperty("--n", lanes.length);
+    countLanes(box, lanes.length);
+    const old = new Map(Array.from(box.children, (lane) => [lane.dataset.stem, lane]));
+    const changed = state.stemsShown && lanes.some((item) => !old.has(item.key));
+    // Where each track was, before its lane opens into parts
+    const places = changed ? Array.from(old.values(), (lane) => ({ tone: lane.dataset.tone, name: lane.querySelector(".lane-name").textContent, top: lane.getBoundingClientRect().top, size: sizes.get(lane.querySelector(".lane-plot")) })) : [];
     for (const item of lanes) {
-      let lane = box.querySelector('.lane[data-stem="' + item.key + '"]');
+      let lane = old.get(item.key);
+      old.delete(item.key);
       if (!lane) {
-        lane = makeLane(item.key, STEMS[item.key] || item.title);
+        lane = makeLane(item.key, item.title, item.stem);
         box.appendChild(lane);
         if (item.key !== "song") newOnes.push(lane);
-      }
-      const stem = item.key === "song" ? songStem : item;
-      updateLane(lane, item.key, stem, snap);
+        const from = places.find((p) => p.tone === item.stem);
+        if (from && from.size) sizes.set(lane.querySelector(".lane-plot"), from.size);      // drawn at once, no empty frame
+      } else if (changed) box.appendChild(lane);              // the order of the list
+      updateLane(lane, item, item.key === "song" ? songStem : item, snap);
     }
-    if (newOnes.length && !state.stemsShown) { state.stemsShown = true; signature(box, newOnes, was); }
+    for (const lane of old.values()) lane.remove();
+    if (!newOnes.length) return;
+    const names = places.map((p) => p.name);
+    if (changed && lanes.some((item) => !names.includes(item.title))) state.openedAt = performance.now();
+    if (!state.stemsShown) { state.stemsShown = true; signature(box, newOnes, was); }
+    else openParts(box, places);
+  }
+
+  /* A track opens into its parts: each lane moves from the place of its track to its own place, like a view change. */
+  function openParts(box, places) {
+    const duration = ms("--dur-view-enter"), full = root.dataset.motionEffective === "full";
+    if (!duration || state.view !== "making") return;
+    const count = {};
+    for (const lane of box.children) {
+      const tone = lane.dataset.tone, list = places.filter((p) => p.tone === tone);
+      const nth = count[tone] = (count[tone] || 0) + 1, from = list[Math.min(nth, list.length) - 1];
+      if (!from) continue;
+      const dy = from.top - lane.getBoundingClientRect().top, extra = nth > list.length;       // a lane that was not there
+      if (full && (dy || extra)) lane.animate([{ transform: "translateY(" + dy + "px)", opacity: extra ? 0 : 1 }, { transform: "none", opacity: 1 }], { duration, easing: cssValue("--ease-out") });
+      else if (extra) lane.animate([{ opacity: 0 }, { opacity: 1 }], { duration });
+    }
   }
 
   /* Before the song opens into its tracks: which tracks come. */
@@ -1314,12 +1362,14 @@
     }));
   }
 
-  function makeLane(key, title) {
+  /* key: which data the lane draws ("vocals", "vocals/lead", "final-0"); stem: the track it comes from, for the colour. */
+  function makeLane(key, title, stem) {
     const lane = el("div", "lane");
     lane.dataset.stem = key;
+    lane.dataset.tone = stem;
     const name = el("div", "lane-name");
     const sw = el("span", "swatch");
-    sw.style.setProperty("--c", "var(--" + (STEMS[key] ? key : "other") + ")");
+    sw.style.setProperty("--c", "var(" + toneOf(stem) + ")");
     name.append(sw, el("span", null, title));
     const plot = el("div", "lane-plot");
     const wave = el("canvas", "wave"), roll = el("canvas", "roll");
@@ -1332,14 +1382,17 @@
     return lane;
   }
 
-  function updateLane(lane, key, stem, snap) {
+  const toneOf = (stem) => "--" + (STEMS[stem] ? stem : "other");
+
+  function updateLane(lane, item, stem, snap) {
+    const key = item.key;
     const value = lane.querySelector(".lane-value");
     const step = snap.steps.find((s) => s.status === "active" || s.status === "failed");
     const now = (step && step.status === "active" && step.now) || {};
     /* The value column has results only: the notes found, or why there are none. The words for the work are for screen
        readers; the picture shows it (drawPicture). */
     let st = "wave", text = "", work = "", mode = "still", at = null;
-    const mine = now.stem === key;
+    const mine = now.stem === item.stem && (now.group || "") === (item.group || "");
     if (stem && stem.skipped_reason) {
       st = "quiet";
       text = /almost silent/i.test(stem.skipped_reason) ? "Silent" : "Not readable";
@@ -1354,7 +1407,8 @@
     else if (key === "song" && !state.data["env:song"]) { mode = "get"; at = now.key === "song" ? now.at || 0 : null; }
     else if (stem && stem.status === "waiting") {
       work = "Waiting";
-      if (nextStem(snap) === stem) text = "Next";
+      const next = nextStem(snap);
+      if (next && next.key === key) text = "Next";
     }
     if (lane.dataset.state !== st) lane.dataset.state = st;
     if (value.dataset.v !== text + "|" + work) {
@@ -1449,23 +1503,23 @@
   }
 
   function drawLane(lane, force) {
-    const key = lane.dataset.stem;
+    const key = lane.dataset.stem, stem = lane.dataset.tone;
     const plot = lane.querySelector(".lane-plot");
     const size = sizes.get(plot);
     if (!size || !size[0]) return;
     const [w, h] = size, p = picture(lane), now = performance.now();
     const env = state.data["env:" + key] || state.live[key], draft = state.drafts[key];
-    const roll = state.data["roll:" + key] || state.data["final:" + key];
+    const roll = state.data["roll:" + key];
     const sig = [w, h, env ? env.length + (state.data["env:" + key] ? "e" : "l") : "", draft ? draft.length : "", !!roll, p.mode, p.to, root.dataset.scheme].join("|");
     if (!force && lane.dataset.drawn === sig) return;
     lane.dataset.drawn = sig;
-    const tone = colour(key === "song" ? "--song" : "--" + (STEMS[key] ? key : "other"));
+    const tone = colour(toneOf(stem));
     const wave = lane.querySelector(".wave"), rc = lane.querySelector(".roll");
     for (const c of [wave, rc]) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
     const seconds = state.run ? state.run.song_seconds : 0;
     let moving = advance(p, now);
-    moving = drawPicture(wave, p, env, p.mode === "write" || roll ? draft : null, tone, key, seconds, now) || moving;
-    if (roll) drawRoll(rc, roll, tone, seconds, noteRange(key, roll));
+    moving = drawPicture(wave, p, env, p.mode === "write" || roll ? draft : null, tone, stem, seconds, now) || moving;
+    if (roll) drawRoll(rc, roll, tone, seconds, noteRange(stem, roll));
     lane.toggleAttribute("data-moving", moving);
     if (moving && !frame) frame = requestAnimationFrame(animate);
   }
@@ -1607,16 +1661,13 @@
     const box = $("final-lanes");
     box.replaceChildren();
     (f.tracks || []).forEach((t, i) => {
-      const lane = makeLane("final-" + i, t.name);
-      const sw = lane.querySelector(".swatch");
-      sw.style.setProperty("--c", "var(--" + (STEMS[t.stem] && t.stem !== "song" ? t.stem : t.stem === "song" ? "song" : "other") + ")");
+      const lane = makeLane("final-" + i, t.name, t.stem);
       lane.dataset.state = "notes";
-      lane.dataset.tone = t.stem;
       const value = lane.querySelector(".lane-value");
       setText(value, n(t.notes) + " notes");
       box.appendChild(lane);
     });
-    box.style.setProperty("--n", Math.max(1, (f.tracks || []).length));
+    countLanes(box, Math.max(1, (f.tracks || []).length));
     const removed = f.removed || [];
     $("removed").hidden = !removed.length;
     $("removed").open = false;
@@ -1748,16 +1799,15 @@
   drawLane = function (lane, force) {
     if (!lane.dataset.stem.startsWith("final-")) return baseDraw(lane, force);
     const plot = lane.querySelector(".lane-plot"), size = sizes.get(plot);
-    if (!size || !size[0] || !state.run || !state.run.final) return;
-    const i = Number(lane.dataset.stem.slice(6)), t = state.run.final.tracks[i];
+    if (!size || !size[0] || !state.run) return;
+    const i = Number(lane.dataset.stem.slice(6));
     const roll = state.data["final:" + i];
     const sig = size.join("|") + "|" + root.dataset.scheme + "|" + !!roll;
     if (!force && lane.dataset.drawn === sig) return;
     lane.dataset.drawn = sig;
     const rc = lane.querySelector(".roll");
     if (rc.width !== size[0] || rc.height !== size[1]) { rc.width = size[0]; rc.height = size[1]; }
-    const tone = t.stem === "song" ? "--song" : "--" + (STEMS[t.stem] ? t.stem : "other");
-    if (roll) drawRoll(rc, roll, colour(tone), state.run.song_seconds);
+    if (roll) drawRoll(rc, roll, colour(toneOf(lane.dataset.tone)), state.run.song_seconds);
   };
 
   $("show-folder").addEventListener("click", () => api.openFolder().then(

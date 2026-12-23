@@ -700,6 +700,7 @@ class Backend:
         out = {k: v for k, v in data.items()
                if k not in have and k != "score_raw" and (k != "score" or (final and final["score"]))}
         return {"status": status, "steps": steps, "remaining": view.get("remaining"), "stems": view.get("stems") or [],
+                "tracks": view.get("tracks") or [],
                 "song": self.song_json(self.sid, self.song), "job": self.job, "song_seconds": view.get("song_seconds"),
                 "elapsed": view.get("elapsed", 0), "final": final, "error": error, "silent": silent, "slow": slow,
                 "data": out}

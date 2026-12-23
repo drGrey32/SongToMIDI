@@ -507,6 +507,7 @@ strong, b { font-weight: var(--weight-strong); }
   margin-top: var(--space-3);
 }
 #final-lanes { --above: calc(270px + 13rem); }
+.lanes[data-many] { --lane-h: 28px; }                 /* 8 lanes or more: lower lanes, so that all of them stay in view */
 .vh + .lanes { margin-top: 0; }
 .lane {
   position: relative;
