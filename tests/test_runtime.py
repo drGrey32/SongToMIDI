@@ -149,12 +149,14 @@ def _opts(tmp_path, device="cpu", split=True):
 class FakeWriter:
     """A note writer: 'bad' tracks raise an error, and on the graphics card 'big' tracks run out of memory."""
     made: list = []
+    asked: list = []
 
     def __init__(self, device, on_stage):
         self.device = device
         FakeWriter.made.append(device)
 
-    def transcribe(self, path, fade=None):
+    def transcribe(self, path, fade=None, want="all"):
+        FakeWriter.asked.append((path, want))
         if "bad" in path:
             raise ValueError("an odd track")
         if "big" in path and self.device == "cuda":
@@ -171,7 +173,7 @@ class FakeWriter:
 def fake_writer(monkeypatch):
     from songtomidi import notes
 
-    FakeWriter.made = []
+    FakeWriter.made, FakeWriter.asked = [], []
     monkeypatch.setattr(notes, "NoteWriter", FakeWriter)
     return FakeWriter
 
@@ -196,6 +198,58 @@ def test_a_full_graphics_card_moves_the_notes_to_the_processor(tmp_path, fake_wr
                             Settings(tmp_path / "s.json"))
     assert set(parts) == {"vocals", "bass"} and fake_writer.made == ["cuda", "cpu"]
     assert "processor" in state.save_note
+
+
+def test_the_window_names_only_work_that_counts(tmp_path, fake_writer, monkeypatch):
+    """No "drum hits" on the Vocals track, no "notes" on the Drums track: merge.plan drops both, so they do not run."""
+    state = _state_with_stems(["vocals", "drums", "bass"])
+    shown = []
+    real = fake_writer.transcribe
+    monkeypatch.setattr(fake_writer, "transcribe", lambda self, *a: (
+        shown.append((state.step("notes").now["stem"], state.step("notes").now["stage"])), real(self, *a))[1])
+    files = {k: f"{k}.wav" for k in ("vocals", "drums", "bass")}
+    loading = []
+    pipeline._notes(state, _opts(tmp_path), files, Settings(tmp_path / "s.json"),
+                    lambda: loading.append(state.step("notes").now["key"]))
+    assert [w for _, w in fake_writer.asked] == ["notes", "drums", "notes"]
+    assert shown == [("vocals", 0), ("drums", 3), ("bass", 0)]
+    assert loading == ["load-writer"]                              # the step has started before the slow preparation
+    state = _state_with_stems(["vocals", "drums"])
+    opts = _opts(tmp_path)
+    opts.clean_up = False                                          # everything goes into the file: everything runs
+    fake_writer.asked = []
+    pipeline._notes(state, opts, {"vocals": "v.wav", "drums": "d.wav"}, Settings(tmp_path / "s.json"))
+    assert [w for _, w in fake_writer.asked] == ["all", "all"]
+
+
+def test_the_separation_says_what_runs(tmp_path, monkeypatch):
+    from songtomidi import separate as sep
+
+    seen = []
+
+    def fake_separate(wav, out_dir, choice, models_dir, progress, device=""):
+        step = state.step("split")
+
+        def call(*a):
+            progress(*a)
+            seen.append((step.now["key"], step.now.get("then"), step.now.get("slow", False)))
+        call("download", 5e3, 2e4)                                 # a list, not the model
+        call("work", 0, 10)
+        if device == "cuda":
+            raise RuntimeError("CUDA out of memory")
+        call("work", 10, 10)
+        call("work", 0, 10)
+        call("work", 10, 10)
+        raise pipeline.Stopped()
+
+    monkeypatch.setattr(sep, "separate", fake_separate)
+    monkeypatch.setattr(sep, "needs_download", lambda m, d: False)
+    state = RunState("Song")
+    state.song_seconds, state.song_rms = 10.0, 0.1
+    with pytest.raises(pipeline.Stopped):
+        pipeline._split(state, _opts(tmp_path, "cuda", split=True), "song.wav", tmp_path, Settings(tmp_path / "s.json"))
+    assert seen == [("load", None, False), ("listen", "voices", False), ("load", None, True), ("listen", "voices", True),
+                    ("listen", "voices", True), ("listen", "voices", True), ("tracks", "voices", True)]
 
 
 def test_no_instruments_or_no_notes_is_said_plainly(tmp_path, fake_writer):
@@ -310,7 +364,8 @@ def test_the_vocals_split_into_lead_and_backing_only_when_there_are_backing_voca
     loud = {"backing": 0.1}
 
     def fake_split(vocals, out_dir, choice, models_dir, progress, device=""):
-        progress("work", 1, 2)
+        for n in (1, 0, 1, 0, 1):            # two short bars, then the real one
+            progress("work", n, 2)
         os.makedirs(out_dir, exist_ok=True)
         return (_wav(os.path.join(out_dir, "lead.wav"), 0.3 * np.sin(2 * np.pi * 220 * t)),
                 _wav(os.path.join(out_dir, "backing.wav"), loud["backing"] * np.sin(2 * np.pi * 330 * t)))
@@ -333,6 +388,29 @@ def test_the_vocals_split_into_lead_and_backing_only_when_there_are_backing_voca
     state = _split_state(tmp_path, ["vocals"])
     assert pipeline._split_parts(state, sep.model("fast"), tmp_path, settings, "cpu", 0.5) == []
     assert "so they are one part" in state.save_note       # one part, and the run goes on
+
+
+def test_the_voices_bar_and_time_left_follow_the_real_work(tmp_path, monkeypatch):
+    """The voices model of "Good" and "Quick" shows two short bars before the bar of the real work."""
+    from songtomidi import separate as sep
+
+    seen = []
+
+    def fake_split(vocals, out_dir, choice, models_dir, progress, device=""):
+        step = state.step("split")
+        for n, total in [(i, 4) for i in range(5)] + [(i, 9) for i in range(10)] + [(i, 4) for i in range(5)]:
+            progress("work", n, total)
+            seen.append((step.now["at"], step.fraction(), step.remaining()))
+        raise RuntimeError("enough")
+
+    monkeypatch.setattr(sep, "split_voices", fake_split)
+    monkeypatch.setattr(sep, "needs_download", lambda m, d: False)
+    state = _split_state(tmp_path, ["vocals"])
+    state.song_seconds = 200.0
+    pipeline._split_parts(state, sep.model("fast"), tmp_path, Settings(tmp_path / "s.json"), "cpu", 0.5)
+    short, real = seen[:15], seen[15:]
+    assert all(at is None and left > 5 for at, _, left in short)
+    assert [at for at, _, _ in real] == [0, 0.25, 0.5, 0.75, 1] and real[0][1] <= 0.51 and real[-1][1] > 0.9
 
 
 def test_two_guitars_panned_apart_are_split_into_left_and_right(tmp_path, monkeypatch):

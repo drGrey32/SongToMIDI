@@ -1077,7 +1077,9 @@
 
   function renderRun(snap) {
     renderRail(snap);
-    const step = snap.steps.find((s) => s.status === "active") || snap.steps.find((s) => s.status === "failed");
+    // Between two steps, the next one is about to start: its words, not the words of the finished step
+    const step = snap.steps.find((s) => s.status === "active") || snap.steps.find((s) => s.status === "failed") ||
+      (snap.steps[0].status === "done" && nextStep(snap));
     if (step && snap.status !== "failed") {
       const phase = $("now-phase");
       const [text, detail, why] = nowWords(step, snap);
@@ -1090,7 +1092,7 @@
     }
     // The time left changes at most once a second (MOT-13).
     const now = performance.now();
-    if (now - lastEtaPaint > 1000) {
+    if (now - lastEtaPaint > 1000 && !(step && step.status === "waiting")) {
       lastEtaPaint = now;
       // the note writer cannot stop in the middle of a track: say so, so a long wait does not look like a fault
       setText($("now-title"), snap.status === "stopping" ? (step && step.key === "notes" ? "Stopping when this track is done…" : "Stopping…")
@@ -1134,39 +1136,47 @@
     writer: ["Getting the note writer", ONE_TIME],
     model: ["Getting the separation model", ONE_TIME],
     load: ["Loading the separation model"],
+    tracks: ["Saving the instrument tracks"],
     listen: ["Pulling the instruments apart", "Each instrument gets a track of its own."],
     measure: ["Measuring each instrument", "An instrument that is not in the song gets no notes."],
     "voices-model": ["Getting the voices model", ONE_TIME],
+    "load-voices": ["Loading the voices model"],
     voices: ["Splitting the lead and backing vocals", "Each of the two gets a track of its own."],
     "load-writer": ["Loading the note writer"],
     combine: ["Putting the tracks together", "Notes that leaked in from another track go out."],
+    beats: ["Finding the tempo and the beats", "The bars in the file then follow the song."],
     save: ["Writing the MIDI file"],
   };
   const WRITE = [["Finding the notes", "This is a first draft."], ["Checking the notes", "Wrong notes go out, and missed notes come in."],
-    ["Sorting the notes", "Each sound in the track gets its own notes."], ["Looking for drum hits", ""]];
+    ["Sorting the notes", "Each sound in the track gets its own notes."], ["Finding the drum hits", ""]];
+  const SLOW = "The graphics card is full, so the processor does this work. It is slower.";
   function nowWords(step, snap) {
     const now = step.now || {}, secs = snap.song_seconds;
     if (now.key === "write") {
-      const [text, why] = WRITE[Math.max(0, Math.min(3, now.stage || 0))];
-      const draft = now.stem !== "drums" || now.stage;           // the drum hits come in the last stage, not as a draft
-      return [text + ": " + (STEMS[now.stem] || "Song") + (now.group ? ", " + now.group + " part" : ""), now.of > 1 ? "Track " + now.n + " of " + now.of : "", draft ? why : ""];
+      const stage = Math.max(0, Math.min(3, now.stage || 0)), [text, why] = WRITE[stage];
+      const whose = now.stem === "song" || stage === 3 ? "" : ": " + (STEMS[now.stem] || now.stem) + (now.group ? ", " + now.group + " part" : "");
+      return [text + whose, now.of > 1 ? "Track " + now.n + " of " + now.of : "", now.slow ? SLOW : why];
     }
     const [text, why] = NOW[now.key] || ["", ""];
     const detail = now.key === "listen" ? (now.at !== null && secs ? clock(now.at * secs) + " of " + clock(secs) : "") : step.detail || "";
-    if (now.key === "listen" && now.pass > 1) return ["Listening a second time", detail, "The second pass makes the tracks cleaner."];
-    return [text || step.phase || step.doing, detail, why || ""];
+    if (now.key === "combine" && (snap.stems || []).some((s) => s.key === "song")) return [text, "", ""];     // one track: no leaks
+    if (now.key === "listen" && now.pass > 1) return ["Listening a second time", detail, now.slow ? SLOW : "The second pass makes the tracks cleaner."];
+    return [text || step.phase || step.doing, detail, now.slow ? SLOW : why || ""];
   }
-  const NEXT = { split: "Next: pull the instruments apart.", notes: "Next: write the notes.", combine: "Next: put the tracks together.", save: "Next: save the MIDI file." };
+  const NEXT = { split: "Next: pull the instruments apart.", voices: "Next: split the lead and backing vocals.", notes: "Next: write the notes.", combine: "Next: put the tracks together.", save: "Next: save the MIDI file." };
   function nextStem(snap) {
     const list = (snap.stems || []).filter((s) => s.status === "waiting" && !s.skipped_reason);
     return (snap.stems || []).some((s) => s.status === "active") ? list[0] : null;
   }
+  const nextStep = (snap) => snap.steps.find((s) => s.status === "waiting" && !(s.key === "split" && state.choice.quality === "none"));
   function nextWords(step, snap) {
     const stem = step.key === "notes" && nextStem(snap);
     if (stem) return "Next: " + (STEMS[stem.key] || stem.title) + ".";
     const key = step.now && step.now.key;
     if (step.key === "split" && (key === "model" || key === "load")) return NEXT.split;
-    const next = snap.steps.find((s) => s.status === "waiting" && !(s.key === "split" && state.choice.quality === "none"));
+    if (key === "voices-model" || key === "load-voices" || step.now && step.now.then === "voices") return NEXT.voices;
+    if (key === "load-writer") return NEXT.notes;
+    const next = step.status === "waiting" ? null : nextStep(snap);
     return next && NEXT[next.key] || "";
   }
 
@@ -1336,8 +1346,8 @@
     } else if (stem && stem.status === "done") { st = "notes"; text = n(stem.notes) + " notes"; }
     else if (now.key === "write" && mine) {
       work = "Writing notes";
-      mode = key === "drums" ? "read" : "write";              // the drum hits come all at once, at the end
-      at = now.at === undefined ? 0 : now.at;
+      mode = key === "drums" ? "read" : "write";              // the drum hits come all at once
+      at = key === "drums" ? null : now.at === undefined ? 0 : now.at;
       text = stem && stem.found ? n(stem.found) + " notes" : "";
     } else if (now.key === "listen") { work = "Listening"; mode = key === "song" ? "read" : "fill"; at = now.at; }
     else if (now.key === "voices" && mine) { work = "Splitting"; mode = "read"; at = now.at; }

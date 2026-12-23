@@ -18,7 +18,7 @@ from . import screen
 from .hardware import Hardware
 from .search import (Searcher, Song, clock, looks_like_file, looks_like_missing_file, looks_like_url, make_completer,
                      song_from_file, song_from_url)
-from .pipeline import models_folder
+from .pipeline import DRUMS_WORK, models_folder
 from .separate import MODELS, first_download_mb, first_use_seconds, model, voices_model
 from .settings import Settings
 from .state import RunState
@@ -226,7 +226,7 @@ def step_estimates(m, device: str, settings: Settings, secs: float, local: bool,
     """Expected seconds for each step with separation model m on this device (one-time downloads included unless
     downloads is False). split: "Split instruments into parts" (the Vocals track is separated again and gets notes
     twice)."""
-    sep, runs = 0.0, len(m.stems) or 1
+    sep, runs = 0.0, sum(DRUMS_WORK if k == "drums" else 1 for k in m.stems) or 1
     first = (lambda x: first_use_seconds(x, models_folder())) if downloads else (lambda x: 0.0)
     if m.filename:
         sep = settings.estimate("split", f"split:{m.key}:{device}", secs) + first(m)

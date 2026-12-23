@@ -1,6 +1,7 @@
 """The six steps, one after another, writing everything the screen shows into a RunState."""
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import shutil
@@ -35,6 +36,7 @@ LONG_SECONDS = 15 * 60     # from this length the window says that it takes long
 VOICES_MIN = 0.18          # backing vocals quieter than this next to the Vocals track are the voices model's noise
 # How far one track is at the start of each stage of the note writer (measured: the first one takes 93 % of the time)
 STAGE_AT = (0.0, 0.92, 0.93, 0.96)
+DRUMS_WORK = 0.15          # the Drums track needs only the drum model: this part of the work of another track, or less
 SPREAD_MIN = 0.5           # the two channels of the Guitar track this different: maybe two guitars panned apart
 
 
@@ -111,10 +113,10 @@ def run(state: RunState, opts: Options, settings: Settings):
         state.check_stop()
         stems = _split(state, opts, wav, work, settings)
         state.check_stop()
-        fade = _find_fade(state, wav)
+        fade = functools.cache(lambda: _find_fade(state, wav))
         parts = _notes(state, opts, stems, settings, fade)
         state.check_stop()
-        pm, planned = _combine(state, opts, parts, fade)
+        pm, planned = _combine(state, opts, parts, fade())
         state.check_stop()
         _save(state, opts, pm, original, stems, work)
         settings.last_output_dir = opts.out_dir
@@ -395,10 +397,16 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
     # so the bar on the screen goes from 0 to 100 % once and never jumps back.
     total_passes = passes(choice)
     bar = {"passes": 0, "last": None}
+    more = {"then": "voices"} if voices else {}      # what comes after this in the same step, for "Next"
 
     def progress(kind, done, total):
         state.check_stop()
         if kind == "download":
+            if total < 1e6 if total else not first_time:     # a small list or settings file, not the model
+                return
+            if total and done >= total:
+                step.phase, step.detail, step.now = "Loading the separation model", "", {"key": "load"}
+                return
             step.phase = "Getting the separation model (one-time download)"
             step.detail = f"{done / 1e6:.0f} MB" + (f" of {total / 1e6:.0f} MB" if total else "")
             t_load[0] = t_load[0] or time.monotonic()
@@ -422,11 +430,13 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
             whole = max(total_passes, bar["passes"] + 1)
             fraction = min(1.0, (bar["passes"] + done / total) / whole)
             step.progress = max(step.progress or 0.0, base[0] + fraction * (main_share - base[0]))
-            step.now = {"key": "listen", "at": done / total, "pass": bar["passes"] + 1, "passes": whole}
+            step.now = {"key": "listen", "at": done / total, "pass": bar["passes"] + 1, "passes": whole, **more}
             if fraction > 0.04:
                 step.left = ((time.monotonic() - t_work[0]) * (1 - fraction) / fraction + voices_estimate,
                              time.monotonic())
             step.detail = f"listening at {clock(secs * fraction)} of {clock(secs)}"
+            if fraction >= 1:                                # the model is done; its tracks go to the disk
+                step.phase, step.detail, step.now = "Saving the instrument tracks", "", {"key": "tracks", **more}
 
     t0 = time.monotonic()
     device = opts.device
@@ -443,7 +453,8 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
             state.check_stop()
             shutil.rmtree(work / "stems", ignore_errors=True)
             bar.update(passes=0, last=None)
-            step.progress, step.left, step.now, t_work[0] = None, None, {"key": "load"}, None
+            more["slow"] = True
+            step.progress, step.left, step.now, t_work[0] = None, None, {"key": "load", "slow": True}, None
             step.phase = "The graphics card is full: separating on the processor (slower)"
             device = "cpu"
             stems = separate(wav, str(work / "stems"), choice, models_dir, progress, device=device,
@@ -470,7 +481,7 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
     if device == opts.device:          # a run that moved to the processor says nothing about the card's speed
         settings.learn_rate(rate_key, work_secs, secs)
 
-    step.phase, step.detail, step.now = "Measuring each instrument", "", {"key": "measure"}
+    step.phase, step.detail, step.now = "Measuring each instrument", "", {"key": "measure", **more}
     mix_rms = state.song_rms or 1e-9
     found = []
     for k, path in stems.items():
@@ -504,7 +515,7 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
     """"Split instruments into parts": the Vocals track into lead and backing vocals (a second separation), the
     Guitar track into the left and the right guitar (its two channels, when they hold different sounds). Each split is
     extra: when it cannot be made, the track stays one part. -> what was split ("lead and backing vocals", ...)."""
-    from .separate import needs_download, split_voices, voices_model
+    from .separate import bars_before, first_use_seconds, needs_download, split_voices, voices_model
 
     step = state.step("split")
     secs = state.song_seconds or 180
@@ -515,15 +526,22 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
         models_dir = models_folder()
         first = needs_download(voices, models_dir)
         rate_key = f"voices:{choice.key}:{device}"
-        step.phase = ("Getting the voices model (one-time download)" if first else "Splitting lead and backing vocals")
+        step.phase = ("Getting the voices model (one-time download)" if first else "Loading the voices model")
         step.detail = ""
-        step.now, step.left = {"key": "voices-model" if first else "voices", "stem": "vocals"}, None
-        t_work = [None]
+        step.now = {"key": "voices-model" if first else "load-voices", "stem": "vocals"}
+        step.left = (settings.estimate("split", rate_key, secs) + first_use_seconds(voices, models_dir), time.monotonic())
+        t_work, t_bar, short = [None], [None], bars_before(voices)
         bar = {"passes": 0, "last": None}
 
         def progress(kind, n, total):
             state.check_stop()
             if kind == "download":
+                if total < 1e6 if total else not first:      # a small list or settings file, not the model
+                    return
+                if total and n >= total:
+                    step.phase, step.detail = "Loading the voices model", ""
+                    step.now = {"key": "load-voices", "stem": "vocals"}
+                    return
                 step.phase = "Getting the voices model (one-time download)"
                 step.detail = f"{n / 1e6:.0f} MB" + (f" of {total / 1e6:.0f} MB" if total else "")
                 step.now = {"key": "voices-model", "at": min(1.0, n / total) if total else None, "stem": "vocals"}
@@ -535,11 +553,15 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
                 if bar["last"] is not None and n < bar["last"]:
                     bar["passes"] += 1
                 bar["last"] = n
-                fraction = min(1.0, (bar["passes"] + n / total) / (bar["passes"] + 1))
+                if bar["passes"] < short:
+                    step.now = {"key": "voices", "at": None, "stem": "vocals"}
+                    return
+                t_bar[0] = t_bar[0] or time.monotonic()
+                fraction = min(1.0, n / total)
                 step.progress = max(step.progress or 0.0, main_share + (1 - main_share) * fraction * 0.95)
-                step.now = {"key": "voices", "at": n / total, "stem": "vocals"}
+                step.now = {"key": "voices", "at": fraction, "stem": "vocals"}
                 if fraction > 0.04:
-                    step.left = ((time.monotonic() - t_work[0]) * (1 - fraction) / fraction, time.monotonic())
+                    step.left = ((time.monotonic() - t_bar[0]) * (1 - fraction) / fraction, time.monotonic())
 
         try:
             lead, backing = split_voices(vocals.path, str(work / "voices"), choice, models_dir, progress, device=device)
@@ -593,8 +615,7 @@ def _find_fade(state: RunState, wav: str):
 
 def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Settings,
            fade=None) -> dict[str, list[Part]]:
-    from .notes import NoteWriter, out_of_memory
-
+    """fade: the song's fade-out, or a function that finds it (it reads each track, so the step starts first)."""
     secs = state.song_seconds or 180
     todo = [k for k in state.stem_order if k in stems and not state.stems[k].skipped_reason]
     if not todo:
@@ -603,11 +624,19 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                             "also cause this.")
     rate_key = f"notes:{opts.device}"
     per_stem = settings.rate(rate_key) * secs + 2
-    state.start("notes", settings.estimate("notes", rate_key, secs, max(1, len(todo))), phase="Loading the note writer")
+    # What counts from each track (merge.plan): drum hits from the Drums track only, and only drum hits from it
+    want = {k: "all" if k == "song" or not opts.clean_up else "drums" if k == "drums" else "notes" for k in todo}
+    weight = {k: DRUMS_WORK if want[k] == "drums" else max(1, len(state.stems[k].subs)) for k in todo}
+    state.start("notes", settings.estimate("notes", rate_key, secs, sum(weight.values())),
+                phase="Loading the note writer")
     step = state.step("notes")
-    step.now = {"key": "load-writer"}
+    step.now, step.progress = {"key": "load-writer"}, 0.0          # the bar starts with the first track
     for k in todo:
-        state.stems[k].estimate = per_stem * max(1, len(state.stems[k].subs))
+        state.stems[k].estimate = per_stem * weight[k]
+    from .notes import NoteWriter, out_of_memory
+
+    if callable(fade):
+        fade = fade()
 
     current: list[Stem | None] = [None]
 
@@ -625,7 +654,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
         st = current[0]
         if st is not None:
             st.stage = i
-            if i:                                # the first stage reports how far it is (on_draft)
+            if i and want[st.key] != "drums":    # the first stage reports how far it is (on_draft)
                 st.progress = (turn["run"] + STAGE_AT[min(i, 3)]) / turn["runs"]
                 measure()
                 step.now = {**step.now, "stage": i, "at": None}
@@ -648,27 +677,30 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
     writer.on_draft = on_draft
     parts: dict[str, list[Part]] = {}
     failed: list[str] = []
+    slow: dict[str, bool] = {}                   # {"slow": True}: the graphics card is full, the processor does the work
     t_all = time.monotonic()
     # finished tracks count whole, the running one by its time spent / time expected
-    weight = {k: max(1, len(state.stems[k].subs)) for k in todo}
     step.progress_fn = lambda: sum(state.stems[k].fraction() * weight[k] for k in todo) / sum(weight.values())
     for n, k in enumerate(todo, 1):
         state.check_stop()
         st = state.stems[k]
         current[0] = st
-        st.status, st.started, st.stage = Status.ACTIVE, time.monotonic(), 0
+        first_stage = 3 if want[k] == "drums" else 0
+        st.status, st.started, st.stage = Status.ACTIVE, time.monotonic(), first_stage
         ps: list[Part] = []
         draft[0] = LiveNotes(state, k, secs) if k != "drums" else None
-        turn["run"], turn["runs"] = 0, weight[k]
-        st.progress = 0.0 if getattr(writer, "measures", False) else None      # None: time spent / time expected
+        turn["run"], turn["runs"] = 0, max(1, len(st.subs))
+        # None: time spent / time expected (the drum model does not report how far it is)
+        st.progress = 0.0 if getattr(writer, "measures", False) and want[k] != "drums" else None
         try:
             for turn["run"], (group, path) in enumerate(st.subs or [("", stems[k])]):
-                step.now = {"key": "write", "stem": k, "group": group, "n": n, "of": len(todo), "stage": 0}
+                step.now = {"key": "write", "stem": k, "group": group, "n": n, "of": len(todo),
+                            "stage": first_stage, **slow}
                 before = st.found
                 label = f"Track {n} of {len(todo)}: {stem_title(k)}" + (f", {group} part" if group else "")
                 step.phase = label
                 try:
-                    result = writer.transcribe(path, fade)
+                    result = writer.transcribe(path, fade, want[k])
                 except Exception as e:  # noqa: BLE001
                     if not (out_of_memory(e) and device in ("cuda", "mps")):
                         raise
@@ -680,8 +712,10 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                     step.phase = f"{label} (on the processor: the graphics card is full)"
                     writer = NoteWriter(device, on_stage)
                     writer.on_draft = on_draft
-                    st.stage, st.found = 0, before
-                    result = writer.transcribe(path, fade)
+                    st.stage, st.found = first_stage, before
+                    slow["slow"] = True
+                    step.now = {**step.now, "stage": first_stage, "at": None, **slow}
+                    result = writer.transcribe(path, fade, want[k])
                 ps += [Part(t.name, int(t.program), np.asarray(t.notes, np.float64), bool(t.is_drum), group)
                        for t in result.tracks]
         except Stopped:
@@ -709,7 +743,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                             "recording.")
     done = [k for k in todo if k not in failed]
     if done and device == opts.device:
-        runs = sum(max(1, len(state.stems[k].subs)) for k in done)       # a split track is two runs
+        runs = sum(weight[k] for k in done)      # a split track is two runs
         settings.learn_rate(rate_key, (time.monotonic() - t_all) / runs, secs)
     total = sum(state.stems[k].notes for k in done)
     state.notes_total = total
@@ -759,6 +793,8 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], fade=
     state.final_tracks = [(line.name, line.notes, density(p.notes, secs, ENV_COLUMNS), stem)
                           for stem, p, line in planned if line.kept]
     state.final_rolls = [roll_of([p]) for _stem, p, line in planned if line.kept]
+    step = state.step("combine")
+    step.phase, step.now = "Finding the tempo and the beats", {"key": "beats"}
     state.score = _score(opts, planned)
     kept = sum(1 for line in state.merge_lines if line.kept)
     folded = [line for line in state.merge_lines if line.into]

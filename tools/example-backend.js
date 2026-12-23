@@ -159,14 +159,14 @@
           // Like the real models: the sound comes in pieces, each a little after the other
           const all = (fr - listenFrom) / (voicesFrom - listenFrom) * passes, pass = Math.floor(all), at = Math.floor((all - pass) * 30) / 30;
           s.phase = "Listening and pulling the instruments apart";
-          s.now = { key: "listen", at, pass: pass + 1, passes };
+          s.now = { key: "listen", at, pass: pass + 1, passes, then: "voices" };
         } else { s.phase = "Splitting lead and backing vocals"; s.now = { key: "voices", stem: "vocals", at: Math.floor((fr - voicesFrom) / (1 - voicesFrom) * 20) / 20 }; }
         live.push(Math.max(0, Math.min(30, Math.floor((fr - listenFrom) / (voicesFrom - listenFrom) * passes * 30))));
       } else if (s.key === "notes") {
         const todo = stemKeys.length ? stemKeys.filter((k) => k !== "piano") : ["song"];
         const i = Math.min(todo.length - 1, Math.floor(s.fraction * todo.length));
         s.phase = "Track " + (i + 1) + " of " + todo.length + ": " + (TITLES[todo[i]] || "Song");
-        const own = s.fraction * todo.length - i, stage = own < 0.8 ? 0 : own < 0.87 ? 1 : own < 0.94 ? 2 : 3;
+        const own = s.fraction * todo.length - i, stage = todo[i] === "drums" ? 3 : own < 0.8 ? 0 : own < 0.87 ? 1 : 2;
         s.now = { key: "write", stem: todo[i], group: "", n: i + 1, of: todo.length, stage, at: stage ? null : Math.floor(own / 0.8 * 24) / 24 };
       } else if (s.key === "combine") { s.phase = "Joining the tracks and removing leaks"; s.now = { key: "combine" }; }
       else if (s.key === "save") { s.phase = "Writing the MIDI file"; s.now = { key: "save" }; }

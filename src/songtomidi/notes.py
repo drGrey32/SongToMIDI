@@ -258,6 +258,8 @@ class NoteWriter:
                 continue
             setattr(obj, method, self._announce(idx, fn))
         self._where, self._length = None, 0.0
+        self._want = "all"
+        self._only_what_counts()
         self._watch(getattr(self.model, "transcriber", None))
 
     def _announce(self, idx: int, fn):
@@ -271,6 +273,17 @@ class NoteWriter:
                 pass
             return fn(*args, **kwargs)
         return wrapper
+
+    def _only_what_counts(self):
+        """dettato runs all its models on each track. transcribe(want=...) leaves out the ones whose result SongToMIDI
+        does not use: the drum model on a track with no drums, the other three on the Drums track."""
+        drums, pitched = getattr(self.model, "drums", None), getattr(self.model, "pitched", None)
+        hits = getattr(drums, "transcribe", None)
+        if hits is not None:
+            drums.transcribe = lambda *a, **k: [] if self._want == "notes" else hits(*a, **k)
+        if pitched is not None and hits is not None:
+            none = {"transcribed": 0, "dropped": 0, "inserted": 0}
+            self.model.pitched = lambda *a, **k: (None, None, none, [], {}) if self._want == "drums" else pitched(*a, **k)
 
     def _watch(self, transcriber):
         """Reads the notes of every second piece as the transcriber gives it. The pieces are 8 s long and start every
@@ -320,11 +333,12 @@ class NoteWriter:
         return np.stack([(on[keep] + start) * stretch, (r["offset"][keep] + start) * stretch,
                          r["pitch"][keep].astype(np.float64)], 1)
 
-    def transcribe(self, path: str, fade=None):
+    def transcribe(self, path: str, fade=None, want: str = "all"):
         """-> dettato.Transcription (tracks with notes as (N, 4) arrays: onset s, offset s, pitch, velocity). The
         silent parts of the track are not sent to the note writer (sound_spans). fade: the song's fade-out
-        (dynamics.Fade), turned up again so that the note writer hears its notes."""
-        self._where, self._length = None, 0.0
+        (dynamics.Fade), turned up again so that the note writer hears its notes. want: "notes" (no drum hits),
+        "drums" (only drum hits) or "all"."""
+        self._where, self._length, self._want = None, 0.0, want
         try:
             import soundfile as sf
 

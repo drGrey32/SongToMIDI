@@ -296,11 +296,14 @@ the work itself: each result shows at the moment that it exists. There is no ani
 | Separate | The song opens into its tracks (the signature), and each track fills with its own sound behind the line | Each piece that the model returns (`live.LiveSound`) |
 | Lead and backing vocals | The line goes through the Vocals track | The model's own steps |
 | Notes | Behind the line, the sound gives way to its notes; the note count goes up | The first draft of the note writer (`live.LiveNotes`); 84 % and 93 % of it were also in the final notes (2 measured songs) |
-| Check, sort, drums | The words say which check runs; then the final notes replace the draft | The stage of the note writer |
+| Check and sort | The words say which check runs; then the final notes replace the draft | The stage of the note writer |
+| Drums | "Finding the drum hits"; then all the hits come at once | Only the drum model runs on the Drums track, and it runs on no other track: `merge.plan` drops all other results |
 
 - **What happened, what happens, what comes**: a finished step has its result under its name ("6:31 long", "5 tracks",
   "1,204 notes"). The text under the time left says what runs, how far it is, what it is for, and what is next. The next
   track has the word "Next".
+- **Only true words**: each `Step.now` key is one piece of work that runs at that moment. When the work changes (a model
+  loads, the tracks go to the disk, the beats are looked for), the key changes. Do not name work whose result is dropped.
 - **How far**: the time left, the time of day when the file is ready (from 2 minutes), and the percent or the count of the
   step. The times come from the measured speed of this run when there is one.
 - **Motion**: the line moves to the place that the work reached, in about the time that the last piece took, and never past

@@ -203,3 +203,36 @@ def test_the_note_writer_reports_a_draft_and_measured_progress(tmp_path, monkeyp
     assert state.stems["bass"].found == 20 and step.fact == "2 notes"
     assert [f for f, _ in fractions] == sorted(f for f, _ in fractions) and fractions[-1][1] == 1.0
     assert len(seen) == 2
+
+
+def test_the_note_writer_runs_only_the_models_that_count(tmp_path, monkeypatch):
+    import sys
+
+    import soundfile as sf
+
+    from songtomidi import notes
+
+    ran = []
+
+    class Dettato:
+        def __init__(self):
+            self.drums = types.SimpleNamespace(transcribe=lambda x: ran.append("drums") or ["hit"])
+
+        def pitched(self, x):
+            ran.append("pitched")
+            return None, None, {"transcribed": 1, "dropped": 0, "inserted": 0}, ["note"], {}
+
+        def transcribe(self, x, rate):
+            _, _, info, groups, _ = self.pitched(x)
+            return types.SimpleNamespace(tracks=[], found=groups + self.drums.transcribe(x), kept=info["transcribed"])
+
+    fake = types.ModuleType("dettato")
+    fake.Dettato = types.SimpleNamespace(from_pretrained=lambda _device: Dettato())
+    monkeypatch.setitem(sys.modules, "dettato", fake)
+    path = str(tmp_path / "x.wav")
+    sf.write(path, np.sin(np.arange(8000 * 4) / 5).astype(np.float32) * 0.3, 8000)
+    stages: list = []
+    writer = notes.NoteWriter("cpu", stages.append)
+    assert writer.transcribe(path, None, "notes").found == ["note"] and ran == ["pitched"] and stages == []
+    assert writer.transcribe(path, None, "drums").found == ["hit"] and ran == ["pitched", "drums"] and stages == [3]
+    assert writer.transcribe(path).found == ["note", "hit"]

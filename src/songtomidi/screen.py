@@ -265,8 +265,9 @@ def _now_notes(state: RunState, s: Step, width: int) -> list:
             filled = int(round(st.fraction() * cells))
             pips = Text("▰" * filled, style=style_of(k)) + Text("▱" * (cells - filled) + "  ", style="grey35")
             if width >= 90:          # the four stage icons, lit up to the current one (only when there is room)
-                for i, icon in enumerate(STAGE_ICONS):
-                    pips.append(icon + " ", style="" if i <= st.stage else "grey30")
+                stages = (3,) if k == "drums" else range(4) if k == "song" or st.stage == 3 else range(3)
+                for i in stages:
+                    pips.append(STAGE_ICONS[i] + " ", style="" if i <= st.stage else "grey30")
                 pips.append(" ")
             idx = max(0, min(len(STAGES) - 1, st.stage))
             pips.append(f"{spinner()} {STAGES[idx]}", style="bold black on bright_cyan")
@@ -275,9 +276,7 @@ def _now_notes(state: RunState, s: Step, width: int) -> list:
         else:
             g.add_row(_lane_label(k), Text("○ waiting", style=DIM), Text(""))
     out += [g, Text("")]
-    legend = Text("Each track goes through: ", style=DIM)
-    for i, (icon, name) in enumerate(zip(STAGE_ICONS, STAGES)):
-        legend.append(f"{icon} {name.lower()}" + ("  →  " if i < len(STAGES) - 1 else ""), style=DIM)
+    legend = Text("  ".join(f"{icon} {name.lower()}" for icon, name in zip(STAGE_ICONS, STAGES)), style=DIM)
     out.append(legend)
     remaining = s.remaining()
     out.append(progress_row(s.fraction(), min(50, width - 30),

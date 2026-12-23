@@ -96,6 +96,11 @@ def passes(m: SplitModel) -> int:
     return 2 if (m.filename or "").endswith(".yaml") else 1
 
 
+def bars_before(voices: _Voices) -> int:
+    """How many short progress bars (cutting up the sound) a voices model shows before the bar of the real work."""
+    return 2 if voices.filename.endswith(".pth") else 0
+
+
 def first_download_mb(m: SplitModel, models_dir: str, split: bool = True) -> int:
     """MB that the first use of quality m downloads: the separation model, and with "Split instruments into parts"
     the voices model. 0 when both are on this computer."""
