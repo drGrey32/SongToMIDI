@@ -166,6 +166,28 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 - Safety: signed updates (`sign.py`, `tools/release.py`, signed on GitHub by `.github/workflows/sign-release.yml`), pinned model files (`notes.PINS`), links to public hosts only
   (`netguard.py`), a log with no user name (`system.private`). The details are in [SECURITY.md](../SECURITY.md).
 
+## How exact is the result?
+
+Measured with test songs whose notes are known (made with a General MIDI sound set, so they are easier than a real
+recording), from the sound to the MIDI file, on a processor. Version 0.12.0, 2026-12-24.
+
+| What | Result |
+|---|---|
+| Bar lines (3 runs, 73 bars) | All within 10 ms, 4 to 6 ms on average |
+| Bar lines in 14 real clips of 30 s with marks by people | All bars correct in 64 % of the clips |
+| Chords (3 runs) | 69 of 73 bars correct |
+| Bass notes (3 runs) | 539 of 539 found, no wrong note |
+| Drum hits (3 runs) | 89 to 97 % found, 89 to 93 % of the written hits correct. An open hi-hat becomes a closed one |
+| Guitar, piano and strings with the bass (3 runs) | 98 % of the notes found. 77 % of the written notes are played at that moment; more than half of the others are a second strike of a note that sounds. 2 to 5 % are not in the harmony |
+| The same song again on the same computer | The same notes |
+| A bad recording (MP3 with 64 kbit/s, 14 dB softer) | The same exactness |
+
+For real pop songs, expect less: the maker of the note writer measured on the RWC Popular set (whole songs, no separation)
+57 % for the note starts, 72 % for the pitches over time and 51 % for the drum hits (F1,
+[dettato](https://huggingface.co/kobimusic/dettato)). Many instruments at the same time, much reverb, a distorted guitar and
+voices are the most difficult. The 6-track model of **Good** has a weak piano, as its makers say
+([Demucs](https://github.com/facebookresearch/demucs)).
+
 ## Terminal
 
 `SongToMIDI.bat --terminal` (Windows) or `./SongToMIDI.command --terminal` (Mac, Linux) in the program folder asks
