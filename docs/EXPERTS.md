@@ -52,10 +52,14 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   measures that pitch in the separated audio of both tracks (FFT, first 4 harmonics, 10 ms after the start). When one
   track is at least 4 times louder (12 dB), the note in the quieter track is the other instrument heard there, and
   SongToMIDI removes it. A guitar that really plays the same notes as the voice is about as loud, so it stays.
-- **Second strikes:** for each unsure note (confidence under 75 % of the median of its part), SongToMIDI measures its pitch
-  in the audio of the track just before and just after the start (FFT, harmonics 1, 3 and 5). When the pitch gets less than
-  3 dB louder, nobody played the note: an earlier note still sounds. The earlier note goes on, and the second one is
-  removed. Not in the Vocals track.
+- **Leaks in the Bass track:** a part with another name in the Bass track is added to the bass part only where the bass part
+  is silent, and only up to 7 semitones over its high notes. A bass plays one note at a time. Measured on one song with known
+  notes ("Good"): 178 wrong notes in the bass part before, 0 after, and no correct note lost.
+- **Second strikes:** when an earlier note of the same pitch still sounds and the note writer is not sure of the new one (a
+  confidence under 75 % of the median of the part), SongToMIDI measures the pitch in the audio of the track just before and
+  just after the start (FFT, harmonics 1, 3 and 5). When it gets less than 3 dB louder, nobody played the note: the earlier
+  note goes on, and the second one is removed. Not in the Vocals track. Measured on 2 songs with known notes: 85 % of the
+  removed notes were wrong; 0.7 % of the correct notes were lost, each of them under a note that still sounds.
 - **The same result each time:** the Demucs models move the song by a random time before they listen to it. SongToMIDI gives
   them the same start value, so a song gives the same notes in each conversion on one computer.
 - **Ghost notes:** a pitched note shorter than 80 ms, with a confidence under 40 % of the median of its part, and with

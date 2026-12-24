@@ -8,7 +8,8 @@ each track holds, so with clean-up on (the default):
   scratch of a strummed guitar, also when the song has no drums (its Drums track was too quiet to use); pitched notes
   found in the Drums track are ringing drums;
 * a track made for one instrument (Vocals, Bass, Guitar, Piano) only holds that instrument. A part the note writer
-  named as something else is added to that track's main part (notes it already has are not added twice);
+  named as something else is added to that track's main part (notes it already has are not added twice). A bass plays one
+  note at a time: in the Bass track, only notes that fill a gap of the main part, and that are not much higher, are added;
 * a part with only a handful of notes left is a leak, not a real part;
 * a single note that another track plays at the same pitch and time, where the audio of that other track is at least
   4 times louder at that pitch (12 dB), is that other instrument heard in this track: it is removed (needs `level`);
@@ -78,6 +79,8 @@ LEAK_RATIO = 0.25       # the note's pitch in this track's audio at most this pa
 STRIKE_DB = 3.0         # dB: a real strike makes its pitch louder than this...
 STRIKE_SURE = 0.75      # ... only a note with a confidence under this part of its part's median is removed
 STRIKE_GAP = 0.15       # s: the earlier note of the same pitch ended this long before at most: it goes on
+BASS_COVERED = 0.3      # a note in the Bass track with more than this part of its length in the bass part's notes is a leak...
+BASS_ABOVE = 7          # ... also one that is this many semitones over the high notes (95th percentile) of the bass part
 GHOST_S = 0.08          # s: a ghost note is shorter than this...
 GHOST_SURE = 0.4        # ... its confidence (dettato's velocity) under this part of its part's median...
 GHOST_ALONE = 1.0       # ... and no other note of its part starts within this many seconds
@@ -205,14 +208,15 @@ def _drop_strikes(stem: str, rows, rise, removed):
         sure = STRIKE_SURE * float(np.median(notes[:, 3]))
         last: dict[int, int] = {}                          # pitch -> the last real note of this pitch
         for k, (on, off, pitch, v) in enumerate(notes):
-            up = rise(stem, p.group, on, int(pitch)) if v < sure else None
+            before = last.get(int(pitch))
+            up = None
+            if v < sure and before is not None and notes[before, 1] >= on - STRIKE_GAP:
+                up = rise(stem, p.group, on, int(pitch))
             if up is None or up >= STRIKE_DB:
                 last[int(pitch)] = k
                 continue
             false[k] = True
-            before = last.get(int(pitch))
-            if before is not None and notes[before, 1] >= on - STRIKE_GAP:
-                notes[before, 1] = max(notes[before, 1], off)
+            notes[before, 1] = max(notes[before, 1], off)
         if false.any():
             removed.append((line, notes[false], "second strikes that are not in the recording: an earlier note still "
                                                 "sounds, and its pitch does not get louder there"))
@@ -462,6 +466,22 @@ def _split_chords(stem: str, rows):
     return rows[:i] + [(melody, line), (chords, extra)] + rows[i + 1:]
 
 
+def _fills_gap(host: np.ndarray, extra: np.ndarray) -> np.ndarray:
+    """For each note of extra: True when the bass part (host) is silent there, and the note is not too high for it."""
+    host = np.asarray(host, np.float64).reshape(-1, 4)
+    extra = np.asarray(extra, np.float64).reshape(-1, 4)
+    if not len(host):
+        return np.ones(len(extra), bool)
+    top = np.percentile(host[:, 2], 95) + BASS_ABOVE
+    out = extra[:, 2] <= top
+    for k in np.flatnonzero(out):
+        on, off = extra[k, 0], max(extra[k, 1], extra[k, 0] + 0.01)
+        together = np.clip(np.minimum(host[:, 1], off) - np.maximum(host[:, 0], on), 0, None).sum()
+        starts = np.any((host[:, 0] <= on + SAME_ONSET) & (host[:, 1] > on + 0.03))
+        out[k] = not starts and together <= BASS_COVERED * (off - on)
+    return out
+
+
 def _fold_strangers(stem: str, rows: list[tuple[Part, MergeLine]]) -> list[tuple[Part, MergeLine]]:
     family, default_program = FAMILIES[stem]
     pitched = [(p, line) for p, line in rows if line.kept and not p.is_drum]
@@ -481,11 +501,17 @@ def _fold_strangers(stem: str, rows: list[tuple[Part, MergeLine]]) -> list[tuple
     host_i = next(i for i, r in enumerate(rows) if r[1] is host_line)
     notes = host_part.notes
     for p, line in strangers:
-        notes, added = fold(notes, p.notes)
+        extra = np.asarray(p.notes, np.float64).reshape(-1, 4)
+        leaks = 0
+        if stem == "bass":
+            gap = _fills_gap(notes, extra)
+            extra, leaks = extra[gap], int((~gap).sum())
+        notes, added = fold(notes, extra)
         line.kept, line.into = False, stem_title(stem)
         line.name = track_name(stem, p)
         line.reason = (f"named “{p.name}”, but this track only holds {stem_title(stem).lower()}: "
-                       f"{added:,} notes added to it" + (f", {len(p.notes) - added:,} it already had" if added < len(p.notes) else ""))
+                       f"{added:,} notes added to it" + (f", {len(extra) - added:,} it already had" if added < len(extra) else "")
+                       + (f", {leaks:,} left out: they sound together with the bass or are too high for it" if leaks else ""))
     rows[host_i] = (replace(host_part, notes=notes), host_line)
     return rows
 

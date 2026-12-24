@@ -123,15 +123,30 @@ def test_a_second_strike_that_is_not_in_the_recording_goes_into_the_note_before_
     from songtomidi.merge import Part, plan
 
     real = [[k, k + 0.5, 60, 90] for k in range(10)]
-    false = [[2.5, 2.9, 60, 50], [4.5, 5.0, 67, 50], [7.5, 7.9, 60, 85]]          # the writer was sure of the last one
+    # the first one is false; no earlier note of the second one sounds; the writer was sure of the third one
+    false = [[2.5, 2.9, 60, 50], [4.5, 5.0, 67, 50], [7.5, 7.9, 60, 85]]
     parts = {"guitar": [Part("acoustic guitar", 25, np.array(real + false, float))],
              "vocals": [Part("voice", 52, np.array(real + false, float))]}
     rise = lambda stem, group, on, pitch: -3.0 if on % 1 else 12.0  # noqa: E731
     rows = plan(parts, rise=rise)
     kept = {stem: p.notes for stem, p, line in rows if line.kept}
-    assert len(kept["guitar"]) == 11 and len(kept["vocals"]) == 13                 # a singer has no strikes
+    assert len(kept["guitar"]) == 12 and len(kept["vocals"]) == 13                 # a singer has no strikes
     assert kept["guitar"][2].tolist() == [2, 2.9, 60, 90]                          # the note goes on
     out = [line for _, _, line in rows if not line.kept]
-    assert len(out) == 1 and out[0].notes == 2 and "second strikes" in out[0].reason
+    assert len(out) == 1 and out[0].notes == 1 and "second strikes" in out[0].reason
     assert len(plan(parts, clean_up=False, rise=rise)[0][1].notes) == 13
     assert len(plan(parts, rise=lambda *a: None)[0][1].notes) == 13                # not measured: nothing is removed
+
+
+def test_a_guitar_that_leaked_into_the_bass_track_is_not_a_bass():
+    from songtomidi.merge import Part, plan
+
+    bass = np.array([[k, k + 0.9, 36 + k % 5, 110] for k in range(40) if not 20 <= k < 24], float)
+    guitar = np.array([[k + d, k + d + 0.4, p, 70] for k in range(10) for d in (0, 0.5) for p in (60, 64, 67)], float)
+    real = np.array([[k, k + 0.9, 38, 100] for k in range(20, 24)], float)                # the writer gave these another name
+    high = np.array([[k + 0.1, k + 0.5, 64, 70] for k in range(20, 24)], float)
+    parts = {"bass": [Part("electric bass", 33, bass), Part("electric guitar", 27, np.concatenate([guitar, real, high]))]}
+    rows = plan(parts)
+    kept = [p.notes for _, p, line in rows if line.kept]
+    assert len(kept) == 1 and len(kept[0]) == 40 and kept[0][:, 2].max() <= 40
+    assert "4 notes added" in rows[1][2].reason and "64 left out" in rows[1][2].reason

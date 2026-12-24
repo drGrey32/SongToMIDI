@@ -55,9 +55,9 @@ def test_mislabeled_parts_fold_into_the_tracks_instrument():
     lines = [line for _, _, line in planned]
     kept = {line.name: line for line in lines if line.kept}
     assert set(kept) == {"Bass", "Guitar · electric guitar", "Guitar · acoustic guitar"}  # same-family parts stay apart
-    assert kept["Bass"].notes == 20 + 30 + 3                       # harp's 10 duplicates not added twice
+    assert kept["Bass"].notes == 20 + 30                           # not the notes that sound together with a bass note
     harp_line = next(line for line in lines if line.name == "Bass · harp")
-    assert harp_line.into == "Bass" and "30 notes added" in harp_line.reason
+    assert harp_line.into == "Bass" and "30 notes added" in harp_line.reason and "10 left out" in harp_line.reason
     pm = build_midi(planned)
     assert [i.name for i in pm.instruments][0] == "Bass" and pm.instruments[0].program == 33
 
