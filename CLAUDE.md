@@ -58,6 +58,9 @@ change the window. These values override your own taste.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).
+- `sounds.py`: the General MIDI sound of each track that is nearest to the recording (`ced/`: the network and its weights, Apache 2.0,
+  no download; `sounds.npz`: the table, made by `tools/sound_match.py`) and its place between left and right. Not sure: the usual
+  sound. `yamaha.voices` puts the keyboard's own sound of the same kind first.
 - `beats.py`: the beats and bar lines from the recording (`beatthis/`: the network and its weights, MIT, no download), moved
   onto the notes; `score.build(..., grid)` and `sections.py` use them. `chords.py`, `sections.py` and `yamaha.py` make
   `RunState.yamaha`; the window process writes the file (`yamaha.midi`), so it needs no PyTorch. The texts and channels in

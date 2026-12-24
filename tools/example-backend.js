@@ -177,7 +177,7 @@
           const second = own >= 0.5, half = second ? own * 2 - 1 : own * 2, st = half < 0.8 ? 0 : half < 0.9 ? 1 : 2;
           Object.assign(s.now, { group: second ? "backing" : "lead", stage: st, at: st ? null : Math.floor(half / 0.8 * 24) / 24 });
         }
-      } else if (s.key === "combine") { s.phase = "Joining the tracks and removing leaks"; s.now = { key: s.fraction < 0.9 ? "combine" : "beats" }; }
+      } else if (s.key === "combine") { s.phase = "Joining the tracks and removing leaks"; s.now = { key: s.fraction < 0.6 ? "combine" : s.fraction < 0.8 ? "sounds" : "beats" }; }
       else if (s.key === "save") { s.phase = "Writing the MIDI file"; s.now = { key: "save" }; }
     }
 

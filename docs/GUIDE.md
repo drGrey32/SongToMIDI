@@ -46,6 +46,8 @@ When a song has two parts of one instrument, SongToMIDI makes a track for each p
 
 - Bar 1 of the MIDI file starts at the start of the file, and the file has the tempo of the song. So the bar lines
   and the beats of the music program agree with the music.
+- Each track asks for the sound that is nearest to the song, for example a distorted guitar or a drum machine. Your music
+  program plays it with its own sounds. Some programs choose their own sound: change it there.
 - For this, the notes usually start a little later than in the original song: less than one bar later. The MP3 file
   and the WAV files that SongToMIDI saves start later by the same time, so they line up with the MIDI file. If you
   put the MIDI file next to your own copy of the song, move the MIDI file to the left until the two line up.
@@ -118,7 +120,13 @@ are set. Yamaha's page has the list of keyboards that can use these styles. Song
 **Print chords** opens a page with the chords of the whole song, and with the button to press for each part of it. You
 play these chords with your left hand.
 
-You hear the recording, without the instruments that are off. The keyboard plays the notes with its own sounds. A style
+**Which sound does each instrument get?** SongToMIDI listens to the instrument in the song and chooses the nearest sound of your
+keyboard: a clean, overdriven or distorted guitar, nylon or steel strings, a real drum kit, a drum machine or brushes. It
+also sets the instrument to the left or to the right, as in the song. When it is not sure, it takes the most usual sound. To
+choose another sound, open **Sounds, volumes and key**: the nearest sound is the first one in the list.
+
+You hear the recording, without the instruments that are off. The keyboard plays the notes with its own sounds, so it is near
+the song, but not the same. A style
 repeats short pieces and follows your chords, so it does not play the song from start to end. A computer found the chords
 and the pieces: listen, and correct what is wrong.
 

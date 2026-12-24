@@ -73,8 +73,8 @@ _OWN = {
               ("12StringGuitar", 113, 26), ("SteelMute", 120, 26)],
     "clean": [("CleanGuitar", 112, 28), ("SolidGuitar", 118, 28), ("ChorusGuitar", 124, 28), ("ElectricGuitar", 114, 29),
               ("JazzGuitar", 115, 27), ("FunkGuitar", 116, 29), ("MutedGuitar", 119, 29), ("TremoloGuitar", 113, 28)],
-    "drive": [("OverdriveGuitar", 112, 30), ("RockGuitar", 116, 30), ("BluesGuitar", 117, 30), ("CrunchGuitar", 113, 31),
-              ("DistortionGuitar", 112, 31), ("HeavyStack", 114, 31), ("PowerLead", 115, 31)],
+    "drive": [("OverdriveGuitar", 112, 30), ("RockGuitar", 116, 30), ("BluesGuitar", 117, 30),
+              ("DistortionGuitar", 112, 31), ("CrunchGuitar", 113, 31), ("HeavyStack", 114, 31), ("PowerLead", 115, 31)],
     "bass": [("ElectricBass", 114, 34), ("MellowFinger", 112, 34), ("PickBass", 112, 35), ("PickDynoBass", 113, 35),
              ("FretlessBass", 112, 36), ("FunkBass", 112, 38), ("AcousticBass3", 112, 33)],
     "synthbass": [("AnalogBass", 112, 40), ("80sSynthBass", 115, 40), ("ResonanceBass", 112, 39), ("SubBass", 114, 40),
@@ -106,6 +106,8 @@ _KITS = [("StandardKit1", 1), ("StudioKit", 87), ("PowerKit1", 88), ("AcousticKi
 _XG_KITS = [("Standard Kit", 1), ("Room Kit", 9), ("Rock Kit", 17), ("Electro Kit", 25), ("Analog Kit", 26), ("Jazz Kit", 33),
             ("Brush Kit", 41), ("Symphony Kit", 49)]
 OWN_SOUNDS = ("PSR-SX720", "PSR-SX600")
+# the kit for each General MIDI kit that sounds.py hears (electronic, TR-808, brushes): (own sounds, basic sounds)
+_KIT_FOR = {24: (28, 25), 25: (59, 26), 40: (41, 41)}
 
 
 def family(program: int) -> str:
@@ -115,7 +117,9 @@ def family(program: int) -> str:
 def voices(keyboard: str, program: int, drums: bool) -> list[dict]:
     """The sounds to choose from for a track, the best one first. id: "MSB/LSB/program (1 to 128)"."""
     if drums:
-        kits = _KITS if keyboard in OWN_SOUNDS else _XG_KITS
+        own = keyboard in OWN_SOUNDS
+        first = _KIT_FOR.get(program, (1, 1))[0 if own else 1]
+        kits = sorted(_KITS if own else _XG_KITS, key=lambda k: k[1] != first)
         return [{"id": f"127/0/{pc}", "name": name} for name, pc in kits]
     same = {"id": f"0/0/{program + 1}", "name": GM[program]}
     group = family(program)
@@ -150,7 +154,7 @@ def tracks_of(planned) -> list[dict]:
                 rows = [(line.name, notes[~extra]), ("Percussion", notes[extra])]
         for name, x in rows:
             out.append({"id": len(out), "name": name, "stem": stem, "drums": bool(p.is_drum),
-                        "program": 0 if p.is_drum else int(p.program), "notes": x})
+                        "program": int(p.program), "pan": int(p.pan), "notes": x})
     return out
 
 
@@ -467,6 +471,7 @@ def midi(raw: dict, choice: dict) -> bytes:
     head.append((end_tick, mido.MetaMessage("marker", text="End of Section")))
     mid.tracks.append(_track(head, end_tick))
 
+    place = {c["parts"][t["id"]]: int(t.get("pan", 64)) for t in reversed(raw["tracks"]) if t["notes"]}      # as its sound: the first track
     for part, _, channel in PARTS:
         if part not in sounds:
             continue
@@ -477,6 +482,7 @@ def midi(raw: dict, choice: dict) -> bytes:
               (0, mido.Message("program_change", channel=channel, program=program)),
               # one time only: MIDI Song to Style then shows that the volume does not change in the song (manual, page 16)
               (0, mido.Message("control_change", channel=channel, control=7, value=volume.get(part, 100))),
+              (0, mido.Message("control_change", channel=channel, control=10, value=place.get(part, 64))),
               (0, mido.Message("control_change", channel=channel, control=11, value=127))]
         for s in sections:
             at = s["at"]

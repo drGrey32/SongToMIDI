@@ -12,6 +12,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 | Notes | Writes down the notes of each instrument from its own track | [dettato](https://github.com/kobimusic/dettato) |
 | Split | Separates the Vocals track into lead and backing vocals; reads the two channels of the Guitar track | audio-separator |
 | Combine | Puts the tracks into one MIDI file, removes sounds that leaked between tracks, and splits melody from chords | pretty_midi |
+| Sounds | Hears what each instrument sounds like and gives its track the nearest sound | [CED-tiny](https://huggingface.co/mispeech/ced-tiny) (comes with SongToMIDI), `sounds.py` |
 | Beats | Listens to the whole recording and finds the beats and the bar lines | [Beat This!](https://github.com/CPJKU/beat_this) (the small model comes with SongToMIDI), `beats.py` |
 | Score | Finds the time signature and the key; writes the score sheet and MusicXML | `score.py` |
 | Sections | Finds the chords and the sections for a Yamaha keyboard | `chords.py`, `sections.py`, `yamaha.py` |
@@ -99,6 +100,16 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   numbers, and the chords as XF events. The notes go to the places of the song's own rhythm (straight, triplets, or a swing
   with its measured ratio). A note that is held into a section starts again with it. The PSR-SX720 sounds are the ones that
   have the same number in the Data Lists of four models (PSR-S775, Genos, PSR-SX700, PSR-SX600).
+- **The sound of each track** (`sounds.py`): the note writer names the instrument (73 kinds). For a guitar, a bass, a drum kit,
+  strings, an organ or a synthesizer, that name does not say how it sounds. So SongToMIDI takes up to 60 s of the
+  instrument track, only from the moments where the part plays alone, and a small network (CED-tiny, 5.5 million numbers,
+  trained by its makers on 2 million clips) describes it with 192 numbers. A table (`sounds.npz`) compares them with known
+  sounds: 6 guitars, 4 basses, 4 kinds of drum kit, plucked and bowed strings, 2 synthesizer leads, 9 pads, 3 organs, and a
+  honky-tonk piano. `tools/sound_match.py` made the table from 7,000 examples of 14 s: free sound sets, real guitar
+  recordings, and 56 real drum kits and drum machines, changed with equalizers, compressors, rooms and leaks. It also has
+  150 bands of these sounds that went through the separation model, because the separation changes a sound. When the
+  answer is not sure, the track gets the most usual sound of its instrument: often for pianos, organs and pads. The MIDI file also gets the place of each
+  instrument between left and right (controller 10).
 - **The sound of the buttons:** the conversion keeps each instrument track as Ogg Vorbis (exact to the sample, about 1 MB a
   minute for each track). The window gets the bars of a piece as WAV, one file for each instrument, and plays them together
   with Web Audio at 44.1 kHz. The next piece is started ahead of time, so the change is exactly on the bar line.
@@ -174,7 +185,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 ## How exact is the result?
 
 Measured with test songs whose notes are known (made with a General MIDI sound set, so they are easier than a real
-recording), from the sound to the MIDI file, on a processor. Version 0.12.0, 2026-12-24.
+recording), from the sound to the MIDI file, on a processor. Versions 0.12.0 and 0.14.0, 2026-12-24.
 
 | What | Result |
 |---|---|
@@ -185,6 +196,10 @@ recording), from the sound to the MIDI file, on a processor. Version 0.12.0, 202
 | Drum hits (3 runs) | 89 to 97 % found, 89 to 93 % of the written hits correct. An open hi-hat becomes a closed one |
 | Guitar, piano and strings with the bass (3 runs) | 98 % of the notes found. 77 % of the written notes are played at that moment; more than half of the others are a second strike of a note that sounds. 2 to 5 % are not in the harmony |
 | The same song again on the same computer | The same notes |
+| Acoustic or electric guitar, only from its sound (10 to 14 s, a guitar that the training did not have) | 93 % correct, 83 % after the separation of a full band. The note writer also hears this, and the sound corrects it only when it is very sure |
+| Clean or distorted electric guitar, in the same way | 89 % correct, 75 % after the separation |
+| Drummer or drum machine, in the same way | 87 % correct, 74 % after the separation |
+| Drummer or drum machine in 72 real songs, from 7 s of the separated drums | 5 % of the drummers become a machine; 44 % of the machines become a drum kit |
 | A bad recording (MP3 with 64 kbit/s, 14 dB softer) | The same exactness |
 
 For real pop songs, expect less: the maker of the note writer measured on the RWC Popular set (whole songs, no separation)

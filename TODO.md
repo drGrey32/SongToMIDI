@@ -12,11 +12,21 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
 - [x] Print the chords.
 - [x] Use the sounds of the PSR-SX720.
 - [x] Set the volume of each part, so that each style is as loud as the last one and a little softer than the right hand.
+- [x] Choose the sound that is nearest to the recording for each part (`sounds.py`).
 - [ ] Record the volume test song (`tools/keyboard_volumes.py make`) on the PSR-SX720. Measure it (`read`) and put the
-      loudness of each sound into `balance.py`.
+      loudness of each sound into `balance.py`. The same recording can also tell what each sound of the keyboard sounds like:
+      then compare the song with the real sounds of the keyboard, not only with their kinds.
 - [ ] Open a file in MIDI Song to Style with "Utilize Song Meta Events for assigning Sections/Parts" on. Check that each
       section and each part is at the correct place.
 - [ ] Load the style on the PSR-SX720. Play each section with different chords. Check the sounds.
+
+## Later: the song's own sounds on the keyboard
+
+The sounds of the keyboard are never the same as the sounds of the song. Yamaha Expansion Manager (free) can make new voices and
+drum kits from WAV files and from SoundFont files (.sf2, version 2.4.0 and newer), and the PSR-SX720 can install them.
+SongToMIDI has the separated drums: it can cut out clean hits (kick, snare, hi-hat, cymbals, toms) and save them as one drum
+kit. Do this only if the owner wants the extra steps. Drums are possible; a guitar or a piano that plays chords gives no
+clean single notes. The sounds are parts of a recording: for private use only.
 
 ## Later: save the style file itself
 

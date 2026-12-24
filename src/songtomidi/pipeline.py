@@ -15,6 +15,7 @@ import numpy as np
 
 from . import audio as A
 from . import dynamics as D
+from . import sounds
 from .live import LiveNotes, LiveSound
 from .merge import Part, build_midi, density, plan, stem_title
 from .search import Song, clock
@@ -801,6 +802,9 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], fade=
         planned = _dynamics(state, planned, fade, levels)
     finally:
         levels.close()
+    step = state.step("combine")
+    step.phase, step.now = "Finding the nearest sounds", {"key": "sounds"}
+    planned = sounds.choose(planned, paths, state.song_seconds or 0.0, state.check_stop)
     state.merge_lines = [line for _, _, line in planned]
     pm = build_midi(planned)
     curve = D.expression(fade)
@@ -815,7 +819,6 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], fade=
     state.final_rolls = [roll_of([p]) for _stem, p, line in planned if line.kept]
     state.final_tracks = [(line.name, line.notes, density(p.notes, secs, ENV_COLUMNS), stem)
                           for stem, p, line in planned if line.kept]
-    step = state.step("combine")
     step.phase, step.now = "Finding the tempo and the beats", {"key": "beats"}
     grid, spec = _beats(state, opts, planned, wav)
     state.score = _score(opts, planned, grid)

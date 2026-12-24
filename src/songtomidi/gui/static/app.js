@@ -1207,6 +1207,7 @@
     voices: ["Splitting the lead and backing vocals", "Each of the two gets a track of its own."],
     "load-writer": ["Loading the note writer"],
     combine: ["Putting the tracks together", "Notes that leaked in from another track go out."],
+    sounds: ["Finding the nearest sounds", "For example a clean or a distorted guitar."],
     beats: ["Finding the tempo and the beats", "The bars in the file then follow the song."],
     sections: ["Finding the chords and the sections"],
     save: ["Writing the MIDI file"],

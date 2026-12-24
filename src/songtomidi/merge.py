@@ -64,6 +64,7 @@ class Part:
     notes: np.ndarray   # (N, 4) onset s, offset s, pitch, velocity
     is_drum: bool = False
     group: str = ""     # the part of a split track: "lead", "backing", "left", "right", "melody", "chords"
+    pan: int = 64       # its place between left (0) and right (127), sounds.py
 
 
 SAME_ONSET = 0.06       # s: notes of the same pitch that start this close together are the same note
@@ -530,7 +531,9 @@ def build_midi(planned: list[tuple[str, Part, MergeLine]]):
         while name in used:                       # two parts with the same name: "Guitar acoustic 2"
             name, n = f"{base} {n}", n + 1
         used.add(name)
-        ins = pretty_midi.Instrument(program=0 if p.is_drum else int(p.program), is_drum=p.is_drum, name=name)
+        ins = pretty_midi.Instrument(program=int(p.program), is_drum=p.is_drum, name=name)      # for drums: the kit
+        if p.pan != 64:
+            ins.control_changes.append(pretty_midi.ControlChange(10, int(p.pan), 0.0))
         for on, off, pitch, vel in np.asarray(p.notes, np.float64):
             if off <= on:
                 off = on + 0.03

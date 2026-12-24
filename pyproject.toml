@@ -50,7 +50,9 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "songtomidi.gui" = ["static/*", "static/fonts/*", "static/vexflow/*"]
+"songtomidi" = ["*.npz"]
 "songtomidi.beatthis" = ["*.safetensors", "*.txt"]
+"songtomidi.ced" = ["*.safetensors", "*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

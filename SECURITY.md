@@ -81,6 +81,8 @@ uninstaller removes the program, and asks before it removes the models and the s
   that does not agree is downloaded again one time, then refused. dettato cannot download a file that is not pinned.
 - **Beat model.** It is a part of SongToMIDI (`src/songtomidi/beatthis/small0.safetensors`), so nothing is downloaded, and
   the signature of the update covers it. A safetensors file holds numbers only and cannot run code.
+- **Sound model.** Also a part of SongToMIDI (`src/songtomidi/ced/ced-tiny.safetensors`, with the table `sounds.npz`): no
+  download, covered by the signature, and only numbers. It runs on your computer; no sound leaves it.
 - **Separation models (audio-separator).** audio-separator 0.49.1 and newer check each model file against the SHA-256
   in its `model-checksums.json`. SongToMIDI loads only a model whose file is in that list.
 - **yt-dlp.** From PyPI only, as a built package, and only a release that is at least 3 days old (1 day after a failed
