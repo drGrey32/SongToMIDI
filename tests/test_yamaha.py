@@ -154,6 +154,16 @@ def test_the_sections_start_where_the_song_changes():
     assert by["Ending 1"]["bar"] - first == 36 and by["Ending 1"]["bars"] == 4
 
 
+def test_notes_that_leaked_into_the_vocals_are_not_a_singer():
+    """A real separation: in the intro, the Vocals track has a few very quiet notes of the guitar."""
+    parts, times, _, heard, spec = song()
+    leak = np.array([[t, t + 0.3, 64, 4] for t in times[:16]])
+    parts[3] = PartIn("Vocals", "vocals", False, np.concatenate([leak, parts[3].notes]), 52)
+    g = grid_of(parts, heard)
+    found = S.choose(spec, g, parts)
+    assert found["sections"][0]["name"] == "Intro 1" and found["phrases"][0][2] == "intro"
+
+
 def test_a_song_that_fades_out_has_no_ending():
     parts, _, _, heard, spec = song()
     g = grid_of(parts, heard)

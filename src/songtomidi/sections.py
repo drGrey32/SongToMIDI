@@ -37,6 +37,7 @@ NAMES = ("Intro 1", "Intro 2", "Intro 3", "Main A", "Main B", "Main C", "Main D"
          "Break", "Ending 1", "Ending 2", "Ending 3")
 ONE_BAR = ("Fill A", "Fill B", "Fill C", "Fill D", "Break")
 MAX_BARS = 32                  # in one section
+SINGS = 30                     # velocity of a vocal note: 20 dB under the loud parts of the track (dynamics.py)
 INTRO_MAX = 16                 # a longer intro: only its last 8 bars
 
 
@@ -319,8 +320,11 @@ def _singing(parts, grid: Grid, n: int) -> np.ndarray | None:
     v = [np.asarray(p.notes, np.float64) for p in parts if p.stem == "vocals" and len(p.notes)]
     if not v:
         return None
+    v = np.concatenate(v)
+    if v.shape[1] > 3:                       # quiet notes in the Vocals track are other instruments that leaked in
+        v = v[v[:, 3] >= SINGS]
     lines, out = edges(grid), np.zeros(n, bool)
-    u = np.interp(np.concatenate(v)[:, 0], grid.times, np.arange(len(grid.times)))
+    u = np.interp(v[:, 0], grid.times, np.arange(len(grid.times)))
     b = np.searchsorted(lines, u + 0.12, "right") - 1
     out[b[(b >= 0) & (b < n)]] = True
     return out

@@ -42,7 +42,7 @@ def pitch_time(parts, beats: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
             continue
         notes = np.asarray(p.notes, np.float64)
         on, off, pitch = notes[:, 0], np.maximum(notes[:, 1], notes[:, 0] + 0.05), notes[:, 2].astype(int)
-        loud = np.clip(notes[:, 3] / 100, 0.3, 1.2) if notes.shape[1] > 3 else np.ones(len(notes))
+        loud = np.clip(notes[:, 3] / 100, 0.1, 1.2) if notes.shape[1] > 3 else np.ones(len(notes))
         first = np.clip(np.searchsorted(beats, on + 0.04, "right") - 1, 0, n - 1)
         last = np.clip(np.searchsorted(beats, off - 0.04, "left") - 1, 0, n - 1)
         for a, b, x, y, pc, w in zip(first, last, on, off, pitch % 12, loud):
