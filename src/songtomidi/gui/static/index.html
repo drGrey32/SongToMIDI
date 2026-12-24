@@ -51,6 +51,19 @@
   <symbol id="i-note" viewBox="0 0 20 20"><path d="M8 14.5V4.5l8-1.75v10" /><circle cx="5.75" cy="14.5" r="2.25" /><circle cx="13.75" cy="12.75" r="2.25" /></symbol>
   <symbol id="i-print" viewBox="0 0 20 20"><path d="M5.75 7.25V3.25h8.5v4M5.75 13.75h-1.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5h11.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-1.5" /><path d="M5.75 11.25h8.5v5.5h-8.5z" /></symbol>
   <symbol id="i-keys" viewBox="0 0 20 20"><rect x="2.75" y="5" width="14.5" height="10" rx="1.5" /><path d="M7.5 9.75V15M12.5 9.75V15M6.25 5v4.75h2.5V5M11.25 5v4.75h2.5V5" /></symbol>
+  <symbol id="i-next" viewBox="0 0 20 20"><path d="M8 4.5 13.5 10 8 15.5" /></symbol>
+  <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></symbol>
+  <symbol id="i-minus" viewBox="0 0 20 20"><path d="M4 10h12" /></symbol>
+  <symbol id="i-edit" viewBox="0 0 20 20"><path d="m13 3.75 3.25 3.25L7 16.25l-3.75.5.5-3.75z" /><path d="m11 5.75 3.25 3.25" /></symbol>
+  <symbol id="i-loop" viewBox="0 0 20 20"><path d="M3.75 9.5v-1a2.5 2.5 0 0 1 2.5-2.5H15m-2.5-2.75L15.25 6 12.5 8.75M16.25 10.5v1a2.5 2.5 0 0 1-2.5 2.5H5m2.5 2.75L4.75 14 7.5 11.25" /></symbol>
+  <symbol id="i-history" viewBox="0 0 20 20"><path d="M3.75 10a6.25 6.25 0 1 0 2-4.6L3.5 7.5M3.25 3.75V7.5H7" /><path d="M10 6.75V10l2.25 1.5" /></symbol>
+  <symbol id="i-app" viewBox="0 0 20 20"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="1.5" /><path d="M2.75 7.5h14.5" /></symbol>
+  <symbol id="i-vocals" viewBox="0 0 20 20"><rect x="7.5" y="2.75" width="5" height="8.75" rx="2.5" /><path d="M4.75 9.5a5.25 5.25 0 0 0 10.5 0M10 14.75v2.5M7.25 17.25h5.5" /></symbol>
+  <symbol id="i-drums" viewBox="0 0 20 20"><ellipse cx="10" cy="9" rx="6.5" ry="2.5" /><path d="M3.5 9v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V9M12 6.25l4-3.5M8 6.25l-4-3.5" /></symbol>
+  <symbol id="i-bass" viewBox="0 0 20 20"><path d="M5 8a2 2 0 1 0 2-2.25C10.5 3 14 4.75 13.75 8.5 13.5 12.25 10.25 15 5.5 16.5" /><path d="M16.75 6.5v.1M16.75 10v.1" /></symbol>
+  <symbol id="i-guitar" viewBox="0 0 20 20"><path d="m11.75 8.25 4.5-4.5m-1.5-1 2.5 2.5M11.9 8.1c-1-1-2.6-.9-3.4.15-.5.7-1.2.9-2 .95-2.2.15-3.8 1.95-3.5 4 .3 2.15 2.1 3.8 4.2 3.85 2 .05 3.65-1.5 3.75-3.5.05-.8.35-1.5.95-2 1-.8 1-2.45 0-3.45z" /><path d="M7.5 12.5v.1" /></symbol>
+  <symbol id="i-piano" viewBox="0 0 20 20"><rect x="2.75" y="5" width="14.5" height="10" rx="1.5" /><path d="M7.5 9.75V15M12.5 9.75V15M6.25 5v4.75h2.5V5M11.25 5v4.75h2.5V5" /></symbol>
+  <symbol id="i-other" viewBox="0 0 20 20"><path d="M3.75 8.5v3M7 5.5v9M10.25 7.5v5M13.5 4v12M16.75 8v4" /></symbol>
   <symbol id="i-busy" viewBox="0 0 20 20"><path d="M10 3a7 7 0 1 1-7 7" /></symbol>
 </svg>
 
@@ -61,11 +74,13 @@
       <li><button class="step" type="button" data-step="song"><span class="n" aria-hidden="true">1</span><span class="step-word">Song</span></button></li>
       <li><button class="step" type="button" data-step="quality"><span class="n" aria-hidden="true">2</span><span class="step-word">Quality</span></button></li>
       <li><button class="step" type="button" data-step="making"><span class="n" aria-hidden="true">3</span><span class="step-word">MIDI file</span></button></li>
+      <li id="step-style" hidden><button class="step" type="button" data-step="yamaha"><span class="n" aria-hidden="true">4</span><span class="step-word">Keyboard style</span></button></li>
     </ol>
   </nav>
   <div class="bar-end">
     <span class="example-tag" id="example-tag" hidden>Example data only</span>
-    <button class="btn quiet" type="button" id="settings-btn" aria-haspopup="dialog" aria-controls="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>Settings</button>
+    <button class="btn quiet" type="button" id="history-btn" aria-haspopup="dialog" aria-controls="history"><svg class="icon" aria-hidden="true"><use href="#i-history" /></svg><span>History</span></button>
+    <button class="btn quiet" type="button" id="settings-btn" aria-haspopup="dialog" aria-controls="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg><span>Settings</span></button>
   </div>
 </header>
 
@@ -166,20 +181,28 @@
 
   <!-- 3b. Saved -->
   <section class="view wide" id="view-done" data-view="done" aria-labelledby="done-h" hidden>
-    <div class="song-head">
-      <div class="art" id="done-art"></div>
-      <div class="song-head-text">
-        <h1 id="done-h" tabindex="-1">MIDI file saved</h1>
-        <p class="file-name" id="done-file"></p>
-        <p class="hint" id="done-folder"></p>
+    <div class="done-top">
+      <div class="done-file">
+        <div class="song-head">
+          <div class="art" id="done-art"></div>
+          <div class="song-head-text">
+            <h1 id="done-h" tabindex="-1">MIDI file saved</h1>
+            <p class="file-name" id="done-file"></p>
+            <p class="hint" id="done-folder"></p>
+          </div>
+        </div>
+        <ul class="files" id="files" aria-label="Other files saved"></ul>
+        <div class="buttons">
+          <button class="btn primary" type="button" id="show-folder"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Show in folder</button>
+          <button class="btn secondary" type="button" id="again">Convert another song</button>
+          <button class="btn quiet" type="button" id="to-score" hidden><svg class="icon" aria-hidden="true"><use href="#i-note" /></svg>Go to score sheet</button>
+        </div>
       </div>
-    </div>
-    <ul class="files" id="files" aria-label="Other files saved"></ul>
-    <div class="buttons">
-      <button class="btn primary" type="button" id="show-folder"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Show in folder</button>
-      <button class="btn secondary" type="button" id="to-yamaha" hidden><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg>Save for Yamaha</button>
-      <button class="btn secondary" type="button" id="again">Convert another song</button>
-      <button class="btn quiet" type="button" id="to-score" hidden><svg class="icon" aria-hidden="true"><use href="#i-note" /></svg>Go to score sheet</button>
+      <section class="offer" id="offer" aria-labelledby="offer-h" hidden>
+        <h2 id="offer-h">Play it on a Yamaha keyboard</h2>
+        <div class="offer-keys" id="offer-keys" aria-hidden="true"></div>
+        <button class="btn secondary" type="button" id="to-yamaha"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg><span id="to-yamaha-word">Make keyboard style</span></button>
+      </section>
     </div>
     <p class="action-result" id="show-folder-note" role="status"></p>
     <p class="action-result" id="done-note" role="status"></p>
@@ -217,80 +240,94 @@
     </section>
   </section>
 
-  <!-- 3c. The sections for a Yamaha keyboard -->
+  <!-- 4. The keyboard style -->
   <section class="view wide" id="view-yamaha" data-view="yamaha" aria-labelledby="yam-h" hidden>
     <div class="song-head">
       <div class="art" id="yam-art"></div>
       <div class="song-head-text">
-        <h1 id="yam-h" tabindex="-1">Sections for the keyboard</h1>
-        <p class="artist num" id="yam-song"></p>
+        <h1 id="yam-h" tabindex="-1"></h1>
+        <p class="artist" id="yam-hint">Click a button to hear what it plays on your keyboard.</p>
       </div>
-      <button class="btn quiet head-end" type="button" id="yam-back"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>Back to the MIDI file</button>
-    </div>
-    <p class="group-note caution" id="yam-unsure" hidden><svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg><span>The first beat of the bars is not clear in this song. Listen to one section. If it does not start on beat 1, change “First beat”.</span></p>
-
-    <div class="yam-song" aria-hidden="true">
-      <div class="yam-map" id="yam-map"></div>
-      <div class="yam-wave"><canvas id="yam-wave"></canvas><i class="yam-here" id="yam-here"></i></div>
+      <label class="yam-model"><span>Keyboard</span><select class="select" id="yam-keyboard"></select></label>
     </div>
 
-    <div class="yam-sections">
-      <div class="yam-list" id="yam-list" role="group" aria-label="Sections"><select class="select" id="yam-add" aria-label="Add a section"></select></div>
+    <!-- The buttons of the keyboard, in the order of its panel -->
+    <section class="panel" id="panel" aria-label="Buttons of the keyboard">
+      <button class="panel-play" type="button" id="yam-play"></button>
+      <div class="panel-group" role="group" aria-labelledby="g-start">
+        <p class="panel-name" id="g-start">Start</p>
+        <div class="panel-keys" id="keys-start"></div>
+      </div>
+      <div class="panel-group panel-repeat" role="group" aria-labelledby="g-repeat">
+        <p class="panel-name" id="g-repeat"><svg class="icon" aria-hidden="true"><use href="#i-loop" /></svg>Repeats while you play<svg class="ramp" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true"><path d="M0 6 100 0V12z" /></svg><span>louder</span></p>
+        <div class="panel-keys" id="keys-repeat"></div>
+      </div>
+      <div class="panel-group" role="group" aria-labelledby="g-end">
+        <p class="panel-name" id="g-end">End</p>
+        <div class="panel-keys" id="keys-end"></div>
+      </div>
+    </section>
+
+    <!-- Where the piece comes from -->
+    <div class="yam-link" id="yam-link" aria-hidden="true"><svg><path /></svg></div>
+    <div class="yam-song" id="yam-song">
+      <canvas id="yam-wave" aria-hidden="true"></canvas>
+      <div class="yam-blocks" id="yam-blocks" aria-hidden="true"></div>
+      <i class="yam-here" id="yam-here" aria-hidden="true"></i>
+      <i class="yam-line" id="yam-line" aria-hidden="true" hidden></i>
+    </div>
+    <div class="yam-under">
+      <p id="yam-now" role="status"></p>
+      <button class="btn secondary" type="button" id="yam-edit" aria-expanded="false" aria-controls="yam-editor"><svg class="icon" aria-hidden="true"><use href="#i-edit" /></svg><span id="yam-edit-word">Change this piece</span></button>
     </div>
 
-    <section class="yam-detail" id="yam-detail" aria-labelledby="yam-name">
-      <div class="yam-head">
-        <h2 id="yam-name"></h2>
-        <p class="yam-bars num" id="yam-bars" role="status"></p>
-        <div class="yam-tools">
-          <button class="btn secondary" type="button" id="yam-listen"><svg class="icon" aria-hidden="true"><use href="#i-play" /></svg>Listen</button>
-          <button class="btn quiet" type="button" id="yam-earlier">1 bar earlier</button>
-          <button class="btn quiet" type="button" id="yam-later">1 bar later</button>
-          <select class="select" id="yam-length" aria-label="Length of the section"></select>
-          <button class="btn quiet" type="button" id="yam-remove">Remove section</button>
+    <p class="group-note caution" id="yam-unsure" hidden><svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg><span>The beat of this song is not clear. If the buttons start on the wrong beat, change “Beat 1” under “Sounds, volumes and key”.</span></p>
+
+    <!-- Change the piece: where it starts and how long it is -->
+    <section class="editor" id="yam-editor" aria-label="Change this piece" hidden>
+      <div class="editor-tools">
+        <div class="pair" role="group" aria-label="Move">
+          <button class="btn secondary" type="button" id="yam-earlier"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>Earlier</button>
+          <button class="btn secondary" type="button" id="yam-later">Later<svg class="icon" aria-hidden="true"><use href="#i-next" /></svg></button>
         </div>
+        <div class="pair" role="group" aria-label="Length">
+          <button class="btn secondary" type="button" id="yam-shorter"><svg class="icon" aria-hidden="true"><use href="#i-minus" /></svg>Shorter</button>
+          <button class="btn secondary" type="button" id="yam-longer"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>Longer</button>
+        </div>
+        <button class="btn quiet" type="button" id="yam-remove"></button>
       </div>
-      <p class="action-result" id="yam-listen-note" role="status"></p>
       <div class="yam-ruler num" id="yam-ruler" aria-hidden="true"></div>
       <div class="yam-plot" id="yam-plot" role="img">
         <canvas id="yam-notes"></canvas>
         <div class="yam-frame" id="yam-frame"><i data-end="start"></i><i data-end="end"></i></div>
-        <i class="yam-line" id="yam-line" hidden></i>
+        <i class="yam-line" id="yam-plot-line" hidden></i>
       </div>
     </section>
 
-    <div class="yam-columns">
-      <section class="yam-parts" aria-labelledby="yam-parts-h">
-        <h2 id="yam-parts-h">Parts and sounds</h2>
-        <div class="yam-track yam-track-head" aria-hidden="true"><span>Track</span><span>Part</span><span>Sound</span><span>Volume</span></div>
-        <div class="yam-tracks" id="yam-tracks"></div>
-        <p class="action-result" id="yam-shared" role="status"></p>
-        <p class="hint">If a part is too loud or too soft on your keyboard, type the correct volume from its mixer here. SongToMIDI remembers it for this sound.</p>
-      </section>
-      <section class="yam-choices" aria-labelledby="yam-choices-h">
-        <h2 id="yam-choices-h">Style</h2>
-        <label class="yam-choice"><span>Key</span><select class="select" id="yam-key"></select></label>
-        <label class="yam-choice"><span>First beat</span><select class="select" id="yam-beat"></select></label>
-        <label class="yam-choice"><span>Keyboard</span><select class="select" id="yam-keyboard"></select></label>
-      </section>
-    </div>
-
-    <section class="yam-next" id="yam-next" aria-labelledby="yam-next-h" hidden>
-      <h2 id="yam-next-h">Now, in Yamaha’s MIDI Song to Style</h2>
-      <ol>
-        <li>One time only: click <b>Setting</b>, and turn on <b>Utilize Song Meta Events for assigning Sections/Parts</b>.</li>
-        <li>Open <b id="yam-file"></b>.</li>
-        <li>Listen to the style, then save it to the keyboard or to a USB flash drive.</li>
-        <li>On the keyboard, set <b>Style</b> and <b>Right 1</b> to the same volume, so that the right hand is a little louder than the style.</li>
-      </ol>
-      <div class="buttons"><button class="btn secondary" type="button" id="yam-folder"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Show in folder</button></div>
-      <p class="hint" id="yam-again">You changed something after you saved this file. Save it again.</p>
-      <p class="hint">SongToMIDI is not a Yamaha product.</p>
+    <section class="yam-instruments" aria-labelledby="yam-parts-h">
+      <h2 id="yam-parts-h">Instruments</h2>
+      <div class="insts" id="yam-insts"></div>
+      <p class="action-result" id="yam-shared" role="status"></p>
+      <details class="removed" id="yam-more">
+        <summary>Sounds, volumes and key</summary>
+        <div class="yam-columns">
+          <div class="yam-parts">
+            <div class="yam-track yam-track-head" aria-hidden="true"><span>Instrument</span><span>Part</span><span>Sound</span><span>Volume</span></div>
+            <div class="yam-tracks" id="yam-tracks"></div>
+            <p class="hint">If a part is too loud or too soft on your keyboard, type the correct volume from its mixer here. SongToMIDI remembers it for this sound.</p>
+          </div>
+          <div class="yam-choices">
+            <label class="yam-choice"><span>Key</span><select class="select" id="yam-key"></select></label>
+            <label class="yam-choice"><span>Beat 1</span><select class="select" id="yam-beat"></select></label>
+          </div>
+        </div>
+      </details>
     </section>
 
     <div class="action-bar" id="yam-bar">
-      <button class="btn primary" type="button" id="yam-save">Save Yamaha file</button>
+      <button class="btn primary" type="button" id="yam-save">Save style</button>
       <button class="btn secondary" type="button" id="yam-print"><svg class="icon" aria-hidden="true"><use href="#i-print" /></svg>Print chords</button>
+      <button class="btn quiet" type="button" id="yam-steps" hidden>Put it on the keyboard<svg class="icon" aria-hidden="true"><use href="#i-next" /></svg></button>
       <p class="action-note" id="yam-note" role="status"></p>
     </div>
   </section>
@@ -384,6 +421,61 @@
       <p id="repair-desc">Only if SongToMIDI shows errors: this installs the broken parts again. SongToMIDI closes for some minutes. Your settings and files stay.</p>
       <button class="btn secondary" type="button" id="repair-btn" aria-describedby="repair-desc">Repair SongToMIDI</button>
     </section>
+  </div>
+</dialog>
+
+<dialog class="drawer" id="history" aria-labelledby="history-h">
+  <div class="drawer-head">
+    <h2 id="history-h" tabindex="-1">History</h2>
+    <button class="btn quiet" type="button" id="history-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
+  </div>
+  <div class="drawer-body">
+    <ul class="pasts" id="pasts"></ul>
+    <p class="action-result" id="history-note" role="status"></p>
+    <p class="past-empty" id="history-empty" hidden>Your last 3 songs are here when their MIDI files are made.</p>
+    <dl class="past-total num" id="history-total">
+      <dt>Storage for the history</dt><dd id="history-bytes"></dd>
+      <dt>Files in your folder</dt><dd id="history-files"></dd>
+    </dl>
+  </div>
+</dialog>
+
+<dialog class="drawer" id="to-keyboard" aria-labelledby="to-keyboard-h">
+  <div class="drawer-head">
+    <h2 id="to-keyboard-h" tabindex="-1">Put it on the keyboard</h2>
+    <button class="btn quiet" type="button" id="to-keyboard-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
+  </div>
+  <div class="drawer-body">
+    <ol class="way">
+      <li>
+        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-file" /></svg></span>
+        <div>
+          <h3>The style file is saved</h3>
+          <p id="yam-file"></p>
+          <button class="btn secondary" type="button" id="yam-folder"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Show in folder</button>
+        </div>
+      </li>
+      <li>
+        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-app" /></svg></span>
+        <div>
+          <h3>Open it in MIDI Song to Style</h3>
+          <p>This is a free app from Yamaha.</p>
+          <button class="btn secondary" type="button" id="yam-app">Get the app</button>
+          <p>The first time, click <b>Setting</b> and turn on:</p>
+          <p class="way-switch"><span class="switch" data-on aria-hidden="true"></span><b>Utilize Song Meta Events for assigning Sections/Parts</b></p>
+        </div>
+      </li>
+      <li>
+        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg></span>
+        <div>
+          <h3>Save it to the keyboard</h3>
+          <p>Send it from the app, or use a USB flash drive.</p>
+          <p>On the keyboard, set <b>Style</b> and <b>Right 1</b> to the same volume.</p>
+        </div>
+      </li>
+    </ol>
+    <p class="action-result" id="to-keyboard-note" role="status"></p>
+    <p class="hint">SongToMIDI is not a Yamaha product.</p>
   </div>
 </dialog>
 

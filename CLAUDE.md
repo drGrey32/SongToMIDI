@@ -35,8 +35,11 @@ change the window. These values override your own taste.
 - Waiting: `live.py` sends each partial result once (`RunState.bits`): the sound of each instrument from the separation
   model (`separate._hear`) and the first draft of the notes (`notes.NoteWriter._watch`). `Step.now` says what runs. The
   window draws only results that arrived (DESIGN.md 5); no loop and no decoration to fill the time.
-- Yamaha screen ("Save for Yamaha", `static/yamaha.js`, DESIGN.md 4.16): the sections of the song for Yamaha's MIDI Song to
-  Style app. All positions are whole bars. No Yamaha logo; the screen says that SongToMIDI is not a Yamaha product.
+- Keyboard style page (step 4, only after "Make keyboard style"; `static/yamaha.js`, DESIGN.md 4.16): the buttons of a Yamaha
+  keyboard, which play as the keyboard does. Simple first: the editor, the sounds and the volumes are behind a click. All
+  positions are whole bars. No Yamaha logo; the drawer after the first save says that SongToMIDI is not a Yamaha product.
+- History (`history.py`, DESIGN.md 4.17): the last 3 results in the cache folder (JSON and Ogg Vorbis). It never deletes a file
+  that the user saved.
 - MIDI file: bar 1 at 0 s and the song's tempo first (BandLab reads only the first tempo); see `score.apply_to_midi`.
 - Words: ASD-STE100. Active voice, no "we", no contractions, no "!". Name buttons with a verb and an object
   ("Make MIDI file", "Show in folder"). Show only what the user needs for the next step.

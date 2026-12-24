@@ -392,7 +392,7 @@ def test_the_window_saves_the_yamaha_file(tmp_path, monkeypatch):
     b = backend(tmp_path, monkeypatch, raw)
     b.save_prefs({"keyboard": "PSR-SX720"})
     page = b.yamaha()
-    assert page["keyboard"] == "PSR-SX720" and page["audio"] is False and "notes" in page["tracks"][0]
+    assert page["keyboard"] == "PSR-SX720" and page["audio"] == [] and "notes" in page["tracks"][0]
     assert isinstance(page["tracks"][0]["notes"], int)                       # the page does not get each note a second time
     assert "yamaha_raw" not in b.snapshot([])["data"]
     r = b.yamaha_save({"shift": 0})
@@ -414,7 +414,7 @@ def test_bad_requests_for_the_yamaha_file(tmp_path, monkeypatch):
         with pytest.raises(ApiError):
             b.yamaha_save(choice)
     with pytest.raises(ApiError):
-        b.yamaha_sound(0, 1)                                                  # no sound was kept
+        b.yamaha_sound("drums", 0, 1)                                                  # no sound was kept
     b.save_prefs({"keyboard": "../../x"})
     assert b.prefs()["keyboard"] == ""
     b.run = None

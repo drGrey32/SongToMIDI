@@ -561,7 +561,7 @@ strong, b { font-weight: var(--weight-strong); }
 }
 /* ---- Saved view ----------------------------------------------------------------------------------------------- */
 .files { margin-top: var(--space-3); }
-#view-done > .buttons { margin-top: var(--space-4); }
+.done-file > .buttons { margin-top: var(--space-4); }
 .song-head .file-name { font-weight: var(--weight-strong); overflow-wrap: anywhere; }
 .files li { display: flex; align-items: center; gap: var(--space-3); min-height: var(--space-6); overflow-wrap: anywhere; }
 .files .icon { color: var(--text-2); }
@@ -631,54 +631,135 @@ strong, b { font-weight: var(--weight-strong); }
 .select option { background: var(--float); color: var(--text); }
 .set-group .select { width: 100%; margin-top: var(--space-2); }
 
-/* ---- Yamaha view: the sections of the song (DESIGN.md 4.16) ----------------------------------------------------- */
-#yam-unsure { margin-top: var(--space-3); }
-/* The whole song: its phrases, and its sound with the bars of the section in the accent colour */
-.yam-song { margin-top: var(--space-4); }
-.yam-map { position: relative; height: var(--lh-label); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
-.yam-phrase { position: absolute; top: 0; overflow: hidden; padding-left: var(--space-1); border-left: 1px solid var(--line-strong); white-space: nowrap; }
-.yam-phrase[data-on] { color: var(--text); font-weight: var(--weight-strong); }
-.yam-wave { position: relative; height: clamp(40px, 9vh, 72px); border-radius: var(--radius-mark); background: var(--surface-1); }
-.yam-wave canvas, .yam-plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.yam-here { position: absolute; top: 0; bottom: 0; border: 2px solid var(--accent); border-radius: var(--radius-mark); }
+/* ---- Result page: the MIDI file, and next to it the way to the keyboard style ------------------------------------ */
+.done-top { display: grid; gap: var(--space-5); }
+.offer { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-4) var(--space-5) var(--space-5); border-radius: var(--radius-control); background: var(--surface-1); }
+.offer h2 { font-size: var(--type-body); line-height: var(--lh-body); }
+.offer .btn { justify-self: start; }
+.offer-keys { display: flex; gap: var(--space-1); min-height: 56px; }
+.offer-key { flex: 1 1 0; display: grid; justify-items: center; min-width: 0; padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-mark); background: var(--page); font-size: var(--type-caption); line-height: var(--lh-caption); letter-spacing: var(--track-caption); }
+.offer-key canvas { width: 100%; height: 24px; }
+@media (min-width: 960px) { .done-top:has(.offer:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(0, 420px); } }
 
-/* One button for each section, as on the panel of the keyboard */
-.yam-sections { margin-top: var(--space-4); }
-.yam-list { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.yam-tab {
+/* ---- Keyboard style page: the buttons of the keyboard (DESIGN.md 4.16) ------------------------------------------- */
+.yam-model { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; }
+.yam-model > span { color: var(--text-2); }
+/* The panel: the same order as the row of buttons on the keyboard. One group for each thing that a button does. */
+.panel { display: flex; align-items: stretch; gap: var(--space-5); margin-top: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-4); border-radius: var(--radius-float); background: var(--surface-1); }
+.panel-group { display: grid; grid-template-rows: auto 1fr; gap: var(--space-2); min-width: 0; }
+.panel-group { flex: 1 1 0; }
+.panel-repeat { flex: 4.6 1 0; }
+.panel-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); white-space: nowrap; }
+.panel-name .icon { width: 18px; height: 18px; }
+.ramp { flex: 1; min-width: var(--space-6); height: 12px; margin-left: var(--space-3); fill: var(--line-strong); opacity: 0.5; }
+.panel-keys { display: flex; align-items: stretch; gap: var(--space-2); min-width: 0; }
+.key-column { flex: 1 1 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.key-column.key-break { flex-grow: 0.7; }
+.panel-play {
   display: grid;
   align-content: center;
-  min-width: 6rem;
-  min-height: var(--control-h);
-  padding: var(--space-1) var(--space-3);
+  justify-items: center;
+  gap: var(--space-1);
+  width: 96px;
+  flex: none;
+  padding: var(--space-2);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
   background: var(--page);
   color: var(--text);
   font: inherit;
-  text-align: left;
+  font-weight: var(--weight-strong);
   cursor: default;
   transition: background-color var(--dur-hover-out) var(--ease-out);
 }
-@media (hover: hover) { .yam-tab:hover { background: var(--surface-2); transition-duration: 0ms; } }
-.yam-tab:active { background: var(--surface-3); box-shadow: var(--shadow-press); transition-duration: 0ms; }
-.yam-tab[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent); }
-.yam-tab-name { font-size: var(--type-label); line-height: var(--lh-label); font-weight: var(--weight-strong); }
-.yam-tab-bars { font-size: var(--type-caption); line-height: var(--lh-caption); letter-spacing: var(--track-caption); color: var(--text-2); }
+.panel-play .icon { width: 28px; height: 28px; }
+/* A button: a light that shows the place while it plays, its name, and the sound that it plays. */
+.key {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto minmax(28px, 1fr);
+  justify-items: center;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 104px;
+  padding: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--page);
+  color: var(--text);
+  font: inherit;
+  cursor: default;
+  transition: background-color var(--dur-hover-out) var(--ease-out), transform var(--dur-press-out) var(--ease-out);
+}
+@media (hover: hover) { .key:hover, .panel-play:hover { background: var(--surface-2); transition-duration: 0ms; } }
+.key:active, .panel-play:active { background: var(--surface-3); box-shadow: var(--shadow-press); transform: scale(var(--scale-press)); transition-duration: 0ms; }
+.key-light { width: 100%; height: 4px; overflow: hidden; border-radius: var(--radius-mark); background: var(--line); }
+.key-light i { display: block; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left center; }
+.key-name { font-weight: var(--weight-strong); }
+.key-main .key-name { font-size: var(--type-title-2); line-height: var(--lh-title-2); letter-spacing: var(--track-title-2); }
+.key-wave { width: 100%; height: 32px; }
+.key-small { flex: none; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 48px; padding: var(--space-1) var(--space-2); }
+.key-small .key-light { grid-column: 1 / -1; }
+.key-small .key-name { font-size: var(--type-label); line-height: var(--lh-label); font-weight: var(--weight-text); }
+.key-small .key-wave { height: 20px; }
+.key[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent); }
+.key[data-waits] .key-light { background: var(--accent); animation: wait 500ms steps(2, jump-none) infinite; }
+@keyframes wait { from { opacity: 1; } to { opacity: 0.25; } }
+:root:not([data-motion-effective="full"]) .key[data-waits] .key-light { animation: none; opacity: 0.6; }
+.key[data-empty] { grid-template-columns: auto; grid-template-rows: auto auto; align-content: center; border-style: dashed; background: var(--surface-1); color: var(--text-2); }
+.key-small[data-empty] { grid-template-columns: auto auto; grid-template-rows: auto; justify-content: center; }
+.key-small[data-empty] .key-name { font-size: var(--type-caption); line-height: var(--lh-caption); letter-spacing: var(--track-caption); white-space: nowrap; }
 
-.yam-detail { margin-top: var(--space-5); }
-.yam-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); }
-.yam-bars { color: var(--text-2); }
-.yam-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); flex-basis: 100%; }
-.yam-tools .btn { min-width: 0; }
-#yam-listen { min-width: calc(2.75 * var(--control-h)); }
-/* Bar numbers and chords over the notes */
-.yam-ruler { position: relative; height: calc(var(--lh-caption) + var(--lh-label)); margin-top: var(--space-2); overflow: hidden; }
+/* The line from the button to its piece of the song */
+.yam-link { height: var(--space-5); }
+.yam-link svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.yam-link path { fill: none; stroke: var(--accent); stroke-width: 2; }
+.yam-song { position: relative; height: 80px; overflow: hidden; border-radius: var(--radius-mark); background: var(--surface-1); }
+#yam-wave { position: absolute; inset: 28px 0 0; width: 100%; height: calc(100% - 28px); }
+.yam-blocks { position: absolute; inset: 0; }
+.yam-block {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  padding: 0 0 0 var(--space-2);
+  border: 0;
+  border-left: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--type-label);
+  line-height: 28px;
+  text-align: left;
+  white-space: nowrap;
+  display: flex;
+  align-items: flex-start;
+  cursor: default;
+}
+@media (hover: hover) { .yam-block:not(:disabled):hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; } }
+.yam-block[data-on] { color: var(--text); font-weight: var(--weight-strong); }
+.yam-here { position: absolute; top: 0; bottom: 0; border: 2px solid var(--accent); border-radius: var(--radius-mark); pointer-events: none; }
+.yam-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); pointer-events: none; }
+.yam-under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin-top: var(--space-2); font-variant-numeric: tabular-nums; }
+.yam-under p { color: var(--text-2); }
+
+/* Change the piece */
+.editor { margin-top: var(--space-3); scroll-margin-bottom: 96px; }
+.editor-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); }
+.pair { display: flex; }
+.pair .btn:first-child { border-radius: var(--radius-control) 0 0 var(--radius-control); }
+.pair .btn:last-child { margin-left: -1px; border-radius: 0 var(--radius-control) var(--radius-control) 0; }
+.pair .btn:focus-visible { z-index: 1; }
+.pair .btn > .icon:last-child { margin: 0 calc(-1 * var(--space-1)) 0 0; }
+#yam-unsure { margin-top: var(--space-2); }
+.yam-ruler { position: relative; height: var(--lh-label); margin-top: var(--space-2); overflow: hidden; }
 .yam-bar { position: absolute; top: 0; bottom: 0; }
-.yam-bar-n { position: absolute; top: 0; left: 0; font-size: var(--type-caption); line-height: var(--lh-caption); letter-spacing: var(--track-caption); color: var(--text-2); }
-.yam-chord { position: absolute; top: var(--lh-caption); font-size: var(--type-label); line-height: var(--lh-label); font-weight: var(--weight-strong); white-space: nowrap; }
+.yam-chord { position: absolute; top: 0; font-size: var(--type-label); line-height: var(--lh-label); font-weight: var(--weight-strong); white-space: nowrap; }
 .yam-bar[data-out] .yam-chord { color: var(--text-2); font-weight: var(--weight-text); }
-.yam-plot { position: relative; height: clamp(120px, 26vh, 260px); overflow: hidden; border-radius: var(--radius-mark); background: var(--surface-1); }
+.yam-plot { position: relative; height: clamp(120px, 24vh, 220px); overflow: hidden; border-radius: var(--radius-mark); background: var(--surface-1); }
+.yam-plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .yam-frame {
   position: absolute;
   top: 0;
@@ -688,41 +769,91 @@ strong, b { font-weight: var(--weight-strong); }
   cursor: grab;
   touch-action: none;
 }
-/* The bars around the section are quiet */
+/* The bars around the piece are quiet */
 .yam-frame::before, .yam-frame::after { content: ""; position: absolute; top: -2px; bottom: -2px; width: 100vw; background: var(--page); opacity: 0.6; pointer-events: none; }
 .yam-frame::before { right: calc(100% + 2px); }
 .yam-frame::after { left: calc(100% + 2px); }
 .yam-frame[data-drag] { cursor: grabbing; }
 .yam-frame i { position: absolute; top: 0; bottom: 0; width: 24px; cursor: ew-resize; }
-.yam-frame i[data-end="start"] { left: -12px; }
-.yam-frame i[data-end="end"] { right: -12px; }
-.yam-frame i::after { content: ""; position: absolute; top: 50%; left: 10px; width: 4px; height: 32px; border-radius: var(--radius-mark); background: var(--accent); transform: translateY(-50%); }
+.yam-frame i[data-end="start"] { left: -2px; }
+.yam-frame i[data-end="end"] { right: -2px; }
+/* A handle with two lines: it can be pulled */
+.yam-frame i::before { content: ""; position: absolute; top: 50%; left: 0; width: 16px; height: 48px; background: var(--accent); border-radius: 0 var(--radius-mark) var(--radius-mark) 0; transform: translateY(-50%); }
+.yam-frame i::after { content: ""; position: absolute; top: 50%; left: 5px; width: 6px; height: 16px; border-inline: 2px solid var(--on-accent); transform: translateY(-50%); }
+.yam-frame i[data-end="end"]::before { left: auto; right: 0; border-radius: var(--radius-mark) 0 0 var(--radius-mark); }
+.yam-frame i[data-end="end"]::after { left: auto; right: 5px; }
 .yam-frame[data-one] i { display: none; }
-.yam-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); pointer-events: none; }
 
-.yam-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); margin-top: var(--space-6); }
+/* Instruments: one switch each. The line under the name shows how loud the instrument is now. */
+.yam-instruments { margin-top: var(--space-5); }
+.insts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
+.inst {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  cursor: default;
+  transition: background-color var(--dur-hover-out) var(--ease-out);
+}
+@media (hover: hover) { .inst:hover { background: var(--surface-1); transition-duration: 0ms; } }
+.inst input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: default; }
+.inst-icon { display: grid; color: var(--c); }
+.inst-icon .icon { width: 24px; height: 24px; }
+.inst-name { display: grid; gap: 2px; min-width: 0; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
+.inst-level { height: 3px; overflow: hidden; border-radius: var(--radius-mark); }
+.inst-level i { display: block; height: 100%; background: var(--c); transform: scaleX(0); transform-origin: left center; }
+.inst:not(:has(input:checked)) { color: var(--text-2); }
+.inst:not(:has(input:checked)) .inst-name { font-weight: var(--weight-text); }
+.inst:not(:has(input:checked)) .inst-icon { color: var(--text-2); }
+.inst:has(input:checked) .switch, .switch[data-on] { background: var(--accent); border-color: var(--accent); }
+.inst:has(input:checked) .switch::after, .switch[data-on]::after { transform: translateX(24px); background: var(--on-accent); }
+.inst:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.inst:active .switch { box-shadow: var(--shadow-press); }
+
+/* Sounds and volumes */
+.yam-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5) var(--space-6); }
 .yam-tracks { border-top: 1px solid var(--line); }
 .yam-track { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) 5rem; align-items: center; gap: var(--space-3); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); }
-.yam-track-head { margin-top: var(--space-2); border-bottom: 0; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.yam-track-head { border-bottom: 0; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .yam-parts .hint { margin-top: var(--space-2); }
 .yam-volume span { display: none; }
 .yam-volume .text-field { padding: 0 var(--space-3); appearance: textfield; }
 .yam-volume .text-field::-webkit-inner-spin-button { display: none; }
 .yam-volume .text-field::placeholder { color: var(--text-2); opacity: 1; }
-.yam-volume .text-field:disabled { border-color: var(--line); }
-.yam-track[data-out] .lane-name { color: var(--text-2); font-weight: var(--weight-text); }
-.yam-choice { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
+.yam-choice { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
 .yam-choice > span { color: var(--text-2); }
-.yam-next { margin-top: var(--space-6); padding: var(--space-4) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface-1); }
-.yam-next ol { display: grid; gap: var(--space-1); margin: var(--space-2) 0 var(--space-3); padding-left: var(--space-5); list-style: decimal; }
-.yam-next .hint { margin-top: var(--space-2); }
-.yam-next b { overflow-wrap: anywhere; }
 @media (min-width: 900px) {
-  .yam-columns { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+  .yam-columns { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 }
-@media (min-width: 1200px) {
-  .yam-tools { flex-basis: auto; margin-left: auto; }
-}
+
+/* The way to the keyboard, step by step */
+.way { display: grid; margin: var(--space-4) 0; }
+.way li { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--space-4); padding-bottom: var(--space-5); }
+.way li:not(:last-child)::before { content: ""; position: absolute; left: 23px; top: 48px; bottom: 0; width: 2px; background: var(--line); }
+.way-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--radius-control); background: var(--surface-2); }
+.way-icon .icon { width: 28px; height: 28px; }
+.way h3 { margin-top: var(--space-2); }
+.way p { margin-top: var(--space-1); color: var(--text-2); overflow-wrap: anywhere; }
+.way p b { color: var(--text); }
+.way .btn { margin-top: var(--space-2); }
+.way .way-switch { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
+.way-switch .switch { display: block; }
+
+/* ---- History drawer: the last songs --------------------------------------------------------------------------- */
+.past { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-4) 0; border-bottom: 1px solid var(--line); }
+.past .art { width: 56px; height: 56px; }
+.past-title { font-weight: var(--weight-strong); overflow-wrap: anywhere; }
+.past-sub, .past-size, .past-empty { font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.past .buttons { grid-column: 1 / -1; gap: var(--space-2); }
+.past-total { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-4); padding-top: var(--space-4); color: var(--text-2); }
+.past-total dd { color: var(--text); text-align: right; }
+.past-empty { padding-top: var(--space-4); }
+#history-note .btn { vertical-align: middle; }
 
 /* ---- Settings drawer (COMP-13): right side, 480 px, its own scroll -------------------------------------------- */
 .drawer {
@@ -882,8 +1013,15 @@ strong, b { font-weight: var(--weight-strong); }
   .rail li { gap: var(--space-1); }
   .tracks { margin-top: var(--space-5); }
   #view-making .tracks { margin-top: var(--space-3); }
-  #view-done > .buttons { margin-top: var(--space-3); }
+  .done-file > .buttons { margin-top: var(--space-3); }
   .now-why, .rail-fact { display: none; }
+  .panel { margin-top: var(--space-3); padding-block: var(--space-2) var(--space-3); }
+  .panel-group { gap: var(--space-1); }
+  .key:not(.key-small) { min-height: 76px; gap: 0; grid-template-rows: auto auto minmax(20px, 1fr); }
+  .key-wave { height: 20px; }
+  .yam-link { height: var(--space-4); }
+  .yam-song { height: 60px; }
+  .yam-instruments { margin-top: var(--space-3); }
   .lanes { --above: calc(150px + 8.75rem); }
   #final-lanes { --above: calc(236px + 10rem); }
 }
@@ -899,7 +1037,23 @@ strong, b { font-weight: var(--weight-strong); }
 }
 @media (max-width: 860px) {
   .step:not([aria-current]) .step-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .step { min-width: var(--control-h); }
+  .step { min-width: var(--control-h); padding: 0 var(--space-2); }
+  .step-word { white-space: nowrap; }
+  .steps li + li::before { width: var(--space-2); }
+  .bar { gap: var(--space-2); }
+  .bar-end { gap: 0; }
+  .bar-end .btn { padding: 0 var(--space-3); }
+}
+@media (max-width: 760px) {
+  .bar-end .btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .bar-end .btn { min-width: var(--control-h); padding: 0; }
+  .bar-end .btn .icon { margin: 0; }
+  .bar-end { gap: 0; }
+}
+/* The panel of the keyboard on two rows */
+@media (max-width: 860px) {
+  .panel { flex-wrap: wrap; gap: var(--space-3) var(--space-4); }
+  .panel-repeat { order: 3; flex-basis: 100%; }
 }
 /* The page at 400 % zoom, or text at 200 %: the steps go under the name and Settings. */
 @media (max-width: 35em) {
@@ -915,10 +1069,23 @@ strong, b { font-weight: var(--weight-strong); }
   .rail li { grid-template-columns: minmax(0, 1fr); min-width: 0; }
   .rail-word { white-space: nowrap; }
   .action-bar { position: static; }
+  .yam-model { margin-left: 0; }
+  .panel-name .ramp, .panel-name .ramp + span { display: none; }
+  .step-word { white-space: normal; }
+  .panel { padding-inline: var(--space-2); gap: var(--space-3) var(--space-2); }
+  .panel-play { width: 72px; }
+  .panel-keys { gap: var(--space-1); }
+  .key-column.key-break { flex-grow: 1; }
+  .key[data-empty] .key-name { font-size: var(--type-caption); line-height: var(--lh-caption); font-weight: var(--weight-text); overflow-wrap: anywhere; }
+  .key-small[data-empty] { grid-template-columns: auto; justify-items: center; gap: 0; }
+  .key { padding: var(--space-2) var(--space-1); }
+  .key-small { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; }
+  .key-small .key-wave { display: none; }
+  .pair { flex: 1 1 auto; }
+  .pair .btn { flex: 1; min-width: 0; padding: 0 var(--space-3); }
   .yam-track { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--space-2) 0; }
   .yam-track .lane-name { grid-column: 1 / -1; }
   .yam-track-head { display: none; }
-  .yam-track[data-out] .yam-volume { display: none; }
   .yam-volume { display: flex; align-items: center; gap: var(--space-3); }
   .yam-volume span { display: inline; color: var(--text-2); }
 }

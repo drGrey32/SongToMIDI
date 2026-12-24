@@ -1,0 +1,225 @@
+"""The last songs: the notes, the edits and the sound of the last KEEP results stay on this computer, so that the user can open
+a result again, change its keyboard style, and save its files again.
+
+Each song is a folder in the cache folder (`history/<id>`):
+- `info.json`: the song, the date, the saved files and the choices on the keyboard style page. It is written last: a folder
+  without it is not complete, and it is removed.
+- `result.json.gz`: what the window shows, and the data for the score sheet and the style (JSON only: nothing in it can run).
+- `song.mid`: a copy of the MIDI file.
+- `sound/`: the sound of each instrument (Ogg Vorbis), for the keyboard buttons on the style page.
+
+The files that the user saved are never deleted here. A removed song moves aside first (`removed-<id>`), so that the user can
+bring it back; `purge` deletes it.
+"""
+from __future__ import annotations
+
+import gzip
+import json
+import logging
+import os
+import re
+import shutil
+import threading
+import time
+import uuid
+from dataclasses import asdict
+from pathlib import Path
+
+log = logging.getLogger("songtomidi")
+
+KEEP = 3
+FORMAT = 1
+ID = re.compile(r"[0-9a-f]{12}")
+KEYS = ("env:song", "final:", "score", "score_raw", "yamaha_raw")       # the data that the window needs after a conversion
+
+
+class SavedRun:
+    """A finished conversion from the disk, with the interface of worker.ProcessRun."""
+
+    alive, exitcode, stop_sent = False, 0, None
+
+    def __init__(self, view: dict, data: dict):
+        self.view, self.data = view, data
+        self.last_report = time.monotonic()
+
+    def read(self) -> tuple[dict, dict]:
+        return self.view, self.data
+
+    def stop(self):
+        pass
+
+    def end(self, wait: float = 0):
+        pass
+
+    def set_score(self, on: bool):
+        pass
+
+    def set_split(self, on: bool):
+        pass
+
+
+def _encode(obj):
+    """What JSON does not know: the notes of the score sheet and numpy numbers."""
+    from .score import Ev
+
+    if isinstance(obj, Ev):
+        return {"~ev": [obj.start, obj.dur, list(obj.pitches), obj.tie, obj.cont, obj.tup, obj.whole_bar]}
+    if hasattr(obj, "tolist"):
+        return obj.tolist()
+    raise TypeError(f"{type(obj).__name__} is not for the history")
+
+
+def _decode(obj: dict):
+    if len(obj) == 1 and "~ev" in obj:
+        from .score import Ev
+
+        return Ev(*obj["~ev"])
+    return obj
+
+
+def size_of(path: Path) -> int:
+    """Bytes of a file, or of all files in a folder. 0: it is not there."""
+    path = Path(path)
+    try:
+        if not path.is_dir():
+            return path.stat().st_size
+        return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
+    except OSError:
+        return 0
+
+
+class History:
+    def __init__(self, folder: Path):
+        self.folder = Path(folder)
+        self.lock = threading.RLock()
+
+    # -- reading
+    def _dir(self, sid: str) -> Path:
+        if not isinstance(sid, str) or not ID.fullmatch(sid):
+            raise KeyError(sid)
+        return self.folder / sid
+
+    def info(self, sid: str) -> dict:
+        try:
+            info = json.loads((self._dir(sid) / "info.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            raise KeyError(sid) from e
+        if not isinstance(info, dict) or info.get("format") != FORMAT:
+            raise KeyError(sid)
+        return info
+
+    def songs(self) -> list[dict]:
+        """The songs, the last used one first."""
+        out = []
+        for p in self.folder.glob("*") if self.folder.is_dir() else ():
+            try:
+                out.append(self.info(p.name))
+            except KeyError:
+                continue
+        return sorted(out, key=lambda i: -float(i.get("used") or 0))
+
+    def bytes(self, sid: str) -> int:
+        return size_of(self._dir(sid))
+
+    def sound(self, sid: str) -> Path:
+        """The folder with the sound of the instruments, also when the song was removed a moment ago."""
+        here = self._dir(sid)
+        return next((p for p in (here / "sound", self.folder / f"removed-{sid}" / "sound") if p.is_dir()), here / "sound")
+
+    def open(self, sid: str) -> tuple[SavedRun, dict]:
+        info = self.info(sid)
+        try:
+            with gzip.open(self._dir(sid) / "result.json.gz", "rt", encoding="utf-8") as f:
+                result = json.load(f, object_hook=_decode)
+            run = SavedRun(result["view"], result["data"])
+        except (OSError, EOFError, ValueError, KeyError, TypeError) as e:
+            log.warning("the song %s of the history cannot be read: %s", sid, e)
+            raise KeyError(sid) from e
+        self.update(sid, used=time.time())
+        return run, info
+
+    def midi(self, sid: str) -> bytes:
+        return (self._dir(sid) / "song.mid").read_bytes()
+
+    # -- writing
+    def add(self, run, song, job: dict) -> str:
+        """Keep a finished conversion. The sound of its instruments moves into the history. -> its id, or "" when it could
+        not be kept (the MIDI file is saved: this is no failure)."""
+        view, data = run.read()
+        final = (view or {}).get("final") or {}
+        if not final.get("path"):
+            return ""
+        with self.lock:
+            sid = uuid.uuid4().hex[:12]
+            here = self.folder / sid
+            try:
+                here.mkdir(parents=True)
+                raw = data.get("yamaha_raw")
+                audio = (raw or {}).get("audio") or {}
+                if audio.get("folder"):
+                    try:
+                        os.replace(audio["folder"], here / "sound")
+                    except OSError:                                     # another disk, or a file that is still open
+                        shutil.copytree(audio["folder"], here / "sound", dirs_exist_ok=True)
+                    audio["folder"] = ""                                # from now on: History.sound
+                keep = {k: v for k, v in data.items() if any(k == x or x.endswith(":") and k.startswith(x) for x in KEYS)}
+                with gzip.open(here / "result.json.gz", "wt", encoding="utf-8", compresslevel=5) as f:
+                    json.dump({"view": view, "data": keep}, f, default=_encode, separators=(",", ":"))
+                shutil.copyfile(final["path"], here / "song.mid")
+                now = time.time()
+                self._write(here, {"format": FORMAT, "id": sid, "made": now, "used": now, "song": asdict(song), "job": job,
+                                   "yamaha_file": "", "score_saved": "", "style": None})
+            except Exception as e:  # noqa: BLE001
+                log.warning("could not keep this song in the history: %s", e)
+                shutil.rmtree(here, ignore_errors=True)
+                return ""
+            self._tidy(sid, song)
+        return sid
+
+    def _tidy(self, new: str, song):
+        """Only KEEP songs, and each recording one time: the oldest and the older copy go."""
+        same = lambda i: (song.url and i["song"].get("url") == song.url) or (song.path and i["song"].get("path") == song.path)  # noqa: E731
+        left = 0
+        for info in self.songs():
+            if info["id"] != new and same(info):
+                shutil.rmtree(self.folder / info["id"], ignore_errors=True)
+                continue
+            left += 1
+            if left > KEEP:
+                shutil.rmtree(self.folder / info["id"], ignore_errors=True)
+        self.purge()
+
+    @staticmethod
+    def _write(here: Path, info: dict):
+        tmp = here / "info.tmp"
+        tmp.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, here / "info.json")
+
+    def update(self, sid: str, **changes):
+        """Change values in info.json: the choices on the style page, the saved files."""
+        with self.lock:
+            try:
+                self._write(self._dir(sid), {**self.info(sid), **changes})
+            except (KeyError, OSError, TypeError, ValueError) as e:
+                log.info("could not change the song %s in the history: %s", sid, e)
+
+    # -- removing
+    def remove(self, sid: str):
+        with self.lock:
+            self.info(sid)
+            self.purge()
+            os.replace(self._dir(sid), self.folder / f"removed-{sid}")
+
+    def bring_back(self, sid: str):
+        with self.lock:
+            here = self._dir(sid)
+            if not (self.folder / f"removed-{sid}" / "info.json").is_file():
+                raise KeyError(sid)
+            os.replace(self.folder / f"removed-{sid}", here)
+
+    def purge(self):
+        """Delete the removed songs, and folders that are not complete."""
+        with self.lock:
+            for p in self.folder.glob("*") if self.folder.is_dir() else ():
+                if p.is_dir() and (p.name.startswith("removed-") or not (p / "info.json").is_file()):
+                    shutil.rmtree(p, ignore_errors=True)

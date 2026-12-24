@@ -2,7 +2,7 @@
 
 ## Yamaha keyboard
 
-Done in 0.11.0: **Save for Yamaha** makes a MIDI file for Yamaha's MIDI Song to Style app (DESIGN.md 4.16,
+Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file for Yamaha's MIDI Song to Style app (DESIGN.md 4.16,
 `src/songtomidi/yamaha.py`).
 
 - [x] Find the chord in each bar (`chords.py`).

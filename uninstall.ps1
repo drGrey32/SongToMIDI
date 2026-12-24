@@ -13,7 +13,7 @@ Say "Program folder: $appHome" "Gray"
 Write-Host ""
 $answer = Read-Host "  Remove SongToMIDI from this computer? Your MIDI files stay. Type Y, then press Enter"
 if ($answer -notmatch '^\s*[YyJj]') { Say "Nothing was removed."; Start-Sleep -Seconds 2; exit 0 }
-$all = Read-Host "  The program and its parts (about 3 to 5 GB) are always removed. Also remove the downloaded models (about 1 GB) and your settings? Type Y or N, then press Enter"
+$all = Read-Host "  The program and its parts (about 3 to 5 GB) are always removed. Also remove the downloaded models (about 1 GB), the history of your last songs and your settings? Type Y or N, then press Enter"
 
 # Close SongToMIDI when it is open (every program that runs from the program folder)
 try {

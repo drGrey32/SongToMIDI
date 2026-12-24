@@ -44,7 +44,7 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 14, notePerStem: 4, combine: 1.2, save: 0.6 };
 
-  const VERSION = "0.12.0";
+  const VERSION = "0.13.0";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -319,7 +319,33 @@
     const sections = [{ name: "Intro 1", bar: 0, bars: 4 }];
     for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[0], bars: 4 }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
     sections.push({ name: "Ending 1", bar: count - 4, bars: 4 });
-    return Object.assign({}, base, { title: run.song.title, artist: run.song.artist, seconds: secs, beats, lines, chords, phrases, sections, keyboard, audio: true, file: yamahaFile });
+    return Object.assign({}, base, { title: run.song.title, artist: run.song.artist, seconds: secs, beats, lines, chords, phrases, sections, keyboard, choice: kept,
+      audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), file: yamahaFile });
+  }
+
+  function newRun(song, job, t0) {
+    const m = MODELS.find((x) => x[0] === job.quality), seed = seedOf(song.title + song.artist), env = {}, rolls = {};
+    for (const k of ["song", ...m[5]]) env[k] = envelope(seed + k.length, SHAPES[k]);
+    for (const k of m[5].length ? m[5] : ["song"]) rolls[k] = roll(seed, k, song.seconds);
+    return { song, model: m, keep: job.keep, folder: job.folder, score: job.score === true, split: job.split !== false && m[0] !== "none", t0, env, rolls, status: null,
+      stopAt: 0, fails: song.title === FAIL[0], firstUse, estimate: estimate(m, song.seconds, job.split !== false) };
+  }
+  let kept = null, removed = null;
+  const pasts = [["Africa", 26], ["Take It Easy", 5]].map(([title, hours], i) => {
+    const song = CATALOGUE.find((s) => s[0] === title);
+    return song && { id: "example" + i, run: newRun(keep(song), { quality: "best", keep: "midi", folder }, -1e9), choice: null, file: "", used: Date.now() / 1000 - hours * 3600 };
+  }).filter(Boolean);
+  function remember(now) {
+    if (pasts.some((p) => p.run === now)) return;
+    const old = pasts.findIndex((p) => p.run.song.title === now.song.title);
+    if (old >= 0) pasts.splice(old, 1);
+    pasts.push({ id: "past" + Math.round(now.t0), run: now, choice: null, file: "", used: Date.now() / 1000 });
+    pasts.sort((a, b) => b.used - a.used).splice(3);
+  }
+  function pastList() {
+    const list = pasts.slice().sort((a, b) => b.used - a.used).map((p) => ({ id: p.id, song: p.run.song, used: p.used, bytes: Math.round(p.run.song.seconds * 92e3), open: p.run === run,
+      style: !!(p.choice || p.file), there: true, fileBytes: p.run.keep === "midi" ? 31e3 : p.run.song.seconds * 40e3 }));
+    return { songs: list, bytes: list.reduce((a, x) => a + x.bytes, 0), busy: false };
   }
 
   function prefs() {
@@ -404,17 +430,29 @@
       };
     },
     async start(job) {
-      const song = songs.get(job.song), m = MODELS.find((x) => x[0] === job.quality);
-      const seed = seedOf(song.title + song.artist);
-      const env = {}, rolls = {};
       yamahaFile = "";
-      for (const k of ["song", ...m[5]]) env[k] = envelope(seed + k.length, SHAPES[k]);
-      for (const k of m[5].length ? m[5] : ["song"]) rolls[k] = roll(seed, k, song.seconds);
-      run = { song, model: m, keep: job.keep, folder: job.folder, score: job.score === true, split: job.split !== false && m[0] !== "none", t0: performance.now(), env, rolls, status: null,
-        stopAt: 0, fails: song.title === FAIL[0], firstUse, estimate: estimate(m, song.seconds, job.split !== false) };
+      kept = null;
+      run = newRun(songs.get(job.song), job, performance.now());
       return { ok: true };
     },
-    async run(have) { await wait(20); const s = snapshot(have); if (s.status === "finished" && run.model[0] === "best") firstUse = false; return s; },
+    async run(have) {
+      await wait(20);
+      const s = snapshot(have);
+      if (s.status === "finished" && run.model[0] === "best") firstUse = false;
+      if (s.status === "finished") remember(run);
+      return s;
+    },
+    // the last 3 songs, in the memory of this page only
+    async history() { await wait(30); return pastList(); },
+    async historyOpen(id) {
+      await wait(120);
+      const p = pasts.find((x) => x.id === id);
+      run = p.run; kept = p.choice; yamahaFile = p.file; p.used = Date.now() / 1000;
+      return Object.assign(snapshot([]), { style: !!(p.choice || p.file) });
+    },
+    async historyFiles() { return { note: "Example only: in the app, this opens the folder with the files." }; },
+    async historyRemove(id) { const at = pasts.findIndex((x) => x.id === id); removed = pasts.splice(at, 1)[0]; return pastList(); },
+    async historyBringBack() { pasts.push(removed); return pastList(); },
     async stop() { if (run && !run.status) run.stopAt = performance.now() + 700; return { ok: true }; },
     async openFolder() { return { note: "Example only: in the app, this opens the folder " + (run ? run.folder : folder) + " with the file selected." }; },
     async openLog() { return { note: "Example only: in the app, this opens the log file." }; },
@@ -426,6 +464,8 @@
     },
     async printScore() { return { ok: true }; },
     async yamaha() { await wait(60); return yamaha(); },
+    async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { ok: true }; },
+    async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
     async yamahaSave() { await wait(200); yamahaFile = niceName(run.song).replace(/\.mid$/, " (Yamaha).mid"); return { file: yamahaFile, folder: run.folder }; },
     async yamahaVolumes(choice) {
       await wait(30);
@@ -437,18 +477,25 @@
       }
       return { volumes: out };
     },
-    async yamahaSound(from, to) {
-      // a bass note and a click on each beat: the loop is easy to check by ear
-      await wait(150);
+    async yamahaSound(stem, from, to) {
+      // simple sounds, exact in time: drums, bass, chords and a tune over G D Em C, so that each piece and each switch can be heard
+      await wait(40);
       const rate = 22050, n = Math.round((to - from) * rate), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), beat = 60 / 96;
       const text = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
       text(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true);
       v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
       v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, "data"); v.setUint32(40, n * 2, true);
+      const sin = (f, t) => Math.sin(2 * Math.PI * f * t), first = Math.round((from - 0.8) / beat);
+      const chords = [[98, 1, 1.25, 1.5], [73.4, 1, 1.26, 1.5], [82.4, 1, 1.19, 1.5], [65.4, 1, 1.26, 1.5]];
       for (let i = 0; i < n; i++) {
-        const t = i / rate, k = Math.floor(t / beat + 1e-6), u = t - k * beat, root = [98, 73.4, 82.4, 65.4][Math.floor(k / 4) % 4];
-        const x = 0.6 * Math.sin(2 * Math.PI * root * 2 * u) * Math.exp(-4 * u) + (k % 4 ? 0.2 : 0.4) * Math.sin(2 * Math.PI * (k % 4 ? 1200 : 1800) * u) * Math.exp(-60 * u);
-        v.setInt16(44 + i * 2, Math.round(x * 9000), true);
+        const t = i / rate, k = Math.floor(t / beat + 1e-6), u = t - k * beat, h = u % (beat / 2), b = (first + k) % 16, c = chords[Math.floor(b / 4)];
+        let x = 0;
+        if (stem === "drums") x = (b % 2 ? 0.5 * (Math.random() - 0.5) * Math.exp(-18 * u) : sin(55, u) * Math.exp(-9 * u)) + 0.12 * (Math.random() - 0.5) * Math.exp(-90 * h);
+        else if (stem === "bass") x = 0.7 * sin(c[0], u) * Math.exp(-3 * u);
+        else if (stem === "guitar") x = 0.16 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 4 * c[j], h), 0) * Math.exp(-6 * h);
+        else if (stem === "other") x = 0.08 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 2 * c[j], t), 0);
+        else x = 0.2 * sin(c[0] * 4 * [1, 1.5, 1.25, 2][b % 4], u) * Math.exp(-2 * u);
+        v.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, x)) * 12000), true);
       }
       return buf;
     },

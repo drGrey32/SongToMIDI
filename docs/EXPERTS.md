@@ -99,6 +99,11 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   numbers, and the chords as XF events. The notes go to the places of the song's own rhythm (straight, triplets, or a swing
   with its measured ratio). A note that is held into a section starts again with it. The PSR-SX720 sounds are the ones that
   have the same number in the Data Lists of four models (PSR-S775, Genos, PSR-SX700, PSR-SX600).
+- **The sound of the buttons:** the conversion keeps each instrument track as Ogg Vorbis (exact to the sample, about 1 MB a
+  minute for each track). The window gets the bars of a piece as WAV, one file for each instrument, and plays them together
+  with Web Audio at 44.1 kHz. The next piece is started ahead of time, so the change is exactly on the bar line.
+- **History** (`history.py`): the last 3 results in the cache folder, `history/<id>`: `info.json` (the song, the saved files,
+  the choices on the style page), `result.json.gz` (the window's data, the score, the style), `song.mid` and `sound/`.
 - **Volumes of the style** (`balance.py`): the loudness of each part is the energy of its notes, weighted as in ITU-R BS.1770,
   from a table for each kind of sound (the median of three free General MIDI sound sets). The balance is the balance of the
   separated tracks, at most one standard deviation from a usual pop and rock mix (Ward et al. 2017). All parts together are

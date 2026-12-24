@@ -5,6 +5,8 @@
   const token = new URLSearchParams(location.search).get("t") || "";
   const $ = (id) => document.getElementById(id), status = $("status"), button = $("print");
   const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  // the names on the buttons of the keyboard style page: "A", "Intro", "Ending"
+  const face = (section) => section.replace(/^Main /, "").replace(/ 1$/, "");
   const pretty = (name) => name.replace(/([A-G])#/g, "$1♯").replace(/([A-G])b/g, "$1♭");
   let sheet;
   try {
@@ -21,7 +23,7 @@
   $("artist").textContent = sheet.artist || "";
   $("facts").textContent = [sheet.key, sheet.time + " time", sheet.tempo + " BPM"].join(", ");
   for (const phrase of sheet.phrases) {
-    const box = make("section", "phrase"), head = make("h2", null, phrase.section || "Bars " + phrase.bar + "–" + (phrase.bar + phrase.bars.length - 1));
+    const box = make("section", "phrase"), head = make("h2", null, face(phrase.section || "") || "Bars " + phrase.bar + "–" + (phrase.bar + phrase.bars.length - 1));
     const grid = make("ol", "bars");
     grid.start = phrase.bar;
     phrase.bars.forEach((bar, i) => {

@@ -1,5 +1,5 @@
 /* SongToMIDI window. Talks to the local SongToMIDI process over HTTP (see gui/server.py), or to the example backend
-   of the test page (window.SONGTOMIDI_EXAMPLE). The views: song, quality, making, done. */
+   of the test page (window.SONGTOMIDI_EXAMPLE). The views: song, quality, making, done, yamaha (the keyboard style). */
 "use strict";
 
 (function () {
@@ -50,11 +50,18 @@
       yamahaSave: (choice) => call("/api/yamaha-save", choice),
       yamahaVolumes: (choice) => call("/api/yamaha-volumes", choice),
       printChords: (choice) => call("/api/print-chords", choice),
-      yamahaSound: async (from, to) => {
-        const res = await fetch("/api/yamaha-sound?from=" + from + "&to=" + to, { headers: { "X-SongToMIDI": token } });
+      yamahaKeep: (choice) => call("/api/yamaha-choice", choice),
+      yamahaApp: () => call("/api/yamaha-app", {}),
+      history: () => call("/api/history"),
+      historyOpen: (id) => call("/api/history-open", { id }),
+      historyFiles: (id) => call("/api/history-files", { id }),
+      historyRemove: (id) => call("/api/history-remove", { id }),
+      historyBringBack: (id) => call("/api/history-bring-back", { id }),
+      yamahaSound: async (stem, from, to) => {
+        const res = await fetch("/api/yamaha-sound?stem=" + encodeURIComponent(stem) + "&from=" + from + "&to=" + to, { headers: { "X-SongToMIDI": token } });
         if (res.ok) return res.arrayBuffer();
         const data = await res.json().catch(() => ({}));
-        throw new ApiError(data.message || "SongToMIDI cannot play this section.", data.hint || "", false, res.status);
+        throw new ApiError(data.message || "SongToMIDI cannot play this piece.", data.hint || "", false, res.status);
       },
       ping: (page) => call("/api/ping", { page: page || "" }),
       update: () => call("/api/update"),
@@ -176,6 +183,7 @@
     scoreHide: new Set(), // the parts left out of the score sheet (part names: "Drums"), kept between sessions
     splitOn: true,       // "Split instruments into parts" (Settings), kept between sessions
     keyboard: "",        // the Yamaha keyboard (Settings): "" (another model), "none", or a model
+    styleOpen: false,    // the user made a keyboard style from this result: step 4 shows
     native: false,       // the pywebview window, which cannot print: printing goes to the web browser
     sheet: null,         // the drawn score sheet
     closed: false,       // SongToMIDI was closed (Stop and close, or an update): the page waits to be closed
@@ -225,7 +233,8 @@
   }
   async function setKeyboard(value) {
     state.keyboard = value;
-    $("to-yamaha").hidden = !yamahaReady();
+    if (value === "none" && state.view === "yamaha") show("done");
+    renderOffer();
     await api.savePrefs({ keyboard: value }).catch(() => {});
     yamaha.keyboardChanged();
   }
@@ -286,12 +295,12 @@
     if (name === "quality") return !!state.song && !state.running;
     if (name === "making") return !!state.run && !(state.run.status === "finished");
     if (name === "done") return !!state.run && state.run.status === "finished";
-    if (name === "yamaha") return yamahaReady() && yamaha.ready();       // "Save for Yamaha" gets its data first
+    if (name === "yamaha") return state.styleOpen && yamahaReady() && yamaha.ready();       // only after "Make keyboard style"
     return false;
   }
 
   /* Address of each view. "settings" is not used as an address: the artifact viewer keeps that name for itself. */
-  const HASH = { song: "song", quality: "quality", making: "making", done: "done", yamaha: "yamaha" };
+  const HASH = { song: "song", quality: "quality", making: "making", done: "done", yamaha: "style" };
   const viewOfHash = (h) => Object.keys(HASH).find((k) => HASH[k] === h);
 
   function show(name, opts) {
@@ -330,11 +339,12 @@
   }
 
   function updateSteps() {
-    const where = { song: 0, quality: 1, making: 2, done: 2, yamaha: 2 }[state.view];
+    const where = { song: 0, quality: 1, making: 2, done: 2, yamaha: 3 }[state.view];
     const finished = state.run && state.run.status === "finished";
+    $("step-style").hidden = !(finished && state.styleOpen && yamahaReady());
     for (const b of document.querySelectorAll(".step")) {
-      const i = ["song", "quality", "making"].indexOf(b.dataset.step);
-      const done = i < where || (i === 2 && finished);
+      const i = ["song", "quality", "making", "yamaha"].indexOf(b.dataset.step);
+      const done = i < where || (i === 2 && finished) || (i === 3 && state.styleOpen);
       b.dataset.state = done ? "done" : "";
       if (i === where) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
       const target = b.dataset.step === "making" && finished ? "done" : b.dataset.step;
@@ -1053,6 +1063,8 @@
     renderUpdate();
     state.have = new Set();
     state.data = {};
+    state.styleOpen = false;
+    yamaha.forget();
     state.stemsShown = false;
     state.openedAt = -PARTS_SEEN;
     state.live = {};
@@ -1725,9 +1737,17 @@
       ul.appendChild(li);
     }
     renderFiles(f);
-    $("to-yamaha").hidden = !yamahaReady();
+    renderOffer();
     requestAnimationFrame(redrawAll);
     renderScore(f);
+  }
+
+  /* "Play it on a Yamaha keyboard": the way to the keyboard style, next to the MIDI file */
+  function renderOffer() {
+    const on = yamahaReady();
+    $("offer").hidden = !on;
+    if (on) yamaha.offer();
+    updateSteps();
   }
 
   function renderFiles(f) {
@@ -1856,7 +1876,7 @@
   };
 
   // The Yamaha screen (yamaha.js)
-  const yamaha = window.SongToMIDIYamahaScreen = window.SongToMIDIYamaha.start({ $, el, icon, api, state, colour, words, setText, n, show, artNode, toneOf, keyboardOptions, setKeyboard,
+  const yamaha = window.SongToMIDIYamahaScreen = window.SongToMIDIYamaha.start({ $, el, icon, api, state, colour, words, setText, show, artNode, toneOf, keyboardOptions, setKeyboard, openModal, closeModal,
     savedFile: async () => {                 // "Other files" of the Saved view has the new file
       try { const snap = await api.run(Array.from(state.have)); if (snap.status === "finished") { state.run.final.extras = snap.final.extras; renderFiles(snap.final); } } catch (e) { /* it shows at the next start */ }
     } });
@@ -1866,12 +1886,105 @@
     (e) => setText($("show-folder-note"), words(e))));
   $("again").addEventListener("click", () => {
     state.run = null;
+    state.styleOpen = false;
     state.song = null;
     q.value = "";
     showResults([]);
     message("", "");
     show("song", { focus: q });
   });
+
+  /* A finished result that the window did not follow: from the history, or finished while the window was closed */
+  function showResult(snap) {
+    yamaha.forget();
+    state.song = snap.song;
+    state.have = new Set();
+    state.data = {};
+    for (const [k, v] of Object.entries(snap.data || {})) { if (!keepLive(k, v)) state.data[k] = v; state.have.add(k); }
+    state.run = snap;
+    state.styleOpen = !!snap.style;
+    renderDone(snap);
+  }
+
+  // ---- History: the last songs ----------------------------------------------------------------------------------------
+  const past = $("history"), pastBtn = $("history-btn");
+  const size = (bytes) => (bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + "\u00a0GB" : bytes >= 1e6 ? Math.round(bytes / 1e6) + "\u00a0MB" : Math.max(1, Math.round(bytes / 1e3)) + "\u00a0kB");
+  function when(seconds) {
+    const d = new Date(seconds * 1000), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const days = Math.round((day(new Date()) - day(d)) / 864e5), time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    if (days < 1) return "Today, " + time;
+    if (days < 2) return "Yesterday, " + time;
+    return days < 7 ? d.toLocaleDateString([], { weekday: "long" }) + ", " + time : d.toLocaleDateString([], { day: "numeric", month: "long" });
+  }
+  function renderPast(got) {
+    const list = $("pasts");
+    list.replaceChildren(...got.songs.map((s) => {
+      const li = el("li", "past"), art = el("div", "art"), text = el("div", "past-text"), row = el("div", "buttons");
+      artNode(art, s.song);
+      const title = el("p", "past-title", s.song.title);
+      title.id = "past-" + s.id;
+      text.append(title, el("p", "past-sub", s.song.artist ? s.song.artist + ", " + when(s.used).replace(/^(Today|Yesterday)/, (x) => x.toLowerCase()) : when(s.used)));
+      const bytes = el("p", "past-size num", size(s.bytes + s.fileBytes));
+      const open = el("button", "btn secondary", "Open");
+      open.disabled = got.busy;
+      open.addEventListener("click", () => openPast(s, open));
+      const files = el("button", "btn quiet");
+      files.append(icon("folder"), s.there ? "Show files" : "Save files again");
+      files.addEventListener("click", async () => {
+        try {
+          const r = await api.historyFiles(s.id);
+          setText($("history-note"), r.saved ? "Saved again: " + r.file : r.note || "");
+          if (r.saved) { renderPast(await api.history()); if (s.open) refreshDone(); }
+        } catch (e) { setText($("history-note"), words(e)); }
+      });
+      const remove = el("button", "btn quiet", "Remove");
+      remove.addEventListener("click", async () => {
+        try {
+          renderPast(await api.historyRemove(s.id));
+          const note = $("history-note"), back = el("button", "btn quiet", "Undo");
+          back.type = "button";
+          back.addEventListener("click", async () => {
+            try { renderPast(await api.historyBringBack(s.id)); setText(note, ""); $("history-h").focus(); } catch (e) { setText(note, words(e)); }
+          });
+          note.replaceChildren("Removed “" + s.song.title + "”. Your files stay in the folder. ", back);
+          back.focus();
+        } catch (e) { setText($("history-note"), words(e)); }
+      });
+      for (const b of [open, files, remove]) { b.type = "button"; b.setAttribute("aria-describedby", title.id); row.append(b); }
+      li.append(art, text, bytes, row);
+      return li;
+    }));
+    $("history-empty").hidden = got.songs.length > 0;
+    $("history-total").hidden = !got.songs.length;
+    setText($("history-bytes"), size(got.bytes));
+    setText($("history-files"), size(got.songs.reduce((a, s) => a + s.fileBytes, 0)));
+    if (got.busy && got.songs.length) setText($("history-note"), "You can open a song when the MIDI file is made.");
+  }
+  async function openHistory() {
+    setText($("history-note"), "");
+    try { renderPast(await api.history()); } catch (e) { setText($("history-note"), words(e)); }
+    openModal(past, $("history-h"));
+  }
+  function closeHistory() {
+    closeModal(past);
+    pastBtn.focus();
+  }
+  async function openPast(s, button) {
+    button.disabled = true;
+    try {
+      const snap = await api.historyOpen(s.id);
+      closeModal(past);
+      showResult(snap);
+      if (snap.style) await yamaha.open(); else show("done");
+    } catch (e) {
+      button.disabled = false;
+      setText($("history-note"), words(e));
+    }
+  }
+  pastBtn.addEventListener("click", openHistory);
+  $("history-close").addEventListener("click", closeHistory);
+  past.addEventListener("cancel", (e) => { e.preventDefault(); closeHistory(); });
+  past.addEventListener("click", (e) => { if (e.target === past) closeHistory(); });
 
   // ---- Version, updates, notices from the last session, closing --------------------------------------------------------
   let updateInfo = null, updateTimer = 0;
@@ -2031,12 +2144,7 @@
         poll();
       } else if (h.run && h.run.status === "finished") {
         // The MIDI file was finished while the window was closed: show it.
-        state.song = h.run.song;
-        state.have = new Set();
-        state.data = {};
-        for (const [k, v] of Object.entries(h.run.data || {})) { if (!keepLive(k, v)) state.data[k] = v; state.have.add(k); }
-        state.run = h.run;
-        renderDone(h.run);
+        showResult(h.run);
         show("done", { replace: true });
       }
     } catch (e) {

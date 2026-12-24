@@ -924,7 +924,7 @@ def _sections(state: RunState, opts: Options, planned, grid, spec, fades: bool, 
             return None
         out = yamaha.prepare(planned, grid, found, found_chords, state.score["key"],
                              opts.song.title or "", opts.song.artist or "", state.song_seconds or 0.0, _loud(grid, stems or {}))
-        out["audio"] = _listen_file(wav, stems or {}) if (state.song_seconds or 0) <= LISTEN_MAX else ""
+        out["audio"] = _listen_files(wav, stems or {}) if (state.song_seconds or 0) <= LISTEN_MAX else {}
         log.info("sections: %s", ", ".join(f"{s['name']} {s['bar'] + 1}+{s['bars']}" for s in out["sections"]))
         return out
     except Exception:  # noqa: BLE001
@@ -945,35 +945,37 @@ def _loud(grid, stems: dict[str, str]) -> dict:
         return {}
 
 
-def _listen_file(wav: str, stems: dict[str, str]) -> str:
-    """The song without the vocals (as in the style), for Listen on the Yamaha screen. It stays in the cache folder until
-    the next conversion or the end of SongToMIDI (gui/server.py)."""
+def _listen_files(wav: str, stems: dict[str, str]) -> dict:
+    """The sound of each instrument (Ogg Vorbis, about 1 MB a minute), for the keyboard buttons on the style page: the page
+    plays them together and can switch each one off. -> {"folder", "files": {track: file name}}. The window process moves
+    the folder into the history (history.py)."""
+    from concurrent.futures import ThreadPoolExecutor
+
     import soundfile as sf
 
-    use = [p for k, p in stems.items() if k not in ("vocals", "song") and p and os.path.exists(p)] if "vocals" in stems else []
-    folder = cache_dir() / "sections"
-    dst = folder / f"{os.getpid()}.flac"
+    use = {k: p for k, p in stems.items() if p and os.path.exists(p)} or {"song": wav}
+    folder = cache_dir() / "sections" / str(os.getpid())
+
+    def write(item):
+        key, path = item
+        with sf.SoundFile(path) as f, sf.SoundFile(str(folder / f"{key}.ogg"), "w", f.samplerate, f.channels, "VORBIS",
+                                                   format="OGG") as out:
+            loud = 0.0
+            for block in f.blocks(1 << 16, dtype="float32", always_2d=True):
+                loud = max(loud, float(np.abs(block).max(initial=0.0)))
+                out.write(np.clip(block, -1, 1))
+        return key if loud > 0.003 else ""                    # an instrument that is not in the song has no file
+
     try:
-        folder.mkdir(parents=True, exist_ok=True)
-        files = [sf.SoundFile(p) for p in (use or [wav])]
-        try:
-            with sf.SoundFile(str(dst), "w", files[0].samplerate, files[0].channels, "PCM_16", format="FLAC") as out:
-                while True:
-                    blocks = [f.read(1 << 18, dtype="float32", always_2d=True) for f in files]
-                    n = max(len(b) for b in blocks)
-                    if not n:
-                        break
-                    mix = np.zeros((n, files[0].channels), np.float32)
-                    for b in blocks:
-                        mix[:len(b)] += b
-                    out.write(np.clip(mix, -1, 1))
-        finally:
-            for f in files:
-                f.close()
-        return str(dst)
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        with ThreadPoolExecutor(3) as pool:
+            done = [k for k in pool.map(write, use.items()) if k]
+        return {"folder": str(folder), "files": {k: f"{k}.ogg" for k in done}}
     except Exception as e:  # noqa: BLE001  (the sections still work without the sound)
-        log.warning("could not keep the sound of the sections: %s", e)
-        return ""
+        log.warning("could not keep the sound of the instruments: %s", e)
+        shutil.rmtree(folder, ignore_errors=True)
+        return {}
 
 
 def _score(opts: Options, planned, grid=None) -> dict | None:

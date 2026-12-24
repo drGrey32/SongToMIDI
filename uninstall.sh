@@ -11,7 +11,7 @@ echo "  Program folder: $APP_HOME"
 echo
 read -r -p "  Remove SongToMIDI from this computer? Your MIDI files stay. Type y, then press Enter: " ANSWER
 case "$ANSWER" in [Yy]*) ;; *) echo "  Nothing was removed."; exit 0 ;; esac
-read -r -p "  The program and its parts (about 3 to 5 GB) are always removed. Also remove the downloaded models (about 1 GB) and your settings? Type y or n: " ALL
+read -r -p "  The program and its parts (about 3 to 5 GB) are always removed. Also remove the downloaded models (about 1 GB), the history of your last songs and your settings? Type y or n: " ALL
 
 if [ "$(uname -s)" = "Darwin" ]; then
   CACHE="$HOME/Library/Caches/SongToMIDI"

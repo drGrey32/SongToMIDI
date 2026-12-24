@@ -59,7 +59,8 @@ persistent navigation is needed; a three-step indicator shows the place in the t
 | 5 | Recover from a failure | The failed step shows the reason; Try again, or Choose another song |
 | 6 | Stop a long run | Stop (next to the title), confirm "Stop and discard", back on the Quality view with the same choices |
 | 7 | Make the text larger | Settings (top right), Large text |
-| 7a | Make a style for a Yamaha keyboard | Save for Yamaha, listen to the sections, Save Yamaha file; then Yamaha's app |
+| 7a | Make a style for a Yamaha keyboard | Make keyboard style, click the buttons and listen, Save style; then Yamaha's app |
+| 7b | Change a style again | History, Open, Change this piece, Save style |
 | 8 | Change the folder of the MIDI files | Settings, Change folder; or Change folder next to Make MIDI file |
 
 ## 4. Foundations
@@ -189,6 +190,8 @@ asks once, because the lost work cannot be undone (STATE-07); the choices stay a
 
 ### 4.10 Structure, options and words
 
+A fourth step, **Keyboard style** (4.16), shows only after the user asks for it on the Saved view.
+
 Three views in a fixed order: **Song**, **Quality**, **Make MIDI file**, with a fourth state of the last view,
 **Saved**. The step indicator in the header shows them; a finished step can be opened again by a click, except while
 a run is busy. The Quality view has one question: 4 radios (separation), fixed from best to quickest (COMP-67). The radio marked
@@ -226,10 +229,10 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    times and the one-time downloads with the switch as it is now (the voices model: 127 MB, 913 MB for Best). A
    conversion in progress uses the new value in the steps that did not start yet.
 5. **Yamaha keyboard** (list): "Another model" (default), the 13 models that MIDI Song to Style 1.2.0 lists, or "I do not
-   have one", which hides **Save for Yamaha**. The Yamaha screen repeats the list, because it changes the sounds there.
+   have one", which hides **Make keyboard style**. The style page repeats the list, because it changes the sounds there.
 6. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-7. **Version**: "SongToMIDI 0.12.0", "By Michael Lucena" under it, **Check for updates** or **Install update**, and the
+7. **Version**: "SongToMIDI 0.13.0", "By Michael Lucena" under it, **Check for updates** or **Install update**, and the
    update line.
 8. **Repair SongToMIDI** (installed copy only), the last group: one text says when to use it and what it does, because it
    closes the app. A problem that a repair can fix also shows this button at the problem.
@@ -277,36 +280,57 @@ width of the sheet: a wider window gets more bars on each line, and a new window
 the size stops changing). "Print score" prints only the sheet, drawn at the width of the paper (670 px; in the
 pywebview window it opens `print.html` in the browser).
 
-### 4.16 Yamaha screen
+### 4.16 Keyboard style page
 
-**Save for Yamaha** (secondary, Saved view) opens the sections of the song for Yamaha's MIDI Song to Style app. The owner's
-answers (2026-12-24): the users are all owners of a Yamaha keyboard; they want to play the same song; the screen shows the
-sections on the song, the chords, and the parts with their sounds; the first key is the key of the song.
+**Make keyboard style** (secondary, in a block of its own on the Saved view: "Play it on a Yamaha keyboard") opens step 4,
+**Keyboard style**. The step shows in the header only after this click, or when a song from the history has a style. The
+owner's answers (2026-12-24): the users are all owners of a Yamaha keyboard, also people who know nothing about
+MIDI; they want to play the same song; the page has its own step; it is simple first, with the details behind a click.
 
-From the top:
+**The idea.** The page is the row of buttons on the keyboard, and it behaves like that row. The user learns what each button
+is for from what it does, not from a text. From the top:
 
-1. **The song**: its sound, with the letter of the Main section over each phrase (A, A, C, ...). The bars of the chosen
-   section are in the accent colour.
-2. **The sections**: one toggle button each, in the order of the keyboard's panel (Intro, Main, Fill, Break, Ending), with
-   the number of bars, and **Add a section** as the last item.
-3. **The chosen section**: its notes in the colours of the lanes, 2 bars more on each side, the bar number and the chords
-   over each bar. A frame marks the section: drag it, or one of its ends (24 px wide). It moves from bar line to bar line
-   only. The same with the keyboard: **1 bar earlier**, **1 bar later**, the length, **Remove section**.
-   **Listen** plays the bars as a loop, exact to the sample, without the vocals; a line shows the place.
-4. **Parts and sounds**: one row for each track, with the part of the style, the sound of the keyboard and the volume. A
-   track that is left out is quiet. Two tracks in one part: one sentence says what the keyboard does. The volume is the
-   number that the mixer of the keyboard shows. SongToMIDI calculates it. The user can type another number: it stays for
-   this sound in each new song. An empty field gives the calculated number again. One line of column names is over the rows,
-   because a number needs a name; under 35 em the name is in the row.
-5. **Style**: Key, First beat, Keyboard.
-6. After the first save: the 3 steps in Yamaha's app and the one on the keyboard (Style and Right 1 at the same volume),
-   with the words of its window in bold.
+1. **The panel** (`.panel`): **Play / Stop**, and the buttons in three groups with one name each: "Start" (Intro), "Repeats
+   while you play" (A to D, each with its Fill under it, and Break), "End" (Ending). A wedge with "louder" goes from A to D. A
+   button has a light, its name, and the real sound of its piece. The light fills while the piece plays, and flashes while the
+   button waits for the next bar.
+2. **What a click does** is what the keyboard does: an intro plays one time and goes to A; a letter repeats; from letter to
+   letter, the change is on the next bar line and the fill of the new letter plays first; the letter that plays, pressed
+   again, plays its fill; an ending stops the style. All changes are exact to the sample (Web Audio, each piece is started
+   ahead of time).
+3. **The song**: its sound, with the letter of the button over each phrase (a click plays that button). The piece of the
+   chosen button is in the accent colour, and a line goes from the button to it.
+4. **One sentence** says what the chosen button does ("A repeats until you press another button.").
+5. **Change this piece** opens the editor: **Earlier / Later**, **Shorter / Longer**, the frame with two handles over the
+   notes, and **Remove A**. The piece then plays as a loop, and each change plays at once. Only now, the panel shows a dashed
+   button with a plus for each piece that the song does not have.
+6. **Instruments**: one switch each, with the icon and the colour of the instrument. A switch works at once, in the middle of a
+   bar. The line under the name shows how loud the instrument is now (not under reduced motion).
+7. **Sounds, volumes and key** (closed at first): for the instruments that are on, the part of the style, the sound of the
+   keyboard and the volume; the key and beat 1. The volume is the number that the mixer of the keyboard shows. The user can type
+   another number: it stays for this sound in each new song. An empty field gives the calculated number again.
 
-**Save Yamaha file** is the one accent fill, in the action bar with **Print chords** (secondary). Saved again, the file
-replaces itself. When fewer than 85 % of the bar lines were heard clearly, a caution line asks the user to listen to one
-section. The screen shows measured values only: nothing in it is a guess without a way to correct it.
+**Save style** is the one accent fill, in the action bar with **Print chords**. The first save opens a drawer, "Put it on the
+keyboard", with the three steps to the keyboard, each with its icon; **Put it on the keyboard** opens it again. When fewer than
+85 % of the bar lines were heard clearly, a caution line says where to correct beat 1. The sound is the recording without the
+instruments that are off, not the sounds of the keyboard: the guide says so. No Yamaha logo; the drawer says that SongToMIDI is
+not a Yamaha product.
 
-A select is a native list with the height of the controls (48 px) and an own arrow.
+A select is a native list with the height of the controls (48 px) and an own arrow. A small caption (14 px) is on the dashed
+buttons only. In a window of 860 px or less, the panel has two rows: Play, Start and End, then the letters.
+
+### 4.17 History
+
+**History** (quiet, in the header next to Settings, in every view) opens a drawer with the last 3 songs, the last used one
+first: picture, title, artist and date, the storage of the song, **Open**, **Show files** and **Remove**. Under them: the
+storage for the history, and the files in the user's folder. The owner chose (2026-12-24): the button in the header, and to
+keep the notes, the edits and the sound (about 6 MB a minute), not the full WAV files.
+
+- **Open** shows the result page, or the style page when the song has a style. All changes on the style page are kept at once.
+- **Show files** becomes **Save files again** when the MIDI file is not in its folder any more.
+- **Remove** has **Undo**, no question. The files of the user are never deleted.
+- During a conversion, **Open** is off, and one line says when it works again.
+- A fourth song replaces the song that was not used for the longest time. The same recording is in the list one time.
 
 ## 5. Signature moment
 
@@ -366,7 +390,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One row: one sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.12.0", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.13.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -394,7 +418,8 @@ Added for the search:
 
 ## 7. Layout
 
-Header 64 px: the app mark and name (link to the Song view), the step indicator, the Settings button.
+Header 64 px: the app mark and name (link to the Song view), the step indicator, **History**, **Settings** (icons only under
+760 px).
 
 The layout grid (LAYOUT-23). Page margin 24 px, 8 px unit, one column.
 
@@ -403,8 +428,8 @@ The layout grid (LAYOUT-23). Page margin 24 px, 8 px unit, one column.
 | Song | 880 px | Title at the display size, label, one row with the search field and **Open an audio file**, results |
 | Quality | 880 px | Picture, title and **Choose another song**; 4 qualities; **Make MIDI file**, the folder and **Change folder** |
 | Making | 880 px; from a 1200 px window the full width to 1600 px | Picture, title and **Stop**; the time left at the display size and the time of day, what runs and what is next, the progress bar with the results; lanes |
-| Yamaha | as Making | Title and **Back to the MIDI file**; the song; the sections; the chosen section; parts and style (two columns from 900 px); **Save Yamaha file** and **Print chords**, always in view |
-| Saved | as Making | "MIDI file saved", the file and its folder, other files, buttons; Tracks with tempo, time and key; notes left out; score |
+| Keyboard style | as Making | Title and **Keyboard**; the panel; the song; what the button does and **Change this piece**; the editor (when it is open); instruments; sounds, volumes and key; **Save style** and **Print chords**, always in view |
+| Saved | as Making | "MIDI file saved", the file and its folder, other files, buttons; next to it (from 960 px) "Play it on a Yamaha keyboard"; Tracks with tempo, time and key; notes left out; score |
 
 **Progress bar.** One bar in 5 parts (2 : 4 : 4 : 2 : 2, near the real share of the time), each with the word of its
 step under it. It is the only progress bar (STATE-05). "Do not separate" has 4 parts. A failed part has the danger colour
@@ -435,8 +460,9 @@ Tested at 768 × 380, 960 × 490, 1093 × 555, 1120 × 760, 1160 × 780 (large t
 
 Make MIDI file · Open an audio file · Choose another song · Change folder · Show in folder · Convert another song ·
 Stop · Stop and discard · Keep converting · Try again · Open the log file · Search again · Print score ·
-Search more places · Search for “<words>” · Save for Yamaha · Back to the MIDI file · Listen · 1 bar earlier ·
-1 bar later · Remove section · Add a section · Save Yamaha file · Print chords
+Search more places · Search for “<words>” · Listen · Make keyboard style · Play · Stop · Change this piece · Done · Earlier ·
+Later · Shorter · Longer · Remove <button> · Save style · Print chords · Put it on the keyboard · Get the app · Open · Show files ·
+Save files again · Remove · Undo
 
 ## 11. Design record
 
@@ -494,6 +520,8 @@ See `CLAUDE.md`.
 |---|---|---|
 | 2026-12-24 | The page behind Settings and the dialogs gets darker in 300 ms, and a theme change is one 300 ms fade | Owner report: both changes were instant and jarring. The scrim had no transition; the theme had none by rule (MOT-38) |
 | 2026-12-24 | "By Michael Lucena" under the version; **Repair SongToMIDI** is a group of its own, with one text | Owner request, and the owner's question what the button is for: its name alone did not say it, and one click closes the app |
+| 2026-12-24 | The keyboard style is a page of its own (step 4) that looks and behaves like the buttons of the keyboard; simple first, the details behind a click (4.16). Withdrawn: the flat list of 10 sections, the bar numbers, **Listen** for one section, the table of parts as the first thing | Owner report: the page "looks like a bunch of song info" and was confusing inside the MIDI file page. The user must see what each button is for and how to change it, with few words |
+| 2026-12-24 | **History**: the last 3 songs with their edits, sound, files and storage (4.17) | Owner request: go back up to 3 songs, edit them, get their files, and see the storage |
 | 2026-12-24 | The style has calculated volumes: the same loudness for each song and section, the balance of the song, 1 dB under the right hand; the Volume field keeps a correction for each sound (4.16) | Owner request: no work on the mixer of the keyboard. Before, each part had volume 100: a soft pad was as loud as the main guitar. Measured on three sound sets: the style was 9 dB louder than a right-hand melody |
 | 2026-12-24 | Three corrections of the notes: leaks in the Bass track do not go into the bass part, a second strike that is not in the audio goes into the note before it, and the separation gives the same tracks each time | Owner question: how does the app find wrong notes, and is it repeatable? Measured on 2 songs with known notes: correct notes 69 % before, 76 % after; the same song gave 95 % of the same guitar and piano notes before, 100 % after |
 | 2026-12-24 | The Yamaha screen (4.16), and the beats and bar lines come from the recording, not from the notes | Owner request: sections, no vocals, listen before export, accurate and reliable timing. Measured: all bar lines correct in 64 % of 14 marked clips, 29 % before |

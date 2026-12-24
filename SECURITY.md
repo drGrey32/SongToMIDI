@@ -25,6 +25,7 @@ All connections use HTTPS with a certificate check. No code turns the certificat
 | **Listen**, or **Make MIDI file** | `www.youtube.com`, `*.googlevideo.com`, SoundCloud hosts | The address of the chosen recording. `cookies.txt` only when the user put one in the settings folder. |
 | The window shows a result | `i.ytimg.com`, `*.googleusercontent.com`, `*.ggpht.com`, `*.sndcdn.com` | A request for the album art. No other image host is allowed (content security policy). |
 | The user pastes a Spotify, Apple Music or Deezer link | `open.spotify.com`, `itunes.apple.com`, `api.deezer.com` | The ID of the song from the link. The share code (`?si=`) is not sent. |
+| **Get the app** (after a keyboard style is saved) | `usa.yamaha.com` | Nothing from SongToMIDI: the user's web browser opens Yamaha's page. |
 | The user pastes another link | The host of the link | A normal page request. Only public internet hosts (each redirect is checked), at most 4 MB. |
 | The first conversion with a quality | `github.com` (audio-separator model files) | A download request. |
 | The first conversion | `huggingface.co` and its file servers | A download request for the note writer's 8 files, at one pinned revision. No usage data, and no Hugging Face key of the user. |
@@ -62,7 +63,7 @@ and connections from the window's own server only (`'self'`), and pictures from 
 | Log files (`songtomidi.log` and 3 older ones) | The cache folder | The home folder is written as `~`. Links lose their query, except the parts that name a song (`v`, `list`, `i`). Song titles stay in the log. |
 | `crash.log` | The cache folder | Python tracebacks after a hard crash. They can show the program folder. At most 2 MB. |
 | Work files of a conversion | A temporary folder (0700) | Deleted after the conversion, and at the next start after a crash. |
-| The sound of the last song without vocals (`sections`), for **Listen** on the Yamaha screen | The cache folder | Deleted at the next conversion and when the window closes. |
+| The last 3 songs (`history`): title, artist, link, notes, your changes, the paths of the saved files, and the sound of each instrument | The cache folder | It stays on this computer. **Remove** in **History** deletes it; the oldest song is deleted when a fourth one comes. The files are JSON and sound only: nothing in them can run. |
 | Models | The cache folder and the Hugging Face cache | Checked with SHA-256. |
 
 On macOS and Linux the settings folder, the cache folder and the program folder are 0700 (only this user). The

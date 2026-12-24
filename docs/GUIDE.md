@@ -83,33 +83,55 @@ Yamaha's free app [MIDI Song to Style](https://usa.yamaha.com/support/updates/mi
 keyboard from a MIDI file. SongToMIDI makes a file that is ready for this app: the sections, the parts and the sounds
 are set. Yamaha's page has the list of keyboards that can use these styles. SongToMIDI is not a Yamaha product.
 
-1. When the MIDI file is ready, click **Save for Yamaha**.
+1. When the MIDI file is ready, click **Make keyboard style**. A new page opens: step 4, **Keyboard style**.
 2. Choose your **Keyboard** (one time only). The PSR-SX720 and the PSR-SX600 get their own sounds. The other models get
    the basic sounds, and you can choose better ones on the keyboard.
-3. Click a section, for example **Main A**, then **Listen**. It plays as a loop, without the vocals. If it does not
-   start or stop at the correct place, click **1 bar earlier** or **1 bar later**, change its length, or drag its frame.
-   The letters over the song show where each Main section comes back.
-4. Look at **Parts and sounds**. A style has 8 parts. SongToMIDI leaves out the vocals, because you play the melody. You
-   can leave out other tracks, for example a guitar solo.
-5. Click **Save Yamaha file**.
-6. In MIDI Song to Style, click **Setting** and turn on **Utilize Song Meta Events for assigning Sections/Parts** (one
-   time only). Open the file, listen to the style, and save it to the keyboard or to a USB flash drive.
-7. On the keyboard, set **Style** and **Right 1** to the same volume, for example 100.
+3. You see the buttons of your keyboard. Click a button to hear what it plays:
+   - **Intro** plays one time, then **A** starts.
+   - **A**, **B**, **C** and **D** repeat while you play. A is the quietest part of the song, and D is the loudest.
+   - **Fill** is one bar that leads to its letter. When you go from A to C, you hear the fill of C first.
+   - **Ending** plays one time, then the style stops.
 
-- **Volume**: SongToMIDI sets the volume of each part. Each style is then as loud as the last one, no section is much louder
-  than the others, and the right hand is a little louder than the style. The parts have the balance of the song. One sound
-  of your keyboard can still be too loud or too soft. Then correct it one time: change the part in the mixer of the
-  keyboard until it sounds right, and type that number in the **Volume** field on the Yamaha screen. SongToMIDI uses the
-  correction for this sound in each new song. To go back to the automatic volume, empty the field.
+   The green line shows where in the song the button comes from. The letters over the song show which button to press
+   when you play the whole song.
+4. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. You
+   hear the change at once.
+5. Does a button start or stop at the wrong place? Click the button, then **Change this piece**. Click **Earlier**,
+   **Later**, **Shorter** or **Longer**, or drag the green frame. The new place plays at once. A **+** adds a button that
+   your song does not have.
+6. Click **Save style**. The window then shows how to put the style on your keyboard:
+   - Open the file in MIDI Song to Style. The first time, click **Setting** and turn on **Utilize Song Meta Events for
+     assigning Sections/Parts**.
+   - Save the style to the keyboard or to a USB flash drive.
+   - On the keyboard, set **Style** and **Right 1** to the same volume, for example 100.
 
-- **Print chords** opens a page with the chords of the whole song, and with the section to play for each part of it. You
-  play these chords with your left hand.
+**Sounds, volumes and key** has the details:
+
+- **Volume**: SongToMIDI sets the volume of each part. Each style is then as loud as the last one, no button is much louder
+  than the others, and the right hand is a little louder than the style. One sound of your keyboard can still be too loud
+  or too soft. Then correct it one time: change the part in the mixer of the keyboard until it sounds right, and type that
+  number in the **Volume** field. SongToMIDI uses the correction for this sound in each new song. To go back to the
+  automatic volume, empty the field.
 - **Key** moves the style and the chords to another key. "White keys" marks the key with no black keys.
-- **First beat**: if all sections start on the wrong beat, choose how many beats later beat 1 is.
-- Main A is the quietest part of the song and Main D is the loudest. A song with few different parts gets fewer Main
-  sections. A song that fades out has no ending. **Add a section** adds one.
-- A style repeats short sections and follows your chords, so it does not play the song from start to end.
-- A computer found the chords and the sections. Listen, and correct what is wrong.
+- **Beat 1**: if all buttons start on the wrong beat, choose how many beats later beat 1 is.
+
+**Print chords** opens a page with the chords of the whole song, and with the button to press for each part of it. You
+play these chords with your left hand.
+
+You hear the recording, without the instruments that are off. The keyboard plays the notes with its own sounds. A style
+repeats short pieces and follows your chords, so it does not play the song from start to end. A computer found the chords
+and the pieces: listen, and correct what is wrong.
+
+## History
+
+Click **History** at the top to see your last 3 songs.
+
+- **Open** shows the song again, with your keyboard style and all your changes.
+- **Show files** opens the folder with its files. If you deleted them, **Save files again** makes the MIDI file again.
+- **Remove** takes the song out of the history. Your files stay in the folder.
+
+The history shows how much storage each song uses: about 6 MB for each minute, plus the files in your folder. When you
+convert a new song, the song that you did not use for the longest time leaves the history.
 
 ## The score sheet
 
@@ -157,8 +179,8 @@ it.
 | SongToMIDI or the computer stopped during a conversion | Start SongToMIDI again. It tells you that the last conversion did not finish. Click **Make it again**. |
 | SongToMIDI is already open | When you start it a second time, the open window comes to the front. SongToMIDI does not open two copies. |
 | The Yamaha app shows other sections than SongToMIDI | In MIDI Song to Style, click **Setting**, turn on **Utilize Song Meta Events for assigning Sections/Parts**, and open the file again. |
-| A part of the style is too loud or too soft on the keyboard | On the Yamaha screen, type the correct number in its **Volume** field, then save the file again. SongToMIDI remembers it for the next songs. |
-| A section does not start on beat 1 | On the Yamaha screen, change **First beat**. Then click **Listen** again. |
+| A part of the style is too loud or too soft on the keyboard | On the page **Keyboard style**, open **Sounds, volumes and key** and type the correct number in its **Volume** field. Then save the style again. SongToMIDI remembers it for the next songs. |
+| The buttons start on the wrong beat | On the page **Keyboard style**, open **Sounds, volumes and key** and change **Beat 1**. |
 | Something else | The window tells you what happened. Click **Open the log file** and send that file when you ask for help. For a problem during the installation, send the file **install.log** in the log folder (see [Where SongToMIDI keeps its files](#where-songtomidi-keeps-its-files)). |
 
 ## Sound quality
@@ -220,4 +242,4 @@ not download them again.
   bash ~/Library/Application\ Support/SongToMIDI/App/uninstall.sh
   ```
 
-The uninstaller always removes the program and its parts (about 3 to 5 GB). It asks if it must also remove the downloaded models (about 1 to 2 GB) and your settings. Your MIDI files stay.
+The uninstaller always removes the program and its parts (about 3 to 5 GB). It asks if it must also remove the downloaded models (about 1 to 2 GB), the history of your last songs and your settings. Your MIDI files stay.
