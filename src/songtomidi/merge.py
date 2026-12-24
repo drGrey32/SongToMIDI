@@ -12,6 +12,9 @@ each track holds, so with clean-up on (the default):
 * a part with only a handful of notes left is a leak, not a real part;
 * a single note that another track plays at the same pitch and time, where the audio of that other track is at least
   4 times louder at that pitch (12 dB), is that other instrument heard in this track: it is removed (needs `level`);
+* a second strike that nobody played is removed (needs `rise`): in the audio of the track, the pitch does not get louder when
+  the note starts (an earlier note of this pitch still sounds, and another note started at that moment), and the note writer
+  was not sure of it. The earlier note goes on until the end of the removed one;
 * a ghost note is removed: very short (under 80 ms), much less sure than the other notes of its part (under 40 % of
   their median confidence), and alone (no other note of its part within 1 s).
 
@@ -72,6 +75,9 @@ MIN_SHARE = 0.2         # melody and chords each need this part of the notes...
 MIN_SPLIT_NOTES = 30    # ... and this many notes, or the part stays one part
 SPLIT_STEMS = ("guitar", "piano")
 LEAK_RATIO = 0.25       # the note's pitch in this track's audio at most this part of the louder track's: a leak (-12 dB)
+STRIKE_DB = 3.0         # dB: a real strike makes its pitch louder than this...
+STRIKE_SURE = 0.75      # ... only a note with a confidence under this part of its part's median is removed
+STRIKE_GAP = 0.15       # s: the earlier note of the same pitch ended this long before at most: it goes on
 GHOST_S = 0.08          # s: a ghost note is shorter than this...
 GHOST_SURE = 0.4        # ... its confidence (dettato's velocity) under this part of its part's median...
 GHOST_ALONE = 1.0       # ... and no other note of its part starts within this many seconds
@@ -130,12 +136,13 @@ def fold(host: np.ndarray, extra: np.ndarray) -> tuple[np.ndarray, int]:
 
 
 def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: bool = False,
-         level=None) -> list[tuple[str, Part, MergeLine]]:
+         level=None, rise=None) -> list[tuple[str, Part, MergeLine]]:
     """Decide what goes into the file. -> [(stem, part, line)]: every part found, with line.kept telling whether it
     became a track (with any folded-in notes added to it) and line.reason / line.into saying why not. Single notes
     taken out of a kept part come as extra lines (kept False) after it. split: make melody and chords parts
     (lead/backing and left/right parts come in already split). level(stem, group, onset, pitch) -> how loud that pitch
-    is in that track's audio just after onset (None: not known); without it, there is no leak check between tracks."""
+    is in that track's audio just after onset (None: not known); without it, there is no leak check between tracks.
+    rise(stem, group, onset, pitch) -> how much louder (dB) that pitch gets at onset; without it, no check of the strikes."""
     has_drum_stem = "drums" in parts_by_stem
     out: list[tuple[str, Part, MergeLine]] = []
     by_stem: dict[str, list] = {}
@@ -157,6 +164,8 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
             rows = _join_sides(stem, rows)
             if stem == "vocals":
                 rows = _join_voices(stem, rows, level, removed)
+            if clean_up and rise is not None and stem not in ("vocals", "drums", "song"):
+                rows = _drop_strikes(stem, rows, rise, removed)
             rows = _drop_ghosts(rows, removed)
             for p, line in rows:
                 if line.kept and len(p.notes) < MIN_NOTES:
@@ -179,6 +188,36 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
                 if host is line and line.kept and len(notes):
                     out.append((stem, Part(p.name, p.program, notes, p.is_drum, p.group),
                                 MergeLine(stem, line.name, int(len(notes)), False, why)))
+    return out
+
+
+def _drop_strikes(stem: str, rows, rise, removed):
+    """Notes that start where their pitch does not get louder: an earlier note still sounds. Not in the Vocals track: a
+    singer goes from note to note without a strike."""
+    out = []
+    for p, line in rows:
+        notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
+        if not line.kept or p.is_drum or len(notes) < MIN_NOTES:
+            out.append((p, line))
+            continue
+        notes = notes[np.argsort(notes[:, 0], kind="stable")].copy()
+        false = np.zeros(len(notes), bool)
+        sure = STRIKE_SURE * float(np.median(notes[:, 3]))
+        last: dict[int, int] = {}                          # pitch -> the last real note of this pitch
+        for k, (on, off, pitch, v) in enumerate(notes):
+            up = rise(stem, p.group, on, int(pitch)) if v < sure else None
+            if up is None or up >= STRIKE_DB:
+                last[int(pitch)] = k
+                continue
+            false[k] = True
+            before = last.get(int(pitch))
+            if before is not None and notes[before, 1] >= on - STRIKE_GAP:
+                notes[before, 1] = max(notes[before, 1], off)
+        if false.any():
+            removed.append((line, notes[false], "second strikes that are not in the recording: an earlier note still "
+                                                "sounds, and its pitch does not get louder there"))
+            p = replace(p, notes=notes[~false])
+        out.append((p, line))
     return out
 
 

@@ -787,8 +787,43 @@ class Backend:
 
         raw = self._yamaha()
         audio = raw.get("audio") or ""
-        return {**view(raw, self.prefs()["keyboard"]), "audio": bool(audio and os.path.exists(audio)),
+        return {**view(raw, self.prefs()["keyboard"], self._trims()), "audio": bool(audio and os.path.exists(audio)),
                 "file": os.path.basename(self.yamaha_file)}
+
+    def _trims(self) -> dict:
+        """The volumes that the user corrected for the keyboard in Settings: {sound: dB} (yamaha.trim)."""
+        saved = self.settings.data.get("yamaha_volumes")
+        own = saved.get(self.prefs()["keyboard"] or "other") if isinstance(saved, dict) else None
+        return {k: float(v) for k, v in own.items() if isinstance(k, str) and isinstance(v, (int, float))
+                and not isinstance(v, bool) and abs(v) < 100} if isinstance(own, dict) else {}
+
+    def _yamaha_choice(self, choice) -> dict:
+        return {**(choice if isinstance(choice, dict) else {}), "keyboard": self.prefs()["keyboard"], "trims": self._trims()}
+
+    def yamaha_volumes(self, body) -> dict:
+        """The volume of each part for this choice. body["set"] = {"part", "value"}: the user corrected the volume of a part;
+        it stays for its sound in each new song. value None: the automatic volume again."""
+        from ..yamaha import trim, volumes
+
+        raw, choice = self._yamaha(), self._yamaha_choice(body)
+        try:
+            now = volumes(raw, choice)
+            new = choice.get("set")
+            if new is not None:
+                part, value = now[new["part"]], new["value"]
+                own = {k: v for k, v in choice["trims"].items() if k != part["key"]}
+                if value is not None and int(value) != part["auto"]:
+                    own[part["key"]] = round(trim(part["auto"], min(127, max(1, int(value)))), 2)
+                saved = self.settings.data.get("yamaha_volumes")
+                self.settings.set("yamaha_volumes", {**(saved if isinstance(saved, dict) else {}), choice["keyboard"] or "other": own})
+                try:
+                    self.settings.save()
+                except OSError as e:
+                    log.info("could not save the volumes: %s", e)
+                now = volumes(raw, {**choice, "trims": own})
+        except (TypeError, ValueError, KeyError, AttributeError) as e:
+            raise ApiError("The request is not valid.") from e
+        return {"volumes": now}
 
     def yamaha_sound(self, start: float, end: float) -> bytes:
         from ..yamaha import sound
@@ -810,10 +845,8 @@ class Backend:
         raw, mid = self._yamaha(), self.output_path()
         if not mid:
             raise ApiError("There is no saved file yet.")
-        choice = dict(choice) if isinstance(choice, dict) else {}
-        choice["keyboard"] = self.prefs()["keyboard"]
         try:
-            data = midi(raw, choice)
+            data = midi(raw, self._yamaha_choice(choice))
         except (TypeError, ValueError, KeyError, AttributeError) as e:
             log.warning("the choice for the Yamaha file is not usable: %s", e)
             raise ApiError("Keep at least one section.") from e
@@ -1231,6 +1264,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                            "open-folder": backend.open_folder, "open-log": backend.open_log,
                            "print-score": backend.print_score,
                            "yamaha-save": lambda: backend.yamaha_save(body),
+                           "yamaha-volumes": lambda: backend.yamaha_volumes(body),
                            "print-chords": lambda: backend.print_chords(body),
                            "prefs": lambda: backend.save_prefs(body),
                            "ping": lambda: backend.ping(str(body.get("page") or "")),

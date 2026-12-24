@@ -307,6 +307,19 @@ def _processor_only(device: str):
             setattr(obj, name, old)
 
 
+def _same_each_time():
+    """The Demucs models move the song by a random time (up to 0.5 s) before they listen to it. With the same start value, a
+    song gives the same tracks, and so the same notes, in each conversion on one computer."""
+    import random
+
+    import numpy as np
+    import torch
+
+    random.seed(0)
+    np.random.seed(0)
+    torch.manual_seed(0)
+
+
 def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
              on_progress: Callable[[str, float, float | None], None], device: str = "", on_sound=None) -> dict[str, str]:
     """Split `wav` into stems. Returns {stem key: wav path}. on_progress(kind, done, total) as in _Hub; on_sound gets
@@ -326,6 +339,7 @@ def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
             _no_telemetry()
             require_checksum(sep, choice.filename)
             sep.load_model(model_filename=choice.filename)
+            _same_each_time()
             with _hear(sep, on_sound):
                 files = sep.separate(wav)
             del sep
@@ -381,6 +395,7 @@ def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str,
             _no_telemetry()
             require_checksum(sep, choice.voices)
             sep.load_model(model_filename=choice.voices)
+            _same_each_time()
             files = sep.separate(vocals)
             del sep
     finally:

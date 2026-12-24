@@ -52,6 +52,12 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   measures that pitch in the separated audio of both tracks (FFT, first 4 harmonics, 10 ms after the start). When one
   track is at least 4 times louder (12 dB), the note in the quieter track is the other instrument heard there, and
   SongToMIDI removes it. A guitar that really plays the same notes as the voice is about as loud, so it stays.
+- **Second strikes:** for each unsure note (confidence under 75 % of the median of its part), SongToMIDI measures its pitch
+  in the audio of the track just before and just after the start (FFT, harmonics 1, 3 and 5). When the pitch gets less than
+  3 dB louder, nobody played the note: an earlier note still sounds. The earlier note goes on, and the second one is
+  removed. Not in the Vocals track.
+- **The same result each time:** the Demucs models move the song by a random time before they listen to it. SongToMIDI gives
+  them the same start value, so a song gives the same notes in each conversion on one computer.
 - **Ghost notes:** a pitched note shorter than 80 ms, with a confidence under 40 % of the median of its part, and with
   no other note of its part within 1 s, is removed. Drum ghost notes stay: they are music.
 - The window lists everything that was removed under **Left out**. To keep everything, use
@@ -89,6 +95,14 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   numbers, and the chords as XF events. The notes go to the places of the song's own rhythm (straight, triplets, or a swing
   with its measured ratio). A note that is held into a section starts again with it. The PSR-SX720 sounds are the ones that
   have the same number in the Data Lists of four models (PSR-S775, Genos, PSR-SX700, PSR-SX600).
+- **Volumes of the style** (`balance.py`): the loudness of each part is the energy of its notes, weighted as in ITU-R BS.1770,
+  from a table for each kind of sound (the median of three free General MIDI sound sets). The balance is the balance of the
+  separated tracks, at most one standard deviation from a usual pop and rock mix (Ward et al. 2017). All parts together are
+  1 dB softer than a right-hand melody at volume 100, as in records since 1975 (Gerdes and Siedenburg 2023). Controller 7 sets
+  the balance one time at the start; the velocities stay near 90. The Main sections are at most 2.5 dB apart, the other
+  sections at most 4 dB softer or 1 dB louder. On a sound set that the table does not know, one part is typically 2 to 5 dB
+  from its value: the **Volume** field corrects it for each sound (`yamaha_volumes` in the settings, in dB).
+  `tools/keyboard_volumes.py` makes a test song for a keyboard and measures a recording of it.
 - **Automatic quality** (`app.auto_quality`): the first of Best, Good and Quick whose expected time for the song is at
   most 5 times its length (the speeds measured on this computer, downloads not counted), else the quickest. Best needs
   5.5 GB on an NVIDIA card. `--yes` uses this choice.

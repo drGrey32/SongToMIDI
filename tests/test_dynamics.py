@@ -88,3 +88,50 @@ def test_the_fade_is_found_in_the_instruments_when_the_singer_stops_first(tmp_pa
     held = (0.2 * np.sin(2 * np.pi * 220 * t) * (t > 50)).astype(np.float32)   # a track that does not fade at all
     lifted = from_band.lift(held, RATE)
     assert np.max(np.abs(lifted)) <= 0.2 * 1.01                     # never louder than its own loud parts
+
+
+# ---- strikes that are not in the recording -----------------------------------------------------------------------------------
+
+def _ringing(tmp_path, strikes, pitch=60, other=()):
+    """A decaying tone with 6 harmonics for each (time, level), and other notes at (time, pitch) in the same track."""
+    import soundfile as sf
+
+    rate, t = 44100, np.arange(44100 * 4) / 44100
+    x = np.zeros(len(t))
+    for at, key, level in [(a, pitch, v) for a, v in strikes] + [(a, k, 0.3) for a, k in other]:
+        f0 = 440 * 2 ** ((key - 69) / 12)
+        on = t >= at
+        x += on * level * np.exp(-1.5 * np.maximum(t - at, 0)) * sum(np.sin(2 * np.pi * h * f0 * (t - at)) / h for h in range(1, 7))
+    sf.write(tmp_path / "Guitar.wav", (0.3 * x).astype(np.float32), rate)
+    return str(tmp_path / "Guitar.wav")
+
+
+def test_a_pitch_gets_louder_only_where_it_is_played(tmp_path):
+    from songtomidi.audio import PitchLevels
+
+    levels = PitchLevels({("guitar", ""): _ringing(tmp_path, [(1.0, 0.5), (3.0, 0.5)], other=[(2.0, 72)])})
+    assert levels.rise("guitar", "", 1.0, 60) > 20                                 # from silence
+    assert levels.rise("guitar", "", 1.02, 60) > 6 and levels.rise("guitar", "", 0.985, 60) > 6      # the start is not exact
+    assert levels.rise("guitar", "", 3.0, 60) > 3                                  # played again while it sounds
+    assert levels.rise("guitar", "", 2.0, 60) < 0                                  # only the note one octave higher starts here
+    assert levels.rise("guitar", "", 2.0, 72) > 6
+    assert levels.rise("piano", "", 2.0, 60) is None
+    levels.close()
+
+
+def test_a_second_strike_that_is_not_in_the_recording_goes_into_the_note_before_it():
+    from songtomidi.merge import Part, plan
+
+    real = [[k, k + 0.5, 60, 90] for k in range(10)]
+    false = [[2.5, 2.9, 60, 50], [4.5, 5.0, 67, 50], [7.5, 7.9, 60, 85]]          # the writer was sure of the last one
+    parts = {"guitar": [Part("acoustic guitar", 25, np.array(real + false, float))],
+             "vocals": [Part("voice", 52, np.array(real + false, float))]}
+    rise = lambda stem, group, on, pitch: -3.0 if on % 1 else 12.0  # noqa: E731
+    rows = plan(parts, rise=rise)
+    kept = {stem: p.notes for stem, p, line in rows if line.kept}
+    assert len(kept["guitar"]) == 11 and len(kept["vocals"]) == 13                 # a singer has no strikes
+    assert kept["guitar"][2].tolist() == [2, 2.9, 60, 90]                          # the note goes on
+    out = [line for _, _, line in rows if not line.kept]
+    assert len(out) == 1 and out[0].notes == 2 and "second strikes" in out[0].reason
+    assert len(plan(parts, clean_up=False, rise=rise)[0][1].notes) == 13
+    assert len(plan(parts, rise=lambda *a: None)[0][1].notes) == 13                # not measured: nothing is removed

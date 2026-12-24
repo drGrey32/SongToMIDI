@@ -66,6 +66,7 @@ window.SongToMIDIYamaha = (function () {
       setText($("yam-note"), "");
       renderSaved();
       render();
+      askVolumes();
     }
 
     // ---- The whole view ---------------------------------------------------------------------------------------------
@@ -391,11 +392,20 @@ window.SongToMIDIYamaha = (function () {
         const row = el("div", "yam-track"), name = el("span", "lane-name"), sw = el("span", "swatch");
         sw.style.setProperty("--c", "var(" + app.toneOf(t.stem) + ")");
         name.append(sw, el("span", null, t.name));
-        const part = el("select", "select"), sound = el("select", "select");
+        const part = el("select", "select"), sound = el("select", "select"), volume = el("input", "text-field num");
+        const cell = el("label", "yam-volume");
         part.id = "yam-part-" + t.id;
         sound.id = "yam-sound-" + t.id;
         part.setAttribute("aria-label", "Part of the style for " + t.name);
         sound.setAttribute("aria-label", "Sound for " + t.name);
+        volume.id = "yam-volume-" + t.id;
+        volume.type = "number";
+        volume.min = 1;
+        volume.max = 127;
+        volume.setAttribute("aria-label", "Volume for " + t.name);
+        volume.disabled = !parts[t.id];
+        volume.dataset.part = parts[t.id] || "";
+        cell.append(el("span", null, "Volume"), volume);
         part.append(new Option("Leave out", ""), ...v.parts.filter((p) => v.drumParts.includes(p[0]) === t.drums).map((p) => new Option(p[1], p[0])));
         part.value = parts[t.id] || "";
         sound.append(...t.voices.map((x) => new Option(x.name, x.id)));
@@ -404,13 +414,40 @@ window.SongToMIDIYamaha = (function () {
         row.toggleAttribute("data-out", !part.value);
         part.addEventListener("change", () => { parts[t.id] = part.value; changed(); });
         sound.addEventListener("change", () => { sounds[t.id] = sound.value; changed(); });
-        row.append(name, part, sound);
+        volume.addEventListener("change", () => {
+          const value = volume.value.trim() === "" || !Number.isFinite(volume.valueAsNumber) ? null : Math.max(1, Math.min(127, Math.round(volume.valueAsNumber)));
+          dirty = true;
+          renderSaved();
+          askVolumes({ part: volume.dataset.part, value });
+        });
+        row.append(name, part, sound, cell);
         box.appendChild(row);
       }
+      paintVolumes();
       if (focus && focus.startsWith("yam-") && $(focus)) $(focus).focus();
       // Two tracks in one part: say what the keyboard does with them
       const shared = v.parts.map(([id, name]) => [name, v.tracks.filter((t) => parts[t.id] === id).map((t) => t.name)]).filter((x) => x[1].length > 1);
       setText($("yam-shared"), shared.map(([name, list]) => list.slice(0, -1).join(", ") + " and " + list[list.length - 1] + " are both in " + name + ". The keyboard plays them with one sound: " + list[0] + ".").join(" "));
+    }
+
+    /* The volume of each part, as the mixer of the keyboard shows it. set: a volume that the user typed; an empty field gives the
+       automatic volume again. */
+    let volumesAsked = 0;
+    async function askVolumes(set) {
+      const mine = ++volumesAsked;
+      try {
+        const got = await api.yamahaVolumes(Object.assign(choice(), set ? { set } : {}));
+        if (mine !== volumesAsked) return;
+        v.volumes = got.volumes;
+      } catch (e) { setText($("yam-note"), words(e)); }
+      paintVolumes();
+    }
+    function paintVolumes() {
+      for (const f of $("yam-tracks").querySelectorAll("input[data-part]")) {
+        const known = v.volumes[f.dataset.part];
+        f.value = known ? known.now : "";
+        f.placeholder = known ? known.auto : "";
+      }
     }
 
     // ---- Key, first beat, keyboard --------------------------------------------------------------------------------------------
@@ -439,6 +476,7 @@ window.SongToMIDIYamaha = (function () {
         const got = await api.yamaha();
         v.keyboard = got.keyboard;
         v.tracks = got.tracks;
+        v.volumes = got.volumes;
         sounds = {};
         changed();
       } catch (e) { setText($("yam-note"), words(e)); }

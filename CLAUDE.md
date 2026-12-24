@@ -58,7 +58,8 @@ change the window. These values override your own taste.
 - `beats.py`: the beats and bar lines from the recording (`beatthis/`: the network and its weights, MIT, no download), moved
   onto the notes; `score.build(..., grid)` and `sections.py` use them. `chords.py`, `sections.py` and `yamaha.py` make
   `RunState.yamaha`; the window process writes the file (`yamaha.midi`), so it needs no PyTorch. The texts and channels in
-  `yamaha.py` come from Yamaha's manual, page 32: do not change them.
+  `yamaha.py` come from Yamaha's manual, page 32: do not change them. `balance.py` sets the volumes and velocities of the
+  style (one controller 7 for each part, at the start); the user's corrections are `yamaha_volumes` in the settings.
 - Safety and privacy (`SECURITY.md`, keep it true): signed updates (`sign.py`: Ed25519 and the file list;
   `update.PUBLIC_KEYS`; `.github/workflows/sign-release.yml` signs each new version on `main` with the environment
   secret `SONGTOMIDI_RELEASE_KEY` and pushes the tag and `release/` to `main`, so merge `origin/main` before a push

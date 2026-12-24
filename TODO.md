@@ -11,6 +11,9 @@ Done in 0.11.0: **Save for Yamaha** makes a MIDI file for Yamaha's MIDI Song to 
 - [x] Let the user listen to the sections and correct them.
 - [x] Print the chords.
 - [x] Use the sounds of the PSR-SX720.
+- [x] Set the volume of each part, so that each style is as loud as the last one and a little softer than the right hand.
+- [ ] Record the volume test song (`tools/keyboard_volumes.py make`) on the PSR-SX720. Measure it (`read`) and put the
+      loudness of each sound into `balance.py`.
 - [ ] Open a file in MIDI Song to Style with "Utilize Song Meta Events for assigning Sections/Parts" on. Check that each
       section and each part is at the correct place.
 - [ ] Load the style on the PSR-SX720. Play each section with different chords. Check the sounds.

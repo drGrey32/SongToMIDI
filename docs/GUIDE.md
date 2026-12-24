@@ -94,6 +94,13 @@ are set. Yamaha's page has the list of keyboards that can use these styles. Song
 5. Click **Save Yamaha file**.
 6. In MIDI Song to Style, click **Setting** and turn on **Utilize Song Meta Events for assigning Sections/Parts** (one
    time only). Open the file, listen to the style, and save it to the keyboard or to a USB flash drive.
+7. On the keyboard, set **Style** and **Right 1** to the same volume, for example 100.
+
+- **Volume**: SongToMIDI sets the volume of each part. Each style is then as loud as the last one, no section is much louder
+  than the others, and the right hand is a little louder than the style. The parts have the balance of the song. One sound
+  of your keyboard can still be too loud or too soft. Then correct it one time: change the part in the mixer of the
+  keyboard until it sounds right, and type that number in the **Volume** field on the Yamaha screen. SongToMIDI uses the
+  correction for this sound in each new song. To go back to the automatic volume, empty the field.
 
 - **Print chords** opens a page with the chords of the whole song, and with the section to play for each part of it. You
   play these chords with your left hand.
@@ -150,6 +157,7 @@ it.
 | SongToMIDI or the computer stopped during a conversion | Start SongToMIDI again. It tells you that the last conversion did not finish. Click **Make it again**. |
 | SongToMIDI is already open | When you start it a second time, the open window comes to the front. SongToMIDI does not open two copies. |
 | The Yamaha app shows other sections than SongToMIDI | In MIDI Song to Style, click **Setting**, turn on **Utilize Song Meta Events for assigning Sections/Parts**, and open the file again. |
+| A part of the style is too loud or too soft on the keyboard | On the Yamaha screen, type the correct number in its **Volume** field, then save the file again. SongToMIDI remembers it for the next songs. |
 | A section does not start on beat 1 | On the Yamaha screen, change **First beat**. Then click **Listen** again. |
 | Something else | The window tells you what happened. Click **Open the log file** and send that file when you ask for help. For a problem during the installation, send the file **install.log** in the log folder (see [Where SongToMIDI keeps its files](#where-songtomidi-keeps-its-files)). |
 

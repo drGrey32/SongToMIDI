@@ -44,7 +44,7 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 14, notePerStem: 4, combine: 1.2, save: 0.6 };
 
-  const VERSION = "0.11.0";
+  const VERSION = "0.12.0";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -307,6 +307,7 @@
 
   /* The Yamaha screen: 96 BPM, 4 bars of G D Em C, phrases of 8 bars. */
   let keyboard = "", yamahaFile = "";
+  const yamahaTyped = {};
   function yamaha() {
     const base = window.SONGTOMIDI_EXAMPLE_YAMAHA[keyboard === "PSR-SX720" ? keyboard : ""], secs = run.song.seconds, beat = 60 / 96;
     const count = Math.floor((secs - 1) / beat / 4), beats = [], lines = [], chords = [], phrases = [];
@@ -426,6 +427,16 @@
     async printScore() { return { ok: true }; },
     async yamaha() { await wait(60); return yamaha(); },
     async yamahaSave() { await wait(200); yamahaFile = niceName(run.song).replace(/\.mid$/, " (Yamaha).mid"); return { file: yamahaFile, folder: run.folder }; },
+    async yamahaVolumes(choice) {
+      await wait(30);
+      const base = window.SONGTOMIDI_EXAMPLE_YAMAHA[""].volumes, out = {};
+      if (choice.set) yamahaTyped[choice.set.part] = choice.set.value;
+      for (const part of Object.values(choice.parts)) if (part) {
+        const auto = (base[part] || { auto: 66 }).auto;
+        out[part] = { auto, now: yamahaTyped[part] || auto, key: part };
+      }
+      return { volumes: out };
+    },
     async yamahaSound(from, to) {
       // a bass note and a click on each beat: the loop is easy to check by ear
       await wait(150);

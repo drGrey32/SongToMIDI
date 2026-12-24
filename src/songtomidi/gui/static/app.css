@@ -701,8 +701,15 @@ strong, b { font-weight: var(--weight-strong); }
 .yam-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); pointer-events: none; }
 
 .yam-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); margin-top: var(--space-6); }
-.yam-tracks { margin-top: var(--space-3); border-top: 1px solid var(--line); }
-.yam-track { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: var(--space-3); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); }
+.yam-tracks { border-top: 1px solid var(--line); }
+.yam-track { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) 5rem; align-items: center; gap: var(--space-3); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); }
+.yam-track-head { margin-top: var(--space-2); border-bottom: 0; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.yam-parts .hint { margin-top: var(--space-2); }
+.yam-volume span { display: none; }
+.yam-volume .text-field { padding: 0 var(--space-3); appearance: textfield; }
+.yam-volume .text-field::-webkit-inner-spin-button { display: none; }
+.yam-volume .text-field::placeholder { color: var(--text-2); opacity: 1; }
+.yam-volume .text-field:disabled { border-color: var(--line); }
 .yam-track[data-out] .lane-name { color: var(--text-2); font-weight: var(--weight-text); }
 .yam-choice { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
 .yam-choice > span { color: var(--text-2); }
@@ -910,6 +917,10 @@ strong, b { font-weight: var(--weight-strong); }
   .action-bar { position: static; }
   .yam-track { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--space-2) 0; }
   .yam-track .lane-name { grid-column: 1 / -1; }
+  .yam-track-head { display: none; }
+  .yam-track[data-out] .yam-volume { display: none; }
+  .yam-volume { display: flex; align-items: center; gap: var(--space-3); }
+  .yam-volume span { display: inline; color: var(--text-2); }
 }
 
 @media (forced-colors: active) {

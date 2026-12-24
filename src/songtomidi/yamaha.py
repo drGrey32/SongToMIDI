@@ -19,6 +19,7 @@ from collections import defaultdict
 
 import numpy as np
 
+from . import balance
 from . import chords as C
 from .merge import chord_mask
 from .sections import NAMES, ONE_BAR
@@ -36,6 +37,7 @@ KEYBOARDS = ["PSR-SX720", "PSR-SX920", "PSR-SX620", "PSR-SX600", "Genos2", "PSR-
 NO_KEYBOARD = "none"
 # Drum sounds that are not part of a drum kit: a player can switch them off with Rhythm 1
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 82))
+TRIM_MAX = 24.0                # dB: the largest correction of a volume that the user can keep for a sound
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
 GM = """Grand Piano|Bright Piano|Electric Grand|Honky-tonk|E.Piano 1|E.Piano 2|Harpsichord|Clavi|Celesta|Glockenspiel|
@@ -250,9 +252,11 @@ def snap(u: np.ndarray, places: np.ndarray, compound: bool) -> np.ndarray:
 
 # ---- the song as data for the window ----------------------------------------------------------------------------------
 
-def prepare(planned, grid, found: dict, song_chords, key: dict, title: str, artist: str, seconds: float) -> dict:
+def prepare(planned, grid, found: dict, song_chords, key: dict, title: str, artist: str, seconds: float,
+            loud: dict | None = None) -> dict:
     """Everything that the section screen and `midi` need, as plain numbers and texts. A shuffle is 4/4 with triplets here,
-    as in the styles of the keyboard, also when the score sheet writes it as 12/8."""
+    as in the styles of the keyboard, also when the score sheet writes it as 12/8. loud: how loud each instrument track is
+    in each bar of the recording (balance.heard)."""
     from .sections import edges
 
     compound = bool(grid.eighths)
@@ -272,6 +276,7 @@ def prepare(planned, grid, found: dict, song_chords, key: dict, title: str, arti
         "sections": found["sections"], "phrases": found["phrases"],
         "chords": [[c.root, c.kind, c.bass] if c else None for c in song_chords],
         "tracks": [{**t, "part": use[t["id"]], "notes": np.round(t["notes"], 4).tolist()} for t in tracks],
+        "loud": loud or {},
     }
 
 
@@ -309,7 +314,8 @@ def check(raw: dict, choice: dict) -> dict:
         parts[t["id"]] = part if part in known and (part in DRUM_PARTS) == t["drums"] else ""
         sounds[t["id"]] = str((choice.get("voices") or {}).get(str(t["id"]), ""))
     shift = int(choice.get("shift") or 0)
-    return {"sections": [sections[n] for n in NAMES if n in sections], "parts": parts, "voices": sounds,
+    trims = {str(k): float(np.clip(v, -TRIM_MAX, TRIM_MAX)) for k, v in (choice.get("trims") or {}).items()}
+    return {"sections": [sections[n] for n in NAMES if n in sections], "parts": parts, "voices": sounds, "trims": trims,
             "shift": max(-6, min(6, shift)), "beat": int(choice.get("beat") or 0) % raw["meter"],
             "keyboard": str(choice.get("keyboard") or "")}
 
@@ -320,23 +326,22 @@ def _ascii(text: str, most: int = 60) -> str:
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().strip()[:most]
 
 
-def midi(raw: dict, choice: dict) -> bytes:
-    """The file for MIDI Song to Style."""
-    import mido
+def _beat_s(raw: dict) -> float:
+    return 60.0 / raw["tempo"] * (1.5 if raw["compound"] else 1.0)
 
-    c = check(raw, choice)
-    if not c["sections"]:
-        raise ValueError("no sections")
+
+def _arrange(raw: dict, c: dict) -> tuple[list[dict], dict[str, tuple[int, int, int]], dict[str, str]]:
+    """The style as sections with notes. -> (sections, the sound of each part, the kind of sound of each part). A section:
+    {"name", "a", "b" (its beats in the song), "seconds", "notes": {part: array of (start, end in beats, pitch, velocity)}}."""
     beats = np.asarray(raw["beats"], np.float64)
-    lines = lines_of(raw, c["beat"])
-    meter, compound, shift = raw["meter"], raw["compound"], c["shift"]
-    beat_ticks = PPQ * 3 // 2 if compound else PPQ
+    lines, compound = lines_of(raw, c["beat"]), raw["compound"]
     places = np.asarray(raw["places"], np.float64)
     index = np.arange(len(beats), dtype=np.float64)
 
     # each part: the notes of its tracks in beats, at their exact places
     notes: dict[str, list] = defaultdict(list)
     sounds: dict[str, tuple[int, int, int]] = {}
+    kinds: dict[str, str] = {}
     for t in raw["tracks"]:
         part = c["parts"][t["id"]]
         if not part or not t["notes"]:
@@ -346,20 +351,99 @@ def midi(raw: dict, choice: dict) -> bytes:
         end = np.interp(x[:, 1], beats, index)
         on = snap(u, places, compound)
         length = np.maximum(end - u, 0.06)
-        pitch = x[:, 2].astype(int) + (0 if t["drums"] else shift)
+        pitch = x[:, 2].astype(int) + (0 if t["drums"] else c["shift"])
         for a, n, p, v in zip(on, length, pitch, x[:, 3]):
             if 0 <= p <= 127:
                 notes[part].append((float(a), float(a + n), int(p), int(max(1, min(127, round(v))))))
         if part not in sounds:                                   # two tracks in one part: the sound of the first
             sounds[part] = _voice(c["voices"][t["id"]], c["keyboard"], t["program"], t["drums"])
-
-    # each section: its place in the file (ticks), its beats in the song
-    plan, tick = [], 0
+            kinds[part] = "kit" if t["drums"] else family(t["program"])
+    sections = []
     for s in c["sections"]:
         a, b = lines[s["bar"]], lines[s["bar"] + s["bars"]]
-        whole = -(-(b - a) // meter) * meter                     # a short bar (2/4 in 4/4) is filled up with silence
-        plan.append((s["name"], a, b, tick))
-        tick += whole * beat_ticks
+        here = {part: _cut(sorted(rows), a, b, drums=part in DRUM_PARTS) for part, rows in notes.items()}
+        sections.append({"name": s["name"], "a": a, "b": b, "bars": (s["bar"], s["bar"] + s["bars"]),
+                         "seconds": (b - a) * _beat_s(raw),
+                         "notes": {part: np.array(rows, np.float64) for part, rows in here.items() if rows}})
+    return sections, {p: v for p, v in sounds.items() if p in notes}, {p: k for p, k in kinds.items() if p in notes}
+
+
+def _shares(raw: dict, c: dict, sections: list[dict]) -> dict[str, float | None]:
+    """How loud each part is in the recording (dB), in the Main sections where it plays. None: not measured."""
+    loud, lines = raw.get("loud") or {}, np.asarray([raw["beats"][x] for x in raw["lines"]])
+    main = [s for s in sections if s["name"].startswith("Main")] or sections
+    bars = sorted({b for s in main for b in range(*s["bars"])})
+    power: dict[int, np.ndarray] = {}                            # track: the energy of its notes in each of these bars
+    for t in raw["tracks"]:
+        x = np.asarray(t["notes"], np.float64).reshape(-1, 4)
+        e = 10 ** (balance.energy("kit" if t["drums"] else family(t["program"]), x[:, 2], x[:, 1] - x[:, 0], x[:, 3]) / 10)
+        at = np.searchsorted(lines, x[:, 0] + 0.03) - 1
+        power[t["id"]] = np.array([e[at == b].sum() for b in bars])
+    out: dict[str, float | None] = {}
+    for part in {p for p in c["parts"].values() if p}:
+        whole, count, known = 0.0, np.zeros(len(bars), bool), True
+        for t in raw["tracks"]:
+            if c["parts"][t["id"]] != part:
+                continue
+            rows = loud.get(t["stem"])
+            if not rows:
+                known = False
+                continue
+            same = sum(power[q["id"]] for q in raw["tracks"] if q["stem"] == t["stem"])       # its part of the instrument track
+            own = np.where(same > 0, power[t["id"]] / np.maximum(same, 1e-12), 0.0)
+            level = np.array([10 ** (rows[b] / 10) if b < len(rows) else 0.0 for b in bars])
+            whole += float((own * level).sum())
+            count |= power[t["id"]] > 0
+        out[part] = float(10 * np.log10(whole / count.sum())) if known and whole > 0 and count.any() else None
+    return out
+
+
+def sound_key(part: str, sound: tuple[int, int, int]) -> str:
+    """The name under which SongToMIDI keeps the volume of a sound that the user corrected. The percussion in Rhythm 1 has the
+    kit of Rhythm 2, but its own volume."""
+    msb, lsb, program = sound
+    return ("Rhy1 " if part == "Rhy1" else "") + f"{msb}/{lsb}/{program + 1}"
+
+
+def _levelled(raw: dict, c: dict):
+    """-> (sections with the final velocities, sounds, {part: the automatic volume}, {part: the volume in the file})."""
+    sections, sounds, kinds = _arrange(raw, c)
+    auto = balance.level(sections, kinds, _shares(raw, c, sections), _beat_s(raw))
+    louder = {p: c["trims"].get(sound_key(p, sounds[p]), 0.0) for p in auto}
+    final = {p: int(np.clip(round(v * 10 ** (louder[p] / 40)), 1, 127)) for p, v in auto.items()}
+    return sections, sounds, auto, final
+
+
+def volumes(raw: dict, choice: dict) -> dict[str, dict]:
+    """{part: {"auto": the volume that SongToMIDI calculates, "now": the volume in the file, "key": sound_key}}."""
+    c = check(raw, choice)
+    if not c["sections"]:
+        return {}
+    _, sounds, auto, final = _levelled(raw, c)
+    return {p: {"auto": auto[p], "now": final[p], "key": sound_key(p, sounds[p])} for p in auto}
+
+
+def trim(auto: int, wanted: int) -> float:
+    """The correction (dB) that makes the automatic volume the wanted one."""
+    return float(np.clip(40 * np.log10(max(1, wanted) / max(1, auto)), -TRIM_MAX, TRIM_MAX))
+
+
+def midi(raw: dict, choice: dict) -> bytes:
+    """The file for MIDI Song to Style."""
+    import mido
+
+    c = check(raw, choice)
+    if not c["sections"]:
+        raise ValueError("no sections")
+    meter, compound, shift = raw["meter"], raw["compound"], c["shift"]
+    beat_ticks = PPQ * 3 // 2 if compound else PPQ
+    sections, sounds, _, volume = _levelled(raw, c)
+
+    # the place of each section in the file (ticks)
+    tick = 0
+    for s in sections:
+        s["at"] = tick
+        tick += -(-(s["b"] - s["a"]) // meter) * meter * beat_ticks      # a short bar (2/4 in 4/4) is filled up with silence
     end_tick = tick
 
     mid = mido.MidiFile(type=1, ticks_per_beat=PPQ, charset="latin-1")
@@ -371,35 +455,36 @@ def midi(raw: dict, choice: dict) -> bytes:
             (0, mido.MetaMessage("set_tempo", tempo=int(round(60e6 / raw["tempo"])))),
             (0, mido.Message("sysex", data=[0x43, 0x10, 0x4C, 0x00, 0x00, 0x7E, 0x00]))]            # XG System On
     flat = flats(raw, shift)
-    for name, a, b, at in plan:
-        head.append((at, mido.MetaMessage("marker", text=name)))
+    for s in sections:
+        head.append((s["at"], mido.MetaMessage("marker", text=s["name"])))
         before = None
-        for i in range(a, b):
+        for i in range(s["a"], s["b"]):
             v = raw["chords"][i] if i < len(raw["chords"]) else None
             if v and v != before:
-                head.append((at + (i - a) * beat_ticks,
+                head.append((s["at"] + (i - s["a"]) * beat_ticks,
                              mido.MetaMessage("sequencer_specific", data=C.xf_event(C.Chord(*v), shift, flat))))
                 before = v
     head.append((end_tick, mido.MetaMessage("marker", text="End of Section")))
     mid.tracks.append(_track(head, end_tick))
 
     for part, _, channel in PARTS:
-        if part not in notes:
+        if part not in sounds:
             continue
-        rows = sorted(notes[part])
         msb, lsb, program = sounds[part]
         ev = [(0, mido.MetaMessage("track_name", name=part)),
               (0, mido.Message("control_change", channel=channel, control=0, value=msb)),
               (0, mido.Message("control_change", channel=channel, control=32, value=lsb)),
               (0, mido.Message("program_change", channel=channel, program=program)),
-              (0, mido.Message("control_change", channel=channel, control=7, value=100)),
+              # one time only: MIDI Song to Style then shows that the volume does not change in the song (manual, page 16)
+              (0, mido.Message("control_change", channel=channel, control=7, value=volume.get(part, 100))),
               (0, mido.Message("control_change", channel=channel, control=11, value=127))]
-        for _name, a, b, at in plan:
-            for x, y, p, v in _cut(rows, a, b, drums=part in DRUM_PARTS):
+        for s in sections:
+            at = s["at"]
+            for x, y, p, v in s["notes"].get(part, ()):
                 t0, t1 = at + int(round(x * beat_ticks)), at + int(round(y * beat_ticks))
-                t1 = max(t0 + 20, min(t1, at + (b - a) * beat_ticks - 4))
-                ev.append((t0, mido.Message("note_on", channel=channel, note=p, velocity=v)))
-                ev.append((t1, mido.Message("note_off", channel=channel, note=p, velocity=64)))
+                t1 = max(t0 + 20, min(t1, at + (s["b"] - s["a"]) * beat_ticks - 4))
+                ev.append((t0, mido.Message("note_on", channel=channel, note=int(p), velocity=int(round(v)))))
+                ev.append((t1, mido.Message("note_off", channel=channel, note=int(p), velocity=64)))
         mid.tracks.append(_track(ev, end_tick))
     out = io.BytesIO()
     mid.save(file=out)
@@ -471,7 +556,7 @@ def keys(raw: dict) -> list[dict]:
 
 # ---- for the window --------------------------------------------------------------------------------------------------
 
-def view(raw: dict, keyboard: str = "") -> dict:
+def view(raw: dict, keyboard: str = "", trims: dict | None = None) -> dict:
     """What the page needs (no notes: it has the pictures of the tracks)."""
     return {
         **{k: raw[k] for k in ("title", "artist", "seconds", "beats", "lines", "meter", "compound", "sure", "tempo",
@@ -479,7 +564,7 @@ def view(raw: dict, keyboard: str = "") -> dict:
         "time": _time(raw), "keys": [{**k, "flats": flats(raw, k["shift"])} for k in keys(raw)],
         "chordTypes": [t[0] for t in C.TYPES], "names": list(NAMES), "oneBar": list(ONE_BAR),
         "parts": [[p, name] for p, name, _ in PARTS], "drumParts": list(DRUM_PARTS), "keyboards": KEYBOARDS,
-        "keyboard": keyboard,
+        "keyboard": keyboard, "volumes": volumes(raw, {"keyboard": keyboard, "trims": trims}),
         "tracks": [{"id": t["id"], "name": t["name"], "stem": t["stem"], "drums": t["drums"], "part": t["part"],
                     "notes": len(t["notes"]), "voices": voices(keyboard, t["program"], t["drums"])} for t in raw["tracks"]],
     }

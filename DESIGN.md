@@ -229,7 +229,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    have one", which hides **Save for Yamaha**. The Yamaha screen repeats the list, because it changes the sounds there.
 6. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-7. **Version**: "SongToMIDI 0.11.0", "By Michael Lucena" under it, **Check for updates** or **Install update**, and the
+7. **Version**: "SongToMIDI 0.12.0", "By Michael Lucena" under it, **Check for updates** or **Install update**, and the
    update line.
 8. **Repair SongToMIDI** (installed copy only), the last group: one text says when to use it and what it does, because it
    closes the app. A problem that a repair can fix also shows this button at the problem.
@@ -293,10 +293,14 @@ From the top:
    over each bar. A frame marks the section: drag it, or one of its ends (24 px wide). It moves from bar line to bar line
    only. The same with the keyboard: **1 bar earlier**, **1 bar later**, the length, **Remove section**.
    **Listen** plays the bars as a loop, exact to the sample, without the vocals; a line shows the place.
-4. **Parts and sounds**: one row for each track, with the part of the style and the sound of the keyboard. A track that is
-   left out is quiet. Two tracks in one part: one sentence says what the keyboard does.
+4. **Parts and sounds**: one row for each track, with the part of the style, the sound of the keyboard and the volume. A
+   track that is left out is quiet. Two tracks in one part: one sentence says what the keyboard does. The volume is the
+   number that the mixer of the keyboard shows. SongToMIDI calculates it. The user can type another number: it stays for
+   this sound in each new song. An empty field gives the calculated number again. One line of column names is over the rows,
+   because a number needs a name; under 35 em the name is in the row.
 5. **Style**: Key, First beat, Keyboard.
-6. After the first save: the 3 steps in Yamaha's app, with the words of its window in bold.
+6. After the first save: the 3 steps in Yamaha's app and the one on the keyboard (Style and Right 1 at the same volume),
+   with the words of its window in bold.
 
 **Save Yamaha file** is the one accent fill, in the action bar with **Print chords** (secondary). Saved again, the file
 replaces itself. When fewer than 85 % of the bar lines were heard clearly, a caution line asks the user to listen to one
@@ -362,7 +366,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One row: one sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.11.0", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.12.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -490,6 +494,7 @@ See `CLAUDE.md`.
 |---|---|---|
 | 2026-12-24 | The page behind Settings and the dialogs gets darker in 300 ms, and a theme change is one 300 ms fade | Owner report: both changes were instant and jarring. The scrim had no transition; the theme had none by rule (MOT-38) |
 | 2026-12-24 | "By Michael Lucena" under the version; **Repair SongToMIDI** is a group of its own, with one text | Owner request, and the owner's question what the button is for: its name alone did not say it, and one click closes the app |
+| 2026-12-24 | The style has calculated volumes: the same loudness for each song and section, the balance of the song, 1 dB under the right hand; the Volume field keeps a correction for each sound (4.16) | Owner request: no work on the mixer of the keyboard. Before, each part had volume 100: a soft pad was as loud as the main guitar. Measured on three sound sets: the style was 9 dB louder than a right-hand melody |
 | 2026-12-24 | The Yamaha screen (4.16), and the beats and bar lines come from the recording, not from the notes | Owner request: sections, no vocals, listen before export, accurate and reliable timing. Measured: all bar lines correct in 64 % of 14 marked clips, 29 % before |
 | 2026-12-24 | SongToMIDI prepares a MIDI file for MIDI Song to Style; it does not write the style file | The app already does this and sends the style to the keyboard. It reads the sections and the parts from texts in the file |
 | 2026-12-22 | The wait shows the work: live sound for each track, a live first draft of the notes, results under each step, what is next, and the time of day when the file is ready (5) | Owner request: more engaging and informative than a countdown and a cursor. HighBar bans decoration in a wait and asks for useful partial results (PSY-52, STATE-05), so the pictures are real results only |

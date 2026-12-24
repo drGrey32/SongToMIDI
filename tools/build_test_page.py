@@ -88,10 +88,12 @@ def example_yamaha() -> dict:
              ("Bass", "bass", 33, "Bass"), ("Guitar · melody", "guitar", 27, "Phr1"), ("Guitar · chords", "guitar", 25, "Chd1"),
              ("Other", "other", 48, "Pad")]
     raw = {"title": "", "artist": "", "seconds": 0, "beats": [], "lines": [], "meter": 4, "compound": False, "sure": 0.98,
-           "tempo": 96, "key": {"fifths": 1, "mode": "major", "name": "G major"}, "sections": [], "phrases": [], "chords": [],
+           "tempo": 96, "key": {"fifths": 1, "mode": "major", "name": "G major"}, "sections": [], "phrases": [], "chords": [], "places": [0.0],
            "tracks": [{"id": i, "name": n, "stem": s, "drums": s == "drums", "program": p, "part": part,
-                       "notes": np.zeros((9, 4))} for i, (n, s, p, part) in enumerate(names)]}
-    return json.loads(json.dumps({k: yamaha.view(raw, k) for k in ("", "PSR-SX720")}))
+                       "notes": np.zeros((9, 4)).tolist()} for i, (n, s, p, part) in enumerate(names)]}
+    volumes = {"Rhy2": 74, "Bass": 69, "Chd1": 78, "Phr1": 71, "Pad": 58}           # example values
+    volumes = {p: {"auto": n, "now": n, "key": p} for p, n in volumes.items()}
+    return json.loads(json.dumps({k: {**yamaha.view(raw, k), "volumes": volumes} for k in ("", "PSR-SX720")}))
 
 
 def data_uri(path: Path, mime: str) -> str:

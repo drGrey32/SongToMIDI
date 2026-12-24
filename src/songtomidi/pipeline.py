@@ -797,7 +797,7 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], fade=
                 paths[(k, group)] = sub
     levels = A.PitchLevels(paths)
     try:
-        planned = plan(parts, opts.clean_up, opts.split, level=levels if len(paths) > 1 else None)
+        planned = plan(parts, opts.clean_up, opts.split, level=levels if len(paths) > 1 else None, rise=levels.rise)
         planned = _dynamics(state, planned, fade, levels)
     finally:
         levels.close()
@@ -923,13 +923,26 @@ def _sections(state: RunState, opts: Options, planned, grid, spec, fades: bool, 
         if not found["sections"]:
             return None
         out = yamaha.prepare(planned, grid, found, found_chords, state.score["key"],
-                             opts.song.title or "", opts.song.artist or "", state.song_seconds or 0.0)
+                             opts.song.title or "", opts.song.artist or "", state.song_seconds or 0.0, _loud(grid, stems or {}))
         out["audio"] = _listen_file(wav, stems or {}) if (state.song_seconds or 0) <= LISTEN_MAX else ""
         log.info("sections: %s", ", ".join(f"{s['name']} {s['bar'] + 1}+{s['bars']}" for s in out["sections"]))
         return out
     except Exception:  # noqa: BLE001
         log.exception("could not find the sections")
         return None
+
+
+def _loud(grid, stems: dict[str, str]) -> dict:
+    """How loud each instrument track is in each bar, for the balance of the style. {}: the usual balance."""
+    from . import balance
+    from .sections import edges
+
+    try:
+        paths = {k: p for k, p in stems.items() if k not in ("vocals", "song") and p and os.path.exists(p)}
+        return balance.heard(paths, [float(grid.times[x]) for x in edges(grid)])
+    except Exception:  # noqa: BLE001
+        log.exception("could not measure the instrument tracks; the style gets the usual balance")
+        return {}
 
 
 def _listen_file(wav: str, stems: dict[str, str]) -> str:

@@ -48,6 +48,7 @@
       printScore: () => call("/api/print-score", {}),
       yamaha: () => call("/api/yamaha"),
       yamahaSave: (choice) => call("/api/yamaha-save", choice),
+      yamahaVolumes: (choice) => call("/api/yamaha-volumes", choice),
       printChords: (choice) => call("/api/print-chords", choice),
       yamahaSound: async (from, to) => {
         const res = await fetch("/api/yamaha-sound?from=" + from + "&to=" + to, { headers: { "X-SongToMIDI": token } });

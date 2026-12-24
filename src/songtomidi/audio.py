@@ -207,6 +207,38 @@ class PitchLevels:
         except Exception:  # noqa: BLE001  (a file that cannot be read: no leak check for this note)
             return None
 
+    RISE_LEAD_S, RISE_AFTER_S = 0.02, 0.012     # the note writer's starts are some ms early or late: a gap on both sides
+    RISE_HARMONICS = (1, 3, 5)                  # not in a note one octave higher, which often starts at the same time
+
+    def rise(self, stem: str, group: str, onset: float, pitch: int) -> float | None:
+        """How much louder (dB) this pitch gets when a note starts: its odd harmonics just after the start, next to just
+        before it. None: not known."""
+        f = self._file(stem, group)
+        if f is None:
+            return None
+        try:
+            rate = f.samplerate
+            n = int((0.093 if pitch >= 52 else 0.186) * rate)
+            size, f0 = 4 * n, 440.0 * 2 ** ((pitch - 69) / 12)
+
+            def sound(start: int) -> float:
+                first = max(0, start)
+                f.seek(min(first, f.frames))
+                x = f.read(max(0, start + n - first), dtype="float32", always_2d=True).mean(1)
+                x = np.pad(x, (first - start, 0))
+                mag = np.abs(np.fft.rfft(np.pad(x, (0, n - len(x))) * np.hanning(n), size))
+                total = 0.0
+                for h in self.RISE_HARMONICS:
+                    lo, hi = int(h * f0 * 0.98 * size / rate), int(np.ceil(h * f0 * 1.02 * size / rate)) + 1
+                    if hi < len(mag):
+                        total += float(mag[lo:hi].max())
+                return total
+            before = sound(int((onset - self.RISE_LEAD_S) * rate) - n)
+            after = sound(int((onset + self.RISE_AFTER_S) * rate))
+            return 20 * float(np.log10((after + 1e-4) / (before + 1e-4)))
+        except Exception:  # noqa: BLE001  (a file that cannot be read: no check for this note)
+            return None
+
     def close(self):
         for f in self._files.values():
             try:
