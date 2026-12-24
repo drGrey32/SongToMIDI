@@ -432,13 +432,14 @@ window.SongToMIDIYamaha = (function () {
 
     /* The volume of each part, as the mixer of the keyboard shows it. set: a volume that the user typed; an empty field gives the
        automatic volume again. */
-    let volumesAsked = 0;
-    async function askVolumes(set) {
+    let volumesAsked = 0, volumesBusy = Promise.resolve();
+    const askVolumes = (set) => (volumesBusy = volumesBusy.then(() => getVolumes(set)));     // one after the other
+    async function getVolumes(set) {
       const mine = ++volumesAsked;
       try {
         const got = await api.yamahaVolumes(Object.assign(choice(), set ? { set } : {}));
-        if (mine !== volumesAsked) return;
         v.volumes = got.volumes;
+        if (mine !== volumesAsked) return;
       } catch (e) { setText($("yam-note"), words(e)); }
       paintVolumes();
     }
@@ -493,6 +494,7 @@ window.SongToMIDIYamaha = (function () {
       b.disabled = true;
       setText($("yam-note"), "");
       try {
+        await volumesBusy;                   // a volume that the user typed just before the click
         const r = await api.yamahaSave(choice());
         const first = !saved;
         saved = r.file;
