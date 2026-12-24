@@ -27,6 +27,7 @@ dependencies = [
     "pretty_midi>=0.2.10",
     "numpy>=2",
     "soundfile>=0.12",
+    "safetensors>=0.4",
     "requests>=2",
     "truststore>=0.10",
 ]
@@ -49,6 +50,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "songtomidi.gui" = ["static/*", "static/fonts/*", "static/vexflow/*"]
+"songtomidi.beatthis" = ["*.safetensors", "*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

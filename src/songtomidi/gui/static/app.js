@@ -5,7 +5,7 @@
 (function () {
   const root = document.documentElement;
   const $ = (id) => document.getElementById(id);
-  const VIEW_ORDER = ["song", "quality", "making", "done"];
+  const VIEW_ORDER = ["song", "quality", "making", "done", "yamaha"];
   const STEMS = { vocals: "Vocals", drums: "Drums", bass: "Bass", guitar: "Guitar", piano: "Piano", other: "Other", song: "Whole song" };
   const AUDIO = /\.(mp3|wav|flac|m4a|ogg|opus|aac|aiff?|wma|webm|mp4)$/i;
 
@@ -46,6 +46,15 @@
       openLog: () => call("/api/open-log", {}),
       savePrefs: (prefs) => call("/api/prefs", prefs),
       printScore: () => call("/api/print-score", {}),
+      yamaha: () => call("/api/yamaha"),
+      yamahaSave: (choice) => call("/api/yamaha-save", choice),
+      printChords: (choice) => call("/api/print-chords", choice),
+      yamahaSound: async (from, to) => {
+        const res = await fetch("/api/yamaha-sound?from=" + from + "&to=" + to, { headers: { "X-SongToMIDI": token } });
+        if (res.ok) return res.arrayBuffer();
+        const data = await res.json().catch(() => ({}));
+        throw new ApiError(data.message || "SongToMIDI cannot play this section.", data.hint || "", false, res.status);
+      },
       ping: (page) => call("/api/ping", { page: page || "" }),
       update: () => call("/api/update"),
       checkUpdate: () => call("/api/update-check", { force: true }),
@@ -165,6 +174,7 @@
     scoreOn: false,      // "Show score sheet" (Settings), kept between sessions
     scoreHide: new Set(), // the parts left out of the score sheet (part names: "Drums"), kept between sessions
     splitOn: true,       // "Split instruments into parts" (Settings), kept between sessions
+    keyboard: "",        // the Yamaha keyboard (Settings): "" (another model), "none", or a model
     native: false,       // the pywebview window, which cannot print: printing goes to the web browser
     sheet: null,         // the drawn score sheet
     closed: false,       // SongToMIDI was closed (Stop and close, or an update): the page waits to be closed
@@ -184,6 +194,7 @@
     root.removeAttribute("data-switching");
     colourCache.clear();
     redrawAll();
+    if (window.SongToMIDIYamahaScreen) window.SongToMIDIYamahaScreen.draw();
   }
   darkQuery.addEventListener("change", () => { applyDisplay(); savePrefs(); });      // savePrefs: the title bar follows
   lessMotionQuery.addEventListener("change", applyDisplay);
@@ -197,6 +208,21 @@
 
   /* Settings: a drawer on the right side (COMP-13), the one home of each setting (NAV-07). Each setting applies at
      once (COMP-28). The Quality view shows the save folder as a link row to it. */
+  /* "Yamaha keyboard" (Settings, and the Yamaha screen): its sounds are in the file for Yamaha's app. */
+  const KEYBOARDS = ["PSR-SX720", "PSR-SX920", "PSR-SX620", "PSR-SX600", "Genos2", "PSR-A5000", "PSR-A700", "PSR-E583", "PSR-E483", "PSR-E383", "PSR-EW320", "PSR-I300", "EZ-310"];
+  function keyboardOptions(select, list, none) {
+    select.replaceChildren(new Option("Another model", ""), ...list.map((k) => new Option(k, k)));
+    if (none) select.prepend(new Option("I do not have one", "none"));
+  }
+  async function setKeyboard(value) {
+    state.keyboard = value;
+    $("to-yamaha").hidden = !yamahaReady();
+    await api.savePrefs({ keyboard: value }).catch(() => {});
+    yamaha.keyboardChanged();
+  }
+  const yamahaReady = () => state.keyboard !== "none" && !!((state.run && state.run.final) || {}).yamaha;
+  $("set-keyboard").addEventListener("change", (e) => setKeyboard(e.target.value));
+
   const drawer = $("settings"), drawerBtn = $("settings-btn");
   function syncSettings() {
     for (const name of ["theme", "motion"]) {
@@ -205,6 +231,8 @@
     $("text-large").checked = root.dataset.text === "large";
     scoreOn.checked = state.scoreOn;
     splitOn.checked = state.splitOn;
+    keyboardOptions($("set-keyboard"), KEYBOARDS, true);
+    $("set-keyboard").value = state.keyboard;
     renderKeep();
     renderFolder();
   }
@@ -248,11 +276,12 @@
     if (name === "quality") return !!state.song && !state.running;
     if (name === "making") return !!state.run && !(state.run.status === "finished");
     if (name === "done") return !!state.run && state.run.status === "finished";
+    if (name === "yamaha") return yamahaReady() && yamaha.ready();       // "Save for Yamaha" gets its data first
     return false;
   }
 
   /* Address of each view. "settings" is not used as an address: the artifact viewer keeps that name for itself. */
-  const HASH = { song: "song", quality: "quality", making: "making", done: "done" };
+  const HASH = { song: "song", quality: "quality", making: "making", done: "done", yamaha: "yamaha" };
   const viewOfHash = (h) => Object.keys(HASH).find((k) => HASH[k] === h);
 
   function show(name, opts) {
@@ -260,6 +289,7 @@
     const next = views[name], prev = views[state.view];
     if (!next) return;
     if (!opts.fromHistory && location.hash !== "#" + HASH[name]) history[opts.replace ? "replaceState" : "pushState"](null, "", "#" + HASH[name]);
+    if (state.view === "yamaha" && name !== "yamaha") yamaha.stop();
     if (name !== "song") stopPreview();     // the sound of a search result plays only in the Song view
     if (prev === next) { updateSteps(); return; }
     // Finish a running transition at once (MOT-07).
@@ -290,7 +320,7 @@
   }
 
   function updateSteps() {
-    const where = { song: 0, quality: 1, making: 2, done: 2 }[state.view];
+    const where = { song: 0, quality: 1, making: 2, done: 2, yamaha: 2 }[state.view];
     const finished = state.run && state.run.status === "finished";
     for (const b of document.querySelectorAll(".step")) {
       const i = ["song", "quality", "making"].indexOf(b.dataset.step);
@@ -1156,6 +1186,7 @@
     "load-writer": ["Loading the note writer"],
     combine: ["Putting the tracks together", "Notes that leaked in from another track go out."],
     beats: ["Finding the tempo and the beats", "The bars in the file then follow the song."],
+    sections: ["Finding the chords and the sections"],
     save: ["Writing the MIDI file"],
   };
   const WRITE = [["Finding the notes", "This is a first draft."], ["Checking the notes", "Wrong notes go out, and missed notes come in."],
@@ -1684,6 +1715,7 @@
       ul.appendChild(li);
     }
     renderFiles(f);
+    $("to-yamaha").hidden = !yamahaReady();
     requestAnimationFrame(redrawAll);
     renderScore(f);
   }
@@ -1812,6 +1844,12 @@
     if (rc.width !== size[0] || rc.height !== size[1]) { rc.width = size[0]; rc.height = size[1]; }
     if (roll) drawRoll(rc, roll, colour(toneOf(lane.dataset.tone)), state.run.song_seconds);
   };
+
+  // The Yamaha screen (yamaha.js)
+  const yamaha = window.SongToMIDIYamahaScreen = window.SongToMIDIYamaha.start({ $, el, icon, api, state, colour, words, setText, n, show, artNode, toneOf, keyboardOptions, setKeyboard,
+    savedFile: async () => {                 // "Other files" of the Saved view has the new file
+      try { const snap = await api.run(Array.from(state.have)); if (snap.status === "finished") { state.run.final.extras = snap.final.extras; renderFiles(snap.final); } } catch (e) { /* it shows at the next start */ }
+    } });
 
   $("show-folder").addEventListener("click", () => api.openFolder().then(
     (r) => { if (r && r.note) setText($("show-folder-note"), r.note); else setText($("show-folder-note"), ""); },
@@ -1961,6 +1999,7 @@
       if (h.prefs) {
         state.scoreOn = h.prefs.score === "on";
         state.splitOn = h.prefs.split !== "off";
+        state.keyboard = h.prefs.keyboard || "";
         state.scoreHide = new Set(Array.isArray(h.prefs.scoreHide) ? h.prefs.scoreHide : []);
         if (KEEP.some((k) => k[0] === h.prefs.keep)) state.choice.keep = h.prefs.keep;
       }

@@ -338,7 +338,7 @@ def clear_leftovers(cache: Path, models: Path | None = None, max_age: float = 86
             if (m and not pid_alive(int(m.group(1)))) or old(p):
                 with contextlib.suppress(OSError):
                     p.unlink()
-    for sub in ("dropped", "update", "preview"):
+    for sub in ("dropped", "update", "preview", "sections"):
         for p in (Path(cache) / sub).glob("*"):
             if old(p):
                 if p.is_dir():

@@ -160,6 +160,7 @@ class RunState:
         self.final_rolls: list = []           # one (N, 3) note array per final track, for the window's piano roll
         self.extras: list[str] = []           # other files saved next to the MIDI
         self.score: dict | None = None        # the score sheet (score.build), when it could be written
+        self.yamaha: dict | None = None       # the sections for a Yamaha style (yamaha.prepare)
         self.midi_tempo: tuple[float, bool] | None = None   # (BPM at the start of the MIDI file, the tempo changes)
         self.audio_shift: float = 0.0         # seconds that the notes moved so that bar 1 starts at 0 s (score.apply_to_midi)
         self.musicxml_path: str = ""          # the score sheet saved as MusicXML, when "Show score sheet" was on

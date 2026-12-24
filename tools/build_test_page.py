@@ -74,6 +74,26 @@ def example_score() -> dict:
     return json.loads(json.dumps(view))
 
 
+def example_yamaha() -> dict:
+    """The Yamaha screen of the test page: the same data as the app sends (src/songtomidi/yamaha.py) for two keyboards. The
+    example backend sets the beats and the bars for the length of each song."""
+    import json
+
+    import numpy as np
+
+    sys.path.insert(0, str(ROOT / "src"))
+    from songtomidi import yamaha
+
+    names = [("Vocals · lead", "vocals", 52, ""), ("Vocals · backing", "vocals", 53, ""), ("Drums", "drums", 0, "Rhy2"),
+             ("Bass", "bass", 33, "Bass"), ("Guitar · melody", "guitar", 27, "Phr1"), ("Guitar · chords", "guitar", 25, "Chd1"),
+             ("Other", "other", 48, "Pad")]
+    raw = {"title": "", "artist": "", "seconds": 0, "beats": [], "lines": [], "meter": 4, "compound": False, "sure": 0.98,
+           "tempo": 96, "key": {"fifths": 1, "mode": "major", "name": "G major"}, "sections": [], "phrases": [], "chords": [],
+           "tracks": [{"id": i, "name": n, "stem": s, "drums": s == "drums", "program": p, "part": part,
+                       "notes": np.zeros((9, 4))} for i, (n, s, p, part) in enumerate(names)]}
+    return json.loads(json.dumps({k: yamaha.view(raw, k) for k in ("", "PSR-SX720")}))
+
+
 def data_uri(path: Path, mime: str) -> str:
     return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
 
@@ -89,6 +109,7 @@ def build() -> str:
     import json
 
     example = ("window.SONGTOMIDI_EXAMPLE_SCORE = " + json.dumps(example_score(), separators=(",", ":")) + ";\n"
+               + "window.SONGTOMIDI_EXAMPLE_YAMAHA = " + json.dumps(example_yamaha(), separators=(",", ":")) + ";\n"
                + example)
     vexflow = (STATIC / "vexflow" / "vexflow.js").read_text(encoding="utf-8")
     score_js = (STATIC / "score.js").read_text(encoding="utf-8")
@@ -100,9 +121,11 @@ def build() -> str:
     html = html.replace('<link rel="stylesheet" href="app.css">', f"<style>\n{css}\n</style>")
     html = html.replace('<script src="vexflow/vexflow.js"></script>', f"<script>\n{vexflow}\n</script>")
     html = html.replace('<script src="score.js"></script>', f"<script>\n{score_js}\n</script>")
+    html = html.replace('<script src="yamaha.js"></script>',
+                        f'<script>\n{(STATIC / "yamaha.js").read_text(encoding="utf-8")}\n</script>')
     html = html.replace('<script src="app.js"></script>', f"<script>\n{example}\n</script>\n<script>\n{app}\n</script>")
     html = html.replace("<title>SongToMIDI</title>", "<title>SongToMIDI window: navigation test</title>\n" + SEARCH)
-    for left in ('href="tokens.css"', 'href="app.css"', 'src="app.js"', 'src="score.js"', 'src="vexflow/vexflow.js"'):
+    for left in ('href="tokens.css"', 'href="app.css"', 'src="app.js"', 'src="score.js"', 'src="yamaha.js"', 'src="vexflow/vexflow.js"'):
         assert left not in html, left
     return html
 

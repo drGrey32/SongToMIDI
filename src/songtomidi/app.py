@@ -235,7 +235,7 @@ def step_estimates(m, device: str, settings: Settings, secs: float, local: bool,
             sep += settings.estimate("split", f"voices:{m.key}:{device}", secs) + first(voices)
             runs += 1
     return {"find": 1, "download": 5 if local else 15, "split": sep,
-            "notes": settings.estimate("notes", f"notes:{device}", secs, runs), "combine": 2, "save": 1}
+            "notes": settings.estimate("notes", f"notes:{device}", secs, runs), "combine": 3 + 0.03 * secs, "save": 1}
 
 
 # The automatic quality: the best separation that finishes a song in at most this many times its length on this

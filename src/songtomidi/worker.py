@@ -98,6 +98,7 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
                      "note": state.save_note,
                      "music": _music(state),
                      "score": state.score is not None,
+                     "yamaha": state.yamaha is not None,
                      "musicxml": state.musicxml_path}
             if final["score"] and "score" not in have:
                 try:
@@ -111,6 +112,9 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
             if final["score"] and "score_raw" not in have:
                 data["score_raw"] = state.score         # for the window process: the MusicXML file of the parts chosen
                 have.add("score_raw")
+            if final["yamaha"] and "yamaha_raw" not in have:
+                data["yamaha_raw"] = state.yamaha       # for the window process: the Yamaha screen and its file
+                have.add("yamaha_raw")
         save = state.step("save")
         end = save.ended if state.finished else None
         view = {"steps": steps, "remaining": remaining, "stems": stems, "tracks": tracks, "song_seconds": state.song_seconds,

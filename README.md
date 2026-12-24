@@ -34,6 +34,9 @@ opens. From then on, use this icon.
 3. Wait. The window shows the time that is left.
 4. Click **Show in folder**. Open the MIDI file in your music program.
 
+**Yamaha keyboard:** click **Save for Yamaha**. SongToMIDI finds the intro, the main sections, the fills and the ending
+for Yamaha's MIDI Song to Style app. [How to do it](docs/GUIDE.md#yamaha-keyboard).
+
 **BandLab tip:** click **Go to start** before you import the file. If you do not, the song starts in the middle.
 
 ## Help

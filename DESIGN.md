@@ -59,6 +59,7 @@ persistent navigation is needed; a three-step indicator shows the place in the t
 | 5 | Recover from a failure | The failed step shows the reason; Try again, or Choose another song |
 | 6 | Stop a long run | Stop (next to the title), confirm "Stop and discard", back on the Quality view with the same choices |
 | 7 | Make the text larger | Settings (top right), Large text |
+| 7a | Make a style for a Yamaha keyboard | Save for Yamaha, listen to the sections, Save Yamaha file; then Yamaha's app |
 | 8 | Change the folder of the MIDI files | Settings, Change folder; or Change folder next to Make MIDI file |
 
 ## 4. Foundations
@@ -222,9 +223,11 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    melody and chords". The Quality view shows the
    times and the one-time downloads with the switch as it is now (the voices model: 127 MB, 913 MB for Best). A
    conversion in progress uses the new value in the steps that did not start yet.
-5. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
+5. **Yamaha keyboard** (list): "Another model" (default), the 13 models that MIDI Song to Style 1.2.0 lists, or "I do not
+   have one", which hides **Save for Yamaha**. The Yamaha screen repeats the list, because it changes the sounds there.
+6. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-6. **Version**: "SongToMIDI 0.10.0", **Check for updates** or **Install update**, the update line, and **Repair
+7. **Version**: "SongToMIDI 0.11.0", **Check for updates** or **Install update**, the update line, and **Repair
    SongToMIDI** in an installed copy.
 
 No sound.
@@ -270,6 +273,33 @@ width of the sheet: a wider window gets more bars on each line, and a new window
 the size stops changing). "Print score" prints only the sheet, drawn at the width of the paper (670 px; in the
 pywebview window it opens `print.html` in the browser).
 
+### 4.16 Yamaha screen
+
+**Save for Yamaha** (secondary, Saved view) opens the sections of the song for Yamaha's MIDI Song to Style app. The owner's
+answers (2026-12-24): the users are all owners of a Yamaha keyboard; they want to play the same song; the screen shows the
+sections on the song, the chords, and the parts with their sounds; the first key is the key of the song.
+
+From the top:
+
+1. **The song**: its sound, with the letter of the Main section over each phrase (A, A, C, ...). The bars of the chosen
+   section are in the accent colour.
+2. **The sections**: one toggle button each, in the order of the keyboard's panel (Intro, Main, Fill, Break, Ending), with
+   the number of bars, and **Add a section** as the last item.
+3. **The chosen section**: its notes in the colours of the lanes, 2 bars more on each side, the bar number and the chords
+   over each bar. A frame marks the section: drag it, or one of its ends (24 px wide). It moves from bar line to bar line
+   only. The same with the keyboard: **1 bar earlier**, **1 bar later**, the length, **Remove section**.
+   **Listen** plays the bars as a loop, exact to the sample, without the vocals; a line shows the place.
+4. **Parts and sounds**: one row for each track, with the part of the style and the sound of the keyboard. A track that is
+   left out is quiet. Two tracks in one part: one sentence says what the keyboard does.
+5. **Style**: Key, First beat, Keyboard.
+6. After the first save: the 3 steps in Yamaha's app, with the words of its window in bold.
+
+**Save Yamaha file** is the one accent fill, in the action bar with **Print chords** (secondary). Saved again, the file
+replaces itself. When fewer than 85 % of the bar lines were heard clearly, a caution line asks the user to listen to one
+section. The screen shows measured values only: nothing in it is a guess without a way to correct it.
+
+A select is a native list with the height of the controls (48 px) and an own arrow.
+
 ## 5. Signature moment
 
 **The song opens into its instruments.** Until then the song is one waveform over the full width, 160 to 280 px high,
@@ -301,8 +331,8 @@ the work itself: each result shows at the moment that it exists. There is no ani
 
 - **The same tracks to the end**: a lane opens into its parts when the split exists, 240 ms from the place of its track.
   When the tracks of the file are known ("Combine"), the lanes become these tracks ("Guitar · melody", "Other · strings"),
-  so the Saved view has the same list and no new names. This list comes less than 0.3 s before the end: when a name is
-  new, it stays for 700 ms before the Saved view opens (not with Motion off). From 8 lanes on, a lane can be 28 px high to stay in view.
+  so the Saved view has the same list and no new names. This list comes before the beats and the sections are found (about 10 s for a song on a processor, 1 s on a graphics
+  card): when a name is new, it stays for 700 ms at least before the Saved view opens (not with Motion off). From 8 lanes on, a lane can be 28 px high to stay in view.
 - **What happened, what happens, what comes**: a finished step has its result under its name ("6:31 long", "5 tracks",
   "1,204 notes"). The text under the time left says what runs, how far it is, what it is for, and what is next. The next
   track has the word "Next".
@@ -328,7 +358,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One row: one sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.10.0", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.11.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -365,6 +395,7 @@ The layout grid (LAYOUT-23). Page margin 24 px, 8 px unit, one column.
 | Song | 880 px | Title at the display size, label, one row with the search field and **Open an audio file**, results |
 | Quality | 880 px | Picture, title and **Choose another song**; 4 qualities; **Make MIDI file**, the folder and **Change folder** |
 | Making | 880 px; from a 1200 px window the full width to 1600 px | Picture, title and **Stop**; the time left at the display size and the time of day, what runs and what is next, the progress bar with the results; lanes |
+| Yamaha | as Making | Title and **Back to the MIDI file**; the song; the sections; the chosen section; parts and style (two columns from 900 px); **Save Yamaha file** and **Print chords**, always in view |
 | Saved | as Making | "MIDI file saved", the file and its folder, other files, buttons; Tracks with tempo, time and key; notes left out; score |
 
 **Progress bar.** One bar in 5 parts (2 : 4 : 4 : 2 : 2, near the real share of the time), each with the word of its
@@ -396,7 +427,8 @@ Tested at 768 × 380, 960 × 490, 1093 × 555, 1120 × 760, 1160 × 780 (large t
 
 Make MIDI file · Open an audio file · Choose another song · Change folder · Show in folder · Convert another song ·
 Stop · Stop and discard · Keep converting · Try again · Open the log file · Search again · Print score ·
-Search more places · Search for “<words>”
+Search more places · Search for “<words>” · Save for Yamaha · Back to the MIDI file · Listen · 1 bar earlier ·
+1 bar later · Remove section · Add a section · Save Yamaha file · Print chords
 
 ## 11. Design record
 
@@ -443,13 +475,15 @@ See `CLAUDE.md`.
 - Component gallery: not built yet. Until it is, the test page (`tools/build_test_page.py`) shows each component in
   its states along the four views.
 - MOT-06: the signature spring overshoots 3 % (damping 0.85); MOT-06 allows it on the signature moment only.
-- COMP-28: Settings has no search and no Reset per setting. It has 7 settings in one drawer, each with its value in
+- COMP-28: Settings has no search and no Reset per setting. It has 8 settings in one drawer, each with its value in
   view; a search would add a field that no user needs.
 
 ## 15. Decision log
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-24 | The Yamaha screen (4.16), and the beats and bar lines come from the recording, not from the notes | Owner request: sections, no vocals, listen before export, accurate and reliable timing. Measured: all bar lines correct in 64 % of 14 marked clips, 29 % before |
+| 2026-12-24 | SongToMIDI prepares a MIDI file for MIDI Song to Style; it does not write the style file | The app already does this and sends the style to the keyboard. It reads the sections and the parts from texts in the file |
 | 2026-12-22 | The wait shows the work: live sound for each track, a live first draft of the notes, results under each step, what is next, and the time of day when the file is ready (5) | Owner request: more engaging and informative than a countdown and a cursor. HighBar bans decoration in a wait and asks for useful partial results (PSY-52, STATE-05), so the pictures are real results only |
 | 2026-12-22 | The window opens inside the free part of the screen at each display scale, and keeps its size (4.7) | Owner report: the lower third of the window was under the taskbar. The window toolkit multiplies the size by the display scale and does not compare it with the screen |
 | 2026-12-22 | Withdrawn: the two panes. One column with one left edge; the tracks still take the full width | Owner request: a major polish. The side pane left large empty areas and put the buttons far from the work |

@@ -605,6 +605,116 @@ strong, b { font-weight: var(--weight-strong); }
 .removed .why { grid-column: 1 / -1; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .removed .count { color: var(--text-2); font-variant-numeric: tabular-nums; }
 
+/* ---- Select: one value from a list ------------------------------------------------------------------------------ */
+.select {
+  min-height: var(--control-h);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 var(--space-6) 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--page);
+  color: var(--text);
+  font: inherit;
+  text-overflow: ellipsis;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 17px center, right 12px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  transition: background-color var(--dur-hover-out) var(--ease-out);
+}
+@media (hover: hover) { .select:hover:not(:disabled) { background-color: var(--surface-2); transition-duration: 0ms; } }
+.select:disabled { border-color: var(--line); color: var(--text-2); }
+.select option { background: var(--float); color: var(--text); }
+.set-group .select { width: 100%; margin-top: var(--space-2); }
+
+/* ---- Yamaha view: the sections of the song (DESIGN.md 4.16) ----------------------------------------------------- */
+#yam-unsure { margin-top: var(--space-3); }
+/* The whole song: its phrases, and its sound with the bars of the section in the accent colour */
+.yam-song { margin-top: var(--space-4); }
+.yam-map { position: relative; height: var(--lh-label); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.yam-phrase { position: absolute; top: 0; overflow: hidden; padding-left: var(--space-1); border-left: 1px solid var(--line-strong); white-space: nowrap; }
+.yam-phrase[data-on] { color: var(--text); font-weight: var(--weight-strong); }
+.yam-wave { position: relative; height: clamp(40px, 9vh, 72px); border-radius: var(--radius-mark); background: var(--surface-1); }
+.yam-wave canvas, .yam-plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.yam-here { position: absolute; top: 0; bottom: 0; border: 2px solid var(--accent); border-radius: var(--radius-mark); }
+
+/* One button for each section, as on the panel of the keyboard */
+.yam-sections { margin-top: var(--space-4); }
+.yam-list { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.yam-tab {
+  display: grid;
+  align-content: center;
+  min-width: 6rem;
+  min-height: var(--control-h);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--page);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  transition: background-color var(--dur-hover-out) var(--ease-out);
+}
+@media (hover: hover) { .yam-tab:hover { background: var(--surface-2); transition-duration: 0ms; } }
+.yam-tab:active { background: var(--surface-3); box-shadow: var(--shadow-press); transition-duration: 0ms; }
+.yam-tab[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent); }
+.yam-tab-name { font-size: var(--type-label); line-height: var(--lh-label); font-weight: var(--weight-strong); }
+.yam-tab-bars { font-size: var(--type-caption); line-height: var(--lh-caption); letter-spacing: var(--track-caption); color: var(--text-2); }
+
+.yam-detail { margin-top: var(--space-5); }
+.yam-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); }
+.yam-bars { color: var(--text-2); }
+.yam-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); flex-basis: 100%; }
+.yam-tools .btn { min-width: 0; }
+#yam-listen { min-width: calc(2.75 * var(--control-h)); }
+/* Bar numbers and chords over the notes */
+.yam-ruler { position: relative; height: calc(var(--lh-caption) + var(--lh-label)); margin-top: var(--space-2); overflow: hidden; }
+.yam-bar { position: absolute; top: 0; bottom: 0; }
+.yam-bar-n { position: absolute; top: 0; left: 0; font-size: var(--type-caption); line-height: var(--lh-caption); letter-spacing: var(--track-caption); color: var(--text-2); }
+.yam-chord { position: absolute; top: var(--lh-caption); font-size: var(--type-label); line-height: var(--lh-label); font-weight: var(--weight-strong); white-space: nowrap; }
+.yam-bar[data-out] .yam-chord { color: var(--text-2); font-weight: var(--weight-text); }
+.yam-plot { position: relative; height: clamp(120px, 26vh, 260px); overflow: hidden; border-radius: var(--radius-mark); background: var(--surface-1); }
+.yam-frame {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-mark);
+  cursor: grab;
+  touch-action: none;
+}
+/* The bars around the section are quiet */
+.yam-frame::before, .yam-frame::after { content: ""; position: absolute; top: -2px; bottom: -2px; width: 100vw; background: var(--page); opacity: 0.6; pointer-events: none; }
+.yam-frame::before { right: calc(100% + 2px); }
+.yam-frame::after { left: calc(100% + 2px); }
+.yam-frame[data-drag] { cursor: grabbing; }
+.yam-frame i { position: absolute; top: 0; bottom: 0; width: 24px; cursor: ew-resize; }
+.yam-frame i[data-end="start"] { left: -12px; }
+.yam-frame i[data-end="end"] { right: -12px; }
+.yam-frame i::after { content: ""; position: absolute; top: 50%; left: 10px; width: 4px; height: 32px; border-radius: var(--radius-mark); background: var(--accent); transform: translateY(-50%); }
+.yam-frame[data-one] i { display: none; }
+.yam-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); pointer-events: none; }
+
+.yam-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); margin-top: var(--space-6); }
+.yam-tracks { margin-top: var(--space-3); border-top: 1px solid var(--line); }
+.yam-track { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: var(--space-3); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); }
+.yam-track[data-out] .lane-name { color: var(--text-2); font-weight: var(--weight-text); }
+.yam-choice { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
+.yam-choice > span { color: var(--text-2); }
+.yam-next { margin-top: var(--space-6); padding: var(--space-4) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface-1); }
+.yam-next ol { display: grid; gap: var(--space-1); margin: var(--space-2) 0 var(--space-3); padding-left: var(--space-5); list-style: decimal; }
+.yam-next .hint { margin-top: var(--space-2); }
+.yam-next b { overflow-wrap: anywhere; }
+@media (min-width: 900px) {
+  .yam-columns { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+}
+@media (min-width: 1200px) {
+  .yam-tools { flex-basis: auto; margin-left: auto; }
+}
+
 /* ---- Settings drawer (COMP-13): right side, 480 px, its own scroll -------------------------------------------- */
 .drawer {
   position: fixed;
@@ -791,6 +901,8 @@ strong, b { font-weight: var(--weight-strong); }
   .rail li { grid-template-columns: minmax(0, 1fr); min-width: 0; }
   .rail-word { white-space: nowrap; }
   .action-bar { position: static; }
+  .yam-track { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--space-2) 0; }
+  .yam-track .lane-name { grid-column: 1 / -1; }
 }
 
 @media (forced-colors: active) {

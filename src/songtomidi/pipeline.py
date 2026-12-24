@@ -32,6 +32,7 @@ ENV_COLUMNS = 240         # loudness/density slices kept per track (the screen r
 QUIET_STEM = 0.03          # a separated track this quiet next to the song has no real part in it (skip writing notes)
 ROLL_MAX = 3000            # notes kept per track for the window's piano roll (the MIDI file keeps all of them)
 MAX_SECONDS = 2 * 3600     # longer recordings need more memory than most computers have
+LISTEN_MAX = 30 * 60       # no sound for the Yamaha screen from a longer recording: it takes 5 MB for each minute
 LONG_SECONDS = 15 * 60     # from this length the window says that it takes long
 VOICES_MIN = 0.18          # backing vocals quieter than this next to the Vocals track are the voices model's noise
 # How far one track is at the start of each stage of the note writer (measured: the first one takes 93 % of the time)
@@ -116,7 +117,7 @@ def run(state: RunState, opts: Options, settings: Settings):
         fade = functools.cache(lambda: _find_fade(state, wav))
         parts = _notes(state, opts, stems, settings, fade)
         state.check_stop()
-        pm, planned = _combine(state, opts, parts, fade())
+        pm, planned = _combine(state, opts, parts, fade(), wav, stems)
         state.check_stop()
         _save(state, opts, pm, original, stems, work)
         settings.last_output_dir = opts.out_dir
@@ -784,8 +785,8 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
 
 # ---- 5. combine ------------------------------------------------------------------------------------------------------
 
-def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], fade=None):
-    state.start("combine", 2, phase="Joining the tracks and removing leaks")
+def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], fade=None, wav: str = "", stems=None):
+    state.start("combine", 3 + 0.03 * (state.song_seconds or 0), phase="Joining the tracks and removing leaks")
     state.step("combine").now = {"key": "combine"}
     # The leak check between tracks listens to the separated audio of each track (and of each part of a split track).
     paths = {}
@@ -816,7 +817,11 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], fade=
                           for stem, p, line in planned if line.kept]
     step = state.step("combine")
     step.phase, step.now = "Finding the tempo and the beats", {"key": "beats"}
-    state.score = _score(opts, planned)
+    grid, spec = _beats(state, opts, planned, wav)
+    state.score = _score(opts, planned, grid)
+    if grid is not None and state.score:
+        step.now = {"key": "sections"}
+        state.yamaha = _sections(state, opts, planned, grid, spec, fade is not None, wav, stems)
     kept = sum(1 for line in state.merge_lines if line.kept)
     folded = [line for line in state.merge_lines if line.into]
     removed = [line for line in state.merge_lines if not line.kept and not line.into and line.notes]
@@ -869,16 +874,104 @@ def _dynamics(state: RunState, planned, fade, levels):
     return out
 
 
-def _score(opts: Options, planned) -> dict | None:
+def _note_parts(planned) -> list:
+    from .score import PartIn
+
+    return [PartIn(line.name, stem, p.is_drum, np.asarray(p.notes, np.float64), int(p.program))
+            for stem, p, line in planned if line.kept and len(p.notes)]
+
+
+def _beats(state: RunState, opts: Options, planned, wav: str):
+    """(the beats and bar lines heard in the recording, its spectrogram), or (None, None): then the notes alone give the
+    beats (score.find_beats)."""
+    parts = _note_parts(planned)
+    if not wav or not parts:
+        return None, None
+    from . import beats
+
+    step = state.step("combine")
+    base = min(0.6, step.fraction())             # the bar never goes back
+
+    def on_piece(i, n):
+        state.check_stop()
+        step.progress = base + (0.92 - base) * i / n
+
+    try:
+        grid, spec = beats.find(wav, parts, opts.device if opts.device == "cuda" else "cpu", on_piece)
+    except Stopped:
+        raise
+    except Exception:  # noqa: BLE001
+        log.exception("could not listen for the beats; the notes give them")
+        return None, None
+    if grid is None:
+        log.info("no steady beat in the recording")
+        return None, None
+    log.info("beats: %d, %d in a bar%s, %.0f %% of the bar lines heard clearly", len(grid.times), grid.meter,
+             " (6/8)" if grid.eighths else "", 100 * grid.sure)
+    return grid, spec
+
+
+def _sections(state: RunState, opts: Options, planned, grid, spec, fades: bool, wav: str, stems) -> dict | None:
+    """What the Yamaha screen needs: the sections, the chords and the notes. It is extra: the MIDI file is saved without
+    it, too."""
+    from . import chords, sections, yamaha
+
+    try:
+        parts = _note_parts(planned)
+        found_chords = chords.find(parts, grid.times, grid.numbers, grid.meter)
+        found = sections.choose(spec, grid, parts, found_chords, fades)
+        if not found["sections"]:
+            return None
+        out = yamaha.prepare(planned, grid, found, found_chords, state.score["key"],
+                             opts.song.title or "", opts.song.artist or "", state.song_seconds or 0.0)
+        out["audio"] = _listen_file(wav, stems or {}) if (state.song_seconds or 0) <= LISTEN_MAX else ""
+        log.info("sections: %s", ", ".join(f"{s['name']} {s['bar'] + 1}+{s['bars']}" for s in out["sections"]))
+        return out
+    except Exception:  # noqa: BLE001
+        log.exception("could not find the sections")
+        return None
+
+
+def _listen_file(wav: str, stems: dict[str, str]) -> str:
+    """The song without the vocals (as in the style), for Listen on the Yamaha screen. It stays in the cache folder until
+    the next conversion or the end of SongToMIDI (gui/server.py)."""
+    import soundfile as sf
+
+    use = [p for k, p in stems.items() if k not in ("vocals", "song") and p and os.path.exists(p)] if "vocals" in stems else []
+    folder = cache_dir() / "sections"
+    dst = folder / f"{os.getpid()}.flac"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        files = [sf.SoundFile(p) for p in (use or [wav])]
+        try:
+            with sf.SoundFile(str(dst), "w", files[0].samplerate, files[0].channels, "PCM_16", format="FLAC") as out:
+                while True:
+                    blocks = [f.read(1 << 18, dtype="float32", always_2d=True) for f in files]
+                    n = max(len(b) for b in blocks)
+                    if not n:
+                        break
+                    mix = np.zeros((n, files[0].channels), np.float32)
+                    for b in blocks:
+                        mix[:len(b)] += b
+                    out.write(np.clip(mix, -1, 1))
+        finally:
+            for f in files:
+                f.close()
+        return str(dst)
+    except Exception as e:  # noqa: BLE001  (the sections still work without the sound)
+        log.warning("could not keep the sound of the sections: %s", e)
+        return ""
+
+
+def _score(opts: Options, planned, grid=None) -> dict | None:
     """The score sheet. It is extra: when it cannot be written, the MIDI file is still saved."""
     from . import score as sc
 
     try:
-        parts = [sc.PartIn(line.name, stem, p.is_drum, np.asarray(p.notes, np.float64), int(p.program))
-                 for stem, p, line in planned if line.kept and len(p.notes)]
+        parts = _note_parts(planned)
         if not parts:
             return None
-        return sc.build(parts, opts.song.title or "", opts.song.artist or "")
+        return sc.build(parts, opts.song.title or "", opts.song.artist or "", grid)
     except Exception:  # noqa: BLE001
         log.exception("could not write the score sheet")
         return None

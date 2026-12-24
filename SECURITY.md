@@ -46,8 +46,8 @@ and connections from the window's own server only (`'self'`), and pictures from 
   reach it through DNS rebinding.
 - Each API request must carry the window's random key (24 bytes from `secrets`), compared in constant time. Other web
   pages do not know the key, so they cannot start, stop or read anything.
-- The print page opens in the user's web browser. It gets its own key, which reads the score sheet only and ends
-  after 30 minutes. The window's key never goes into the browser history.
+- The print page opens in the user's web browser. It gets its own key, which reads the score sheet and the chord sheet only
+  and ends after 30 minutes. The window's key never goes into the browser history.
 - A request body is at most 1 MB (an audio file at most 2 GB). A length that is not a number is refused at once.
 - Static files come from the `static` folder only (a path that leaves the folder gets 404).
 - The window and its conversion process talk through an unnamed pipe of the operating system (`multiprocessing`).
@@ -62,6 +62,7 @@ and connections from the window's own server only (`'self'`), and pictures from 
 | Log files (`songtomidi.log` and 3 older ones) | The cache folder | The home folder is written as `~`. Links lose their query, except the parts that name a song (`v`, `list`, `i`). Song titles stay in the log. |
 | `crash.log` | The cache folder | Python tracebacks after a hard crash. They can show the program folder. At most 2 MB. |
 | Work files of a conversion | A temporary folder (0700) | Deleted after the conversion, and at the next start after a crash. |
+| The sound of the last song without vocals (`sections`), for **Listen** on the Yamaha screen | The cache folder | Deleted at the next conversion and when the window closes. |
 | Models | The cache folder and the Hugging Face cache | Checked with SHA-256. |
 
 On macOS and Linux the settings folder, the cache folder and the program folder are 0700 (only this user). The
@@ -77,6 +78,8 @@ uninstaller removes the program, and asks before it removes the models and the s
   changed file, or a release that the key did not sign, stops the update. See section 7.
 - **Note writer (dettato).** `notes.PINS`: one revision of each Hugging Face repo and the SHA-256 of each file. A file
   that does not agree is downloaded again one time, then refused. dettato cannot download a file that is not pinned.
+- **Beat model.** It is a part of SongToMIDI (`src/songtomidi/beatthis/small0.safetensors`), so nothing is downloaded, and
+  the signature of the update covers it. A safetensors file holds numbers only and cannot run code.
 - **Separation models (audio-separator).** audio-separator 0.49.1 and newer check each model file against the SHA-256
   in its `model-checksums.json`. SongToMIDI loads only a model whose file is in that list.
 - **yt-dlp.** From PyPI only, as a built package, and only a release that is at least 3 days old (1 day after a failed

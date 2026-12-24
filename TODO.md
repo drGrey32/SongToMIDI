@@ -1,41 +1,26 @@
 # To do
 
-## Save as Yamaha style
+## Yamaha keyboard
 
-Goal: SongToMIDI saves a Yamaha style file (`.sty`) next to the MIDI file. The user copies it to a USB flash drive and
-loads it on the keyboard. The computer does not need a connection to the keyboard.
+Done in 0.11.0: **Save for Yamaha** makes a MIDI file for Yamaha's MIDI Song to Style app (DESIGN.md 4.16,
+`src/songtomidi/yamaha.py`).
 
-A style file is a MIDI file plus one more block of data (CASM). That block tells the keyboard how to change the notes
-when the player plays a different chord.
+- [x] Find the chord in each bar (`chords.py`).
+- [x] Find the intro, the main sections, the fills and the ending (`sections.py`).
+- [x] Put the tracks into the 8 parts of a style. Leave out the vocals.
+- [x] Let the user listen to the sections and correct them.
+- [x] Print the chords.
+- [x] Use the sounds of the PSR-SX720.
+- [ ] Open a file in MIDI Song to Style with "Utilize Song Meta Events for assigning Sections/Parts" on. Check that each
+      section and each part is at the correct place.
+- [ ] Load the style on the PSR-SX720. Play each section with different chords. Check the sounds.
 
-**Before the code**
+## Later: save the style file itself
 
-- [ ] Try Yamaha's free MIDI Song to Style app without the keyboard. If the results are good enough, stop here.
-      Settings: MIDI Input Device "None", MIDI Output Device "MIDI Song to Style Synth", then "Save to Computer".
-- [ ] Write down the keyboard model. It decides the format: SFF for PSR-E383, E483, E583 and similar; SFF GE for
-      PSR-SX600, SX720, SX920, Genos2 and similar.
-- [ ] Get a copy of the
-      [Style File Description](https://wierzba.hier-im-netz.de/StyleFileDescription_v21.pdf) (Wierzba and Bedesem).
-- [ ] Answer the design questions for the window: who uses it, which data it shows, which task it is for (`CLAUDE.md`).
-
-**Already made**
-
-- [x] Separate the drums, bass, guitar, piano and vocals.
-- [x] Find the tempo, the bars and the key (`score.py`).
-
-**The code**
-
-- [ ] Find the chord in each bar.
-- [ ] Find the intro, verse, chorus, fills and ending. Choose short groups of bars that repeat well.
-- [ ] Put the tracks into the 8 parts of a style (2 rhythm, bass, 2 chord, pad, 2 phrase). Leave out the vocals.
-- [ ] Write the `.sty` file with the chord data.
-- [ ] Let the user listen to the sections and correct them.
-- [ ] Add "Save as Yamaha style" to the window. Add the function to `DESIGN.md` and `docs/GUIDE.md`.
-
-**Tests**
-
-- [ ] Write automatic tests for the structure of the file.
-- [ ] Load the file on the keyboard from a USB flash drive. Play each section with different chords.
+SongToMIDI could write the style file (`.sty`) and not need Yamaha's app. Do this only if the results of the app are not
+good enough. A style file is a MIDI file plus one more block of data (CASM), which tells the keyboard how to change the
+notes when the player plays a different chord. The format is SFF GE for the PSR-SX720. Source: Style File Description
+(Wierzba and Bedesem).
 
 **Rules**
 

@@ -70,10 +70,38 @@ When a song has two parts of one instrument, SongToMIDI makes a track for each p
 - **Show score sheet**: shows the notes as printed music (see below).
 - **Split instruments into parts**: makes two tracks from one instrument when the song has two parts (see above). It
   is on at the start.
+- **Yamaha keyboard**: your model. The file for the keyboard then has the correct sounds (see below).
 - **Display**: **Large text**, light or dark **Colours**, and less **Motion**.
 - **Version**: the version of SongToMIDI, **Check for updates** and **Repair SongToMIDI**.
 
 Each change applies at once, and SongToMIDI remembers it.
+
+## Yamaha keyboard
+
+Yamaha's free app [MIDI Song to Style](https://usa.yamaha.com/support/updates/midi-song-win.html) makes a style for your
+keyboard from a MIDI file. SongToMIDI makes a file that is ready for this app: the sections, the parts and the sounds
+are set. Yamaha's page has the list of keyboards that can use these styles. SongToMIDI is not a Yamaha product.
+
+1. When the MIDI file is ready, click **Save for Yamaha**.
+2. Choose your **Keyboard** (one time only). The PSR-SX720 and the PSR-SX600 get their own sounds. The other models get
+   the basic sounds, and you can choose better ones on the keyboard.
+3. Click a section, for example **Main A**, then **Listen**. It plays as a loop, without the vocals. If it does not
+   start or stop at the correct place, click **1 bar earlier** or **1 bar later**, change its length, or drag its frame.
+   The letters over the song show where each Main section comes back.
+4. Look at **Parts and sounds**. A style has 8 parts. SongToMIDI leaves out the vocals, because you play the melody. You
+   can leave out other tracks, for example a guitar solo.
+5. Click **Save Yamaha file**.
+6. In MIDI Song to Style, click **Setting** and turn on **Utilize Song Meta Events for assigning Sections/Parts** (one
+   time only). Open the file, listen to the style, and save it to the keyboard or to a USB flash drive.
+
+- **Print chords** opens a page with the chords of the whole song, and with the section to play for each part of it. You
+  play these chords with your left hand.
+- **Key** moves the style and the chords to another key. "White keys" marks the key with no black keys.
+- **First beat**: if all sections start on the wrong beat, choose how many beats later beat 1 is.
+- Main A is the quietest part of the song and Main D is the loudest. A song with few different parts gets fewer Main
+  sections. A song that fades out has no ending. **Add a section** adds one.
+- A style repeats short sections and follows your chords, so it does not play the song from start to end.
+- A computer found the chords and the sections. Listen, and correct what is wrong.
 
 ## The score sheet
 
@@ -120,6 +148,8 @@ it.
 | The window shows "SongToMIDI has not reported progress for more than a minute" | A long step can be silent for some time. Wait some minutes. If nothing changes, click **Stop**, then try again. |
 | SongToMIDI or the computer stopped during a conversion | Start SongToMIDI again. It tells you that the last conversion did not finish. Click **Make it again**. |
 | SongToMIDI is already open | When you start it a second time, the open window comes to the front. SongToMIDI does not open two copies. |
+| The Yamaha app shows other sections than SongToMIDI | In MIDI Song to Style, click **Setting**, turn on **Utilize Song Meta Events for assigning Sections/Parts**, and open the file again. |
+| A section does not start on beat 1 | On the Yamaha screen, change **First beat**. Then click **Listen** again. |
 | Something else | The window tells you what happened. Click **Open the log file** and send that file when you ask for help. For a problem during the installation, send the file **install.log** in the log folder (see [Where SongToMIDI keeps its files](#where-songtomidi-keeps-its-files)). |
 
 ## Sound quality

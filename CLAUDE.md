@@ -34,6 +34,8 @@ change the window. These values override your own taste.
 - Waiting: `live.py` sends each partial result once (`RunState.bits`): the sound of each instrument from the separation
   model (`separate._hear`) and the first draft of the notes (`notes.NoteWriter._watch`). `Step.now` says what runs. The
   window draws only results that arrived (DESIGN.md 5); no loop and no decoration to fill the time.
+- Yamaha screen ("Save for Yamaha", `static/yamaha.js`, DESIGN.md 4.16): the sections of the song for Yamaha's MIDI Song to
+  Style app. All positions are whole bars. No Yamaha logo; the screen says that SongToMIDI is not a Yamaha product.
 - MIDI file: bar 1 at 0 s and the song's tempo first (BandLab reads only the first tempo); see `score.apply_to_midi`.
 - Words: ASD-STE100. Active voice, no "we", no contractions, no "!". Name buttons with a verb and an object
   ("Make MIDI file", "Show in folder"). Show only what the user needs for the next step.
@@ -52,6 +54,10 @@ change the window. These values override your own taste.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).
+- `beats.py`: the beats and bar lines from the recording (`beatthis/`: the network and its weights, MIT, no download), moved
+  onto the notes; `score.build(..., grid)` and `sections.py` use them. `chords.py`, `sections.py` and `yamaha.py` make
+  `RunState.yamaha`; the window process writes the file (`yamaha.midi`), so it needs no PyTorch. The texts and channels in
+  `yamaha.py` come from Yamaha's manual, page 32: do not change them.
 - Safety and privacy (`SECURITY.md`, keep it true): signed updates (`sign.py`: Ed25519 and the file list;
   `update.PUBLIC_KEYS`; `.github/workflows/sign-release.yml` signs each new version on `main` with the environment
   secret `SONGTOMIDI_RELEASE_KEY` and pushes the tag and `release/` to `main`, so merge `origin/main` before a push

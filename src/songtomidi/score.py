@@ -257,6 +257,23 @@ def _positions(times: np.ndarray, beats: np.ndarray) -> np.ndarray:
     return u
 
 
+def _compound(fr: np.ndarray) -> bool:
+    """True when the notes between the beats divide a beat into three. fr: the place of each note in its beat, 0 to 1."""
+    trip = np.sum((np.abs(fr - 1 / 3) < 0.06) | (np.abs(fr - 2 / 3) < 0.06))
+    straight = np.sum((np.abs(fr - 0.25) < 0.06) | (np.abs(fr - 0.5) < 0.06) | (np.abs(fr - 0.75) < 0.06))
+    return bool(trip >= 16 and trip > 1.5 * straight)
+
+
+def heard_metre(parts: list[PartIn], grid) -> tuple[Meter, int]:
+    """-> (metre, the beat number of a downbeat) from the bar lines that were heard in the recording (beats.Grid). A song
+    with a short bar in it has bar lines at more than one place in the count: most of the bars decide."""
+    m = int(grid.meter)
+    u = [_positions(np.asarray(p.notes, np.float64)[:, 0], grid.times) for p in parts if len(p.notes)]
+    u = np.concatenate(u) if u else np.zeros(0)
+    compound = bool(grid.eighths) or (m in (2, 4) and _compound(u - np.floor(u)))
+    return Meter(m, compound), int(np.argmax(np.bincount(np.flatnonzero(grid.numbers == 0) % m, minlength=m)))
+
+
 def find_metre(parts: list[PartIn], beats: np.ndarray) -> tuple[Meter, int]:
     """-> (metre, the beat number of a downbeat)."""
     us, fr = [], []
@@ -279,10 +296,7 @@ def find_metre(parts: list[PartIn], beats: np.ndarray) -> tuple[Meter, int]:
     if us:
         u = np.concatenate(us)
         fr = u - np.floor(u)
-    fr = np.asarray(fr)
-    trip = np.sum((np.abs(fr - 1 / 3) < 0.06) | (np.abs(fr - 2 / 3) < 0.06))
-    straight = np.sum((np.abs(fr - 0.25) < 0.06) | (np.abs(fr - 0.5) < 0.06) | (np.abs(fr - 0.75) < 0.06))
-    compound = trip >= 16 and trip > 1.5 * straight
+    compound = _compound(np.asarray(fr))
     strength = strength[: len(beats)]
 
     first = int(np.floor(min(float(np.min(x)) for x in us) + 1 / 6)) if us else 0
@@ -605,12 +619,17 @@ def _drum_chords(starts: np.ndarray, pitches: np.ndarray, meter: Meter, trip: se
 
 # ---- 6. the whole score ------------------------------------------------------------------------------------------
 
-def build(parts: list[PartIn], title: str = "", artist: str = "") -> dict:
-    """-> the score as a dict for the window (and for to_musicxml)."""
+def build(parts: list[PartIn], title: str = "", artist: str = "", grid=None) -> dict:
+    """-> the score as a dict for the window (and for to_musicxml). grid (beats.Grid): the beats and the bar lines heard
+    in the recording; without it, both come from the notes."""
     parts = [p for p in parts if len(p.notes)]
     parts.sort(key=lambda p: ORDER.get(p.stem, 3))
-    beats = find_beats(parts)
-    meter, phase = find_metre(parts, beats)
+    if grid is not None and parts:
+        beats = np.asarray(grid.times, np.float64)
+        meter, phase = heard_metre(parts, grid)
+    else:
+        beats = find_beats(parts)
+        meter, phase = find_metre(parts, beats)
     fifths, mode = find_key(parts)
     if len(beats) > 2:                                   # the average tempo: a straight line through the beats
         period = float(np.polyfit(np.arange(len(beats)), beats, 1)[0])

@@ -44,7 +44,7 @@
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 14, notePerStem: 4, combine: 1.2, save: 0.6 };
 
-  const VERSION = "0.10.0";
+  const VERSION = "0.11.0";
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -283,6 +283,8 @@
       if (R.keep !== "midi") final.extras.push({ name: base + ".mp3", kind: "file" });
       if (R.keep === "all" && stemKeys.length) final.extras.push({ name: base + " - instrument tracks", kind: "folder" });
       // Like the real app: "Show score sheet" applies at once, also after the run; the MusicXML file stays once saved.
+      final.yamaha = true;
+      if (yamahaFile) final.extras.push({ name: yamahaFile, kind: "file" });
       final.score = !!(R.score && window.SONGTOMIDI_EXAMPLE_SCORE);
       if (final.score) R.xml = true;
       if (R.xml) final.extras.push({ name: base + ".musicxml", kind: "file" });
@@ -301,6 +303,22 @@
       error: status === "failed" ? { message: "YouTube did not let SongToMIDI download this song, and SongToMIDI found no other copy.", hint: "This can happen on a VPN or on a shared network. Wait a few minutes, then try again. You can also open an audio file of the song.\n(Details: this is an example failure.)" } : null,
       data,
     };
+  }
+
+  /* The Yamaha screen: 96 BPM, 4 bars of G D Em C, phrases of 8 bars. */
+  let keyboard = "", yamahaFile = "";
+  function yamaha() {
+    const base = window.SONGTOMIDI_EXAMPLE_YAMAHA[keyboard === "PSR-SX720" ? keyboard : ""], secs = run.song.seconds, beat = 60 / 96;
+    const count = Math.floor((secs - 1) / beat / 4), beats = [], lines = [], chords = [], phrases = [];
+    for (let i = 0; i <= count * 4; i++) { beats.push(0.8 + i * beat); if (i % 4 === 0) lines.push(i); }
+    for (let i = 0; i < count * 4; i++) chords.push([[7, 0, -1], [2, 0, -1], [4, 1, -1], [0, 0, -1]][Math.floor(i / 4) % 4]);
+    const order = ["intro", "A", "A", "C", "A", "C", "B", "C"];
+    for (let b = 0, i = 0; b < count; i++) { const n = i ? Math.min(8, count - b) : 4; phrases.push([b, b + n, b + n >= count ? "ending" : order[i] || "D"]); b += n; }
+    const at = (tag) => (phrases.find((p) => p[2] === tag) || phrases[1]);
+    const sections = [{ name: "Intro 1", bar: 0, bars: 4 }];
+    for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[0], bars: 4 }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
+    sections.push({ name: "Ending 1", bar: count - 4, bars: 4 });
+    return Object.assign({}, base, { title: run.song.title, artist: run.song.artist, seconds: secs, beats, lines, chords, phrases, sections, keyboard, audio: true, file: yamahaFile });
   }
 
   function prefs() {
@@ -388,6 +406,7 @@
       const song = songs.get(job.song), m = MODELS.find((x) => x[0] === job.quality);
       const seed = seedOf(song.title + song.artist);
       const env = {}, rolls = {};
+      yamahaFile = "";
       for (const k of ["song", ...m[5]]) env[k] = envelope(seed + k.length, SHAPES[k]);
       for (const k of m[5].length ? m[5] : ["song"]) rolls[k] = roll(seed, k, song.seconds);
       run = { song, model: m, keep: job.keep, folder: job.folder, score: job.score === true, split: job.split !== false && m[0] !== "none", t0: performance.now(), env, rolls, status: null,
@@ -400,10 +419,29 @@
     async openLog() { return { note: "Example only: in the app, this opens the log file." }; },
     async savePrefs(p) {
       if (p && typeof p.folder === "string") folder = p.folder;
+      if (p && typeof p.keyboard === "string") keyboard = p.keyboard;
       if (p && run && (p.score === "on" || p.score === "off")) run.score = p.score === "on";
       return { ok: true };
     },
     async printScore() { return { ok: true }; },
+    async yamaha() { await wait(60); return yamaha(); },
+    async yamahaSave() { await wait(200); yamahaFile = niceName(run.song).replace(/\.mid$/, " (Yamaha).mid"); return { file: yamahaFile, folder: run.folder }; },
+    async yamahaSound(from, to) {
+      // a bass note and a click on each beat: the loop is easy to check by ear
+      await wait(150);
+      const rate = 22050, n = Math.round((to - from) * rate), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), beat = 60 / 96;
+      const text = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+      text(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true);
+      v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+      v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, "data"); v.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) {
+        const t = i / rate, k = Math.floor(t / beat + 1e-6), u = t - k * beat, root = [98, 73.4, 82.4, 65.4][Math.floor(k / 4) % 4];
+        const x = 0.6 * Math.sin(2 * Math.PI * root * 2 * u) * Math.exp(-4 * u) + (k % 4 ? 0.2 : 0.4) * Math.sin(2 * Math.PI * (k % 4 ? 1200 : 1800) * u) * Math.exp(-60 * u);
+        v.setInt16(44 + i * 2, Math.round(x * 9000), true);
+      }
+      return buf;
+    },
+    async printChords() { fail("Example only: in the app, this opens the chords in the web browser."); },
     async ping() { return { ok: true }; },
     async update() { return updateInfo(); },
     async checkUpdate() { await wait(900); update.state = "current"; return updateInfo(); },

@@ -12,7 +12,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 | Notes | Writes down the notes of each instrument from its own track | [dettato](https://github.com/kobimusic/dettato) |
 | Split | Separates the Vocals track into lead and backing vocals; reads the two channels of the Guitar track | audio-separator |
 | Combine | Puts the tracks into one MIDI file, removes sounds that leaked between tracks, and splits melody from chords | pretty_midi |
-| Score | Finds the beats, the bars, the time signature and the key; writes the score sheet and MusicXML | `score.py` |
+| Beats | Listens to the whole recording and finds the beats and the bar lines | [Beat This!](https://github.com/CPJKU/beat_this) (the small model comes with SongToMIDI), `beats.py` |
+| Score | Finds the time signature and the key; writes the score sheet and MusicXML | `score.py` |
+| Sections | Finds the chords and the sections for a Yamaha keyboard | `chords.py`, `sections.py`, `yamaha.py` |
 | Save | Writes the files to the folder | |
 
 | Separation setting | Model | Tracks |
@@ -54,8 +56,15 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   no other note of its part within 1 s, is removed. Drum ghost notes stay: they are music.
 - The window lists everything that was removed under **Left out**. To keep everything, use
   `--no-clean-up`.
-- **Score engine:** beat tracking from the note onsets (autocorrelation tempo, dynamic-programming beats, half-time
-  check from kick and snare), metre from the accents on the beats, key by Krumhansl–Kessler profiles, spelling on the
+- **Beats and bar lines** (`beats.py`): the Beat This! network (Foscarin et al. 2024) says for each 20 ms how sure it is
+  of a beat and of a bar line. A Viterbi path through a bar pointer finds the one count that fits best: 3, 4 or 6 beats in
+  a bar, 48 to 214 BPM, with a cost for each change of the tempo and for a bar that ends early. When 3, 4 and 6 fit about
+  equally well, the accents of the notes decide. Then each beat moves to the weighted median of the bass drum, snare and
+  bass notes around it (8 beats on each side). Measured: 14 clips of 30 s (GTZAN, marked by hand) have all bar lines
+  correct in 64 % (29 % with the notes alone, as before 0.11); on 7 made-up songs with known bars, the bar lines are 0.5 to
+  2 ms from the truth on average. When the network cannot run, the notes give the beats.
+- **Score engine:** beats and bars from `beats.py` (or from the note onsets: autocorrelation tempo, dynamic-programming
+  beats, half-time check from kick and snare, metre from the accents on the beats), key by Krumhansl–Kessler profiles, spelling on the
   line of fifths, a 16th-note or triplet grid, and note values split at the strongest metric position (Gould,
   *Behind Bars*). The window draws the score with [VexFlow](https://github.com/0xfe/vexflow) and the Bravura font.
 - **Split into parts:** the Vocals track goes through a karaoke model (Mel-Roformer karaoke for Best quality, VR
@@ -66,6 +75,20 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   both channels (same pitch, start within 60 ms) stay in the louder channel, and when 50 % or more of the notes of
   the smaller side are in both, the two become one part. Melody and chords: 3 or more notes that start within 50 ms
   are a chord; each side needs 20 % of the notes and at least 30 notes. Use `--no-split` to turn it off.
+- **Chords** (`chords.py`): the notes without the vocals, as 12 pitch classes for each beat, the bass counted more; 11 chord
+  types; a Viterbi path that pays less for a new chord on a bar line than inside a bar.
+- **Sections** (`sections.py`): each bar is a picture of 16 places × 32 bands of the spectrogram. Phrases come from a
+  dynamic program over the similarity of all bars (as Marmoret et al. 2023), with 8 bars preferred, then 4. Phrases that
+  sound alike become a family; the largest families are Main A to D, from quiet to loud. A Main section is the 4 or 8 most
+  typical bars of its family, without a drum fill at the end. A Fill In is the last bar of a phrase with the most different
+  drums. Measured on 19 full songs with marked parts (Harmonix set, only songs with the marks on the bar lines): 83 % of
+  the Main sections start on a marked phrase of 4 bars.
+- **Yamaha file** (`yamaha.py`): the sections one after another at one tempo, each from a bar line, with the texts of the
+  MIDI Song to Style manual, page 32 (markers "Intro 1", "Main A", "Fill A", ..., "End of Section"; track names "Rhy1",
+  "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2"), the channels of a style (9 to 16), an XG reset, bank and program
+  numbers, and the chords as XF events. The notes go to the places of the song's own rhythm (straight, triplets, or a swing
+  with its measured ratio). A note that is held into a section starts again with it. The PSR-SX720 sounds are the ones that
+  have the same number in the Data Lists of four models (PSR-S775, Genos, PSR-SX700, PSR-SX600).
 - **Automatic quality** (`app.auto_quality`): the first of Best, Good and Quick whose expected time for the song is at
   most 5 times its length (the speeds measured on this computer, downloads not counted), else the quickest. Best needs
   5.5 GB on an NVIDIA card. `--yes` uses this choice.

@@ -48,6 +48,13 @@ PREF_VALUES = {"theme": ("system", "light", "dark"), "text": ("standard", "large
 KEEP = ("midi", "mp3", "all")
 
 
+def _keyboard(value) -> str:
+    """The Yamaha keyboard in Settings: "" (another model or not chosen yet), "none", or a model."""
+    from ..yamaha import KEYBOARDS, NO_KEYBOARD
+
+    return value if value in (*KEYBOARDS, NO_KEYBOARD) else ""
+
+
 class ApiError(Exception):
     def __init__(self, message: str, hint: str = "", status: int = 400, code: str = ""):
         super().__init__(message)
@@ -178,6 +185,8 @@ class Backend:
         self.score_saved = ""                 # the MusicXML file that this process saved after the run
         self.score_note = ""                  # why that file could not be saved
         self.score_file_parts = None          # the parts left out of the MusicXML file as it is on the disk
+        self.yamaha_file = ""                 # the file for Yamaha's app that the user saved from this result
+        self.yamaha_choice: dict = {}         # the sections, key and parts of the last "Print chords"
         self.job: dict = {}                   # the choices of the last conversion (a reloaded page needs them)
         self.result_seen = True
         self.downloader_refreshed = False
@@ -324,6 +333,7 @@ class Backend:
         except (TypeError, ValueError):
             p["signaturePlays"] = 0
         p["scoreHide"] = _stems(p.get("scoreHide"))
+        p["keyboard"] = _keyboard(p.get("keyboard"))
         return p
 
     # -- the record of a running conversion, for the next start after a crash or a power cut
@@ -634,6 +644,8 @@ class Backend:
             self.song, self.sid, self.want_score, self.result_seen = song, body.get("song"), score, False
             self.score_saved = self.score_note = ""
             self.score_file_parts = None
+            self.yamaha_file, self.yamaha_choice = "", {}
+            self._clear_sections()
             self.job = {"quality": quality, "keep": keep, "folder": folder}
             self._write_journal(song, body)
         return {"ok": True}
@@ -693,12 +705,15 @@ class Backend:
             if self.score_saved:
                 final["extras"] = list(final.get("extras") or []) + [
                     {"name": os.path.basename(self.score_saved), "kind": "file"}]
+            if self.yamaha_file:
+                final["extras"] = list(final.get("extras") or []) + [
+                    {"name": os.path.basename(self.yamaha_file), "kind": "file"}]
             if self.score_note:
                 final["note"] = " ".join(x for x in (final.get("note"), self.score_note) if x)
             final.pop("path", None)
             final.pop("musicxml", None)
         out = {k: v for k, v in data.items()
-               if k not in have and k != "score_raw" and (k != "score" or (final and final["score"]))}
+               if k not in have and k not in ("score_raw", "yamaha_raw") and (k != "score" or (final and final["score"]))}
         return {"status": status, "steps": steps, "remaining": view.get("remaining"), "stems": view.get("stems") or [],
                 "tracks": view.get("tracks") or [],
                 "song": self.song_json(self.sid, self.song), "job": self.job, "song_seconds": view.get("song_seconds"),
@@ -759,11 +774,97 @@ class Backend:
             return to_view(self._chosen(raw))
         return view
 
+    # -- the sections for a Yamaha keyboard
+    def _yamaha(self) -> dict:
+        view, data = self.run.read() if self.run is not None else (None, {})
+        raw = data.get("yamaha_raw")
+        if not raw or not ((view or {}).get("final") or {}).get("yamaha"):
+            raise ApiError("There are no sections yet.", status=404)
+        return raw
+
+    def yamaha(self) -> dict:
+        from ..yamaha import view
+
+        raw = self._yamaha()
+        audio = raw.get("audio") or ""
+        return {**view(raw, self.prefs()["keyboard"]), "audio": bool(audio and os.path.exists(audio)),
+                "file": os.path.basename(self.yamaha_file)}
+
+    def yamaha_sound(self, start: float, end: float) -> bytes:
+        from ..yamaha import sound
+
+        path = self._yamaha().get("audio") or ""
+        if not path or not os.path.exists(path):
+            raise ApiError("The sound of this song is not available any more.", "Convert the song again to listen to its "
+                           "sections.", status=404)
+        if not 0 <= start < end or end - start > 300:
+            raise ApiError("The request is not valid.")
+        return sound(path, start, end)
+
+    def yamaha_save(self, choice) -> dict:
+        """The MIDI file for MIDI Song to Style, next to the MIDI file of the song. Saved again: the same file."""
+        from ..audio import unique_path
+        from ..pipeline import _write_whole
+        from ..yamaha import midi
+
+        raw, mid = self._yamaha(), self.output_path()
+        if not mid:
+            raise ApiError("There is no saved file yet.")
+        choice = dict(choice) if isinstance(choice, dict) else {}
+        choice["keyboard"] = self.prefs()["keyboard"]
+        try:
+            data = midi(raw, choice)
+        except (TypeError, ValueError, KeyError, AttributeError) as e:
+            log.warning("the choice for the Yamaha file is not usable: %s", e)
+            raise ApiError("Keep at least one section.") from e
+        with self.lock:
+            path = self.yamaha_file or unique_path(os.path.splitext(mid)[0] + " (Yamaha).mid")
+
+            def write(tmp):
+                with open(tmp, "wb") as f:
+                    f.write(data)
+            try:
+                _write_whole(path, write)
+            except OSError as e:
+                log.warning("could not write the Yamaha file: %s", e)
+                raise ApiError(f"SongToMIDI could not save the file ({e.strerror or e}).",
+                               "Close other programs that use this file, or check that its folder still exists.") from e
+            self.yamaha_file = path
+        log.info("wrote the Yamaha file %s", path)
+        return {"file": os.path.basename(path), "folder": os.path.dirname(path)}
+
+    def chord_sheet(self) -> dict:
+        from ..yamaha import chord_sheet
+
+        return chord_sheet(self._yamaha(), self.yamaha_choice)
+
+    def print_chords(self, choice) -> dict:
+        self.yamaha_choice = dict(choice) if isinstance(choice, dict) else {}
+        try:
+            self.chord_sheet()
+        except (TypeError, ValueError, KeyError, AttributeError) as e:
+            raise ApiError("The request is not valid.") from e
+        return self._print_page("chords.html", "the chords")
+
+    def _clear_sections(self):
+        """The sound that Listen used on the Yamaha screen of the last song."""
+        from ..settings import cache_dir
+
+        for p in (cache_dir() / "sections").glob("*.flac"):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+
     def print_score(self) -> dict:
         """Opens the score sheet in the web browser, where it prints on every system (and saves as PDF)."""
+        self.score()
+        return self._print_page("print.html", "the score", "Open the MusicXML file in a music program and print it from "
+                                "there.")
+
+    def _print_page(self, page: str, what: str, hint: str = "") -> dict:
         import webbrowser
 
-        self.score()
         # The web browser keeps the address in its history, so it gets its own key: it can read the score sheet only,
         # for 30 minutes. The key of the window itself never goes to the web browser.
         key = secrets.token_urlsafe(24)
@@ -771,9 +872,8 @@ class Backend:
         with self.lock:
             self.print_tokens = {k: end for k, end in self.print_tokens.items() if end > now}
             self.print_tokens[key] = now + PRINT_TOKEN_S
-        if not self.url or not webbrowser.open(self.url.split("/?")[0] + "/print.html?t=" + key):
-            raise ApiError("SongToMIDI could not open the web browser to print the score.",
-                           "Open the MusicXML file in a music program and print it from there.")
+        if not self.url or not webbrowser.open(self.url.split("/?")[0] + f"/{page}?t=" + key):
+            raise ApiError(f"SongToMIDI could not open the web browser to print {what}.", hint)
         return {"ok": True}
 
     def output_path(self) -> str:
@@ -803,6 +903,8 @@ class Backend:
                 p[k] = body[k]
         if isinstance(body.get("scoreHide"), list):
             p["scoreHide"] = _stems(body["scoreHide"])        # the parts left out of the score sheet
+        if isinstance(body.get("keyboard"), str):
+            p["keyboard"] = _keyboard(body["keyboard"])
         if isinstance(body.get("signaturePlays"), int):
             p["signaturePlays"] = max(0, min(10_000, body["signaturePlays"]))
         self.settings.set("window", p)
@@ -899,6 +1001,7 @@ class Backend:
         return {"ok": True}
 
     def end_previews(self):
+        self._clear_sections()
         if self.previewer is not None:
             self.previewer.clear()
 
@@ -1022,7 +1125,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
             given = (self.headers.get("X-SongToMIDI") or (query.get("t") or [""])[0]).encode("utf-8", "replace")
             if secrets.compare_digest(given, token.encode("ascii")):
                 return True
-            if path == "/api/score" and method == "GET":        # the print page in the web browser
+            if path in ("/api/score", "/api/chord-sheet") and method == "GET":      # the print pages in the web browser
                 now = time.monotonic()
                 with backend.lock:
                     keys = [k for k, end in backend.print_tokens.items() if end > now]
@@ -1076,6 +1179,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
             backend.last_seen = time.monotonic()
             if url.path == "/api/preview-audio" and method == "GET":
                 return self._preview_audio((query.get("id") or [""])[0])
+            if url.path == "/api/yamaha-sound" and method == "GET":
+                return self._yamaha_sound(query)
             try:
                 result = self._api(method, url.path[5:], query)
                 return self._json(200, result)
@@ -1105,6 +1210,10 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                     return backend.snapshot([k for k in q("have").split(",") if k])
                 if name == "score":
                     return backend.score()
+                if name == "yamaha":
+                    return backend.yamaha()
+                if name == "chord-sheet":
+                    return backend.chord_sheet()
                 if name == "update":
                     return backend.updater.info()
             elif name == "upload":
@@ -1121,6 +1230,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                            "start": lambda: backend.start(body), "stop": backend.stop,
                            "open-folder": backend.open_folder, "open-log": backend.open_log,
                            "print-score": backend.print_score,
+                           "yamaha-save": lambda: backend.yamaha_save(body),
+                           "print-chords": lambda: backend.print_chords(body),
                            "prefs": lambda: backend.save_prefs(body),
                            "ping": lambda: backend.ping(str(body.get("page") or "")),
                            "focus": backend.focus, "quit": backend.quit,
@@ -1131,6 +1242,19 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 if name in actions:
                     return actions[name]()
             raise ApiError("Unknown request.", status=404)
+
+        def _yamaha_sound(self, query: dict):
+            """The bars of one section as WAV: the page plays them as a loop."""
+            try:
+                start, end = (float((query.get(k) or [""])[0]) for k in ("from", "to"))
+                return self._send(200, backend.yamaha_sound(start, end), "audio/wav")
+            except ApiError as e:
+                return self._json(e.status, {"message": str(e), "hint": e.hint})
+            except ValueError:
+                return self._json(400, {"message": "The request is not valid."})
+            except Exception:  # noqa: BLE001
+                log.exception("could not read the sound of a section")
+                return self._json(500, {"message": "SongToMIDI cannot play this section."})
 
         def _preview_audio(self, pid: str):
             """The sound of a search result, passed on part by part as the window's audio player asks for it."""
