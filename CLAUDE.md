@@ -44,9 +44,9 @@ change the window. These values override your own taste.
   (`installer.app_home()`). `install.ps1` and `install.sh` only find or get a Python, then run it. Settings and models
   stay in the platformdirs folders, so an update never moves or downloads them again.
 - The conversion runs in a child process (`worker.ProcessRun`). The window process never imports torch.
-- `search.py`: one search asks three YouTube Music lists in parallel and ranks them by the words (`match()`); the wide
-  search adds YouTube and SoundCloud through yt-dlp. `Searcher.quick()` gives the songs under YouTube Music's own
-  search field (about 0.1 s) while the user types. `preview.py`: **Listen** on a result; yt-dlp finds the stream and
+- `search.py`: `Searcher.quick()` gives the songs under YouTube Music's own search field (about 0.1 s) while the user
+  types; `find()` searches for the completed words (`Hint.searches`), ranks by words and plays (`_rank`) and keeps the
+  quick rows in place; the wide search adds YouTube and SoundCloud through yt-dlp. `preview.py`: **Listen** on a result; yt-dlp finds the stream and
   the window server passes it on (`/api/preview-audio`, HTTP Range). `download.py` picks the stream (`FORMAT`, `FORMAT_SORT`) and
   classifies errors (`problem()`); `pipeline._download_some_copy` tries other copies after a failed download.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:

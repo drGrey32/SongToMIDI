@@ -482,3 +482,79 @@ def test_a_vpn_with_fake_addresses_and_a_proxy_do_not_block_links(monkeypatch):
     monkeypatch.setenv("https_proxy", "http://proxy.example:8080")
     assert N.check_url("https://music.example/x", nowhere)                  # the proxy finds the host
     assert N.Page("u", 200, "é".encode(), "foo-bar").text == "é"              # an unknown character set
+
+
+# ---- the search while the user types ------------------------------------------------------------------------------
+
+def _runs(*texts):
+    return {"text": {"runs": [{"text": t} for t in texts]}}
+
+
+def _item(cols, vid=None):
+    nav = {"watchEndpoint": {"videoId": vid}} if vid else {"browseEndpoint": {"browseEndpointContextSupportedConfigs": {
+        "browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ARTIST"}}}}
+    return {"musicResponsiveListItemRenderer": {"navigationEndpoint": nav, "flexColumns": [
+        {"musicResponsiveListItemFlexColumnRenderer": c} for c in cols]}}
+
+
+def _song_item(title, artist, plays, vid):
+    return _item([_runs(title), _runs("Song", " • ", artist, " • ", f"{plays} plays")], vid)
+
+
+class TypingYTM(FakeYTM):
+    """YouTube Music's search field (completed words, then songs or artists) and a list of songs for each search."""
+
+    def __init__(self, texts, items, songs, lengths=()):
+        super().__init__()
+        self.texts, self.items, self.by_words, self.lengths = texts, items, songs, dict(lengths)
+
+    def _send_request(self, endpoint, body):
+        if endpoint == "music/get_queue":
+            return {"queueDatas": [{"content": {"playlistPanelVideoRenderer": {
+                "videoId": v, "lengthText": {"runs": [{"text": self.lengths[v]}]}}}}
+                for v in body["videoIds"] if v in self.lengths]}
+        texts = [{"searchSuggestionRenderer": {"suggestion": {"runs": [{"text": t}]}}} for t in self.texts]
+        return {"contents": [{"searchSuggestionsSectionRenderer": {"contents": x}} for x in (texts, self.items)]}
+
+    def search(self, q, filter=None, limit=20):
+        super().search(q, filter, limit)
+        return self.by_words.get(q, []) if filter == "songs" else []
+
+
+def test_an_unfinished_word_finds_the_song_that_people_mean():
+    yellow = song("Yellow", "Coldplay", 267, vid="yellow00001", views="2.5B")
+    ytm = TypingYTM(["yella beezy", "yellow coldplay", "yellow submarine"],
+                    [_item([_runs("Yella Beezy"), _runs("2M monthly audience")]),
+                     _song_item("Yellow", "Coldplay", "2.5B", "yellow00001"),
+                     _song_item("Yellow (Sped Up Version)", "Coldplay", "90M", "yellowfast1"),
+                     _song_item("Yellow Submarine", "The Beatles", "185M", "yellowsub01")],
+                    {"yellow coldplay": [yellow, song("Yell", "Nobody", views="120"),
+                                         song("Yellow", "Cover Band", views="9K"),
+                                         song("Bodak Yellow", "Cardi B", views="1.5B")]},
+                    {"yellow00001": "4:27", "yellowsub01": "2:39"})
+    s = Searcher(ytm, wide_none)
+    quick = s.quick("yell")
+    assert [x.title for x in quick.songs] == ["Yellow", "Yellow Submarine"] and quick.artist == ""
+    found = s.find("yell")
+    assert [x.title for x in found.songs] == ["Yellow", "Yellow Submarine", "Bodak Yellow", "Yell",
+                                               "Yellow (Sped Up Version)"]
+    # The quick rows in place, then more. A song that has exactly the typed title stays, below the known ones; a cover
+    # with few plays goes.
+    assert [x.length for x in found.songs[:2]] == ["4:27", "2:39"]
+    assert "yell" not in {q for q, _ in ytm.calls}                        # not the unfinished word
+    assert {f for _, f in ytm.calls} == {"songs"}                         # a good answer: no more lists are needed
+
+
+def test_an_artist_name_gives_the_best_known_songs():
+    ytm = TypingYTM(["queen", "queen butterfly"], [_item([_runs("Queen"), _runs("153M monthly audience")])],
+                    {"Queen": [song("Killer Queen", "Queen", views="391M"), song("Bohemian Rhapsody", "Queen", views="2.7B"),
+                               song("Queen", "Somebody", views="300M"), song("Radio Ga Ga", "Queen", views="478M")]})
+    found = Searcher(ytm, wide_none).find("queen")
+    assert found.artist == "Queen" and found.songs[0].title == "Bohemian Rhapsody"
+    assert {x.artist for x in found.songs[:3]} == {"Queen"}
+
+
+def test_a_rare_song_is_found_when_the_words_name_it():
+    ytm = TypingYTM(["yell nobody"], [_song_item("Yellow", "Coldplay", "2.5B", "yellow00001")],
+                    {"yell nobody": [song("Yell", "Nobody", views="120")]})
+    assert Searcher(ytm, wide_none).find("yell nobody").songs[0].artist == "Nobody"

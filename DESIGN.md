@@ -340,8 +340,8 @@ Added for the search:
 
 - **Search states** (Song view, the message line above the results): nothing while results come in under 600 ms;
   "Searching…" after 600 ms; "The search takes longer than usual. SongToMIDI waits for the answer." after 7.6 s.
-  The quick list (YouTube Music's own list under its search field, about 0.1 s, no lengths) shows 60 ms after each
-  key; the full search starts after a 300 ms pause and replaces it. A new search cancels the request of the one before.
+  The quick list (YouTube Music's own list under its search field, about 0.1 s, no lengths) shows after each
+  key, from the first letter; the full search starts after a 180 ms pause, keeps these rows in place and adds more below. A new search cancels the request of the one before.
 - **Listen** (result row, last column): a quiet button, 120 × 48 px, play icon and "Listen"; "Loading" with the busy
   icon while yt-dlp finds the stream; "Stop" with the stop icon in `--accent-text` while it plays, and the length
   column shows "0:12 / 6:31". One song plays at a time. The sound stops at the end, on **Stop**, on a choice, when
@@ -456,6 +456,7 @@ See `CLAUDE.md`.
 | 2026-12-22 | The song is one tall waveform until it opens into lanes; one progress bar in 5 parts replaces the list of steps, the bar and the lane bars | One job had 3 progress marks (STATE-05); the longest wait showed one 40 px lane in an empty window |
 | 2026-12-22 | Removed: the placeholder, the drag hint, "Songs by", "Is your song not in the list?", the score facts, the help lines, the hardware line when nothing is wrong | Owner request: no unnecessary, redundant or obvious text |
 | 2026-12-23 | The lanes of the wait open into the parts of a track when the split is made, and become the tracks of the file in "Combine"; the text names only work that counts (5) | Owner report: the text always said "drum hits", and the last screen had more parts for a track than the wait showed |
+| 2026-12-24 | The search looks for the completed words, ranks by the number of plays, and never replaces the quick rows. The installer and the first window say which icons were made | Owner report: slow and weird songs. Measured: the quick list had the correct song first for 36 of 40 unfinished searches, the full list that replaced it for 30 |
 | 2026-12-21 | Two panes from 1200 px: the song and its state on the left, the work on the right; tracks and score take the full width | Owner request: the window must use a full screen and a narrow window, not stay in the middle (LAYOUT-01, LAYOUT-19) |
 | 2026-12-21 | "Parts in the score": checkboxes under the score facts; the sheet, the print and the MusicXML file follow them | Owner request: choose which instruments are in the score sheet |
 | 2026-12-21 | The MIDI file starts with bar 1 at 0 s and the song's tempo; one tempo for a steady song, a smoothed tempo map for a song that changes speed; the saved MP3 and WAV files move with the notes | Owner report: BandLab read a tempo far too high (it reads only the first tempo of the file, which was the squeezed lead-in) |

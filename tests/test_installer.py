@@ -821,3 +821,41 @@ def test_install_sh_refuses_a_uv_download_with_another_sha256(tmp_path):
         pytest.skip("not a computer for install.sh")
     assert r.returncode == 1 and "SHA-256" in r.stderr + r.stdout
     assert not list((home / ".tools").glob("uv*")) if (home / ".tools").exists() else True
+
+
+# ---- the icons: the user is told which ones were made, and where ----------------------------------------------------
+
+def test_a_first_install_tells_where_the_icon_is_and_an_update_does_not(env, monkeypatch, capsys):
+    home, calls, tmp = env
+    entry = tmp / "data" / "applications" / "songtomidi.desktop"
+    result = installer.cache_home() / "update-result.json"
+    assert run_install(monkeypatch, download(tmp, "0.2.0", "a")) == 0
+    out = capsys.readouterr().out
+    assert "also makes a SongToMIDI icon in the menu of your apps" in out and str(entry) in out
+    assert installer.read_json(result) == {"ok": True, "first": True, "version": "0.2.0", "icons": ["menu"]}
+    result.unlink()
+    assert run_install(monkeypatch, download(tmp, "0.3.0", "b")) == 0
+    assert "icon" not in capsys.readouterr().out and not result.exists()
+
+
+def test_the_windows_icons(tmp_path, monkeypatch, capsys):
+    updates = []
+
+    def fake_run(cmd, **kw):
+        updates.append(kw["env"]["S_UPDATE"])
+        desktop = "" if updates[-1] == "1" else "icon-Desktop=C:\\Users\\é\\Desktop\\SongToMIDI.lnk\n"
+        return subprocess.CompletedProcess(cmd, 0, desktop + "icon-Programs=C:\\Menu\\SongToMIDI.lnk\n", "")
+
+    monkeypatch.setattr(installer, "WIN", True)
+    monkeypatch.setattr(installer, "OUR_PLACES", ("desktop", "start"))
+    monkeypatch.setattr(installer, "run", fake_run)
+    monkeypatch.setattr(installer, "register_windows", lambda home, version: None)
+    made = installer.shortcuts(tmp_path, "1.0.0")
+    installer.say_icons(made, tmp_path, update=False)
+    out = capsys.readouterr().out
+    assert "icon on your desktop: C:\\Users\\é\\Desktop\\SongToMIDI.lnk" in out and "in the Start menu: C:\\Menu" in out
+    made = installer.shortcuts(tmp_path, "1.0.1", update=True)             # the user deleted the desktop icon
+    installer.say_icons(made, tmp_path, update=True)
+    assert updates == ["0", "1"] and list(made) == ["start"] and capsys.readouterr().out == ""
+    installer.say_icons({"start": "x"}, tmp_path, update=False)            # Windows did not allow the desktop icon
+    assert "icon on your desktop could not be made. Use the icon in the Start menu." in capsys.readouterr().out

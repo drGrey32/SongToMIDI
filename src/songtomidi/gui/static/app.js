@@ -380,14 +380,18 @@
     const was = active >= 0 && found[active] ? found[active].title + "\n" + found[active].artist : null;
     found = list;
     active = -1;
+    // A song that stays keeps its picture: a new one would blink while it loads
+    const art0 = new Map(Array.from(results.children, (li) => [li.dataset.thumb, li.querySelector(".art")]));
     results.replaceChildren();
     list.forEach((s, i) => {
       const li = el("li", "result");
       li.id = "r-" + i;
+      li.dataset.thumb = s.thumb || "";
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", "false");
-      const art = el("div", "art");
-      artNode(art, s);
+      let art = s.thumb && art0.get(s.thumb);
+      if (art && !art.isConnected) art0.delete(s.thumb);
+      else { art = el("div", "art"); artNode(art, s); }
       const text = el("div");
       text.append(el("div", "result-title", s.title));
       const sub = [s.artist, s.album].filter(Boolean).join(", ");
@@ -453,23 +457,22 @@
   let searchAbort = null;
 
   // ---- The quick list: the songs that YouTube Music shows under its own search field (about 0.1 s). They show at
-  // once; the full search (about 0.5 s, with the lengths) replaces them.
-  let quickSeq = 0, quickTimer = 0, quickAbort = null, fullFor = "";
+  // once; the full search (about 0.5 s) keeps them in place, adds their lengths and puts more songs below them.
+  let quickSeq = 0, quickShown = 0, fullFor = "";
   async function runQuick(text) {
     const seq = ++quickSeq;
-    if (quickAbort) quickAbort.abort();
-    const abort = typeof AbortController === "function" ? new AbortController() : null;
-    quickAbort = abort;
     try {
-      const r = await (api.quick ? api.quick(text, abort ? abort.signal : undefined) : { songs: [] });
-      if (seq !== quickSeq || fullFor === text || q.value.trim() !== text) return;
-      if (r.songs && r.songs.length) showResults(r.songs);
+      const r = await (api.quick ? api.quick(text) : { songs: [] });
+      // While the user types fast, the songs for the first letters show too: they are close, and they come now
+      const now = q.value.trim();
+      if (seq <= quickShown || fullFor === now || !now.startsWith(text) || !(r.songs && r.songs.length)) return;
+      quickShown = seq;
+      showResults(r.songs);
+      stale = text !== now;                    // Enter must not pick from the list for the first letters
     } catch (e) { /* only a head start: the full search shows the problem, if there is one */ }
   }
   function stopQuick() {
-    quickSeq++;
-    clearTimeout(quickTimer);
-    if (quickAbort) quickAbort.abort();
+    quickShown = ++quickSeq;                   // the answers that still come are not needed
   }
 
   // ---- Listen to a result before the choice ------------------------------------------------------------------------
@@ -607,14 +610,14 @@
 
   q.addEventListener("input", () => {
     clearTimeout(searchTimer);
-    stopQuick();
     fullFor = "";
     // The list on screen is for the old words: Enter must not pick from it unless the user moves to a row.
     stale = true;
     setActive(-1);
     const text = q.value.trim();
-    if (text.length < 3 || looksLikeLink(text) || looksLikePath(text)) {
+    if (!text || looksLikeLink(text) || looksLikePath(text)) {
       searchSeq++;
+      stopQuick();
       if (searchAbort) searchAbort.abort();
       clearTimeout(slowTimer);
       showResults([]);
@@ -623,9 +626,9 @@
       return;
     }
     // The quick list after each key (one small request), the full search after a short pause in the typing (it asks
-    // YouTube Music three questions, and fast typing must not queue them for every part of a word).
-    quickTimer = setTimeout(() => runQuick(text), 60);
-    searchTimer = setTimeout(() => runSearch(text), 300);
+    // YouTube Music up to four questions, and fast typing must not queue them for every part of a word).
+    runQuick(text);
+    searchTimer = setTimeout(() => runSearch(text), 180);
   });
 
   q.addEventListener("keydown", (e) => {
@@ -1908,7 +1911,10 @@
   $("notice-close").addEventListener("click", () => { notice(""); q.focus(); });
   function showStartNotice(h) {
     if (h.updated) {
-      if (h.updated.ok && h.updated.gpu_asked) notice(h.updated.gpu && h.updated.gpu !== "none"
+      const places = { desktop: "on your desktop", start: "in the Start menu", apps: "in your Applications folder", menu: "in the menu of your apps" };
+      const icons = (h.updated.icons || []).map((p) => places[p]).filter(Boolean);
+      if (h.updated.ok && h.updated.first) notice(icons.length ? "The installer made a SongToMIDI icon " + icons.join(" and ") + ". Use it to open SongToMIDI the next time." : "");
+      else if (h.updated.ok && h.updated.gpu_asked) notice(h.updated.gpu && h.updated.gpu !== "none"
         ? "SongToMIDI now uses the graphics card: " + h.updated.gpu.replace(/^NVIDIA /, "") + "."
         : (h.updated.gpu_reason || "SongToMIDI still uses the processor."));
       else if (h.updated.ok) notice(h.updated.repair ? "SongToMIDI is repaired." : "SongToMIDI is updated to version " + h.updated.version + ".");

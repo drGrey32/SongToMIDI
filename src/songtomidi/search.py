@@ -1,9 +1,11 @@
 """Finding the song: a search over several sources, pasted links, or an audio file on disk.
 
-One search asks three YouTube Music lists at the same time (about 0.4 s in all): "songs" (the official recordings),
-the unfiltered list (its "top result" tells when the words are an artist's name) and "videos" (live recordings, covers,
-uploads that are not in the catalogue). The results are ranked by how well they match the words, so "chicago" gives
-songs by the band Chicago and "jerma rats song" finds a video that the songs list does not have.
+While the user types, YouTube Music's own search field says what the unfinished words probably mean (_hint, about
+0.1 s): the best-known songs and artists, and complete words ("yell" -> "yellow coldplay"). quick() shows these songs at
+once. find() then searches the catalogue for the complete words, not for the unfinished ones, and adds more songs and
+the lengths below them. The rank is how well a song matches the words and how many times it was played. Two more lists
+(the unfiltered one and "videos": live recordings, uploads that are not in the catalogue) follow only when no song
+matches well, so "jerma rats song" finds a video that the songs list does not have.
 
 When nothing matches well, the window asks for the wide search: all of YouTube and SoundCloud (1 to 4 s). When
 YouTube Music does not answer at all, the search uses YouTube instead. When there is still nothing, YouTube Music's
@@ -65,6 +67,29 @@ class Found:
     wide: bool = False                # this result includes all of YouTube and SoundCloud
     pending: bool = False             # a slow source (SoundCloud) still searches: ask again in a second
     suggestions: list[str] = field(default_factory=list)   # other spellings, when nothing matches
+    sure: bool = False                # a result matches (almost) all the words
+    lead: float = 0.0                 # how far the first song is before the second one
+
+
+@dataclass
+class Hint:
+    """What YouTube Music's search field shows for the words typed so far."""
+    songs: list[Song] = field(default_factory=list)        # the best-known songs, with no lengths
+    texts: list[str] = field(default_factory=list)         # the words, completed: "yellow coldplay"
+    artist: str = ""                                       # the words are (the start of) this artist's name
+
+    def searches(self, q: str) -> list[str]:
+        """What to look for in the catalogue: the artist, or the completed words (at most 3 searches). The words as
+        they are only when their last word is complete: "piano m" finds songs that nobody means."""
+        if self.artist:
+            return [self.artist]
+        typed = set(fold(q).split())
+        whole = not self.texts or any(typed <= set(fold(t).split()) for t in self.texts)
+        out = [q] if whole else []
+        for t in self.texts:
+            if len(out) < 3 and all(fold(t) != fold(x) for x in out):
+                out.append(t)
+        return out or [q]
 
 
 def _thumb(thumbs) -> str:
@@ -103,8 +128,12 @@ _STOP = {"the", "a", "an", "by", "and", "feat", "ft", "featuring", "official", "
          "hd", "hq", "mp3", "song", "music", "with", "de", "la", "el", "le", "les", "y"}
 # Versions that the user does not want unless the words ask for them: (words, how much lower they rank).
 _UNWANTED = ((("karaoke", "カラオケ", "原曲歌手", "8d", "nightcore", "slowed", "sped", "reverb", "reaction", "tutorial", "lesson",
-               "hour", "hours", "loop", "shorts", "ringtone"), 0.8),
-             (("live", "cover", "remix", "instrumental", "acoustic", "demo", "edit", "mix", "version", "mashup"), 0.25))
+               "hour", "hours", "loop", "shorts", "ringtone"), 1.5),
+             (("live", "cover", "remix", "instrumental", "acoustic", "demo", "edit", "mix", "mashup"), 0.5),
+             (("version",), 0.25))
+POPULAR = 0.22             # rank: this much for each factor of 10 in the number of plays
+PLAYS_UNKNOWN = 1e5        # a song whose source does not say how many times it was played ranks like this
+KNOWN = 5_000_000          # a song with fewer plays is not shown beside one with 200 times more, unless it matches better
 _EXTRA_TITLE = re.compile(
     r"\s*[\(\[][^\)\]]*\b(remaster(ed)?|official|video|audio|lyrics?|hd|4k|visuali[sz]er|explicit|clean|mono|stereo)"
     r"\b[^\)\]]*[\)\]]|\s+-\s+(\d{4}\s+)?remaster(ed)?(\s+\d{4})?(\s+version)?\s*$", re.I)
@@ -158,6 +187,17 @@ def core_title(title: str, artist: str = "") -> str:
     if artist and fold(t).startswith(fold(artist) + " ") and " - " in t:
         t = t.split(" - ", 1)[1]
     return fold(t)
+
+
+def _altered(song: Song, qw: list[str]) -> bool:
+    """A karaoke, sped-up or slowed copy (and the like) that the words do not ask for."""
+    title = set(fold(song.title).split())
+    return any(w in title and w not in qw for w in _UNWANTED[0][0])
+
+
+def _same(song: Song) -> tuple[str, str]:
+    """The same song from two lists has the same key (not one version of it from another: see core_title)."""
+    return core_title(song.title, song.artist), fold(song.artist.split(",")[0])
 
 
 def same_name(a: str, b: str) -> bool:
@@ -314,11 +354,13 @@ class Searcher:
                 pass
         return found.songs
 
-    def find(self, query: str, limit: int = 8) -> Found:
+    def find(self, query: str, limit: int = 8, versions: bool = False) -> Found:
+        """The songs for the words. versions: also the other recordings of a song (with another length)."""
         q = clean_query(query)
         if not q:
             return Found([])
-        return self._copy(self._cached(("find", fold(q) or q.lower(), limit), lambda: self._find(q, limit)))
+        return self._copy(self._cached(("find", fold(q) or q.lower(), limit, versions),
+                                       lambda: self._find(q, limit, versions)))
 
     def find_wide(self, query: str, limit: int = 8, patience: float | None = None) -> Found:
         """The quick search plus all of YouTube and SoundCloud. patience: the most seconds to wait for SoundCloud after
@@ -344,23 +386,42 @@ class Searcher:
 
     def quick(self, query: str, limit: int = 8) -> Found:
         """The songs that YouTube Music shows under its search field while the user types: one small request, about
-        0.1 s (the full search takes about 0.5 s). No lengths, and only up to about 5 songs: the window shows them at
-        once, and then the full search replaces them."""
+        0.1 s. No lengths, and only up to about 5 songs: find() adds more below them."""
         q = clean_query(query)
         if not q:
             return Found([])
-        key = ("quick", fold(q) or q.lower(), limit)
-        with self._cache_lock:
-            if key in self._cache:
-                return self._copy(self._cache[key])
-        try:
-            raw = self._ytm("_send_request", "music/get_search_suggestions", {"input": q})
-        except AttributeError:            # a YTMusic-like object without it (the tests): no quick list
-            return Found([])
-        cands = [(s, i) for i, s in enumerate(_quick_songs(raw))]
-        found = self._rank(q, cands, limit)
+        hint = self._hint(q)
+        found = self._rank(q, [(s, i) for i, s in enumerate(hint.songs)], limit, artist=hint.artist, one_each=True)
+        real = [s for s in found.songs if not _altered(s, words(q))]
+        found.songs = real or found.songs
         found.weak = False                # the full search decides about the wide search
-        return self._copy(self._cached(key, lambda: found))
+        return found
+
+    def _lengths(self, songs: list[Song]) -> dict[str, float]:
+        """{url: seconds} for songs from _hint, which has no lengths: one request for all of them, about 0.1 s."""
+        out = {}
+        try:
+            raw = self._ytm("_send_request", "music/get_queue", {"videoIds": [s.url.rpartition("=")[2] for s in songs]})
+            for d in raw.get("queueDatas") or []:
+                item = d.get("content") or {}
+                item = (item.get("playlistPanelVideoWrapperRenderer") or {}).get("primaryRenderer") or item
+                item = item.get("playlistPanelVideoRenderer") or {}
+                runs = (item.get("lengthText") or {}).get("runs") or [{}]
+                secs = _parse_duration(runs[0].get("text"))
+                if secs and item.get("videoId"):
+                    out[f"https://music.youtube.com/watch?v={item['videoId']}"] = secs
+        except Exception as e:  # noqa: BLE001  (a row without a length is no problem)
+            log.info("no lengths: %s", e)
+        return out
+
+    def _hint(self, q: str) -> Hint:
+        """What the words probably mean, from YouTube Music's search field (one request, kept)."""
+        def ask():
+            try:
+                return _read_hint(self._ytm("_send_request", "music/get_search_suggestions", {"input": q}), q)
+            except AttributeError:        # a YTMusic-like object without it (the tests)
+                return Hint()
+        return self._cached(("hint", fold(q) or q.lower()), ask)
 
     def suggestions(self, query: str) -> list[str]:
         """Other spellings from YouTube Music, for a search that found nothing."""
@@ -388,12 +449,56 @@ class Searcher:
                         f.cancel()
                     self._waiting.pop(q, None)
 
-    def _find(self, q: str, limit: int) -> Found:
+    def _find(self, q: str, limit: int, versions: bool = False) -> Found:
+        try:
+            hint = self._hint(q)
+        except Exception as e:  # noqa: BLE001  (the lists below tell the user when there is a problem)
+            log.info("no hint for the search: %s", e)
+            hint = Hint()
+        cands = [(s, i) for i, s in enumerate(hint.songs)]
+        if cands or hint.artist or hint.texts:
+            job = _executor().submit(self._lengths, hint.songs) if hint.songs else None
+            lists, _errors = self._lists(q, {t: {"filter": "songs", "limit": 20} for t in hint.searches(q)})
+            lengths = job.result() if job else {}
+            cands = [(replace(s, seconds=lengths.get(s.url)), i) for s, i in cands] + _songs_in(lists.values())
+            found = self._rank(q, cands, 2 * limit, artist=hint.artist, one_each=not versions)
+            if found.sure and len(found.songs) >= 3:
+                return self._in_place(q, found, hint, limit)
+        # No good answer yet: the words as they are, in the three lists
+        lists, errors = self._lists(q, {"songs": {"filter": "songs", "limit": 20}, "top": {},
+                                        "videos": {"filter": "videos", "limit": 10}}, same=True)
+        if not lists and not cands:
+            # YouTube Music does not answer, or its answers changed form: use YouTube itself.
+            if any(is_network_error(e) for e in errors):
+                raise errors[0]
+            try:
+                found = self._rank(q, self._wide_entries(q, ("ytsearch",))[0], limit)
+                found.wide = False
+                return found
+            except Exception:  # noqa: BLE001
+                raise errors[0] from None
+        cands += _songs_in(lists.get(name, []) for name in ("songs", "videos", "top"))
+        found = self._rank(q, cands, 2 * limit, top=lists.get("top", []), artist=hint.artist, one_each=not versions)
+        return self._in_place(q, found, hint, limit)
+
+    def _in_place(self, q: str, found: Found, hint: Hint, limit: int) -> Found:
+        """The songs that quick() showed stay where they are, now with their lengths, and the others come below them:
+        a list that jumps while the user reaches for a row is bad. Not when a new song is clearly better."""
+        shown = [_same(s) for s in self.quick(q, limit).songs] if hint.songs else []
+        if found.artist and len(shown) < 3:
+            shown = []                    # an artist: the best-known songs first, not the one song of the quick list
+        if found.songs and shown and (_same(found.songs[0]) in shown or found.lead <= 0.5):
+            place = {key: i for i, key in enumerate(shown)}
+            found.songs.sort(key=lambda s: place.get(_same(s), len(place)))    # a stable sort: the rest keeps its rank
+        del found.songs[limit:]
+        return found
+
+    def _lists(self, q: str, asks: dict, same: bool = False) -> tuple[dict, list]:
+        """Several YouTube Music lists at the same time: {name: arguments}. The name is the words to search for, or with
+        same the words are q. -> ({name: results}, errors)."""
         pool = _executor()
         self._drop_waiting(q)
-        jobs = {"songs": pool.submit(self._ytm, "search", q, filter="songs", limit=20),
-                "top": pool.submit(self._ytm, "search", q),
-                "videos": pool.submit(self._ytm, "search", q, filter="videos", limit=10)}
+        jobs = {name: pool.submit(self._ytm, "search", q if same else name, **kw) for name, kw in asks.items()}
         with self._cache_lock:
             self._waiting.setdefault(q, []).extend(jobs.values())
         wait(jobs.values(), timeout=LIMIT_WAIT)
@@ -411,24 +516,7 @@ class Searcher:
             except Exception as e:  # noqa: BLE001
                 log.info("search %s failed: %s", name, e)
                 errors.append(e)
-        if not got:
-            # YouTube Music does not answer, or its answers changed form: use YouTube itself.
-            if any(is_network_error(e) for e in errors):
-                raise errors[0]
-            try:
-                found = self._rank(q, self._wide_entries(q, ("ytsearch",))[0], limit)
-                found.wide = False
-                return found
-            except Exception:  # noqa: BLE001
-                raise errors[0] from None
-        cands: list[tuple[Song, int]] = []
-        for name in ("songs", "videos", "top"):
-            for i, r in enumerate(got.get(name, [])):
-                song = _from_ytm(r)
-                if song:
-                    cands.append((song, i))
-        found = self._rank(q, cands, limit, top=got.get("top", []))
-        return found
+        return got, errors
 
     def _wide_jobs(self, q: str, prefixes) -> dict:
         """The running or finished searches of other sources for q (kept, so that a second call does not search again)."""
@@ -478,7 +566,7 @@ class Searcher:
 
     def _find_wide(self, q: str, limit: int, patience: float | None = None) -> Found:
         try:
-            first = self._cached(("find", fold(q) or q.lower(), limit), lambda: self._find(q, limit))
+            first = self.find(q, limit)
         except Exception as e:  # noqa: BLE001
             log.info("wide search without YouTube Music: %s", e)
             first = Found([])
@@ -490,21 +578,24 @@ class Searcher:
             found.suggestions = self.suggestions(q)
         return found
 
-    def _rank(self, q: str, cands: list[tuple[Song, int]], limit: int, top=(), artist: str = "") -> Found:
+    def _rank(self, q: str, cands: list[tuple[Song, int]], limit: int, top=(), artist: str = "",
+              one_each: bool = False) -> Found:
         qw = words(q)
         artist = artist or _artist_in(top, qw)
         artist_mode = bool(artist) and match(qw, artist) >= 0.8 and len(qw) <= len(words(artist)) + 0
         scored = []
         for song, i in cands:
-            m = match(qw, f"{song.title} {song.artist} {song.album}")
-            s = 2.0 * m - 0.03 * i
+            m = match(qw, f"{song.title} {song.artist}")
+            m = max(m, 0.9 * match(qw, f"{song.title} {song.artist} {song.album}"))
+            s = 2.0 * m - 0.03 * min(i, 10) + POPULAR * math.log10((song.plays or PLAYS_UNKNOWN) + 1)
+            s -= 2.5 * max(0.0, 0.8 - m)       # a word is missing: a hit must not come before the song that was named
+            if fold(song.title).startswith(fold(q)):
+                s += 0.15
             s += 0.3 if song.kind == "Song" else 0.15 if song.official else 0.0
             if song.source == "SoundCloud":
                 s -= 0.1                       # lower bit rate than YouTube: rank it after an equal YouTube copy
             if artist and same_name(song.artist.split(",")[0], artist):
                 s += 1.5 if artist_mode else 0.5
-                if artist_mode and song.plays:
-                    s += 0.08 * math.log10(song.plays + 1)     # the artist's best-known songs first
             title = set(fold(song.title).split())
             for bad, cost in _UNWANTED:
                 if any(w in title and w not in qw for w in bad):
@@ -516,30 +607,37 @@ class Searcher:
                     s -= 0.3
             scored.append((s, m, song))
         scored.sort(key=lambda x: -x[0])
-        out, seen_urls, seen = [], set(), []
-        best = 0.0
+        lengths = {song.url: song.seconds for _, _, song in scored if song.seconds}
+        out, scores, seen_urls, seen = [], [], set(), []
+        best, top_m, top_plays = 0.0, 0.0, 0
         for s, m, song in scored:
-            if m < 0.2 or song.url in seen_urls:          # no word matches: not shown, it only confuses
+            # no word matches, or far fewer than for the songs above: not shown, it only confuses
+            if m < (0.6 * best if best >= 0.85 else 0.2) or song.url in seen_urls:
                 continue
-            if song.url in seen_urls:
-                continue
-            key = (core_title(song.title, song.artist), fold(song.artist.split(",")[0]))
-            if any(key == k and (not song.seconds or not secs or abs(song.seconds - secs) <= 3) for k, secs in seen):
+            if song.plays and song.plays < KNOWN and song.plays * 200 < top_plays and m <= top_m + 0.05:
+                continue                                  # hardly anybody played it: a song that only has the same words
+            song = replace(song, seconds=song.seconds or lengths.get(song.url))
+            key = _same(song)
+            if any(key == k and (one_each or not song.seconds or not secs or abs(song.seconds - secs) <= 3 or
+                                 kind == "Song" and song.kind == "Video" and song.source == "YouTube Music")
+                   for k, secs, kind in seen):
                 continue
             seen_urls.add(song.url)
-            seen.append((key, song.seconds))
+            seen.append((key, song.seconds, song.kind))
             out.append(song)
-            best = max(best, m)
+            scores.append(s)
+            best, top_m, top_plays = max(best, m), max(top_m, m), max(top_plays, song.plays)
             if len(out) >= limit:
                 break
-        return Found(out, artist=artist if artist_mode else "", weak=best < 0.6)
+        lead = scores[0] - scores[1] if len(scores) > 1 else 0.0
+        return Found(out, artist=artist if artist_mode else "", weak=best < 0.6, sure=best >= 0.85, lead=lead)
 
     # -- the same recording somewhere else (a pasted Spotify link, or a download that did not work)
     def match(self, title: str, artist: str = "", seconds: float | None = None, exclude=(), wide: bool = False,
               strict: bool = True) -> list[Song]:
         """Recordings of this song, the closest first. strict: only ones with the same title, artist and length."""
         query = f"{title} {artist}".strip()
-        found = self.find_wide(query, 12) if wide else self.find(query, 12)
+        found = self.find_wide(query, 12) if wide else self.find(query, 12, versions=True)
         tw, aw = words(core_title(title)), words(artist)
         scored = []
         for song in found.songs:
@@ -588,6 +686,42 @@ def _from_ytm(r: dict) -> Song | None:
                 f"https://music.youtube.com/watch?v={vid}", kind="Song" if song else "Video",
                 thumb=_thumb(r.get("thumbnails")), source="YouTube Music",
                 official=song or vtype == "MUSIC_VIDEO_TYPE_OMV", plays=_count(r.get("views")))
+
+
+def _songs_in(lists) -> list[tuple[Song, int]]:
+    return [(song, i) for results in lists for i, song in enumerate(map(_from_ytm, results)) if song]
+
+
+def _read_hint(raw, q: str) -> Hint:
+    """The answer for the search field: the completed words, then songs, videos, artists, albums and playlists."""
+    texts, first = [], None
+    try:
+        for s in (raw or {}).get("contents") or []:
+            for it in (s.get("searchSuggestionsSectionRenderer") or {}).get("contents") or []:
+                runs = ((it.get("searchSuggestionRenderer") or {}).get("suggestion") or {}).get("runs") or []
+                text = " ".join("".join(r.get("text") or "" for r in runs).split())
+                if text:
+                    texts.append(text)
+                elif first is None and "musicResponsiveListItemRenderer" in it:
+                    first = it["musicResponsiveListItemRenderer"]
+    except (AttributeError, TypeError):
+        pass
+    songs = _quick_songs(raw)
+    return Hint(songs, texts, _hint_artist(first, words(q), bool(songs)))
+
+
+def _hint_artist(item, qw: list[str], songs: bool) -> str:
+    """The artist's name when the first item is an artist ("Queen", "153M monthly audience") named like the words. When
+    there are songs too, the words must be whole words of the name: "yell" is Yellow, not Yella Beezy."""
+    try:
+        name = item["flexColumns"][0]["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"][0]["text"]
+        page = item["navigationEndpoint"]["browseEndpoint"]["browseEndpointContextSupportedConfigs"][
+            "browseEndpointContextMusicConfig"]["pageType"]
+    except (KeyError, IndexError, TypeError):
+        return ""
+    ok = page == "MUSIC_PAGE_TYPE_ARTIST" and len("".join(qw)) >= 3 and match(qw, name) >= 0.8 and \
+        (not songs or set(qw) <= set(words(name)))
+    return name if ok else ""
 
 
 def _quick_songs(raw) -> list[Song]:
@@ -668,7 +802,8 @@ def _from_ydl(e: dict, prefix: str) -> Song | None:
     thumb = thumbs[-1].get("url", "") if thumbs else ""
     artist = re.sub(r"\s*-\s*Topic$", "", e.get("channel") or e.get("uploader") or "")
     return Song(e.get("title") or "Unknown title", artist, "", float(secs), url, kind="Video",
-                thumb=thumb if thumb.startswith("https://") else "", source="YouTube")
+                thumb=thumb if thumb.startswith("https://") else "", source="YouTube",
+                plays=int(e.get("view_count") or 0))
 
 
 def _ydl_search(prefix: str, query: str, count: int) -> list[dict]:

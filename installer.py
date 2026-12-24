@@ -1319,20 +1319,37 @@ def install_parts(home: Path, source: Path, repair: bool, force_gpu: bool = Fals
 
 # ---- icons, the Windows "Apps" list, starting the program -----------------------------------------------------------
 
-def shortcuts(home: Path, version: str):
+ICON_PLACES = {"desktop": "on your desktop", "start": "in the Start menu", "apps": "in your Applications folder",
+               "menu": "in the menu of your apps"}
+OUR_PLACES = ("desktop", "start") if WIN else ("apps",) if MAC else ("menu",)
+
+
+def places_text(places) -> str:
+    return " and ".join(ICON_PLACES[p] for p in places if p in ICON_PLACES)
+
+
+def shortcuts(home: Path, version: str, update: bool = False) -> dict[str, str]:
+    """Makes the icons that start SongToMIDI. -> {place (ICON_PLACES): path} of the icons that are there now. update: a
+    desktop icon that the user deleted does not come back."""
+    made: dict[str, str] = {}
     icon = home / "src" / "songtomidi" / "gui" / "static"
     if WIN:
         env = dict(os.environ, S_TARGET=str(venv_python(home, windowed=True)), S_ARGS=f'"{home / "start.pyw"}"',
-                   S_DIR=str(home), S_ICON=str(icon / "icon.ico"))
-        script = ("$s = New-Object -ComObject WScript.Shell;"
-                  "foreach ($d in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')))"
-                  "{ if (-not $d -or -not (Test-Path $d)) { continue };"
-                  "  $l = $s.CreateShortcut((Join-Path $d 'SongToMIDI.lnk'));"
+                   S_DIR=str(home), S_ICON=str(icon / "icon.ico"), S_UPDATE="1" if update else "0")
+        script = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; $s = New-Object -ComObject WScript.Shell;"
+                  "foreach ($n in @('Desktop', 'Programs')) { try {"
+                  "  $d = [Environment]::GetFolderPath($n);"
+                  "  if (-not $d -or -not (Test-Path -LiteralPath $d)) { continue };"
+                  "  $p = Join-Path $d 'SongToMIDI.lnk';"
+                  "  if ($n -eq 'Desktop' -and $env:S_UPDATE -eq '1' -and -not (Test-Path -LiteralPath $p)) { continue };"
+                  "  $l = $s.CreateShortcut($p);"
                   "  $l.TargetPath = $env:S_TARGET; $l.Arguments = $env:S_ARGS; $l.WorkingDirectory = $env:S_DIR;"
-                  "  $l.IconLocation = $env:S_ICON + ',0'; $l.Description = 'Make a MIDI file from a song'; $l.Save() }")
-        if run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], quiet=True, env=env,
-               timeout=120).returncode != 0:
-            say("The desktop icon could not be made. Start SongToMIDI from the Start menu.", "warn")
+                  "  $l.IconLocation = $env:S_ICON + ',0'; $l.Description = 'Make a MIDI file from a song'; $l.Save();"
+                  "  Write-Output ('icon-' + $n + '=' + $p) } catch { [Console]::Error.WriteLine($_) } }")
+        out = run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], quiet=True, env=env,
+                  timeout=120).stdout
+        made = {place: path for place, path in (("desktop", last_line(out, "icon-Desktop=")),
+                                                ("start", last_line(out, "icon-Programs="))) if path}
         register_windows(home, version)
     elif MAC:
         apps = Path.home() / "Applications"
@@ -1348,15 +1365,28 @@ def shortcuts(home: Path, version: str):
             if app.exists():
                 remove(app)
             os.replace(tmp, app)
-        else:
-            say("The SongToMIDI app could not be made in Applications.", "warn")
+            made["apps"] = str(app)
     else:
         apps = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "applications"
         apps.mkdir(parents=True, exist_ok=True)
-        (apps / "songtomidi.desktop").write_text(
+        entry = apps / "songtomidi.desktop"
+        entry.write_text(
             "[Desktop Entry]\nType=Application\nName=SongToMIDI\nComment=Make a MIDI file from a song\n"
             f"Exec={desktop_arg(venv_python(home))} {desktop_arg(home / 'start.pyw')}\n"
             f"Icon={desktop_text(icon / 'icon.svg')}\nTerminal=false\nCategories=AudioVideo;Audio;\n", encoding="utf-8")
+        made["menu"] = str(entry)
+    return made
+
+
+def say_icons(made: dict[str, str], home: Path, update: bool):
+    """Tells the user which icons the installer made, and where. An update says nothing when all is as before."""
+    if not update:
+        for place, path in made.items():
+            say(f"SongToMIDI icon {ICON_PLACES[place]}: {path}", "ok")
+    missing = [p for p in OUR_PLACES if p not in made and not (update and p == "desktop")]
+    if missing:
+        say(f"The SongToMIDI icon {places_text(missing)} could not be made. " + (
+            f"Use the icon {places_text(made)}." if made else f"To start SongToMIDI, open start.pyw in {home}."), "warn")
 
 
 def desktop_text(value) -> str:
@@ -1475,6 +1505,8 @@ def install(args) -> int:
             say(f"Updating SongToMIDI {installed} to {version}." if installed != version
                 else f"SongToMIDI {version} is installed already. Checking it.")
         say(f"Program folder: {home}", "plain")
+        if not installed:
+            say(f"The installer also makes a SongToMIDI icon {places_text(OUR_PLACES)}.", "plain")
         home.mkdir(parents=True, exist_ok=True)
         (home / HOME_MARK).touch()
         for folder in (home, home.parent if home.parent.name == APP else None, cache_home()):
@@ -1493,7 +1525,8 @@ def install(args) -> int:
             copy_code(source, home)
         record = {"version": version, **parts, "installed": time.strftime("%Y-%m-%d %H:%M:%S")}
         write_json(home / "install.json", record)
-        shortcuts(home, version)
+        only_update = bool(installed) and not args.repair
+        icons = shortcuts(home, version, update=only_update)
         if moved_from is not None and moved_from != source:
             say(f"The old SongToMIDI folder is not needed any more: {moved_from}", "plain")
             say("You can delete it.", "plain")
@@ -1501,7 +1534,10 @@ def install(args) -> int:
             write_json(cache_home() / "update-result.json",
                        {"ok": True, "version": version, "repair": args.repair, "gpu_asked": bool(getattr(args, "gpu", False)),
                         "gpu": parts.get("gpu") or "", "gpu_reason": (parts.get("gpu_setup") or {}).get("reason", "")})
-        elif not same_folder:
+        elif not installed:                # the window says it too: this window closes after a moment
+            write_json(cache_home() / "update-result.json", {"ok": True, "first": True, "version": version,
+                                                             "icons": list(icons)})
+        if not args.update and not same_folder:
             say(f"You can delete the downloaded folder now: {source}", "plain")
         say("")
         gpu, setup = parts.get("gpu") or "none", parts.get("gpu_setup") or {}
@@ -1513,6 +1549,7 @@ def install(args) -> int:
         else:
             uses = "the processor (this computer has no NVIDIA graphics card)."
         say(f"SongToMIDI {version} is installed. It uses " + uses, "ok")
+        say_icons(icons, home, only_update)
         if not args.no_launch:
             say("SongToMIDI starts now.", "ok")
             start_after = True

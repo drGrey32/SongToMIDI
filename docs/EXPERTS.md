@@ -80,9 +80,13 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 - One copy runs at a time (an OS file lock on `instance.lock`). Files are written to a temporary name and then
   renamed, so a crash never leaves half a MIDI file. Settings are merged on save. Work folders and half-downloaded
   models of a crashed run are removed at the next start. `crash.log` keeps the stack of a hard crash.
-- **Quick list:** after each key (60 ms), the window asks for the songs that YouTube Music shows under its own search
-  field (`music/get_search_suggestions`, one request, about 0.1 s). They have no lengths. After a 300 ms pause in the
-  typing, the full search replaces them. A song chosen from the quick list gets its length from the full list.
+- **Quick list:** after each key, the window asks for the songs that YouTube Music shows under its own search
+  field (`music/get_search_suggestions`, one request, about 0.1 s). After a 180 ms pause in the typing, the full search
+  looks in the catalogue for the completed words ("yell" → "yellow coldplay"), keeps the quick songs in place, adds
+  their lengths (`music/get_queue`, one request) and puts more songs below them. The rank is the match with the words
+  and the number of plays; a song that hardly anybody played does not show beside a well-known one. Measured on
+  24 songs that were not used to build it: the correct song is in the first three after 4 letters for 21, after 9
+  letters for 24.
 - **Listen:** yt-dlp finds the audio stream of the result (M4A/AAC first, which every window engine plays; 2 to 5 s,
   started already when the pointer stays 300 ms on **Listen**). The window's own server passes the stream on part by
   part (HTTP Range), so the page loads sound only from its own server. A source with no single stream (SoundCloud HLS)

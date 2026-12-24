@@ -23,8 +23,9 @@ free disk space. The installation takes 10 to 30 minutes. You do this one time o
 
 **Linux:** extract the ZIP file, open a terminal in the folder and type `bash install.sh`.
 
-When the installation is complete, SongToMIDI opens. From then on, use the **SongToMIDI** icon on your desktop, in the
-Start menu, or in Applications.
+The installer makes a **SongToMIDI** icon: on Windows, on your desktop and in the Start menu; on a Mac, in the
+Applications folder of your user; on Linux, in the menu of your apps. When the installation is complete, SongToMIDI
+opens. From then on, use this icon.
 
 ## Use
 
