@@ -21,7 +21,9 @@ body {
   font-weight: var(--weight-text);
 }
 
-/* A theme change is instant (MOT-38). */
+/* A theme change: no element fades by itself, because each one would have its own speed (MOT-38). The window fades as one
+   picture from the old theme to the new one (app.js, changeTheme). */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur-theme); animation-timing-function: var(--ease-in-out); }
 :root[data-switching] *, :root[data-switching] *::before, :root[data-switching] *::after { transition: none !important; }
 
 h1, h2, h3, p, dl, dd, ul, ol, fieldset { margin: 0; }
@@ -733,7 +735,10 @@ strong, b { font-weight: var(--weight-strong); }
   transition: opacity var(--dur-modal-enter) var(--ease-out), transform var(--dur-modal-enter) var(--ease-out);
 }
 .drawer[open] { display: flex; flex-direction: column; }
-.drawer::backdrop { background: var(--scrim); }
+/* The page behind gets darker evenly, not in one step: an ease-out curve would do most of it in the first frames. */
+.drawer::backdrop, .dialog::backdrop { background: var(--scrim); transition: opacity var(--dur-scrim-enter) var(--ease-in-out); }
+.drawer.entering::backdrop, .dialog.entering::backdrop { opacity: 0; transition: none; }
+.drawer.leaving::backdrop, .dialog.leaving::backdrop { opacity: 0; transition-duration: var(--dur-scrim-exit); }
 .drawer.entering { opacity: 0; transform: translateX(var(--shift-view)); transition: none; }
 .drawer.leaving {
   opacity: 0;
@@ -779,6 +784,9 @@ strong, b { font-weight: var(--weight-strong); }
 .opt input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 .version-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .pop-version { font-variant-numeric: tabular-nums; }
+.pop-by { font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.repair { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.repair p { flex: 1 1 220px; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .pop-update { margin-top: var(--space-1); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .pop-update:empty { display: none; }
 
@@ -825,7 +833,6 @@ strong, b { font-weight: var(--weight-strong); }
   overscroll-behavior: contain;
   transition: opacity var(--dur-modal-enter) var(--ease-out), transform var(--dur-modal-enter) var(--ease-out);
 }
-.dialog::backdrop { background: var(--scrim); }
 .dialog.entering { opacity: 0; transform: scale(var(--scale-popup)); transition: none; }
 .dialog.leaving { opacity: 0; transition-duration: var(--dur-modal-exit); transition-timing-function: var(--ease-exit); }
 .dialog p { margin-top: var(--space-2); color: var(--text-2); }

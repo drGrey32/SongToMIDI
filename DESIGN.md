@@ -151,6 +151,8 @@ emoji. Instrument tracks show a filled 12 px swatch and the word, never the colo
 | Choose a radio option | 10–99 | Colour 150 ms |
 | Open Settings (drawer) | 1–9 | 220 ms fade with 24 px travel from the right edge; out 160 ms; the page behind dims |
 | Move to the next or previous view | 1–9 | 240 ms fade with 24 px travel in the direction of travel; old view out in 160 ms |
+| The page behind the drawer or a dialog gets darker | 1–9 | 300 ms, out 220 ms, `--ease-in-out`: an even change, no jump in brightness |
+| Light to dark, or back | rare | One 300 ms fade of the whole window (view transition). No element fades by itself |
 | Stop dialog | rare | 220 ms fade and 0.96 scale from the centre; out 160 ms |
 | A lane changes from waveform to notes | rare (once per track per run) | 200 ms cross-fade |
 | Progress fill | – | Linear 250 ms between reports (it shows time) |
@@ -227,8 +229,10 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    have one", which hides **Save for Yamaha**. The Yamaha screen repeats the list, because it changes the sounds there.
 6. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-7. **Version**: "SongToMIDI 0.11.0", **Check for updates** or **Install update**, the update line, and **Repair
-   SongToMIDI** in an installed copy.
+7. **Version**: "SongToMIDI 0.11.0", "By Michael Lucena" under it, **Check for updates** or **Install update**, and the
+   update line.
+8. **Repair SongToMIDI** (installed copy only), the last group: one text says when to use it and what it does, because it
+   closes the app. A problem that a repair can fix also shows this button at the problem.
 
 No sound.
 
@@ -475,13 +479,17 @@ See `CLAUDE.md`.
 - Component gallery: not built yet. Until it is, the test page (`tools/build_test_page.py`) shows each component in
   its states along the four views.
 - MOT-06: the signature spring overshoots 3 % (damping 0.85); MOT-06 allows it on the signature moment only.
-- COMP-28: Settings has no search and no Reset per setting. It has 8 settings in one drawer, each with its value in
+- MOT-38: a theme change is not instant. The elements still change with no transition of their own; the window fades as one
+  picture, so the change is even. The owner found the instant change jarring. Off keeps it instant.
+- COMP-28: Settings has no search and no Reset per setting. It has 8 groups in one drawer, each with its value in
   view; a search would add a field that no user needs.
 
 ## 15. Decision log
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-24 | The page behind Settings and the dialogs gets darker in 300 ms, and a theme change is one 300 ms fade | Owner report: both changes were instant and jarring. The scrim had no transition; the theme had none by rule (MOT-38) |
+| 2026-12-24 | "By Michael Lucena" under the version; **Repair SongToMIDI** is a group of its own, with one text | Owner request, and the owner's question what the button is for: its name alone did not say it, and one click closes the app |
 | 2026-12-24 | The Yamaha screen (4.16), and the beats and bar lines come from the recording, not from the notes | Owner request: sections, no vocals, listen before export, accurate and reliable timing. Measured: all bar lines correct in 64 % of 14 marked clips, 29 % before |
 | 2026-12-24 | SongToMIDI prepares a MIDI file for MIDI Song to Style; it does not write the style file | The app already does this and sends the style to the keyboard. It reads the sections and the parts from texts in the file |
 | 2026-12-22 | The wait shows the work: live sound for each track, a live first draft of the notes, results under each step, what is next, and the time of day when the file is ready (5) | Owner request: more engaging and informative than a countdown and a cursor. HighBar bans decoration in a wait and asks for useful partial results (PSY-52, STATE-05), so the pictures are real results only |

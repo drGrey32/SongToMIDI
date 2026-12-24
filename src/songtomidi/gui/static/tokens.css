@@ -131,6 +131,9 @@
   --dur-popup-exit: 110ms;    /* popup-exit */
   --dur-modal-enter: 220ms;   /* modal-enter: the stop dialog and the Settings drawer */
   --dur-modal-exit: 160ms;
+  --dur-scrim-enter: 300ms;   /* the page gets darker behind the Settings drawer or a dialog */
+  --dur-scrim-exit: 220ms;
+  --dur-theme: 300ms;         /* light to dark, or back: one fade of the whole window */
   --dur-view-enter: 240ms;    /* view-enter: a move to the next or the previous view */
   --dur-view-exit: 160ms;
   --dur-lane: 200ms;          /* lane state-change: a waveform becomes notes */
@@ -193,6 +196,9 @@
   --dur-view-exit: 100ms;
   --dur-popup-enter: 100ms;
   --dur-modal-enter: 150ms;
+  --dur-scrim-enter: 150ms;
+  --dur-scrim-exit: 150ms;
+  --dur-theme: 150ms;
   --dur-signature: 150ms;
   --stagger-signature: 0ms;
   --shift-view: 0px;
@@ -206,6 +212,9 @@
     --dur-view-exit: 100ms;
     --dur-popup-enter: 100ms;
     --dur-modal-enter: 150ms;
+    --dur-scrim-enter: 150ms;
+    --dur-scrim-exit: 150ms;
+    --dur-theme: 150ms;
     --dur-signature: 150ms;
     --stagger-signature: 0ms;
     --shift-view: 0px;
@@ -223,6 +232,9 @@
   --dur-popup-exit: 0ms;
   --dur-modal-enter: 0ms;
   --dur-modal-exit: 0ms;
+  --dur-scrim-enter: 0ms;
+  --dur-scrim-exit: 0ms;
+  --dur-theme: 0ms;
   --dur-view-enter: 0ms;
   --dur-view-exit: 0ms;
   --dur-lane: 0ms;

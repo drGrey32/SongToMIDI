@@ -196,12 +196,20 @@
     redrawAll();
     if (window.SongToMIDIYamahaScreen) window.SongToMIDIYamahaScreen.draw();
   }
-  darkQuery.addEventListener("change", () => { applyDisplay(); savePrefs(); });      // savePrefs: the title bar follows
+  /* The window fades from one theme to the other as one picture (the browser's view transition). Without that function,
+     or with Motion off, the change is instant. */
+  function changeTheme(theme) {
+    const go = () => { if (theme) root.dataset.theme = theme; applyDisplay(); };
+    if (!document.startViewTransition || document.hidden || !ms("--dur-theme")) { go(); return; }
+    const fade = document.startViewTransition(go);
+    for (const p of [fade.ready, fade.finished]) p.catch(() => {});        // a second change ends the first fade
+  }
+  darkQuery.addEventListener("change", () => { if (root.dataset.theme === "system") changeTheme(); savePrefs(); });      // savePrefs: the title bar follows
   lessMotionQuery.addEventListener("change", applyDisplay);
 
-  function savePrefs() {
-    const prefs = { theme: root.dataset.theme, text: root.dataset.text, motion: root.dataset.motion, score: state.scoreOn ? "on" : "off",
-      split: state.splitOn ? "on" : "off", scoreHide: Array.from(state.scoreHide), keep: state.choice.keep, signaturePlays: state.signaturePlays };
+  function savePrefs(now) {              // now: a value that the page shows a moment later (changeTheme)
+    const prefs = Object.assign({ theme: root.dataset.theme, text: root.dataset.text, motion: root.dataset.motion, score: state.scoreOn ? "on" : "off",
+      split: state.splitOn ? "on" : "off", scoreHide: Array.from(state.scoreHide), keep: state.choice.keep, signaturePlays: state.signaturePlays }, now);
     try { localStorage.setItem("songtomidi-display", JSON.stringify(prefs)); } catch (e) { /* no storage */ }
     return api.savePrefs(prefs).catch(() => {});
   }
@@ -253,7 +261,8 @@
   drawer.addEventListener("click", (e) => { if (e.target === drawer) closeSettings(); });
   drawer.addEventListener("change", (e) => {
     const r = e.target;
-    if (r.name === "theme" || r.name === "motion") root.dataset[r.name] = r.value;
+    if (r.name === "theme") { changeTheme(r.value); savePrefs({ theme: r.value }); return; }
+    if (r.name === "motion") root.dataset.motion = r.value;
     else if (r.id === "text-large") root.dataset.text = r.checked ? "large" : "standard";
     else return;
     applyDisplay();
@@ -1285,7 +1294,7 @@
   function closeModal(d) {
     if (!d.open) return;
     d.classList.add("leaving");
-    modalTimers.set(d, setTimeout(() => { d.close(); d.classList.remove("leaving"); }, ms("--dur-modal-exit")));
+    modalTimers.set(d, setTimeout(() => { d.close(); d.classList.remove("leaving"); }, Math.max(ms("--dur-modal-exit"), ms("--dur-scrim-exit"))));
   }
   /* Tab and Shift+Tab stay in the open dialog or drawer (COMP-09): the browser lets the focus leave a modal dialog. */
   document.addEventListener("keydown", (e) => {
@@ -1890,7 +1899,7 @@
     btn.disabled = busy || (label === "Install update" && state.running);
     if (busy) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy");
     const fix = $("repair-btn");
-    fix.hidden = !u.canInstall;
+    $("repair-group").hidden = !u.canInstall;
     fix.disabled = busy || state.running;
   }
   async function installUpdate() {

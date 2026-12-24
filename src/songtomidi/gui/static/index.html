@@ -368,13 +368,18 @@
 
     <section class="set-group" aria-labelledby="version">
       <div class="version-row">
-        <h3 class="pop-version" id="version">SongToMIDI</h3>
+        <div>
+          <h3 class="pop-version" id="version">SongToMIDI</h3>
+          <p class="pop-by">By Michael Lucena</p>
+        </div>
         <button class="btn secondary" type="button" id="update-btn">Check for updates</button>
       </div>
       <p class="pop-update" id="update-line" role="status"></p>
-      <div class="buttons">
-        <button class="btn quiet" type="button" id="repair-btn" hidden>Repair SongToMIDI</button>
-      </div>
+    </section>
+
+    <section class="set-group repair" id="repair-group" aria-label="Repair" hidden>
+      <p id="repair-desc">Only if SongToMIDI shows errors: this installs the broken parts again. SongToMIDI closes for some minutes. Your settings and files stay.</p>
+      <button class="btn secondary" type="button" id="repair-btn" aria-describedby="repair-desc">Repair SongToMIDI</button>
     </section>
   </div>
 </dialog>

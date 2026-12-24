@@ -24,7 +24,8 @@ change the window. These values override your own taste.
 - Text: no text that repeats a heading, a label, an icon or a button. One progress bar per job.
 - Radius: 4, 10 and 18 px only, and 999 px for the progress bar.
 - Motion: hover in at once, out 120 ms; state 150 ms; popover 160 ms in, 110 ms out; view 240 ms in, 160 ms out with
-  24 px travel; dialog 220 ms. Always use the `--dur-*` and `--ease-*` tokens. Reduced and Off modes must keep working.
+  24 px travel; dialog 220 ms. The page behind a drawer or dialog darkens in 300 ms; a theme change is one 300 ms fade
+  of the window (`changeTheme`), never instant and never per element. Always use the `--dur-*` and `--ease-*` tokens. Reduced and Off modes must keep working.
 - Signature: when the first separated sound arrives, the song lane opens into one lane per instrument, 400 ms, 40 ms
   between lanes. Play it in full once per session and at most 10 times; then 150 ms or less.
 - Tracks: the lanes show the waveform, then the notes as blocks. "Show score sheet" (a switch in Settings, off by

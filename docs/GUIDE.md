@@ -72,7 +72,8 @@ When a song has two parts of one instrument, SongToMIDI makes a track for each p
   is on at the start.
 - **Yamaha keyboard**: your model. The file for the keyboard then has the correct sounds (see below).
 - **Display**: **Large text**, light or dark **Colours**, and less **Motion**.
-- **Version**: the version of SongToMIDI, **Check for updates** and **Repair SongToMIDI**.
+- **Version**: the version of SongToMIDI and **Check for updates**.
+- **Repair SongToMIDI**: only if SongToMIDI shows errors. It checks all parts and installs the broken ones again.
 
 Each change applies at once, and SongToMIDI remembers it.
 
