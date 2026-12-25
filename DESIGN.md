@@ -351,7 +351,9 @@ keep the notes, the edits and the sound (about 6 MB a minute), not the full WAV 
 ### 4.18 The result: Save as
 
 SongToMIDI saves nothing by itself (owner, 2026-12-25). After a conversion, the notes and the sounds stay in SongToMIDI (the history, 4.17), and the
-user chooses the files. One list, "Save as": a checkbox, the name of the file with its ending, and one line that says what it is for.
+user chooses the files. One list, "Save as": a checkbox, the name of the file with its ending, and one line that says what it is for. It is on the
+right side of the window, next to the tracks (from 1100 px); in a narrower window it is above them, because it has the main action. The Tab key
+follows the same order.
 
 | File | Ending | What it is for |
 |---|---|---|
@@ -474,7 +476,7 @@ The layout grid (LAYOUT-23). Page margin 24 px, 8 px unit, one column.
 | Quality | 880 px | Picture, title and **Choose another song**; 4 qualities; **Convert song** |
 | Making | 880 px; from a 1100 px window the full width to 1600 px | Picture, title and **Stop**; the time left at the display size and the time of day, what runs, the progress bar; lanes |
 | Keyboard style | as Making | Title and **Keyboard**; the panel; the song; what the button does and **Change this piece**; the editor (when it is open); instruments; sounds, volumes and key; **Save style** and **Print chords**, always in view |
-| Result | as Making | Picture, title and **Convert another song**; "Save as" (4.18); next to it (from 1100 px) Tracks with tempo, time and key, and the notes left out; score |
+| Result | as Making | Picture, title and **Convert another song**; Tracks with tempo, time and key, and the notes left out; on the right side "Save as" (4.18), in a window under 1100 px above the tracks; score |
 
 **Progress bar.** One bar in 5 parts (2 : 4 : 4 : 2 : 2, near the real share of the time), each with the word of its
 step under it. It is the only progress bar (STATE-05). "Do not separate" has 4 parts. A failed part has the danger colour
@@ -581,6 +583,7 @@ See `CLAUDE.md`.
 | Date | Decision | Reason |
 |---|---|---|
 | 2026-12-25 | Nothing is saved after a conversion. The result shows "Save as": 6 kinds of file, each with one line that says what it is for (4.18). Withdrawn: the style file that saves itself, "Files to keep" and the folder in Settings, the block "Play it on a Yamaha keyboard" | Owner: "Do not automatically save the file(s) after track conversion. Have options as to what file it should save as" |
+| 2026-12-25 | "Save as" is on the right side of the result, the tracks on the left (4.18) | Owner: "put the save as options panel on the right side of the screen" |
 | 2026-12-25 | Texts that repeat are gone: what each step is for, the next step, the result under each finished step, the help under the sounds. A track has a comma in the window ("Vocals, lead") | Owner: "Do not add extra/unnecessary/redundant/obvious info/texts"; HighBar audit (`highbar-audits/`) |
 | 2026-12-25 | A to D have the whole verse, chorus and so on (up to 32 bars), and the intro and the ending are complete. The file for Yamaha's app has the whole song. Withdrawn: sections of 4 or 8 bars | Owner: "Make yamaha's app use all the bars, just like in SongToMIDI". A button now plays the chords of the song, so a half verse has the wrong chords for the second half |
 | 2026-12-25 | SongToMIDI writes the style file (`.sty`) itself, with the chords of the song in each button; the player can also choose **From your left hand**. Yamaha's app is the second way (4.16) | Owner report, with the page and Yamaha's app next to each other: "completely different". In a style from the app, a Main stays on one chord: 70 % of its notes had another pitch in 6 test songs (EXPERTS, The style file) |

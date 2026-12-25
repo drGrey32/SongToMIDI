@@ -77,6 +77,21 @@ tests["a song goes from the search to the saved file"] = async (p) => {
   assert.equal(await p.evaluate(() => document.activeElement.id), "show-folder");
 };
 
+tests["Save as is on the right side, and above the tracks in a narrow window"] = async (p) => {
+  const box = (at) => p.locator(at).boundingBox();
+  await openPast(p);
+  await p.waitForTimeout(350);                              // after the move from view to view
+  let save = await box(".save"), tracks = await box(".done-cols .tracks");
+  assert.ok(save.x >= tracks.x + tracks.width && save.y === tracks.y, "not next to the tracks");
+  assert.equal(save.x + save.width, (await box("#again")).x + (await box("#again")).width, "not at the right edge");
+  await p.focus("#again");
+  await p.keyboard.press("Tab");
+  assert.equal(await p.evaluate(() => document.activeElement.id), "removed-summary", "the Tab key does not follow the columns");
+  await p.setViewportSize({ width: 1000, height: 720 });
+  save = await box(".save"), tracks = await box(".done-cols .tracks");
+  assert.ok(save.x === tracks.x && save.y + save.height <= tracks.y, "not above the tracks");
+};
+
 tests["the Quality view of a song from the history"] = async (p) => {
   await openPast(p, "Take It Easy");
   await p.click('.step[data-step="quality"]');
