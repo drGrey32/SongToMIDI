@@ -900,7 +900,8 @@ class Backend:
 
         raw = self._yamaha()
         style = self.history.info(self.entry).get("style") if self.entry and self._kept() else None
-        kept = set((style or {}).get("voices", {}).values()) if isinstance((style or {}).get("voices"), dict) else set()
+        chosen = (style or {}).get("chosen")
+        kept = set(chosen.values()) if isinstance(chosen, dict) else set()
         keyboard = self.prefs()["keyboard"]
         names = {v["id"]: v["name"] for drums in (False, True) for _, rows in groups(keyboard, drums) for v in rows if v["id"] in kept}
         return {**view(raw, keyboard, self._trims()), "audio": sorted(self._sounds(raw)), "soundNames": names,
@@ -916,7 +917,7 @@ class Backend:
     def yamaha_choice_keep(self, choice) -> dict:
         """The user changed something on the style page: it is there again when the song is opened from the history."""
         if self.entry and isinstance(choice, dict):
-            kept = ("sections", "shift", "beat", "parts", "voices", "keyboard", "unsaved")
+            kept = ("sections", "shift", "beat", "parts", "chosen", "keyboard", "unsaved")
             self.history.update(self.entry, style={k: choice[k] for k in kept if k in choice})
         return {"ok": True}
 

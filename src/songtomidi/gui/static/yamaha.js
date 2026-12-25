@@ -40,11 +40,11 @@ window.SongToMIDIYamaha = (function () {
       sounds = {};
       for (const t of got.tracks) {
         parts[t.id] = kept.parts && t.id in kept.parts ? kept.parts[t.id] : t.part;
-        if (kept.voices && kept.voices[t.id] && (kept.keyboard === undefined || kept.keyboard === got.keyboard)) sounds[t.id] = kept.voices[t.id];
+        if (kept.chosen && kept.chosen[t.id] && (kept.keyboard === undefined || kept.keyboard === got.keyboard)) sounds[t.id] = kept.chosen[t.id];
       }
       active = (sections.find((s) => s.name === "Main A") || sections[0] || {}).name || "";
       saved = got.file || "";
-      dirty = !!kept.unsaved;
+      dirty = !!kept.unsaved || !!(saved && kept.voices && !kept.chosen);            // a file of version 0.18: it has other sounds
       setEditing(false);
       setText($("yam-note"), "");
       paintLevels();                                 // the sound card still has the volumes of the song before it
@@ -74,7 +74,7 @@ window.SongToMIDIYamaha = (function () {
     const timeOf = (bar) => v.beats[lines()[Math.max(0, Math.min(bars(), bar))]];
     const find = (name) => sections.find((s) => s.name === name);
     const current = () => find(active);
-    const choice = () => ({ sections, shift, beat, parts, keyboard: v.keyboard, voices: Object.fromEntries(v.tracks.map((t) => [t.id, soundOf(t).id])) });
+    const choice = () => ({ sections, shift, beat, parts, keyboard: v.keyboard, chosen: sounds });       // chosen: only what the user chose
     const found = (name) => v.sections.find((s) => s.name === name);            // where SongToMIDI put the piece
     const known = () => Object.keys(v.roles).length > 0;                          // a song that was not separated has no names of parts
     /* A part of the song: [first bar, bar after the last, letter, role, its best bars: first and how many, the bar of its fill] */
@@ -504,7 +504,8 @@ window.SongToMIDIYamaha = (function () {
       const tracks = ((state.run && state.run.final) || {}).tracks || [], rows = [];
       let lo = 127, hi = 0;
       tracks.forEach((t, i) => {
-        const mine = v.tracks.filter((q) => q.name === t.name || (q.drums && t.stem === "drums"));
+        const twins = tracks.slice(0, i).filter((q) => q.name === t.name).length, label = twins ? t.name + " " + (twins + 1) : t.name;      // as yamaha._labels
+        const mine = v.tracks.filter((q) => q.label === label || (q.drums && t.stem === "drums"));
         const roll = state.data["final:" + i];
         if (!roll || !mine.some((q) => parts[q.id])) return;
         const drums = mine.some((q) => q.drums), out = [];
@@ -758,14 +759,18 @@ window.SongToMIDIYamaha = (function () {
         inside.style.left = ((here - t0) / (t1 - t0)) * 100 + "%";
       }
       if (document.documentElement.dataset.motionEffective === "full") {
-        const box = new Float32Array(512);
+        const box = new Float32Array(512), now = v.beats.findIndex((x) => x > here) - 1, song = hear() === "song";
         for (const [key, s] of player.stems) {
           s.meter.getFloatTimeDomainData(box);
           let sum = 0;
           for (const x of box) sum += x * x;
           const db = 10 * Math.log10(sum / 512 + 1e-9), level = Math.max(0, Math.min(1, (db + 50) / 42));
-          if (v.parts.some((q) => q[0] === key) !== (hear() === "style")) continue;
-          for (const q of playersOf(key)) { const m = $("yam-insts").querySelector('[data-track="' + q.id + '"] .inst-level i'); if (m) m.style.transform = "scaleX(" + level.toFixed(3) + ")"; }
+          if (v.parts.some((q) => q[0] === key) === song) continue;
+          for (const q of playersOf(key)) {
+            const m = $("yam-insts").querySelector('[data-track="' + q.id + '"] .inst-level i'), other = (x) => x.stem === q.stem && x.plays[now] === "1";
+            const silent = song && q.plays[now] === "0" && v.tracks.some(other);                                    // another guitar plays here
+            if (m) m.style.transform = "scaleX(" + (silent ? 0 : level).toFixed(3) + ")";
+          }
         }
       }
       player.tick = requestAnimationFrame(follow);
@@ -810,7 +815,7 @@ window.SongToMIDIYamaha = (function () {
         mark.append(icon(ICONS[t.stem] || "other"));
         level.append(el("i"));
         const text = el("span", "inst-name");
-        text.append(el("span", null, t.name.replace(" · ", ", ")), level);
+        text.append(el("span", null, t.label.replace(" · ", ", ")), level);
         const sw = el("span", "switch");
         sw.setAttribute("aria-hidden", "true");
         input.addEventListener("change", () => switchInstrument(t, input.checked));
@@ -847,20 +852,20 @@ window.SongToMIDIYamaha = (function () {
       for (const t of v.tracks) {
         if (!parts[t.id]) continue;
         const row = el("div", "yam-track"), name = el("span", "lane-name");
-        name.append(swatch(t.stem), el("span", null, t.name));
+        name.append(swatch(t.stem), el("span", null, t.label));
         const part = el("select", "select"), sound = el("button", "select yam-sound", soundOf(t).name), volume = el("input", "text-field num");
         const cell = el("label", "yam-volume");
         part.id = "yam-part-" + t.id;
         sound.id = "yam-sound-" + t.id;
-        part.setAttribute("aria-label", "Part of the style for " + t.name);
+        part.setAttribute("aria-label", "Part of the style for " + t.label);
         sound.type = "button";
         sound.setAttribute("aria-haspopup", "dialog");
-        sound.setAttribute("aria-label", "Sound for " + t.name + ": " + soundOf(t).name);
+        sound.setAttribute("aria-label", "Sound for " + t.label + ": " + soundOf(t).name);
         volume.id = "yam-volume-" + t.id;
         volume.type = "number";
         volume.min = 1;
         volume.max = 127;
-        volume.setAttribute("aria-label", "Volume for " + t.name);
+        volume.setAttribute("aria-label", "Volume for " + t.label);
         volume.dataset.part = parts[t.id];
         cell.append(el("span", null, "Volume"), volume);
         part.append(...v.parts.filter((p) => v.drumParts.includes(p[0]) === t.drums).map((p) => new Option(p[1], p[0])));
@@ -883,7 +888,7 @@ window.SongToMIDIYamaha = (function () {
       paintVolumes();
       if (focus && focus.startsWith("yam-") && $(focus)) $(focus).focus();
       // Two tracks in one part: say what the keyboard does with them
-      const shared = v.parts.map(([id, name]) => [name, v.tracks.filter((t) => parts[t.id] === id).map((t) => t.name)]).filter((x) => x[1].length > 1);
+      const shared = v.parts.map(([id, name]) => [name, v.tracks.filter((t) => parts[t.id] === id).map((t) => t.label)]).filter((x) => x[1].length > 1);
       setText($("yam-shared"), shared.map(([name, list]) => list.slice(0, -1).join(", ") + " and " + list[list.length - 1] + " are both in " + name + ". The keyboard plays them with one sound: " + list[0] + ".").join(" "));
     }
 
@@ -899,7 +904,7 @@ window.SongToMIDIYamaha = (function () {
     function openPick(t) {
       stop();
       picking = t;
-      setText($("yam-pick-h"), "Sound for " + t.name);
+      setText($("yam-pick-h"), "Sound for " + t.label);
       setText($("yam-near-help"), "SongToMIDI has already chosen the first sound. Listen plays your song’s notes with an example of this kind of sound. The keyboard itself sounds a little different.");
       setText($("yam-pick-note"), "");
       $("yam-near").replaceChildren(songRow(t), ...t.voices.map((x) => pickRow(t, x)));
@@ -936,7 +941,8 @@ window.SongToMIDIYamaha = (function () {
       input.value = x.id;
       input.checked = soundOf(t).id === x.id;
       const what = v.words[x.kind];                    // what the name means: "clean guitar with chorus"
-      text.append(el("span", "pick-name", x.name), el("span", "pick-group", x.group + (what && !x.group.toLowerCase().includes(what) ? ": " + what : "")));
+      const group = x.group + (what && !x.group.toLowerCase().includes(what) ? ": " + what : "");
+      text.append(el("span", "pick-name", x.name), el("span", "pick-group", group + (x.only ? ". Keyboard only" : "")));
       label.append(input, text);
       input.addEventListener("change", () => {
         sounds[t.id] = x.id;
@@ -966,9 +972,9 @@ window.SongToMIDIYamaha = (function () {
       const groups = all[t.drums ? "drums" : "notes"], asked = $("yam-all-q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       const hits = [];
       groups.forEach(([group, rows], i) => {
-        if (asked.length || i === Number($("yam-all-group").value)) for (const [id, name, kind] of rows) {
+        if (asked.length || i === Number($("yam-all-group").value)) for (const [id, name, kind, only] of rows) {
           const text = (name + " " + group).toLowerCase();
-          if (asked.every((x) => text.includes(x))) hits.push({ id, name, kind, group });
+          if (asked.every((x) => text.includes(x))) hits.push({ id, name, kind, group, only });
         }
       });
       const near = new Set(t.voices.map((x) => x.id)), shown = asked.length ? hits.slice(0, MOST) : hits;
@@ -977,6 +983,7 @@ window.SongToMIDIYamaha = (function () {
         if (near.has(x.id)) row.querySelector("input").checked = false;        // it is in the first list already
         return row;
       }));
+      $("yam-only-help").hidden = !shown.some((x) => x.only);
       const now = pick.querySelector('#yam-near input[value="' + soundOf(t).id + '"]');
       if (now) now.checked = true;
       setText($("yam-all-more"), hits.length > shown.length ? "The first " + MOST + " of " + hits.length + " sounds. Type more of the name." : hits.length ? "" : "No sound has this name.");

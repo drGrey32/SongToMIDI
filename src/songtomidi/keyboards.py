@@ -17,6 +17,7 @@ from . import library
 
 LISTS = Path(__file__).with_name("keyboards.json.gz")
 NEAREST = 5                    # so many sounds are "nearest to the song"
+BEST = 5.5                     # a name in _BEST is better than a newer group and the usual number together
 KIT_GROUP = "Drum kits"
 
 # In each area of sounds, the first rule that fits counts: (words in the name, the kind). "" = never chosen by SongToMIDI.
@@ -33,7 +34,7 @@ _RULES: dict[str, list[tuple[str, str]]] = {
     "organ": [
         ("bass|pedal|accomp|acmp|glocken|xylo|chrys|chime|harp|trombone|cello|cornet|clarinet|horn|violin|strings|kinura", ""), ("harmonium|reed ?org|puff", "reedorgan"),
         ("theat|tibia|home|cinema|seaside", "theatreorgan"), ("60s|combo|vox|continental|farf|itali|elec\\. ?org|itende|click|a ?go ?go", "comboorgan"),
-        ("chapel|church|cathedral|gedackt|diapason|principal|claribel|reeds|jeu|anches|pleno|tutti|pipe|mixture|notre|flute|octave", "pipeorgan"),
+        ("chapel|church|cathedral|hymn|gedackt|diapason|principal|claribel|reeds|jeu|anches|pleno|tutti|pipe|mixture|notre|flute|octave", "pipeorgan"),
         ("rock|purple|prog|dist|drive|amped|stadium", "rockorgan"), ("perc", "percorgan"), ("rotary|rotor|scanner|gospel|shout|all ?bars|full|cool|tremolo|swish", "rotaryorgan"),
         ("soft|mellow|ballad|whiter|white|even|hollow|curved|warm", "softorgan"), ("", "jazzorgan")],
     "accordion": [
@@ -115,7 +116,8 @@ _BASIC = re.compile(r"^(GM|XG)", re.I)                   # the simple sounds tha
 # a name that is more special than its kind, and names that say exactly what the kind is
 _SPECIAL = re.compile(r"growl|fast|tack|stab|cornet|fl[ue]+gel|hard|fake|demo|detuned|key ?off|ksp| JS$| SW$|\\+|vel", re.I)
 _BEST = {"808kit": "t8|808", "dancekit": "t9|909", "kit": "^(standard|real)", "brushkit": "real", "strings": "^(studio|concert|seattle)? ?strings",
-         "trumpet": "trumpet$", "steel12": "12 ?str", "grand": "concert ?grand|^grand ?piano", "mellowpiano": "warm ?(grand|piano)",
+         "trumpet": "trumpet$", "tuba": "tuba", "choirooh": "ooh|uuh", "theatreorgan": "theatre$", "subbass": "sub ?bass",
+         "horn": "^(french|symphony|mellow) ?horn", "steel12": "12 ?str", "grand": "concert ?grand|^grand ?piano", "mellowpiano": "warm ?(grand|piano)",
          "rhodes": "suitcase ?(ep|clean|soft|jazz)|^(cool! )?(electric|galaxy)", "clean": "clean|vintage(stage|amp|pure)", "choiraah": "choir|gospel ?voices",
          "nylon": "concert ?guitar|^nylon ?guitar|classical ?guitar", "brass": "pop ?(horns|brass)$|brass ?section|live! brass",
          "fingerbass": "finger ?bass|electric ?bass|vintage ?(round|dyno)", "crunch": "crunch|rock ?guitar$|vintage ?rock", "overdrive": "overdr"}
@@ -189,6 +191,19 @@ def kind_of(group: str, name: str, msb: int, program: int) -> str:
     return ""
 
 
+def is_standard(row, kind: str) -> bool:
+    """Does each program that reads MIDI files find the correct instrument? The numbers of a newer sound mean something only on the keyboard:
+    50sVintageAmp, a clean guitar, is number 4 in bank 8, and number 4 of General MIDI is a piano. MIDI Song to Style shows "S.Art" for such a
+    part, and no instrument (a picture in Yamaha's video). An XG tone generator is silent when it does not know a bank from 1 to 126 (MU80
+    manual, page 117). A standard sound is in bank 0, and its number is in the General MIDI group of the instrument: the app shows
+    "Guitar", and an unknown variation plays the basic sound."""
+    _, msb, _, program, *_ = row
+    if not kind:
+        return msb in (0, 126, 127)
+    sound = library.index()[kind]
+    return msb == 127 if sound.get("kit") else msb == 0 and (program - 1) // 8 == sound["program"] // 8
+
+
 @functools.lru_cache(8)
 def by_kind(keyboard: str) -> dict[str, list[list]]:
     """{kind: the sounds of the keyboard of this kind, the best first}: its own new sounds before the older ones ("Legacy") and the
@@ -199,16 +214,19 @@ def by_kind(keyboard: str) -> dict[str, list[list]]:
             kind = kind_of(group, row[0], row[1], row[3])
             if kind:
                 cost = (3 * group.startswith("Legacy") + 6 * bool(_BASIC.match(group)) + (0, 0.8, -0.5)[row[4]] + len(row[0]) / 25 + 0.01 * k + 0.001 * n
-                        + 0.7 * bool(_SPECIAL.search(row[0])) - 2 * bool(re.search(_BEST.get(kind, "^$"), row[0], re.I)))
+                        + 2 * (row[3] - 1 != library.index()[kind]["program"] and not library.index()[kind].get("kit"))
+                        + 1.5 * bool(_SPECIAL.search(row[0])) - BEST * bool(re.search(_BEST.get(kind, "^$"), row[0], re.I)))
                 found.setdefault(kind, []).append((cost, row))
     return {kind: [row for _, row in sorted(rows, key=lambda r: r[0])] for kind, rows in found.items()}
 
 
 def nearest(keyboard: str, kinds: list[str]) -> list[tuple[list, str]]:
     """The sounds of the keyboard that are nearest to the song, the nearest first: [(sound, kind)]. kinds: the nearest kind first. The first
-    two kinds give two sounds each and the third one gives one, if the keyboard has them."""
+    two kinds give two sounds each and the third one gives one, if the keyboard has them. Only standard sounds, if there are any."""
     have = by_kind(keyboard)
-    rows = [have.get(k, []) for k in kinds]
+    rows = [[r for r in have.get(k, []) if is_standard(r, k)] for k in kinds]
+    if not any(rows):
+        rows = [have.get(k, []) for k in kinds]
     out: list[tuple[int, int]] = []
     order = sorted((i + 1.3 * j, i, j) for i in range(len(rows)) for j in range(len(rows[i])))
     used: set[str] = set()

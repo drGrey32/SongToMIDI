@@ -472,6 +472,7 @@
         <label><span class="field-label">Find a name</span><input class="text-field" type="search" id="yam-all-q" autocomplete="off" spellcheck="false"></label>
         <label><span class="field-label">Group on the keyboard</span><select class="select" id="yam-all-group"></select></label>
       </div>
+      <p class="field-help" id="yam-only-help" hidden><b>Keyboard only:</b> your keyboard plays this sound correctly. Yamaha’s app does not show its instrument and can be silent.</p>
       <div class="picks" role="radiogroup" aria-labelledby="yam-all-h" id="yam-all"></div>
       <p class="field-help" id="yam-all-more"></p>
     </section>
@@ -499,9 +500,10 @@
           <h3>Open it in MIDI Song to Style</h3>
           <p>This is a free app from Yamaha.</p>
           <button class="btn secondary" type="button" id="yam-app">Get the app</button>
-          <p>Click <b>Setting</b>. This must be on:</p>
+          <p>First click <b>Setting</b>. This must be on:</p>
           <p class="way-switch"><span class="switch" data-on aria-hidden="true"></span><b>Utilize Song Meta Events for assigning Sections/Parts</b></p>
-          <p>The app then shows <b>Ending I</b> in colour. If it does not, open the file again.</p>
+          <p>Then open the style file. The app shows <b>Ending I</b> in colour.</p>
+          <p>Is <b>Ending I</b> grey? Then instruments are missing too. Turn the setting on and open the file again.</p>
         </div>
       </li>
       <li>

@@ -32,7 +32,7 @@ def measured(raw, choice=None):
     for part, (track, _) in tracks.items():
         volume = [e.value for e in track if e.type == "control_change" and e.control == 7]
         assert len(volume) == 1, "the volume of a part changes in the style"
-        kind, now, open_, notes = "kit" if part in Y.DRUM_PARTS else None, 0, {}, []
+        kind, now, open_, notes = "kit" if part in Y.DRUM_PARTS else None, -raw["meter"] * Y.PPQ, {}, []        # one bar before the first section
         for e in track:
             now += e.time
             if e.type == "program_change" and kind is None:
@@ -116,7 +116,7 @@ def test_a_volume_that_the_user_corrected_stays_for_this_sound(raw, tmp_path, mo
     assert auto["auto"] != before["Bass"]["auto"]
     assert auto["now"] == pytest.approx(40 * auto["auto"] / before["Bass"]["auto"], abs=1)
     bass = next(str(t["id"]) for t in raw["tracks"] if t["name"] == "Bass")
-    other = again.yamaha_volumes({"voices": {bass: "0/112/35"}})["volumes"]["Bass"]
+    other = again.yamaha_volumes({"chosen": {bass: "0/112/35"}})["volumes"]["Bass"]
     assert other["now"] == other["auto"]
     again.save_prefs({"keyboard": "PSR-SX920"})
     assert all(v["auto"] == v["now"] for v in again.yamaha()["volumes"].values())

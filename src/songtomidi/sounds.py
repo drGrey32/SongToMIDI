@@ -33,6 +33,7 @@ WINDOW, WINDOWS = 10.0, 2      # s: the comparison uses this many windows of eac
 # how much a kind costs more or less, when the middle kind costs 10 (tuned with sounds that the training did not have)
 RARE, USUAL, OTHER_GUITAR, TABLE = 1.0, 0.7, 3.0, 0.7
 GUITARS = ("acoustic guitar", "electric guitar")                 # the names of the note writer
+NOT_ACOUSTIC = 0.15            # a guitar that sounds less acoustic than this is electric, also when the note writer says "acoustic"
 DRIVEN = frozenset(("crunch", "overdrive", "blueslead", "distortion", "heavy", "distortionwah"))
 ELECTRONIC = {"808": ("808kit", "dancekit", "electrokit"), "electronic": ("dancekit", "electrokit", "808kit")}
 
@@ -270,20 +271,25 @@ def choose(planned, paths: dict, seconds: float, stop):
     out, ear, driven = list(planned), None, False
     for (path, drums, program, name), members in sorted(groups.items(), key=lambda g: g[0][1]):      # the drums last: they ask for the guitars
         stop()
-        kinds, at = [], MIDDLE
+        kinds, at, called = [], MIDDLE, name
         try:
             if path:
                 rows = lambda parts: np.concatenate([np.asarray(q.notes, np.float64).reshape(-1, 4) for q in parts])
                 same_file = [q for j, (stem, q, line) in enumerate(planned) if j not in members and line.kept and not q.is_drum
                              and len(q.notes) and file_of(stem, q) == path]
                 notes, others = rows(planned[i][1] for i in members), rows(same_file) if same_file else None
+                stem = planned[members[0]][0]
                 alone = moments(notes, others, seconds, drums)
                 sure = others is not None                                # two guitars in one track: the note writer knows which
-                together, rest = _guitars(planned[members[0]][0], same_file) if name in GUITARS else ([], [])
+                together, rest = _guitars(stem, same_file) if name in GUITARS else ([], [])
                 if together and sum(b - a for a, b in alone) < WINDOW:           # hardly ever alone: heard with the other guitars
                     notes, others, sure = np.concatenate([notes, rows(together)]), rows(rest) if rest else None, False
                     alone = moments(notes, others, seconds)
                 heard = collect(path, alone)
+                if name == "acoustic guitar" and stem == "guitar" and heard is not None:
+                    ear = ear or Ear()
+                    table = ear.compare("guitar", ear.describe(*heard[:2]))
+                    called = "electric guitar" if table["nylon"] + table["steel"] < NOT_ACOUSTIC else name
                 if heard is not None:
                     at = MIDDLE if drums else heard[2]
                 if drums and heard is not None:
@@ -291,12 +297,12 @@ def choose(planned, paths: dict, seconds: float, stop):
                     kinds = kits(ear.compare("kit", ear.describe(*heard[:2])), driven)
                 elif not drums and len(library.choices(program)) > 1:
                     ear = ear or Ear()
-                    kinds = rank(ear, path, heard and heard[:2], notes[notes[:, 0].argsort()], others, seconds, program, name, sure, stop)
+                    kinds = rank(ear, path, heard and heard[:2], notes[notes[:, 0].argsort()], others, seconds, program, called, sure, stop)
         except Exception as e:  # the part keeps the usual sound
             if type(e).__name__ == "Stopped":
                 raise
             log.warning("could not listen to the sound of %s: %s", name, e)
-        kinds = kinds or (kits(None, driven) if drums else library.usual(program, name))
+        kinds = kinds or (kits(None, driven) if drums else library.usual(program, called))
         best = library.index()[kinds[0]]["program"] if kinds else program
         driven = driven or (bool(kinds) and kinds[0] in DRIVEN)
         log.info("sound of %s: %s", name, ", ".join(kinds[:5]) or best + 1)

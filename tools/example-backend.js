@@ -317,10 +317,12 @@
     const order = ["intro", "A", "A", "C", "A", "C", "B", "C"];
     for (let b = 0, i = 0; b < count; i++) { const n = i ? Math.min(8, count - b) : 4; const tag = b + n >= count ? "ending" : order[i] || "D"; phrases.push([b, b + n, tag, { intro: "intro", ending: "ending", A: "verse", B: "bridge", C: "chorus" }[tag] || "solo", b, Math.min(4, n), Math.max(0, b - 1)]); b += n; }
     const at = (tag) => (phrases.find((p) => p[2] === tag) || phrases[1]);
+    const mine = Object.values((kept && kept.chosen) || {}), every = SOUNDS[keyboard === "PSR-SX720" ? keyboard : ""];
+    const names = Object.fromEntries([...every.notes, ...every.drums].flatMap((g) => g[1]).filter((x) => mine.includes(x[0])).map((x) => [x[0], x[1]]));
     const sections = [{ name: "Intro 1", bar: 0, bars: 4 }];
     for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[0], bars: 4 }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
     sections.push({ name: "Ending 1", bar: count - 4, bars: 4 });
-    return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: {}, choice: kept,
+    return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept,
       audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), file: yamahaFile, fileKeyboard });
   }
 

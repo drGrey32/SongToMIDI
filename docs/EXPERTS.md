@@ -130,8 +130,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 
 - **Yamaha file** (`yamaha.py`): the sections one after another at one tempo, each from a bar line, with the texts of the
   MIDI Song to Style manual, page 32 (markers "Intro 1", "Main A", "Fill A", ..., "End of Section"; track names "Rhy1",
-  "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2"), the channels of a style (9 to 16), an XG reset, bank and program
-  numbers, and the chords as XF events. The notes go to the places of the song's own rhythm (straight, triplets, or a swing
+  "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2"), the channels of a style (9 to 16), bank and program
+  numbers, and the chords as XF events. One bar comes before the first marker: GM System On, XG System On, then the sounds, with more than
+  50 ms after each (a Yamaha tone generator needs this time). The notes go to the places of the song's own rhythm (straight, triplets, or a swing
   with its measured ratio). A note that is held into a section starts again with it. `Backend._save_style` writes the file with the
   MIDI file when the keyboard is known.
 - **What a style needs that a song does not have** (`yamaha._arrange`, `yamaha.assign`): the instruments that play in the chosen bars get the
@@ -155,11 +156,27 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 - **Two guitars in one track** nearly never play alone. When a guitar plays alone for less than 10 s, SongToMIDI hears it together with the
   other guitars of its track, and the name from the note writer ("acoustic" or "electric") and the table of known sounds count. Measured with
   20 s of 45 real songs (66 guitars, true instruments written down by people): acoustic or electric is correct for 80 % (0.18.0: 46 %,
-  because each guitar that did not play alone became an acoustic guitar), clean or distorted for 29 of 31.
+  because each guitar that did not play alone became an acoustic guitar), clean or distorted for 29 of 31. The note writer also calls
+  many clean electric guitars "acoustic". When such a guitar sounds less than 15 % acoustic in the table of known sounds, it is
+  electric (`NOT_ACOUSTIC`): the part alone when it plays alone for 10 s, or else together with the other guitars. On 18 other songs
+  (25 guitars) acoustic or electric is correct for 88 %, without this rule 80 %.
+- **Copies in the Other track** (`yamaha._copies`): the separation leaves a soft copy of a loud guitar or piano in the Other track, and the note
+  writer gives it a new name. In 20 s of 20 real songs, only 37 % of the 38 parts there with a clear true instrument had a name of the correct group. A part
+  gets no place in the style when 45 % of its notes are also in the Guitar or Piano track, and that track is at least 3 dB louder. The
+  MIDI file keeps it, and the user can switch it on.
 - **The sounds of the keyboard** (`keyboards.py`): every sound of 16 keyboards from Yamaha's own lists, 24,000 in total (2,069 for
   the PSR-SX720), without the ones that a style cannot use (Organ Flutes, MegaVoices, S.Art2). Yamaha gives no recordings of
   them. The name and the group of a sound tell its kind: "SeventiesChorus" in "E.Guitar" is a clean guitar with chorus. The
   5 nearest sounds of the keyboard come from the 3 nearest kinds.
+- **Only standard sounds are chosen** (`keyboards.is_standard`): bank 0 (drum kits: 127), and a number in the General MIDI group of the
+  instrument. The newest sounds are in the banks 8, 12 and 104, and their numbers mean something only on the keyboard: 50sVintageAmp, a
+  clean guitar, is 8/41/4, and number 4 is a piano in General MIDI. The channel list of MIDI Song to Style shows "S.Art" for bank 8
+  (Yamaha's video), and "Guitar", "Bass" or "Ensemble" for a standard sound (its manual, pages 11 and 15). An XG tone generator plays
+  nothing for an unknown bank from 1 to 126, and the basic sound for an unknown variation of bank 0 (MU80 manual, page 117). Up to
+  0.18.0, 17 of 23 parts in 6 test songs had such a sound; the first user who opened a file in Yamaha's app found instruments that
+  the app did not know. On each keyboard, 1 to 7 kinds have no standard sound, for example the
+  upright piano and the blues lead guitar: the next kind takes their place (`test_a_kind_without_a_standard_sound`). The
+  complete list on the style page marks the others "Keyboard only".
 - **The sound of the buttons:** "Your style" is what the file has: `yamaha.piece` plays each part of a piece with the final notes, velocities,
   volume, place and tempo, and with an example of the chosen sound from the library. "The recording" is the instrument tracks of
   the song: the conversion keeps each one as Ogg Vorbis (exact to the sample, about 1 MB a minute for each track). The window
@@ -268,12 +285,12 @@ note and a missing note both cost):
 | Snare | 1.00 | 0.87 | 1.00 | 0.65 |
 | Hi-hat | 0.81 | 0.68 | 0.97 | 0.45 |
 | Bass | 0.98 | 0.99 | 0.92 | 0.79 |
-| Guitars, piano, strings and others together | 0.74 | 0.55 | 0.59 | 0.42 |
-| The same, in any octave | 0.83 | 0.63 | 0.79 | 0.51 |
-| Notes in the style that are in the harmony of the song at that moment | 96 % | 95 % | 97 % | 85 % |
-| Instruments with the correct kind of sound (0.18.0) | 4 of 6 (1) | 5 of 6 (2 of 5) | 1 of 6 (2) | 2 of 2 (2) |
+| Guitars, piano, strings and others together | 0.73 | 0.55 | 0.54 | 0.42 |
+| The same, in any octave | 0.84 | 0.63 | 0.76 | 0.51 |
+| Notes in the style that are in the harmony of the song at that moment | 95 % | 95 % | 97 % | 85 % |
+| Parts of the style with the correct instrument, without the drums (0.18.0) | 4 of 4 (1 of 6) | 5 of 6 (2 of 5) | 1 of 4 (2 of 6) | 2 of 2 (2 of 2) |
 
-**Quick** gives nearly the same drums and bass on two of these songs, and 0.02 to 0.07 less for the other instruments, but it has no guitar track
+**Quick** gives nearly the same drums, bass and other notes on two of these songs, but it has no guitar track
 and no piano track. The fills are weaker than the Mains: toms are often missing (8 to 33 % found).
 
 For other songs, the maker of the note writer measured on the RWC Popular set (whole songs, no separation)

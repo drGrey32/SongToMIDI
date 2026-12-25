@@ -20,8 +20,10 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
       song with the real sounds. In a test with free sound sets as the keyboard, the exact sound out of 48 was in the first 3 for
       89 % of the parts, and for 44 % after the separation. The owner did not want to record (2026-12-24).
 - [x] Save the style file with the MIDI file, with no question, when the keyboard is known (0.19.0).
-- [ ] Open a file in MIDI Song to Style with "Utilize Song Meta Events for assigning Sections/Parts" on. Nobody has done this yet
-      with a file of SongToMIDI. Look at:
+- [x] First test in MIDI Song to Style by the owner (2026-12-25, a file of an older version): the app did not know all instruments. Reason: sounds
+      that only the keyboard knows. Corrected: standard sounds only, and a bar for the set-up before the first section.
+- [ ] Test the corrected file in MIDI Song to Style with "Utilize Song Meta Events for assigning Sections/Parts" on. Look at:
+  - **Edit** shows the correct instrument for each of the channels 9 to 16;
   - each section and each part is at the correct place (Intro I, Main A to D, Fills, Ending I);
   - the app still has this setting after a restart;
   - the "Section Key" of Intro I and Ending I is the key of the song;
@@ -31,8 +33,9 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
 - [ ] Toms: the note writer hears only one tom in four, and writes the others as a snare or a bass drum. A drum model that knows toms better
       (ADT_STR, 289 MB, CC BY-SA) can correct the fills, if its licence allows it.
 
-- [ ] Guitars: the note writer sometimes calls a clean electric guitar "acoustic", and one guitar gets both names. 80 % are correct now
-      (66 guitars in 45 real songs). Fast heavy metal gives weak notes (EXPERTS, How exact is the result?).
+- [ ] The instruments of the Other track: only 1 of 3 names is correct. The network in the app (CED) cannot correct them: it does not hear
+      which instrument is in this track (tested with 49 real songs). A better separation with more tracks or a larger network can help.
+- [ ] Fast heavy metal gives weak notes (EXPERTS, How exact is the result?).
 
 ## Later: the song's own sounds on the keyboard
 

@@ -5,6 +5,7 @@ Sections/Parts" in its settings; MIDI Song to Style Owner's Manual, page 32). Th
 - a Marker at the start of each section ("Intro 1", "Main A", "Fill A", ...) and "End of Section" after the last one;
 - a Track Name for each part of the style ("Rhy1", "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2").
 
+The sounds have standard numbers (keyboards.is_standard), so that the app finds the correct instrument for each part.
 Each section starts exactly on a bar line, at one tempo. The notes go to the exact places of the song's own rhythm (also
 a swing), so no note falls out of a section because it started 5 ms before the bar line. A note that is still held when a
 section starts is played again at its start: in a loop, it would be missing.
@@ -23,7 +24,7 @@ import numpy as np
 
 from . import balance, keyboards, library
 from . import chords as C
-from .merge import chord_mask
+from .merge import chord_mask, same_notes
 from .sections import NAMES, ONE_BAR
 
 PPQ = 480
@@ -84,7 +85,7 @@ def voices(keyboard: str, track: dict) -> list[dict]:
     """The sounds of the keyboard that are nearest to the song, the best one first: {"id", "name", "group", "kind"}. track: one of
     raw["tracks"]."""
     drums, program = track["drums"], track["program"]
-    kinds = list(track.get("near") or ()) or (sounds_kits(program) if drums else library.usual(program))
+    kinds = _kinds_of(track)
     if keyboards.groups(keyboard):
         where = {keyboards.sound_id(row): group for group, rows in keyboards.groups(keyboard) for row in rows}
         out = [{"id": keyboards.sound_id(row), "name": row[0], "group": where[keyboards.sound_id(row)], "kind": kind}
@@ -101,6 +102,15 @@ def voices(keyboard: str, track: dict) -> list[dict]:
                 for name, pc, kind in sorted(_XG_KITS, key=lambda k: order.get(k[2], 99))][: keyboards.NEAREST]
     programs = list(dict.fromkeys([library.index()[k]["program"] for k in kinds] or [program]))
     return [{"id": f"0/0/{p + 1}", "name": GM[p], "group": _BASIC, "kind": library.by_program().get(p, "")} for p in programs[: keyboards.NEAREST]]
+
+
+def _kinds_of(track: dict) -> list[str]:
+    """The kinds of sound of a track, the nearest to the recording first. A song from an old version was not heard: its number counts."""
+    near, program = list(track.get("near") or ()), track["program"]
+    if track["drums"]:
+        return list(dict.fromkeys([*near, *sounds_kits(program)]))
+    usual = library.usual(program)
+    return list(dict.fromkeys(near + usual if near else sorted(usual, key=lambda k: library.index()[k]["program"] != program)))
 
 
 def sounds_kits(program: int) -> list[str]:
@@ -166,6 +176,24 @@ def presence(tracks: list[dict], spans, loud: dict | None = None) -> dict[int, n
     return out
 
 
+def _copies(tracks: list[dict], loud: dict) -> set[int]:
+    """The parts of the Other track that are the guitar or the piano again. The separation leaves a soft copy of a loud instrument in the Other
+    track, and the note writer gives it a new name: "organ", "cello", "strings". The user would hear an instrument that is not in the song."""
+    level = {k: 10 * np.log10(np.mean(10 ** (np.asarray(v, np.float64) / 10))) for k, v in loud.items() if len(v)}
+    out = set()
+    for t in tracks:
+        if t["stem"] != "other" or t["drums"] or "other" not in level:
+            continue
+        again = np.zeros(len(t["notes"]), bool)
+        for q in tracks:
+            if q["stem"] in ("guitar", "piano") and level.get(q["stem"], -99.0) >= level["other"] + COPY_DB:
+                again |= same_notes(t["notes"], q["notes"])
+        if again.mean() >= COPY:
+            out.add(t["id"])
+    return out
+
+
+COPY, COPY_DB = 0.45, 3.0      # a soft copy: this part of its notes are also in the guitar or the piano, and those are so much louder (dB)
 BASS_FIRST = 1.5               # the bass guitar of the Bass track is the bass, also when a synthesizer bass plays a little more
 SHARED = 0.15                  # two tracks can share a part when they sound together in no more than this part of the softer one
 GAPS = 0.10                    # a second bass goes into the Bass part when it fills this part of the style where the first one is silent
@@ -299,6 +327,8 @@ def prepare(planned, grid, found: dict, song_chords, key: dict, title: str, arti
     beat_s = float(np.median(np.diff(beats)))
     tracks = tracks_of(planned)
     heard = presence(tracks, _half_beats(beats, grid.bars, found["sections"]), loud)
+    for k in _copies(tracks, loud or {}):
+        heard[k] = 0 * heard[k]
     use = assign(tracks, beat_s, heard)
     _main_first(tracks, use, heard)
     onsets = [t["notes"][:, 0] for t in tracks if t["stem"] != "vocals"] or [t["notes"][:, 0] for t in tracks]
@@ -376,7 +406,7 @@ def check(raw: dict, choice: dict) -> dict:
     for t in raw["tracks"]:
         part = str((choice.get("parts") or {}).get(str(t["id"]), t["part"]))
         parts[t["id"]] = part if part in known and (part in DRUM_PARTS) == t["drums"] else ""
-        sounds[t["id"]] = str((choice.get("voices") or {}).get(str(t["id"]), ""))
+        sounds[t["id"]] = str((choice.get("chosen") or {}).get(str(t["id"]), ""))
     shift = int(choice.get("shift") or 0)
     trims = {str(k): float(np.clip(v, -TRIM_MAX, TRIM_MAX)) for k, v in (choice.get("trims") or {}).items()}
     return {"sections": [sections[n] for n in NAMES if n in sections], "parts": parts, "voices": sounds, "trims": trims,
@@ -576,8 +606,10 @@ def midi(raw: dict, choice: dict) -> bytes:
     beat_ticks = PPQ * 3 // 2 if compound else PPQ
     sections, sounds, _, volume = _levelled(raw, c)
 
-    # the place of each section in the file (ticks)
-    tick = 0
+    # the place of each section in the file (ticks). One bar comes before the first marker, as Yamaha asks for a style from a sequencer
+    # (Tyros manual, page 123): "GM System On", then "XG System On", then the sounds. A tone generator needs 50 ms after each of the first
+    # two (MU128 manual), and it can lose sounds and notes that come sooner. This bar is in no section
+    tick = set_up = meter * beat_ticks
     for s in sections:
         s["at"] = tick
         tick += s["beats"] * beat_ticks
@@ -590,7 +622,8 @@ def midi(raw: dict, choice: dict) -> bytes:
                                  denominator=8 if compound else 4)),
             (0, mido.MetaMessage("key_signature", key=_key(raw["key"], shift))),
             (0, mido.MetaMessage("set_tempo", tempo=int(round(60e6 / raw["tempo"])))),
-            (0, mido.Message("sysex", data=[0x43, 0x10, 0x4C, 0x00, 0x00, 0x7E, 0x00]))]            # XG System On
+            (0, mido.Message("sysex", data=[0x7E, 0x7F, 0x09, 0x01])),                                # GM System On
+            (set_up // 3, mido.Message("sysex", data=[0x43, 0x10, 0x4C, 0x00, 0x00, 0x7E, 0x00]))]       # XG System On
     names = spelling(raw, shift)
     for s in sections:
         head.append((s["at"], mido.MetaMessage("marker", text=s["name"])))
@@ -610,14 +643,15 @@ def midi(raw: dict, choice: dict) -> bytes:
         if part not in sounds:
             continue
         msb, lsb, program = sounds[part]
+        at = set_up * 2 // 3
         ev = [(0, mido.MetaMessage("track_name", name=part)),
-              (0, mido.Message("control_change", channel=channel, control=0, value=msb)),
-              (0, mido.Message("control_change", channel=channel, control=32, value=lsb)),
-              (0, mido.Message("program_change", channel=channel, program=program)),
+              (at, mido.Message("control_change", channel=channel, control=0, value=msb)),
+              (at, mido.Message("control_change", channel=channel, control=32, value=lsb)),
+              (at, mido.Message("program_change", channel=channel, program=program)),
               # one time only: MIDI Song to Style then shows that the volume does not change in the song (manual, page 16)
-              (0, mido.Message("control_change", channel=channel, control=7, value=volume.get(part, 100))),
-              (0, mido.Message("control_change", channel=channel, control=10, value=place.get(part, 64))),
-              (0, mido.Message("control_change", channel=channel, control=11, value=127))]
+              (at, mido.Message("control_change", channel=channel, control=7, value=volume.get(part, 100))),
+              (at, mido.Message("control_change", channel=channel, control=10, value=place.get(part, 64))),
+              (at, mido.Message("control_change", channel=channel, control=11, value=127))]
         for s in sections:
             at = s["at"]
             for x, y, p, v in s["notes"].get(part, ()):
@@ -708,9 +742,25 @@ def view(raw: dict, keyboard: str, trims: dict) -> dict:
         "parts": [[p, name] for p, name, _ in PARTS], "drumParts": list(DRUM_PARTS), "keyboards": KEYBOARDS,
         "keyboard": keyboard, "volumes": volumes(raw, {"keyboard": keyboard, "trims": trims}),
         "words": library.WORDS,
-        "tracks": [{"id": t["id"], "name": t["name"], "stem": t["stem"], "drums": t["drums"], "part": t["part"],
-                    "notes": len(t["notes"]), "voices": voices(keyboard, t)} for t in raw["tracks"]],
+        "tracks": [{"id": t["id"], "name": t["name"], "label": label, "stem": t["stem"], "drums": t["drums"], "part": t["part"],
+                    "notes": len(t["notes"]), "plays": _plays(raw, t), "voices": voices(keyboard, t)}
+                   for t, label in zip(raw["tracks"], _labels(raw["tracks"]))],
     }
+
+
+def _labels(tracks: list[dict]) -> list[str]:
+    """The names of the switches, each one only once: "Guitar · electric guitar", "Guitar · electric guitar 2"."""
+    names = [t["name"] for t in tracks]
+    return [name if name not in names[:i] else f"{name} {names[:i].count(name) + 1}" for i, name in enumerate(names)]
+
+
+def _plays(raw: dict, t: dict) -> str:
+    """"1" for each beat of the song in which a track plays. The recording has one sound for all guitars: this says which one it is now."""
+    beats, notes = np.asarray(raw["beats"], np.float64), np.asarray(t["notes"], np.float64).reshape(-1, 4)
+    on = np.zeros(max(0, len(beats) - 1), bool)
+    for a, b in zip(np.searchsorted(beats, notes[:, 0] + 0.05, "right") - 1, np.searchsorted(beats, notes[:, 1] - 0.05, "right")):
+        on[max(0, a): max(a + 1, b)] = True
+    return "".join("1" if x else "0" for x in on)
 
 
 def _chord_names(raw: dict) -> dict[int, dict[str, str]]:
@@ -801,13 +851,12 @@ def kind_of(vid: str, keyboard: str, track: dict) -> str:
     kind = _kinds(keyboard).get(vid, "")
     if kind and bool(library.index()[kind].get("kit")) == track["drums"]:
         return kind
-    near = [k for k in track.get("near") or [] if k in library.index()]
-    return near[0] if near else "kit" if track["drums"] else (library.usual(track["program"]) or ["grand"])[0]
+    return next((k for k in _kinds_of(track) if k in library.index()), "grand")
 
 
 @functools.lru_cache(4)
 def _kinds(keyboard: str) -> dict[str, str]:
-    return {vid: kind for rows in all_sounds(keyboard).values() for _, group in rows for vid, _, kind in group}
+    return {vid: kind for rows in all_sounds(keyboard).values() for _, group in rows for vid, _, kind, _ in group}
 
 
 def piece(raw: dict, choice: dict, name: str, part: str) -> bytes:
@@ -844,17 +893,18 @@ def piece(raw: dict, choice: dict, name: str, part: str) -> bytes:
 
 @functools.lru_cache(4)
 def all_sounds(keyboard: str) -> dict:
-    """Every sound of the keyboard for the window: {"notes" and "drums": [[group, [[id, name, kind]]]]}. A sound with no kind has no
-    example."""
-    out = {}
-    for key, drums in (("notes", False), ("drums", True)):
-        out[key] = []
-        for group, rows in groups(keyboard, drums):
-            kinds = {keyboards.sound_id(r): keyboards.kind_of(g, r[0], r[1], r[3]) for g, rs in keyboards.groups(keyboard) if g == group for r in rs}
-            if not kinds:                                        # the basic sounds
-                kinds = {f"127/0/{pc}": kind for _, pc, kind in _XG_KITS} if drums else {f"0/0/{p + 1}": k for p, k in library.by_program().items()}
-            out[key].append([group, [[v["id"], v["name"], kinds.get(v["id"], "")] for v in rows]])
-    return out
+    """Every sound of the keyboard for the window: {"notes" and "drums": [[group, [[id, name, kind, 1 when only the keyboard knows it]]]]}. A
+    sound with no kind has no example. Each program knows a sound of bank 0, or plays the basic sound with its number."""
+    basic = {f"127/0/{pc}": kind for _, pc, kind in _XG_KITS} | {f"0/0/{p + 1}": k for p, k in library.by_program().items()}
+    own = {(group, keyboards.sound_id(r)): r for group, rows in keyboards.groups(keyboard) for r in rows}
+
+    def row(group: str, v: dict) -> list:
+        r = own.get((group, v["id"]))
+        kind = keyboards.kind_of(group, r[0], r[1], r[3]) if r else basic.get(v["id"], "")
+        return [v["id"], v["name"], kind, int(bool(r) and r[1] != 0 and not keyboards.is_standard(r, kind))]
+
+    return {key: [[group, [row(group, v) for v in rows]] for group, rows in groups(keyboard, drums)]
+            for key, drums in (("notes", False), ("drums", True))}
 
 
 def _read(f, start: float, end: float) -> np.ndarray:

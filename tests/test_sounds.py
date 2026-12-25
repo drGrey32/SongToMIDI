@@ -106,7 +106,7 @@ def test_the_sounds_and_the_places_go_into_the_file(tmp_path, monkeypatch):
     assert pan["Guitar left"] == [16] and pan["Guitar right"] == [112] and pan["Drums"] == []
     tracks = {t["name"]: t for t in Y.tracks_of(out)}
     assert tracks["Guitar · left"]["near"][0] == "cleanchorus" and tracks["Guitar · left"]["pan"] == 16
-    assert [v["name"] for v in Y.voices("PSR-SX720", tracks["Guitar · left"])][:2] == ["BrightChorus", "FingerChorus"]
+    assert [v["name"] for v in Y.voices("PSR-SX720", tracks["Guitar · left"])][:2] == ["ChorusSolid", "DeepChorus"]
 
 
 def test_a_distorted_guitar_and_a_drum_machine(tmp_path, monkeypatch):
@@ -160,10 +160,40 @@ def test_guitars_that_never_play_alone(tmp_path, monkeypatch):
                           for n, p, at in (("electric guitar", 26, 60), ("acoustic guitar", 24, 64), ("synth lead", 81, 72))]
     out = S.choose(parts("guitar"), {("guitar", ""): str(tmp_path / "guitar.wav")}, 20.0, lambda: None)
     assert out[0][1].near[0] in S.DRIVEN and out[0][1].name == "electric guitar" and asked
+    # the whole Guitar track sounds electric: the "acoustic" guitar in it is an electric one too
+    assert out[1][1].name == "electric guitar" and out[1][1].near[0] in S.DRIVEN
+    monkeypatch.setattr(S, "NOT_ACOUSTIC", 0.05)
+    kept = S.choose(parts("guitar"), {("guitar", ""): str(tmp_path / "guitar.wav")}, 20.0, lambda: None)
+    assert kept[1][1].name == "acoustic guitar"
     # in the Other track, the lead always plays with the guitars: nothing to hear, so the names give the sounds
     asked.clear()
     out = S.choose(parts("other"), {("other", ""): str(tmp_path / "other.wav")}, 20.0, lambda: None)
     assert [p.near[0] for _, p, _ in out[:2]] == ["clean", "steel"] and not asked
+
+
+def test_an_acoustic_verse_and_distorted_choruses(tmp_path, monkeypatch):
+    """The acoustic guitar plays alone for 30 s, then a loud distorted guitar for 90 s: the acoustic one keeps its sound."""
+    rate = 8000
+    t = np.arange(rate * 120) / rate
+    sf.write(tmp_path / "guitar.wav", np.where(t < 30, 0.1 * np.sin(2 * np.pi * 220 * t), 0.4 * np.sin(2 * np.pi * 1760 * t)), rate)
+    row = lambda a, b, p: np.array([[x, x + 0.9, p, 90] for x in range(a, b)], float)
+
+    class Fake:
+        def describe(self, x, rate):
+            return float(np.mean(np.abs(np.diff(np.sign(x)))) * rate / 4)                        # about the frequency
+
+        def compare(self, model, h):
+            wood = 0.96 if h < 500 else 0.06
+            return {"nylon": wood / 2, "steel": wood / 2, "clean": 0.01, "jazz": 0.01, "crunch": 0.01, "dist": 0.97 - wood}
+
+        def differences(self, song, rate, played, played_rate):
+            return np.full(len(played), 10.0)
+
+    monkeypatch.setattr(S, "Ear", Fake)
+    parts = [("guitar", Part("acoustic guitar", 24, row(0, 30, 60), group=""), MergeLine("guitar", "Guitar · acoustic guitar", 30, True)),
+             ("guitar", Part("electric guitar", 26, row(30, 120, 52), group=""), MergeLine("guitar", "Guitar · electric guitar", 90, True))]
+    out = S.choose(parts, {("guitar", ""): str(tmp_path / "guitar.wav")}, 120.0, lambda: None)
+    assert out[0][1].name == "acoustic guitar" and out[0][1].near[0] in L.ACOUSTIC and out[1][1].near[0] in S.DRIVEN
 
 
 def test_the_windows_are_where_the_part_plays_alone():

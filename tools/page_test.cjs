@@ -291,6 +291,42 @@ tests["a sound from the full list shows as chosen"] = async (p) => {
   assert.equal(await p.locator("#yam-pick .pick:has(input:checked) .pick-name").innerText(), name);
 };
 
+tests["a sound that only the keyboard knows says so, and only the user's own choice is kept"] = async (p) => {
+  await p.click("#settings-btn");
+  await p.selectOption("#set-keyboard", "PSR-SX720");
+  await p.click("#settings-close");
+  await p.waitForFunction(() => !document.querySelector("#settings").open);
+  await openStyle(p);
+  await patch(p, "yamahaSave", "(c) => old(c)");
+  await p.click("summary:has-text('Sounds, volumes and key')");
+  await p.click(".yam-sound >> nth=2");
+  await p.waitForSelector("#yam-all .pick");
+  assert.equal(await p.locator("#yam-near .pick-group", { hasText: "Keyboard only" }).count(), 0);
+  await p.selectOption("#yam-all-group", { label: "E.Guitar" });
+  assert.ok(await p.locator("#yam-only-help").isVisible());
+  const row = p.locator("#yam-all .pick", { hasText: "50sVintageAmp" }).first();
+  assert.match(await row.locator(".pick-group").innerText(), /Keyboard only/);
+  await row.locator("input").check();
+  await p.click("#yam-pick-close");
+  await p.click("#yam-save");
+  await p.waitForFunction(() => (window.calls.yamahaSave || []).length === 1);
+  assert.deepEqual(await p.evaluate(() => Object.values(window.calls.yamahaSave[0][0].chosen)), ["8/41/4"]);
+  await p.waitForTimeout(400);                                   // the choice is there again when the song opens again
+  await p.click("#to-keyboard-close");
+  await p.waitForFunction(() => !document.querySelector("#to-keyboard").open);
+  await openPast(p, "Take It Easy");
+  await p.waitForSelector(VIEW("done"));
+  await openPast(p);
+  await p.waitForSelector(VIEW("yamaha"));                       // it had a style: the style page opens at once
+  assert.equal(await p.locator(".yam-sound >> nth=2").innerText(), "50sVintageAmp");
+};
+
+tests["a style file of an older version asks to be saved again"] = async (p) => {
+  await patch(p, "yamaha", "() => old().then((x) => Object.assign(x, { file: 'Africa (Yamaha).mid', choice: { voices: { 1: '8/41/4' } } }))");
+  await openStyle(p);
+  assert.match(await text(p, "#yam-note"), /Changed after the last save/);
+};
+
 tests["the last keyboard of two quick changes counts, also from the Saved view"] = async (p) => {
   await openPast(p);
   await p.waitForTimeout(200);

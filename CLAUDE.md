@@ -64,9 +64,10 @@ change the window. These values override your own taste.
 - `sounds.py`: `rank` plays the notes of each part with every kind of sound that it can be (`library.py`, `library/sounds.ogg`, MIT, made
   by `tools/sound_library.py`), and compares it with the recording (`ced/`: the network, Apache 2.0; `near.npz` and `sounds.npz`,
   made by `tools/sound_match.py`). The result is `Part.near`, the kinds in order; the first one gives the General MIDI sound. Guitars
-  that never play alone are heard together (`_guitars`).
+  that never play alone are heard together (`_guitars`). `yamaha._copies`: a soft copy of the guitar in the Other track gets no part.
   `keyboards.py`: every sound of 16 keyboards (`keyboards.json.gz`, from Yamaha's lists by `tools/keyboard_lists.py`); `kind_of` finds the
-  kind of a sound from its name and group, `nearest` gives the 5 sounds for the style page. All of it comes with the app: no download.
+  kind of a sound from its name and group, `nearest` gives the 5 sounds for the style page: only standard ones (`is_standard`), because Yamaha's app does not know the
+  others. All of it comes with the app: no download.
 - `beats.py`: the beats and bar lines from the recording (`beatthis/`: the network and its weights, MIT, no download), moved
   onto the notes; `score.build(..., grid)` and `sections.py` use them. `sections.hear` listens to
   the separated instruments with `allin1/` (All-In-One, weights MIT, no download, made by `tools/section_weights.py`): the parts of the

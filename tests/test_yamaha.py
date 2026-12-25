@@ -191,6 +191,7 @@ def test_very_short_songs_do_not_fail():
 # ---- the file for the Yamaha app ------------------------------------------------------------------------------------------
 
 def read(data: bytes):
+    """-> (the file, [(text, tick)], {part: (its events, [(start, end, pitch)])}). The ticks count from the first section."""
     mid = mido.MidiFile(file=io.BytesIO(data))
     marks, now = [], 0
     for e in mid.tracks[0]:
@@ -208,8 +209,55 @@ def read(data: bytes):
             elif e.type == "note_off":
                 notes.append((open_.pop(e.note), now, e.note))
         assert not open_
-        tracks[t.name] = (t, sorted(notes))
-    return mid, marks, tracks
+        first = marks[0][1]
+        tracks[t.name] = (t, sorted((a - first, b - first, p) for a, b, p in notes))
+    return mid, [(text, at - marks[0][1]) for text, at in marks], tracks
+
+
+def test_a_soft_copy_of_the_guitar_gets_no_part():
+    """The separation leaves some of a loud guitar in the Other track: the "organ" there plays the notes of the guitar."""
+    row = lambda pitches: [[t * 0.5, t * 0.5 + 0.4, p, 90] for t in range(40) for p in pitches]
+    track = lambda k, name, stem, program, notes: {"id": k, "name": name, "stem": stem, "drums": False, "program": program,
+                                                   "notes": np.array(notes, float)}
+    tracks = [track(0, "Guitar", "guitar", 27, row((52, 55, 59))), track(1, "Other · organ", "other", 16, row((55, 59))),
+              track(2, "Other · strings", "other", 48, row((72, 76))), track(3, "Piano", "piano", 0, row((60, 64)))]
+    loud = {"guitar": [-20.0] * 10, "other": [-31.0] * 10, "piano": [-28.0] * 10}
+    assert Y._copies(tracks, loud) == {1}
+    assert Y._copies(tracks, {**loud, "other": [-19.0] * 10}) == set() and Y._copies(tracks, {}) == set()      # as loud: two instruments
+
+
+def test_a_simple_reader_finds_every_instrument():
+    """As the channel list of MIDI Song to Style: bank 0 and the General MIDI group of the number say which instrument it is. Bank 127: drums.
+    The resets come first, then the sounds, then the first section, with enough time after each."""
+    raw, _, _ = raw_of()
+    for keyboard in ("", *Y.KEYBOARDS):
+        mid, _, tracks = read(Y.midi(raw, {"keyboard": keyboard}))
+        for t in (t for t in raw["tracks"] if t["part"]):
+            events = tracks[t["part"]][0]
+            bank = next(e.value for e in events if e.type == "control_change" and e.control == 0)
+            program = next(e.program for e in events if e.type == "program_change")
+            assert bank == 127 if t["drums"] else bank == 0 and program // 8 == t["program"] // 8, (keyboard, t["name"], bank, program)
+    at, times = 0, {}
+    for e in mid.tracks[0]:
+        at += e.time
+        times.setdefault("marker" if e.type == "marker" else tuple(e.data[:1]) if e.type == "sysex" else "", at)
+    sounds = next(iter(tracks.values()))[0]
+    voices = sum(e.time for e in sounds[: next(i for i, e in enumerate(sounds) if e.type == "program_change") + 1])
+    pause = 0.05 * raw["tempo"] / 60 * Y.PPQ
+    assert times[0x7E,] == 0 and times[0x43,] > pause and voices > times[0x43,] + pause and times["marker"] > voices + pause
+    assert times["marker"] == raw["meter"] * Y.PPQ                                     # one bar
+
+
+def test_a_kind_without_a_standard_sound():
+    """Every kind of sound of every instrument has a sound that Yamaha's app knows, or the next kind takes its place."""
+    from songtomidi import library
+
+    for keyboard in Y.KEYBOARDS:
+        for program in range(112):
+            for first in library.choices(program):
+                v = Y.voices(keyboard, {"drums": False, "program": program, "near": [first]})[0]
+                row = next(r for _, rows in keyboards.groups(keyboard) for r in rows if keyboards.sound_id(r) == v["id"])
+                assert keyboards.is_standard(row, v["kind"]), (keyboard, first, row)
 
 
 def test_the_file_has_the_texts_that_the_yamaha_app_reads():
@@ -290,7 +338,7 @@ def test_the_sounds_of_the_keyboard():
     raw, _, _ = raw_of()
 
     def bank(keyboard, voices=None):
-        t, _ = read(Y.midi(raw, {"keyboard": keyboard, "voices": voices or {}}))[2]["Bass"]
+        t, _ = read(Y.midi(raw, {"keyboard": keyboard, "chosen": voices or {}}))[2]["Bass"]
         cc = {e.control: e.value for e in t if e.type == "control_change"}
         return cc[0], cc[32], next(e.program for e in t if e.type == "program_change") + 1
     assert bank("") == (0, 0, 34)                                                             # the basic sound
@@ -353,7 +401,10 @@ def test_the_style_plays_with_the_chosen_sounds(tmp_path):
     assert len(x) == pytest.approx(main["bars"] * 4 * 60 / raw["tempo"] * 32000, abs=2) and 0.02 < np.abs(x).max() < 1
     # another sound, another key: another sound, as loud as before
     organ = next(v[0] for g, rows in Y.all_sounds("PSR-SX720")["notes"] for v in rows if v[2] == "jazzorgan")
-    y, z = play(piano["part"], voices={str(piano["id"]): organ}), play(piano["part"], shift=3)
+    only = {v[0]: v[3] for g, rows in Y.all_sounds("PSR-SX720")["notes"] for v in rows}
+    # "Keyboard only": 50sVintageAmp and AmbientGrand, not CleanGuitar and ElectricBass
+    assert only["8/41/4"] and only["104/9/1"] and not only["0/112/28"] and not only["0/114/34"]
+    y, z = play(piano["part"], chosen={str(piano["id"]): organ}), play(piano["part"], shift=3)
     for other in (y, z):
         assert np.abs(np.corrcoef(x[:, 0], other[:, 0])[0, 1]) < 0.9
         assert balance.measure(other[:, 0], 32000) == pytest.approx(balance.measure(x[:, 0], 32000), abs=1.5)
@@ -389,7 +440,7 @@ def test_a_chosen_sound_stays_with_its_song(tmp_path, monkeypatch):
     before = b.yamaha()
     bass = next(t for t in before["tracks"] if t["name"] == "Bass")
     assert before["names"] == list(S.NAMES) and before["soundNames"] == {}                   # the page needs the order of the buttons for "+"
-    b.yamaha_choice_keep({"voices": {str(bass["id"]): bass["voices"][1]["id"]}, "keyboard": "PSR-SX720"})
+    b.yamaha_choice_keep({"chosen": {str(bass["id"]): bass["voices"][1]["id"]}, "keyboard": "PSR-SX720"})
     assert bass["voices"][1]["kind"] == bass["voices"][0]["kind"]
     again = backend(tmp_path, monkeypatch, raw)
     after = again.yamaha()
@@ -715,6 +766,8 @@ def test_the_window_saves_the_yamaha_file(tmp_path, monkeypatch):
     page = b.yamaha()
     assert page["keyboard"] == "PSR-SX720" and page["audio"] == [] and "notes" in page["tracks"][0]
     assert isinstance(page["tracks"][0]["notes"], int)                       # the page does not get each note a second time
+    assert all(len(t["plays"]) == len(raw["beats"]) - 1 and set(t["plays"]) <= {"0", "1"} and "1" in t["plays"] for t in page["tracks"])
+    assert Y._labels([{"name": x} for x in ("Guitar · a", "Bass", "Guitar · a")]) == ["Guitar · a", "Bass", "Guitar · a 2"]
     assert "yamaha_raw" not in b.snapshot([])["data"]
     r = b.yamaha_save({"shift": 0})
     assert r["file"] == "Song (Yamaha).mid"
@@ -768,7 +821,7 @@ def test_bad_requests_for_the_yamaha_file(tmp_path, monkeypatch):
     raw, _, _ = raw_of()
     b = backend(tmp_path, monkeypatch, raw)
     for choice in ({"sections": [{"name": "Main A", "bar": 99999}]}, {"sections": "x"}, {"sections": [1]}, {"shift": "a"},
-                   {"parts": 3}, {"voices": [2]}):
+                   {"parts": 3}, {"chosen": [2]}):
         with pytest.raises(ApiError):
             b.yamaha_save(choice)
     with pytest.raises(ApiError):

@@ -76,7 +76,7 @@ def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, 
     page = b.yamaha()
     assert page["audio"] == ["bass", "drums"] and page["choice"] is None
     assert b.yamaha_sound("bass", 0.5, 1.5)[:4] == b"RIFF"
-    edit = {"sections": [{"name": "Main A", "bar": 6, "bars": 2}], "shift": 2, "beat": 0, "parts": {"0": "Rhy2"}, "voices": {}}
+    edit = {"sections": [{"name": "Main A", "bar": 6, "bars": 2}], "shift": 2, "beat": 0, "parts": {"0": "Rhy2"}, "chosen": {}}
     b.yamaha_choice_keep({**edit, "nonsense": 1})
     name = b.yamaha_save(edit)["file"]
 
