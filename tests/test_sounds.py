@@ -127,10 +127,43 @@ def test_the_note_writer_knows_acoustic_from_electric(tmp_path, monkeypatch):
 def test_a_part_that_cannot_be_read_keeps_the_usual_sound(tmp_path):
     rows = [("guitar", Part("electric guitar", 26, np.array([[x, x + 1, 60, 90] for x in range(20)], float)),
              MergeLine("guitar", "Guitar", 20, True))]
-    assert S.choose(rows, {("guitar", ""): str(tmp_path / "not there.wav")}, 20, lambda: None)[0][1].near == tuple(L.usual(26))
+    electric = tuple(L.usual(26, "electric guitar"))                              # never the sound of an acoustic guitar
+    assert electric[0] == "clean" and L.usual(26, "acoustic guitar")[0] == "steel"
+    assert S.choose(rows, {("guitar", ""): str(tmp_path / "not there.wav")}, 20, lambda: None)[0][1].near == electric
     # nothing was separated: there is no sound of this part alone
     got = S.choose([("song", *rows[0][1:])], {}, 20, lambda: None)[0][1]
-    assert got.near == tuple(L.usual(26)) and got.program == L.index()[got.near[0]]["program"]
+    assert got.near == electric and got.name == "electric guitar" and got.program == L.index()["clean"]["program"]
+
+
+def test_guitars_that_never_play_alone(tmp_path, monkeypatch):
+    """Two guitars and a "synth lead" in the Guitar track, all at the same time: the app hears the complete track, and the names count."""
+    rate = 8000
+    x = 0.1 * np.sin(2 * np.pi * 220 * np.arange(rate * 20) / rate)
+    for name in ("guitar", "other"):
+        sf.write(tmp_path / f"{name}.wav", x, rate)
+    row = lambda p: np.array([[t, t + 0.9, p, 90] for t in range(18)], float)
+    asked = []
+
+    class Fake:
+        def describe(self, x, rate):
+            return x
+
+        def compare(self, model, h):
+            return {"nylon": 0.05, "steel": 0.05, "clean": 0.05, "jazz": 0.05, "crunch": 0.3, "dist": 0.5}
+
+        def differences(self, song, rate, played, played_rate):
+            asked.append(len(played))
+            return np.full(len(played), 10.0)
+
+    monkeypatch.setattr(S, "Ear", Fake)
+    parts = lambda stem: [(stem, Part(n, p, row(at), group=""), MergeLine(stem, f"{stem.title()} · {n}", 18, True))
+                          for n, p, at in (("electric guitar", 26, 60), ("acoustic guitar", 24, 64), ("synth lead", 81, 72))]
+    out = S.choose(parts("guitar"), {("guitar", ""): str(tmp_path / "guitar.wav")}, 20.0, lambda: None)
+    assert out[0][1].near[0] in S.DRIVEN and out[0][1].name == "electric guitar" and asked
+    # in the Other track, the lead always plays with the guitars: nothing to hear, so the names give the sounds
+    asked.clear()
+    out = S.choose(parts("other"), {("other", ""): str(tmp_path / "other.wav")}, 20.0, lambda: None)
+    assert [p.near[0] for _, p, _ in out[:2]] == ["clean", "steel"] and not asked
 
 
 def test_the_windows_are_where_the_part_plays_alone():
@@ -224,7 +257,8 @@ def test_the_nearest_kind_is_found(tmp_path):
         sf.write(tmp_path / "x.wav", x, L.RATE)
         rows = notes - [0, 0, 24 if program == 33 else 0, 0]
         heard = S.collect(str(tmp_path / "x.wav"), S.moments(rows, None, 25.0))
-        order = S.rank(ear, str(tmp_path / "x.wav"), heard[:2], rows, None, 25.0, program, "", lambda: None)
+        order = S.rank(ear, str(tmp_path / "x.wav"), heard[:2], rows, None, 25.0, program, "electric guitar" if program == 26 else "", False,
+                       lambda: None)
         assert order.index(kind) <= 1 and order.index(kind) < order.index(wrong), (kind, order)
         assert set(order) == set(L.choices(program))
     # the same sound gives the same answer, each time and at each sample rate

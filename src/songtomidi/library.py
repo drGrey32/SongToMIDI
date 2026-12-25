@@ -174,6 +174,7 @@ def choices(program: int) -> tuple[str, ...]:
     return next((kinds for programs, kinds in CHOICES.items() if program in programs), ()) or tuple(filter(None, [by_program().get(program)]))
 
 
-def usual(program: int) -> list[str]:
-    """The kinds for an instrument that could not be heard: the most frequent one first."""
-    return sorted(choices(program), key=lambda k: (k not in USUAL, k in RARE))
+def usual(program: int, name: str = "") -> list[str]:
+    """The kinds for an instrument that could not be heard: the most frequent one first. name: what the note writer calls it."""
+    electric = name == "electric guitar"
+    return sorted(choices(program), key=lambda k: (electric and k in ACOUSTIC, k not in USUAL, k in RARE))

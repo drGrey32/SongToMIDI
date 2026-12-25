@@ -117,11 +117,17 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   An intro and an ending have 8 bars at most, as in the styles of a keyboard, and the ending goes on for up to 2 bars while the last chord
   rings. A song that starts with the singer gets its intro from the bars without a voice that lead to a verse or a chorus. A Break is a bar
   in which the drums stop and come back in the next bar.
-  Measured on 15 full pop songs with known parts that were not used to build it (RWC Popular Music Database with the AIST
-  annotation, only for this test; the notes had 20 % errors on purpose; version 0.15.0 in brackets): the Mains stay inside one part
-  of the song in 97 % (80 %) and start on a phrase in 90 % (68 %); the name of a Main is correct in 90 %; the intro ends on the right
-  bar in 85 % (54 %) and the ending starts on the right bar in 77 % (46 %); a fill leads into its Main in 97 % (58 %) and is a clear
-  drum fill in 77 % (70 %). 15 % of the Mains have a drum fill inside (0.16.0: 25 %): mostly songs that play a short fill every 4 bars.
+  Measured on 27 full pop songs with parts marked by people (RWC Popular Music Database with the AIST annotation, only for this test;
+  the notes had 20 % errors on purpose; version 0.18.0 in brackets):
+
+  | Section | Result |
+  |---|---|
+  | Intro | There in 96 % of the songs (85 %). Ends where a part of the song starts: 88 % on the exact bar, 96 % within 1 bar. 7.6 bars |
+  | Mains | Inside one part of the song 97 %, start on a phrase 94 %, correct name (verse, chorus ...) 88 %. 5.6 bars |
+  | Fills | Lead into their own Main 98 %, are the last bar of a part 83 %, have a clear drum fill 79 %. 1 bar |
+  | Break | The drums stop 100 %, and come back after it 100 % (67 %). Only 15 % of the songs have one |
+  | Ending | Inside the ending of the song 100 % (96 %), the last chord rings to its end 100 % (63 %). Starts with a part or a phrase: 79 % on the exact bar (83 %), 89 % within 1 bar (93 %). 6.4 bars |
+
 - **Yamaha file** (`yamaha.py`): the sections one after another at one tempo, each from a bar line, with the texts of the
   MIDI Song to Style manual, page 32 (markers "Intro 1", "Main A", "Fill A", ..., "End of Section"; track names "Rhy1",
   "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2"), the channels of a style (9 to 16), an XG reset, bank and program
@@ -146,6 +152,10 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   tell which differences say little (`near.npz`). For the guitar (acoustic, clean, distorted) and the drums (drummer,
   machine, brushes), a table of known sounds helps too (`sounds.npz`). `tools/sound_match.py` makes both files, and
   `tools/sound_library.py` makes the library. The MIDI file also gets the place of each instrument between left and right.
+- **Two guitars in one track** nearly never play alone. When a guitar plays alone for less than 10 s, SongToMIDI hears it together with the
+  other guitars of its track, and the name from the note writer ("acoustic" or "electric") and the table of known sounds count. Measured with
+  20 s of 45 real songs (66 guitars, true instruments written down by people): acoustic or electric is correct for 80 % (0.18.0: 46 %,
+  because each guitar that did not play alone became an acoustic guitar), clean or distorted for 29 of 31.
 - **The sounds of the keyboard** (`keyboards.py`): every sound of 16 keyboards from Yamaha's own lists, 24,000 in total (2,069 for
   the PSR-SX720), without the ones that a style cannot use (Organ Flutes, MegaVoices, S.Art2). Yamaha gives no recordings of
   them. The name and the group of a sound tell its kind: "SeventiesChorus" in "E.Guitar" is a clean guitar with chorus. The
@@ -248,7 +258,25 @@ recording), from the sound to the MIDI file, on a processor. Versions 0.12.0 to 
 | Drummer or drum machine in 72 real songs, from 7 s of the separated drums | 5 % of the drummers become a machine; 44 % of the machines become a drum kit |
 | A bad recording (MP3 with 64 kbit/s, 14 dB softer) | The same exactness |
 
-For real pop songs, expect less: the maker of the note writer measured on the RWC Popular set (whole songs, no separation)
+Real recordings are more difficult. Four complete songs of the RWC Popular set went through all steps of 0.19.0 with quality **Good**, and
+people wrote down their true notes. The table shows the bars of the Mains, as they are in the style file (F1: 1.00 is perfect, a wrong
+note and a missing note both cost):
+
+| Part | Pop with a band | Dance pop | Live rock | Fast heavy metal |
+|---|---|---|---|---|
+| Bass drum | 1.00 | 0.99 | 0.96 | 0.48 |
+| Snare | 1.00 | 0.87 | 1.00 | 0.65 |
+| Hi-hat | 0.81 | 0.68 | 0.97 | 0.45 |
+| Bass | 0.98 | 0.99 | 0.92 | 0.79 |
+| Guitars, piano, strings and others together | 0.74 | 0.55 | 0.59 | 0.42 |
+| The same, in any octave | 0.83 | 0.63 | 0.79 | 0.51 |
+| Notes in the style that are in the harmony of the song at that moment | 96 % | 95 % | 97 % | 85 % |
+| Instruments with the correct kind of sound (0.18.0) | 4 of 6 (1) | 5 of 6 (2 of 5) | 1 of 6 (2) | 2 of 2 (2) |
+
+**Quick** gives nearly the same drums and bass on two of these songs, and 0.02 to 0.07 less for the other instruments, but it has no guitar track
+and no piano track. The fills are weaker than the Mains: toms are often missing (8 to 33 % found).
+
+For other songs, the maker of the note writer measured on the RWC Popular set (whole songs, no separation)
 57 % for the note starts, 72 % for the pitches over time and 51 % for the drum hits (F1,
 [dettato](https://huggingface.co/kobimusic/dettato)). Many instruments at the same time, much reverb, a distorted guitar and
 voices are the most difficult. The 6-track model of **Good** has a weak piano, as its makers say
@@ -283,7 +311,7 @@ python -m venv .venv && .venv/bin/python -m pip install -e ".[test]"
 The window is in `src/songtomidi/gui/`: a small local web server (`server.py`) and the page (`static/`). The design
 rules are in `DESIGN.md` (the [HighBar](https://github.com/drGrey32/HighBar) standard).
 `python tools/build_test_page.py` builds `dist/SongToMIDI-window-test.html`, the window with example data, to test it in
-a browser. `node tools/page_test.cjs` does this with 26 tests (it needs Playwright).
+a browser. `node tools/page_test.cjs` does this with 30 tests (it needs Playwright).
 
 The lint rules are in `pyproject.toml` and `eslint.config.mjs`. Both commands must find nothing:
 
