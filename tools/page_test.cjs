@@ -92,6 +92,16 @@ tests["Save as is on the right side, and above the tracks in a narrow window"] =
   assert.ok(save.x === tracks.x && save.y + save.height <= tracks.y, "not above the tracks");
 };
 
+tests["the controls keep the colours of the page in a viewer with other colours"] = async (p) => {
+  await openPast(p);
+  const scheme = () => p.locator("#save-midi").evaluate((x) => [document.documentElement.dataset.scheme, getComputedStyle(x).colorScheme]);
+  await p.evaluate(() => { document.documentElement.style.colorScheme = "dark"; });
+  assert.deepEqual(await scheme(), ["light", "light"]);
+  await p.emulateMedia({ colorScheme: "dark" });
+  await p.evaluate(() => { document.documentElement.style.colorScheme = "light"; });
+  assert.deepEqual(await scheme(), ["dark", "dark"]);
+};
+
 tests["the Quality view of a song from the history"] = async (p) => {
   await openPast(p, "Take It Easy");
   await p.click('.step[data-step="quality"]');

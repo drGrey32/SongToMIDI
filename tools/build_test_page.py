@@ -27,6 +27,13 @@ SEARCH = ('<meta name="claude:search" content="A working copy of the SongToMIDI 
           'navigation. Light and dark colours, large text and reduced motion are in Settings. A song to MIDI converter, '
           'like a music transcription app.">')
 
+# The viewer of the page can set its own colour scheme on the root. The checkboxes and lists must have the one of the page.
+VIEWER = """
+<style>
+:root[data-scheme="light"] body { color-scheme: light; }
+:root[data-scheme="dark"] body { color-scheme: dark; }
+</style>"""
+
 
 def example_score() -> dict:
     """A short original arrangement in G major (96 BPM, 4/4), played with a little human timing, written as a score by
@@ -110,7 +117,7 @@ def build() -> str:
     for name in ("vexflow/vexflow.js", "score.js", "yamaha.js", "app.js"):
         before = f"<script>\n{example}\n</script>\n" if name == "app.js" else ""
         html = html.replace(f'<script src="{name}"></script>', f"{before}<script>\n{text(name)}\n</script>")
-    html = html.replace("<title>SongToMIDI</title>", "<title>SongToMIDI window: navigation test</title>\n" + SEARCH)
+    html = html.replace("<title>SongToMIDI</title>", "<title>SongToMIDI window: navigation test</title>\n" + SEARCH + VIEWER)
     left = re.findall(r'<(?:script src|link rel="stylesheet")[^>]*>', html)
     assert not left, left
     return html
