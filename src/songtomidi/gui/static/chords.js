@@ -19,7 +19,9 @@ window.SongToMIDIPrintPage({
         cell.append(make("span", "bar-n", String(phrase.bar + i)), beats);
         grid.append(cell);
       });
-      box.append(make("h2", "", face(phrase.section) || "Bars " + phrase.bar + "–" + (phrase.bar + phrase.bars.length - 1)), grid);
+      box.append(make("h2", "", face(phrase.section) || "Bars " + phrase.bar + "–" + (phrase.bar + phrase.bars.length - 1)));
+      if (phrase.hold) box.append(make("p", "hold", "Hold " + pretty(phrase.hold) + ". The style changes the chords."));
+      box.append(grid);
       document.getElementById("chords").append(box);
     }
   },

@@ -260,7 +260,8 @@ def find(path: str, parts, device: str, on_piece) -> tuple[Grid | None, np.ndarr
 
 
 def cover(grid: Grid, start: float, end: float) -> Grid:
-    """The count goes on past both ends, at the tempo of the beats there, until it covers start to end."""
+    """The count goes on past both ends, at the tempo of the beats there, until it covers start to end in whole bars: the last chord
+    of a song often starts a bar that the recording does not complete."""
     t, k, m = list(grid.times), list(grid.numbers), grid.meter
     a = float(np.median(np.diff(t[:9])))
     b = float(np.median(np.diff(t[-9:])))
@@ -269,7 +270,7 @@ def cover(grid: Grid, start: float, end: float) -> Grid:
         pre.append(len(pre) + 1)
     head = [t[0] - a * i for i in reversed(pre)]
     head_k = [(k[0] - i) % m for i in reversed(pre)]
-    while t[-1] < end + b:
+    while t[-1] < end + b or k[-1] != 0:
         t.append(t[-1] + b)
         k.append((k[-1] + 1) % m)
     return Grid(np.array(head + t), np.array(head_k + k), m, grid.sure, grid.eighths)

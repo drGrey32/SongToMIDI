@@ -85,9 +85,26 @@ Yamaha's free app [MIDI Song to Style](https://usa.yamaha.com/support/updates/mi
 keyboard from a MIDI file. SongToMIDI makes a file that is ready for this app: the sections, the parts and the sounds
 are set. Yamaha's page has the list of keyboards that can use these styles. SongToMIDI is not a Yamaha product.
 
-1. When the MIDI file is ready, click **Make keyboard style**. A new page opens: step 4, **Keyboard style**.
-2. Choose your **Keyboard** (one time only). Each model gets its own sounds.
-3. You see the buttons of your keyboard. Click a button to hear what it plays:
+**The short way**
+
+1. Tell SongToMIDI one time which keyboard you have: **Settings**, **Yamaha keyboard**. Each model gets its own sounds.
+2. From now on, each new song gets a style file at once, next to its MIDI file. The name ends with "(Yamaha)".
+3. Click **Put it on the keyboard** and do what the window shows:
+   - Open the file in MIDI Song to Style. Click **Setting**: **Utilize Song Meta Events for assigning Sections/Parts** must be on.
+     The app then shows **Ending I** in colour. If it does not, open the file again.
+   - Save the style to the keyboard or to a USB flash drive.
+   - On the keyboard, set **Style** and **Right 1** to the same volume, for example 100.
+
+You do not have to check or change anything. SongToMIDI chooses the bars, the instruments, the sounds, the volumes and the key.
+
+**Why is only a small part of the song in the style?** A style does not play the song from start to end. Each button of the keyboard
+has a few bars, and **A**, **B**, **C** and **D** repeat them while you play. SongToMIDI listens to the whole song to find the best
+bars: 4 or 8 for each letter, 1 for each fill, and up to 8 for the intro and the ending (and the bars where the last chord rings).
+
+**To hear or change the style**, click **Open keyboard style** (**Make keyboard style** when you did not choose a keyboard yet).
+A new page opens: step 4, **Keyboard style**.
+
+1. You see the buttons of your keyboard. Click a button to hear what it plays:
    - **Intro** plays one time, then **A** starts.
    - **A**, **B**, **C** and **D** repeat while you play. The word under the letter says which part of the song it is: A is the
      verse, then come the part before the chorus, the chorus, and the bridge or an interlude.
@@ -97,9 +114,9 @@ are set. Yamaha's page has the list of keyboards that can use these styles. Song
    You hear **Your style**: the notes of the style, with the sounds and volumes that the file gets. Choose **The recording** to
    compare it with the song. The green line shows where in the song the button comes from. The letters over the song show which button to press
    when you play the whole song.
-4. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. You
+2. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. You
    hear the change at once.
-5. Is a button wrong? Click it, then **Change this piece**. You hear each change at once:
+3. Is a button wrong? Click it, then **Change this piece**. You hear each change at once:
    - **Wrong part of the song:** choose the correct one in **Part of the song**, or click it in the picture of the song. The
      fill of the button goes with it.
    - **Wrong bars:** click **Earlier** or **Later**, or drag the green frame.
@@ -109,11 +126,7 @@ are set. Yamaha's page has the list of keyboards that can use these styles. Song
 
    Two buttons can use the same bars: each one is complete in the file. But a fill inside **A**, **B**, **C** or **D** comes back
    each time the button repeats. Then you see a note, and **Shorter** takes the fill out.
-6. Click **Save style**. The window then shows how to put the style on your keyboard:
-   - Open the file in MIDI Song to Style. The first time, click **Setting** and turn on **Utilize Song Meta Events for
-     assigning Sections/Parts**.
-   - Save the style to the keyboard or to a USB flash drive.
-   - On the keyboard, set **Style** and **Right 1** to the same volume, for example 100.
+4. After a change, click **Save style**. The style file then has the change.
 
 **Sounds, volumes and key** has the details:
 
@@ -126,7 +139,8 @@ are set. Yamaha's page has the list of keyboards that can use these styles. Song
 - **Beat 1**: if all buttons start on the wrong beat, choose how many beats later beat 1 is.
 
 **Print chords** opens a page with the chords of the whole song, and with the button to press for each part of it. You
-play these chords with your left hand.
+play these chords with your left hand. In the intro and the ending, hold the one chord that the page shows: the style changes the
+chords by itself.
 
 **Which sound does each instrument get?** SongToMIDI knows every sound of 16 Yamaha keyboards: about 2,000 for the PSR-SX720. It listens
 to the instrument in the song, compares it with 179 kinds of sound, and chooses the nearest sound of your keyboard. It also
@@ -193,7 +207,7 @@ it.
 | SongToMIDI starts with an error | Open **Settings** and click **Repair SongToMIDI**. SongToMIDI closes, checks every part, repairs the parts that do not work and opens again. Your settings and the downloaded models stay. |
 | SongToMIDI does not open | Start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) in the downloaded folder two times. The first time it starts SongToMIDI. The second time it checks and repairs SongToMIDI. |
 | SongToMIDI does not use the NVIDIA graphics card | In step 2, **Quality**, click **Use graphics card** under the note about the graphics card. SongToMIDI closes, finds a PyTorch version that runs on the card (a download of 2 to 4 GB) and opens again. If SongToMIDI says that the graphics driver is too old or does not answer, install the newest driver from [nvidia.com](https://www.nvidia.com/Download/index.aspx), then click **Use graphics card** again. Cards with less than 3.5 GB of memory and very old cards (GTX 600 and 700) cannot be used. |
-| It is very slow | Computers without a graphics card take 20 minutes or more for a song. SongToMIDI then selects **Quick** by itself. After each song it measures the speed of your computer again, so it can select a better quality later. |
+| It is very slow | Computers without a graphics card take 20 to 45 minutes for a song. After each song, SongToMIDI measures the speed of your computer, so it can select a better quality later. **Quick** is quicker, but it has no guitar track and no piano track. |
 | "There is not enough memory" | Close other programs, then try again. Or choose **Quick** in step 2, **Quality**. |
 | "This recording is … minutes long. It needs about … GB of memory" | A recording of an hour or more needs more memory than a song. Cut it into shorter parts with an audio program, for example Audacity, then open each part. |
 | The file cannot be saved in your folder | SongToMIDI saves it in the **SongToMIDI files** folder in your home folder instead, and tells you so. On Windows, the "Controlled folder access" protection can block a folder. |

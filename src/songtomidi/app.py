@@ -32,7 +32,7 @@ from .search import (
     song_from_url,
 )
 from .separate import MODELS, first_download_mb, first_use_seconds, model, voices_model
-from .settings import Settings, models_folder
+from .settings import Settings, models_folder, notes_rate
 from .state import RunState
 from .system import FolderError, folder_for_files, keep_awake
 
@@ -233,21 +233,24 @@ def step_estimates(m, device: str, settings: Settings, secs: float, local: bool,
             sep += settings.estimate("split", f"voices:{m.key}:{device}", secs) + first(voices)
             runs += 1
     return {"find": 1, "download": 5 if local else 15, "split": sep,
-            "notes": settings.estimate("notes", f"notes:{device}", secs, runs), "combine": settings.estimate("combine", COMBINE_RATE,
+            "notes": settings.estimate("notes", notes_rate(device), secs, runs), "combine": settings.estimate("combine", COMBINE_RATE,
                                                                                                              secs), "save": 1}
 
 
 # The automatic quality: the best separation that finishes a song in at most this many times its length on this
 # computer (a 4-minute song in about 20 minutes). The owner chose 20 minutes for a 4-minute song.
 TIME_BUDGET = 5.0
+# When no quality is quick enough: Good, up to this many times the length. Quick has no guitar track and no piano track, so its style and
+# its MIDI file have fewer instruments, and it does not take much less time.
+SLOW_BUDGET = 15.0
 AUTO_ORDER = ("best", "balanced", "fast")      # from the cleanest separation to the quickest
 
 
 def auto_quality(hw: Hardware, settings: Settings, secs: float | None, split: bool = True) -> str:
     """The quality that SongToMIDI chooses by itself: the first of AUTO_ORDER whose expected time for this song, with
     the speeds that this computer measured, is at most TIME_BUDGET times the song's length. One-time downloads do not
-    count. When no model is quick enough, the quickest one. Best needs 5.5 GB on a graphics card (less runs out of
-    memory on most songs)."""
+    count. When no model is quick enough, Good (SLOW_BUDGET), or the quickest one on a very slow computer. Best needs 5.5 GB on a
+    graphics card (less runs out of memory on most songs)."""
     secs = secs or 210
     times = {}
     for key in AUTO_ORDER:
@@ -257,7 +260,7 @@ def auto_quality(hw: Hardware, settings: Settings, secs: float | None, split: bo
                                         downloads=False).values())
         if times[key] <= TIME_BUDGET * secs:
             return key
-    return min(times, key=times.get)
+    return "balanced" if times["balanced"] <= SLOW_BUDGET * secs else min(times, key=times.get)
 
 
 def run_with_screen(opts, settings: Settings, log_path: str) -> RunState:

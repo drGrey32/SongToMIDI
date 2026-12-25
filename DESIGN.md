@@ -281,8 +281,16 @@ pywebview window it opens `print.html` in the browser).
 
 ### 4.16 Keyboard style page
 
-**Make keyboard style** (secondary, in a block of its own on the Saved view: "Play it on a Yamaha keyboard") opens step 4,
-**Keyboard style**. The step shows in the header only after this click, or when a song from the history has a style. The
+**The short way (0.19).** The user finds a song, exports the file and converts it in Yamaha's app; nothing in between needs an answer. So
+the block "Play it on a Yamaha keyboard" on the Saved view has the way to the keyboard, not the way to an editor:
+
+- **The keyboard is not known yet** (the first song): the block has the **Keyboard** list and **Make keyboard style**.
+- **The keyboard is known:** SongToMIDI saves the style file with the MIDI file (`Backend._save_style`). The block says "The style file
+  for the PSR-SX720 is saved.", with **Put it on the keyboard** (the drawer with the three steps) and **Open keyboard style**.
+- Another keyboard saves the file again, unless the user changed the style: then the note "Changed after the last save." shows.
+
+**Make keyboard style** or **Open keyboard style** (secondary) opens step 4,
+**Keyboard style**. The step shows in the header only after this click, or when the user opened the style of a song from the history. The
 owner's answers (2026-12-24): the users are all owners of a Yamaha keyboard, also people who know nothing about
 MIDI; they want to play the same song; the page has its own step; it is simple first, with the details behind a click.
 
@@ -322,8 +330,10 @@ is for from what it does, not from a text. From the top:
    to choose anything here: a line under the table and the drawer say so. A chosen sound is for this song only: the next song
    starts with its own nearest sounds (owner, 2026-12-25).
 
-**Save style** is the one accent fill, in the action bar with **Print chords**. The first save opens a drawer, "Put it on the
-keyboard", with the three steps to the keyboard, each with its icon; **Put it on the keyboard** opens it again. When fewer than
+**Save style** is the one accent fill, in the action bar with **Print chords**. The first click opens a drawer, "Put it on the
+keyboard", with the three steps to the keyboard, each with its icon; **Put it on the keyboard** opens it again. The drawer tells the user
+how to see that Yamaha's app read the texts of the file: **Ending I** has a colour (its own analysis never fills it). The page with the
+chords shows one chord for the intro and the ending, "Hold G. The style changes the chords.": these two sections have their own chords. When fewer than
 85 % of the bar lines were heard clearly, a caution line says where to correct beat 1. No Yamaha logo; the drawer says that SongToMIDI is
 not a Yamaha product.
 
@@ -532,6 +542,9 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-25 | The style file is saved with the MIDI file when the keyboard is known; the style page is for changes only | The owner: "I shouldn't have to verify, confirm, adjust, or edit anything" |
+| 2026-12-25 | An intro and an ending have 8 bars at most (and up to 2 bars where the last chord rings) | The owner: Yamaha's app takes only a few bars for each section. Its own examples have 2 to 6 bars, a style course says 1 to 8 |
+| 2026-12-25 | A fill has the instruments of its Main; a Main has no crash on its first beat; all sections are in the key of the song | A Main repeats, and its fill also plays inside it; Yamaha's app has one key for the intro and the ending |
 | 2026-12-25 | The Quality view fills itself for the song that the window shows, also for a song from the history. A start that waits for the downloader ends when the user goes to another view. A volume that the user types is not written over. The last of two quick choices counts (the keyboard, a song, a file) | Audit of all functions: before, step 2 was empty or had the wrong song after **History**, and a late answer could replace a newer choice. Each case has a test (`tools/page_test.cjs`) |
 | 2026-12-25 | Withdrawn: the tokens for a popover, for 48 px of space and for label tracking, and the second copy of the reduced-motion values | No rule used them. `data-motion-effective` alone says which motion applies (index.html sets it before the first paint) |
 | 2026-12-24 | The page behind Settings and the dialogs gets darker in 300 ms, and a theme change is one 300 ms fade | Owner report: both changes were instant and jarring. The scrim had no transition; the theme had none by rule (MOT-38) |

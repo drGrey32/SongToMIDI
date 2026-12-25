@@ -63,6 +63,11 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   removed notes were wrong; 0.7 % of the correct notes were lost, each of them under a note that still sounds.
 - **The same result each time:** the Demucs models move the song by a random time before they listen to it. SongToMIDI gives
   them the same start value, so a song gives the same notes in each conversion on one computer.
+- **One key for each drum hit** (`merge._one_key`): the drum model writes one snare hit as two kinds of snare (38 and 40), and a hi-hat
+  hit also as a cabasa or a tambourine, with a probability just over its limit. SongToMIDI keeps one kind of snare, one kind of hi-hat
+  at a time, and removes a shaker or tambourine whose hits are at least 90 % at a hi-hat hit, if it is not clearly louder than the hi-hat.
+  Measured on real songs with known notes: the number of drum hits for each true hit fell from 1.6 to 1.05, and no bass drum, snare or
+  hi-hat was lost.
 - **Ghost notes:** a pitched note shorter than 80 ms, with a confidence under 40 % of the median of its part, and with
   no other note of its part within 1 s, is removed. Drum ghost notes stay: they are music.
 - The window lists everything that was removed under **Left out**. To keep everything, use
@@ -86,8 +91,16 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   both channels (same pitch, start within 60 ms) stay in the louder channel, and when 50 % or more of the notes of
   the smaller side are in both, the two become one part. Melody and chords: 3 or more notes that start within 50 ms
   are a chord; each side needs 20 % of the notes and at least 30 notes. Use `--no-split` to turn it off.
-- **Chords** (`chords.py`): the notes without the vocals, as 12 pitch classes for each beat, the bass counted more; 11 chord
-  types; a Viterbi path that pays less for a new chord on a bar line than inside a bar.
+- **Chords** (`chords.py`): the notes without the vocals, as 12 pitch classes for each beat, in the harmony and in the bass. Each of 14 chord
+  types gets points for its notes and loses points for all others; the bass speaks for the root. Bars that come again in a phrase of 4 bars
+  share what was heard (as in Mauch 2009), so a wrong note in one verse does not change its chord. A Viterbi path pays less for a new
+  chord on a bar line than inside a bar. A chord with no third (a guitar that plays root and fifth) gets the third of the key.
+  Measured on 100 pop songs with chords marked by people (RWC Popular, only for this test; the notes had 20 % errors on purpose): the
+  root and the third are correct in 80 % of the time (0.18: 78 %), in 74 % with twice as many errors (0.18: 66 %). Two people
+  agree on about 75 %.
+- **Key:** the chords say which of the 12 scales the song uses, the notes decide between major and minor and between scales that fit equally
+  well. On the same 100 songs, the key signature is correct for 87 (from the notes alone: 81). A last chorus that is 1 or 2 semitones higher
+  is found with the same method (98 % of the bars): the style uses it in the key of the song.
 - **Sections** (`sections.py`): the All-In-One network (Kim and Nam 2023; 4 networks of 300,000 numbers, trained by their makers on 912
   songs) hears the separated bass, drums, vocals and other instruments. It says for each hundredth of a second how sure it is that
   a new part of the song starts, and which part it is: intro, verse, chorus, bridge, solo, break or outro. A dynamic program over all
@@ -98,7 +111,12 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   bar with the clearest drum fill (other drums than usual, toms, snare) that leads into its Main in the song. SongToMIDI has its own
   code for the network (`allin1/`), so it needs no other library. A song that was not separated has no such parts: then phrases that
   sound alike give the sections, from quiet to loud.
-  A Main repeats, so its bars have no drum fill, and no bar of a fill, the break or the ending, if the part has other bars.
+  A Main repeats, so its bars have no drum fill, and no bar of a fill, the break or the ending, if the part has other bars. When two
+  places are about equally good, the one wins whose notes agree with the other bars of the song that play the same (`agreement`): a wrong
+  note is usually wrong one time only.
+  An intro and an ending have 8 bars at most, as in the styles of a keyboard, and the ending goes on for up to 2 bars while the last chord
+  rings. A song that starts with the singer gets its intro from the bars without a voice that lead to a verse or a chorus. A Break is a bar
+  in which the drums stop and come back in the next bar.
   Measured on 15 full pop songs with known parts that were not used to build it (RWC Popular Music Database with the AIST
   annotation, only for this test; the notes had 20 % errors on purpose; version 0.15.0 in brackets): the Mains stay inside one part
   of the song in 97 % (80 %) and start on a phrase in 90 % (68 %); the name of a Main is correct in 90 %; the intro ends on the right
@@ -108,7 +126,17 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   MIDI Song to Style manual, page 32 (markers "Intro 1", "Main A", "Fill A", ..., "End of Section"; track names "Rhy1",
   "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2"), the channels of a style (9 to 16), an XG reset, bank and program
   numbers, and the chords as XF events. The notes go to the places of the song's own rhythm (straight, triplets, or a swing
-  with its measured ratio). A note that is held into a section starts again with it.
+  with its measured ratio). A note that is held into a section starts again with it. `Backend._save_style` writes the file with the
+  MIDI file when the keyboard is known.
+- **What a style needs that a song does not have** (`yamaha._arrange`, `yamaha.assign`): the instruments that play in the chosen bars get the
+  parts, not the ones with the most notes in the song; two instruments of one family that never play together share a part; a second
+  bass fills the gaps of the first one. A fill has the pitched instruments of its Main: a player also presses the button of the Main that
+  already plays. A crash that opens a part of the song is not on the first beat of a Main, because it would come back in each round. All
+  sections are in the key of the song. In the intro and the ending, the player holds one chord (PSR-SX720 Reference Manual, page 25).
+- **Yamaha's own analysis** takes even fewer bars than SongToMIDI: in the screenshots of its manual, 2 or 4 bars for each Main, 1 for each
+  fill, 2 to 6 for an intro and 4 or 5 for an ending. It never fills Intro I, Break and Ending I (page 29), and the setting for the texts
+  of the file is off at first (page 13). It converts the notes of the Mains and fills with its own chord analysis. The manual does not
+  say that it uses the XF chords, so the notes must make the chord clear.
 - **The sound of each track** (`sounds.py`, `library.py`): the note writer names the instrument (73 kinds), but not its sound. So
   SongToMIDI has a library with 179 kinds of sound, 6 MB, from two free sound sets (FluidR3 GM and MuseScore General, some with
   effects). It takes two windows of 10 s where the instrument plays alone, plays the notes of each window with every kind that
@@ -138,8 +166,11 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   from its value: the **Volume** field corrects it for each sound (`yamaha_volumes` in the settings, in dB).
   `tools/keyboard_volumes.py` makes a test song for a keyboard and measures a recording of it.
 - **Automatic quality** (`app.auto_quality`): the first of Best, Good and Quick whose expected time for the song is at
-  most 5 times its length (the speeds measured on this computer, downloads not counted), else the quickest. Best needs
-  5.5 GB on an NVIDIA card. `--yes` uses this choice.
+  most 5 times its length (the speeds measured on this computer, downloads not counted). When none is quick enough: Good, up to 15 times
+  the length, because Quick has no guitar track and no piano track. Best needs 5.5 GB on an NVIDIA card. `--yes` uses this choice.
+- **Speed without a graphics card** (`notes._quicker`): the note writer listens to pieces of 8 s. A new piece starts every 4 s, not every 2 s
+  as in dettato; its maker measured the same score with both, and on 3 tracks of a real song the notes had the same F1 (0.54, 0.73 and
+  0.93 or 0.91). On 4 cores of a server at 2.3 GHz, 1 s of a track takes 1.5 s (0.18: 2.7 s). A graphics card still uses 2 s.
 - **Silence skip:** the note writer gets only the parts of a track with sound: 50 ms pieces more than 45 dB under the
   track's 95th percentile are silence; 0.5 s stays before and after each part with sound, silences under 3 s stay,
   and 1 s of silence joins the parts. The note times are moved back. Nothing is skipped when this saves under 15 %.

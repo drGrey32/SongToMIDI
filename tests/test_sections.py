@@ -112,7 +112,7 @@ def test_an_instrumental_part_is_no_chorus_and_the_intro_ends_where_the_singer_s
             ("ending", "chorus", 4, "a", False, False)]
     grid, parts, heard = heard_song(plan)
     found = S.choose(None, grid, parts, heard=heard)
-    assert by_name(found)["Intro 1"] == (0, 12)                                       # 12 bars before the singer
+    assert by_name(found)["Intro 1"] == (4, 8)                                        # the last 8 of the 12 bars before the singer
     assert [p[3] for p in found["phrases"]] == ["intro", "intro", "verse", "chorus", "solo", "verse", "chorus", "ending"]
     assert by_name(found)["Ending 1"] == (52, 4)
     assert "solo" in found["roles"].values()
@@ -182,3 +182,54 @@ def test_an_ending_in_the_middle_is_no_ending():
     got = names(["intro", "intro", "chorus", "intro", "verse", "ending", "ending"])
     assert got == ["intro", "intro", "chorus", "solo", "verse", "ending", "ending"]
     assert names(["verse"]) == ["verse"] and names(["intro", "ending"]) == ["intro", "ending"] and names([]) == []
+
+
+# ---- the choice of the bars ------------------------------------------------------------------------------------------------------
+
+def test_a_song_that_starts_with_the_singer_gets_an_intro_from_its_instrumental_bars():
+    plan = [p for p in SONG if p[0] != "intro"]
+    grid, parts, heard = heard_song(plan)
+    at = by_name(S.choose(None, grid, parts, heard=heard))
+    assert at["Intro 1"] == (40, 8)                                                   # the solo: it leads to the last chorus
+    grid, parts, heard = heard_song([p for p in plan if p[0] != "solo"])
+    assert "Intro 1" not in by_name(S.choose(None, grid, parts, heard=heard))         # there are no such bars
+
+
+def test_the_last_chord_rings_until_its_end():
+    grid, parts, heard = heard_song([*SONG[:-1], ("ending", "outro", 4, "a", False, False), ("ending", "outro", 3, "a", False, False)])
+    at = lambda bar: float(grid.times[grid.bars[bar]])
+    drums = parts[0].notes[parts[0].notes[:, 0] < at(64)]
+    chord = np.array([[at(63), at(63) + length, p, 90] for p in (48, 52, 55) for length in (3.4,)])      # 1.7 bars
+    song = [PartIn("Drums", "drums", True, drums), PartIn("Piano", "piano", False, chord, 0)]
+    assert by_name(S.choose(None, grid, song, heard=heard))["Ending 1"] == (60, 5)
+    song[1] = PartIn("Piano", "piano", False, np.minimum(chord, [1e9, at(64) + 0.2, 1e9, 1e9]), 0)
+    assert by_name(S.choose(None, grid, song, heard=heard))["Ending 1"] == (60, 4)    # less than half a beat in the next bar
+    assert S._music(song, grid, 67) == (0, 64, 0) and S._ending([(0, 50, "verse"), (50, 63, "ending")], 0, 63, np.ones(63), False) == (58, 63)
+
+
+def test_a_break_is_a_bar_without_drums_and_the_drums_come_back():
+    grid, parts, heard = heard_song()
+    bar = lambda b: float(grid.times[grid.bars[b]])
+    x = parts[0].notes
+    parts[0].notes = x[~((x[:, 0] >= bar(20) - 0.01) & (x[:, 0] < bar(21) - 0.01))]
+    assert by_name(S.choose(None, grid, parts, heard=heard))["Break"] == (20, 1)
+    parts[0].notes = x[~((x[:, 0] >= bar(20) - 0.01) & (x[:, 0] < bar(23) - 0.01))]   # a quiet part is no break
+    assert "Break" not in by_name(S.choose(None, grid, parts, heard=heard))
+
+
+def test_the_bars_with_notes_that_come_again_are_chosen():
+    """The verse is there two times; a wrong note is in one of them only."""
+    grid, parts, heard = heard_song()
+    rows = []
+    for b in range(64):
+        t = float(grid.times[grid.bars[b]])
+        rows += [[t + k * 0.5, t + k * 0.5 + 0.4, 36 + (b % 4) * 2 + k, 90] for k in range(4)]
+    bass = np.array(rows)
+    wrong = bass.copy()
+    first = float(grid.times[grid.bars[4]])
+    bad = (bass[:, 0] >= first - 0.01) & (bass[:, 0] < first + 15.9)
+    wrong[bad, 2] += np.random.default_rng(1).integers(3, 9, bad.sum())
+    agree = S.agreement([PartIn("Bass", "bass", False, wrong, 33)], grid)
+    assert agree[24:32].min() > 0.95 and agree[4:12].max() < 0.7
+    assert by_name(S.choose(None, grid, [*parts, PartIn("Bass", "bass", False, wrong, 33)], heard=heard))["Main A"][0] == 24
+    assert not S.agreement([parts[0]], grid).any()

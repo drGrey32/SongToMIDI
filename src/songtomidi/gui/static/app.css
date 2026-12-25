@@ -636,6 +636,7 @@ input:checked ~ .switch::after, .switch[data-on]::after { transform: translateX(
 /* ---- Keyboard style page: the buttons of the keyboard (DESIGN.md 4.16) ------------------------------------------- */
 .yam-model { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; }
 .yam-model > span { color: var(--text-2); }
+.offer .yam-model { margin-left: 0; }
 /* The panel: the same order as the row of buttons on the keyboard. One group for each thing that a button does. */
 .hear { margin-top: var(--space-3); }
 .hear + .panel { margin-top: var(--space-1); }

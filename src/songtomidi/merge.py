@@ -16,6 +16,8 @@ each track holds, so with clean-up on (the default):
 * a second strike that nobody played is removed (needs `rise`): in the audio of the track, the pitch does not get louder when
   the note starts (an earlier note of this pitch still sounds, and another note started at that moment), and the note writer
   was not sure of it. The earlier note goes on until the end of the removed one;
+* the drum model writes some sounds with two or three keys: a snare hit as two kinds of snare, a hi-hat hit also as a soft cabasa or
+  tambourine. One hit gets one key;
 * a ghost note is removed: very short (under 80 ms), much less sure than the other notes of its part (under 40 % of
   their median confidence), and alone (no other note of its part within 1 s).
 
@@ -83,6 +85,12 @@ STRIKE_SURE = 0.75      # ... only a note with a confidence under this part of i
 STRIKE_GAP = 0.15       # s: the earlier note of the same pitch ended this long before at most: it goes on
 BASS_COVERED = 0.3      # a note in the Bass track with more than this part of its length in the bass part's notes is a leak...
 BASS_ABOVE = 7          # ... also one that is this many semitones over the high notes (95th percentile) of the bass part
+HIT_S = 0.03            # s: drum hits this close together can be one hit with two keys
+SNARES = (38, 40)
+HATS = (46, 42, 44)     # open, closed, pedal: the first one that is there is the hit
+SHAKERS = (54, 69, 70, 82)       # tambourine, cabasa, maracas, shaker: ...
+SHADOW = 0.9            # ... one that has a hi-hat at the same time in this part of its hits is the hi-hat again, ...
+LOUDER = 1.3            # ... if it is not clearly louder than the hi-hat: a real tambourine on beats 2 and 4 is
 GHOST_S = 0.08          # s: a ghost note is shorter than this...
 GHOST_SURE = 0.4        # ... its confidence (dettato's velocity) under this part of its part's median...
 GHOST_ALONE = 1.0       # ... and no other note of its part starts within this many seconds
@@ -171,6 +179,8 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
                 rows = _join_voices(stem, rows, level, removed)
             if clean_up and rise is not None and stem not in ("vocals", "drums", "song"):
                 rows = _drop_strikes(stem, rows, rise, removed)
+            if clean_up and stem == "drums":
+                rows = _one_key(rows, removed)
             rows = _drop_ghosts(rows, removed)
             for p, line in rows:
                 if line.kept and len(p.notes) < MIN_NOTES:
@@ -225,6 +235,48 @@ def _drop_strikes(stem: str, rows, rise, removed):
             p = replace(p, notes=notes[~false])
         out.append((p, line))
     return out
+
+
+def _one_key(rows, removed):
+    """One key for each drum hit: one kind of snare, one kind of hi-hat at a time, and no shaker that is only the hi-hat again."""
+    out = []
+    for p, line in rows:
+        notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
+        if not line.kept or not p.is_drum or not len(notes):
+            out.append((p, line))
+            continue
+        notes, again = notes.copy(), np.zeros(len(notes), bool)
+        at, key = notes[:, 0], notes[:, 2].astype(int)
+        both = [np.flatnonzero(key == k) for k in SNARES]
+        if all(map(len, both)):
+            main, other = sorted(both, key=lambda b: -notes[b, 3].sum())
+            same = _near(at[other], at[main])
+            if same.mean() >= SAME_PART:
+                again[other[same]] = True
+                notes[other, 2] = key[main[0]]
+        for i, k in enumerate(HATS[1:], 1):
+            hat = np.flatnonzero(key == k)
+            again[hat[_near(at[hat], at[np.isin(key, HATS[:i])])]] = True
+        for k in SHAKERS:
+            shaker, hats = np.flatnonzero(key == k), np.isin(key, HATS)
+            if len(shaker) and _near(at[shaker], at[hats]).mean() >= SHADOW and (
+                    np.median(notes[shaker, 3]) < LOUDER * np.median(notes[hats, 3])):
+                again[shaker] = True
+        if again.any():
+            removed.append((line, notes[again], "drum hits that were written two times: one hit with two kinds of snare or hi-hat, or a "
+                                                "hi-hat that was also heard as a shaker"))
+            p = replace(p, notes=notes[~again])
+        out.append((p, line))
+    return out
+
+
+def _near(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """For each time of a: True when there is a time of b within HIT_S."""
+    if not len(b):
+        return np.zeros(len(a), bool)
+    b = np.sort(b)
+    j = np.searchsorted(b, a)
+    return np.minimum(np.abs(a - b[np.maximum(j - 1, 0)]), np.abs(b[np.minimum(j, len(b) - 1)] - a)) <= HIT_S
 
 
 def _drop_ghosts(rows, removed):

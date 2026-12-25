@@ -229,11 +229,11 @@ def test_two_processes_never_remove_each_others_settings(tmp_path):
     window, conversion = Settings(tmp_path / "s.json"), Settings(tmp_path / "s.json")
     window.set("window", {"theme": "dark"})
     window.save()
-    conversion.learn_rate("notes:cpu", 120, 60)
+    conversion.learn_rate("notes-4s:cpu", 120, 60)
     conversion.save()                          # it read the file before the window saved
-    assert Settings(tmp_path / "s.json").data == {"window": {"theme": "dark"}, "rates": {"notes:cpu": 2.0}}
+    assert Settings(tmp_path / "s.json").data == {"window": {"theme": "dark"}, "rates": {"notes-4s:cpu": 2.0}}
     window.reload()
-    assert window.rate("notes:cpu") == 2.0
+    assert window.rate("notes-4s:cpu") == 2.0
 
 
 def test_files_are_written_whole(tmp_path):

@@ -309,6 +309,91 @@ tests["the last keyboard of two quick changes counts, also from the Saved view"]
   assert.equal(await p.locator("#yam-keyboard").inputValue(), "Genos2");
 };
 
+tests["the style file is there without a question"] = async (p) => {
+  const setKeyboard = async (name) => {
+    await p.click("#settings-btn");
+    await p.selectOption("#set-keyboard", name);
+    await p.click("#settings-close");
+    await p.waitForFunction(() => !document.querySelector("#settings").open);
+  };
+  await openPast(p);
+  await p.waitForTimeout(200);
+  assert.equal(await p.locator("#offer-way").isHidden(), true, "no keyboard was chosen yet");
+  await p.selectOption("#offer-keyboard", "PSR-SX720");          // now SongToMIDI knows the keyboard: it saves the file
+  await p.waitForSelector("#offer-way:not([hidden])");
+  assert.equal(await text(p, "#offer-saved"), "The style file for the PSR-SX720 is saved.");
+  assert.match(await text(p, "#files"), /\(Yamaha\)\.mid/);
+  await p.click("#offer-way");
+  await p.waitForSelector("#to-keyboard[open]");
+  assert.match(await text(p, "#yam-file"), /\(Yamaha\)\.mid$/);
+  await p.click("#to-keyboard-close");
+  await p.waitForFunction(() => !document.querySelector("#to-keyboard").open && document.activeElement.id === "offer-way");
+  await setKeyboard("Genos2");                                   // the same file with the sounds of the other keyboard
+  await p.waitForFunction(() => document.querySelector("#offer-saved").textContent.includes("Genos2"));
+  await p.click("#to-yamaha");                                   // the same on the style page, and the Saved view knows it
+  await p.waitForSelector(VIEW("yamaha"));
+  await p.selectOption("#yam-keyboard", "PSR-SX920");
+  await p.waitForFunction(() => document.querySelector("#offer-saved").textContent.includes("PSR-SX920"));
+  assert.equal(await text(p, "#yam-note"), "");
+  await p.click("[data-step=making]");
+  await p.waitForSelector(VIEW("done"));
+  await p.click("#to-yamaha");
+  await p.waitForSelector(VIEW("yamaha"));
+  await p.click("summary:has-text('Sounds, volumes and key')");
+  await p.selectOption("#yam-key", { index: 1 });
+  assert.equal(await text(p, "#yam-note"), "Changed after the last save.");
+  await p.click("#yam-save");
+  await p.waitForSelector("#to-keyboard[open]");
+  await p.click("#to-keyboard-close");
+  await p.waitForFunction(() => !document.querySelector("#to-keyboard").open && document.activeElement.id === "yam-save");
+  await p.click("#yam-save");                                    // the way to the keyboard shows one time only
+  await p.waitForFunction(() => document.querySelector("#yam-note").textContent === "Saved.");
+  assert.equal(await p.$eval("#to-keyboard", (d) => d.open), false);
+};
+
+tests["a style file that cannot be saved"] = async (p) => {
+  await openPast(p);
+  await p.waitForTimeout(200);
+  await patch(p, "yamahaSave", "async () => { throw Object.assign(new Error('SongToMIDI could not save the file (Permission denied).'), { hint: '' }); }");
+  await p.selectOption("#offer-keyboard", "PSR-SX720");
+  await p.waitForFunction(() => document.querySelector("#done-note").textContent.includes("Permission denied"));
+  assert.equal(await p.locator("#offer-way").isHidden(), true);
+  await p.click("#to-yamaha");
+  await p.waitForSelector(VIEW("yamaha"));
+  await p.click("#yam-save");
+  await p.waitForFunction(() => document.querySelector("#yam-note").textContent.includes("Permission denied"));
+  assert.equal(await p.$eval("#to-keyboard", (d) => d.open), false, "the way to the keyboard, but no file");
+};
+
+tests["a keyboard after I do not have one, and two quick choices"] = async (p) => {
+  await p.click("#settings-btn");
+  await p.selectOption("#set-keyboard", "none");
+  await p.click("#settings-close");
+  await p.waitForFunction(() => !document.querySelector("#settings").open);
+  await openPast(p);
+  assert.equal(await p.locator("#offer").isHidden(), true);
+  await p.click("#settings-btn");
+  await p.selectOption("#set-keyboard", "PSR-SX720");
+  await p.waitForFunction(() => document.querySelector("#offer-saved").textContent.includes("PSR-SX720"));
+  await p.selectOption("#set-keyboard", "Genos2");
+  await p.waitForTimeout(80);                                    // the first file is written in this moment
+  await p.selectOption("#set-keyboard", "PSR-SX920");
+  await p.waitForFunction(() => document.querySelector("#offer-saved").textContent.includes("PSR-SX920"));
+  await p.waitForTimeout(600);
+  assert.match(await text(p, "#offer-saved"), /PSR-SX920/);
+};
+
+tests["an instrument that shares its part goes back to it"] = async (p) => {
+  await patch(p, "yamaha", "() => old().then((x) => { const a = x.tracks.filter((t) => t.part && !t.drums); a[1].part = a[0].part; window.pair = [a[0], a[1]].map((t) => t.id); return x; })");
+  await openStyle(p);
+  const [first, second] = await p.evaluate(() => window.pair), part = (id) => p.locator("#yam-part-" + id).inputValue();
+  await p.click("summary:has-text('Sounds, volumes and key')");
+  const before = await part(first);
+  assert.equal(await part(second), before);
+  for (const on of [false, true]) await p.locator(`[data-inst="${second}"]`).setChecked(on, { force: true });
+  assert.equal(await part(second), before);
+};
+
 tests["a volume answer does not write over the typing"] = async (p) => {
   await openStyle(p);
   await p.click("summary:has-text('Sounds, volumes and key')");

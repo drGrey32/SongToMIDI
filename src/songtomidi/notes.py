@@ -227,7 +227,33 @@ def restore(notes: np.ndarray, where: list[tuple[float, float, float]]) -> np.nd
     return out[keep]
 
 
-DRAFT_FROM_S, DRAFT_TO_S = 2.0, 6.0     # the note writer listens to pieces of 8 s: their middle 4 s are the most exact
+# The note writer listens to pieces of 8 s. A piece starts every 2 s, or every 4 s without a graphics card (_quicker).
+DRAFT_FROM_S, DRAFT_TO_S = 2.0, 6.0     # the middle 4 s of a piece are the most exact
+STEP = 0.5                              # a new piece after this part of a piece: half the work, the same notes (EXPERTS.md)
+
+
+def _quicker(transcriber):
+    """On a processor, the network that hears the notes takes most of the time of a conversion. Two changes make it about two times
+    quicker: fewer pieces that overlap, and the numbers in the order that a processor reads best (the results stay the same)."""
+    run, model = getattr(transcriber, "run", None), getattr(transcriber, "model", None)
+    if run is None or model is None:
+        log.info("dettato has no transcriber.run; it takes its usual time")
+        return
+    try:
+        import torch
+
+        model.to(memory_format=torch.channels_last)
+    except Exception:
+        log.info("the note writer keeps its order of numbers", exc_info=True)
+
+    @functools.wraps(run)
+    def once(audio, hop_frac=0.25, taps=(), sub_hop_frac=None, sub_taps=(), **kwargs):
+        if sub_hop_frac != STEP or hop_frac > STEP:
+            return run(audio, hop_frac=hop_frac, taps=taps, sub_hop_frac=sub_hop_frac, sub_taps=sub_taps, **kwargs)
+        # dettato asks for the mean of all pieces, and for the mean of every second one: here, both are the same pieces
+        maps, heard = run(audio, hop_frac=STEP, taps=tuple(dict.fromkeys((*taps, *sub_taps))), **kwargs)
+        return maps, {k: heard[k] for k in taps}, (maps, {k: heard[k] for k in sub_taps})
+    transcriber.run = once
 
 
 def in_song(at: float, where) -> float:
@@ -294,6 +320,8 @@ class NoteWriter:
         self._piece = Piece()
         self._want = "all"
         self._only_what_counts()
+        if not str(device).startswith("cuda"):
+            _quicker(getattr(self.model, "transcriber", None))
         self._watch(getattr(self.model, "transcriber", None))
 
     def _announce(self, idx: int, fn):
@@ -324,9 +352,9 @@ class NoteWriter:
             self.model.pitched = lambda *a, **k: (None, None, none, [], {}) if self._want == "drums" else pitched(*a, **k)
 
     def _watch(self, transcriber):
-        """Reads the notes of every second piece as the transcriber gives it. The pieces are 8 s long and start every
-        2 s, so the middle 4 s of every second piece cover the whole track. The final notes come from all the pieces
-        together; the draft is close to them and is for the window only."""
+        """Reads the notes of the pieces as the transcriber gives them. The pieces are 8 s long, so the middle 4 s of a piece every 4 s
+        cover the whole track. The final notes come from all the pieces together; the draft is close to them and is for the
+        window only."""
         original = getattr(transcriber, "windows", None)
         if original is None or not hasattr(transcriber, "notes") or not hasattr(transcriber, "_layout"):
             log.info("dettato has no transcriber.windows; the first draft of the notes will not be shown")
@@ -339,7 +367,7 @@ class NoteWriter:
                 _w, _fw, _t, starts, pad, _g = transcriber._layout(len(audio), hop_frac)
             except Exception:
                 log.info("no draft of the notes", exc_info=True)
-            rate = 16000.0
+            rate, each = 16000.0, max(1, round(STEP / hop_frac))
             piece = self._piece
             stretch = piece.length * rate / len(audio) if piece.length and len(audio) else 1.0     # its tuning
             count = 0
@@ -350,7 +378,7 @@ class NoteWriter:
                     continue
                 try:
                     found = [self._draft(transcriber, probs, k, (s0 - pad) / rate, stretch, len(audio) / rate)
-                             for k, s0 in enumerate(ss) if starts.index(s0) % 2 == 0]
+                             for k, s0 in enumerate(ss) if starts.index(s0) % each == 0]
                     notes = piece.in_song(np.concatenate(found) if found else np.zeros((0, 3)))
                     at = min(piece.length or 1e9, max(0.0, ((ss[-1] - pad) / rate + DRAFT_TO_S) * stretch))
                     self.on_draft(notes, (piece.i + min(1.0, count / len(starts))) / piece.n, in_song(piece.start + at, piece.where))

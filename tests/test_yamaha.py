@@ -14,7 +14,7 @@ from songtomidi import keyboards
 from songtomidi import sections as S
 from songtomidi import yamaha as Y
 from songtomidi.merge import MergeLine, Part
-from songtomidi.score import PartIn, build
+from songtomidi.score import PartIn, build, find_key, key_name
 
 PLAN = [("intro", ["C", "G", "Am", "F"]), ("verse", ["C", "G", "Am", "F"] * 2), ("chorus", ["F", "G", "C", "Am", "F", "G", "C", "C"]),
         ("verse", ["C", "G", "Am", "F"] * 2), ("chorus", ["F", "G", "C", "Am", "F", "G", "C", "C"]), ("outro", ["F", "G", "C", "C"])]
@@ -457,8 +457,172 @@ def test_the_chord_sheet():
     raw, _, _ = raw_of()
     sheet = Y.chord_sheet(raw, {"shift": 2})
     verse = next(p for p in sheet["phrases"] if p["section"] == "Main A")
-    assert [b[0] for b in verse["bars"][:4]] == ["D", "A", "Bm", "G"] and sheet["key"] == "D major"
+    assert [b[0] for b in verse["bars"][:4]] == ["D", "A", "Bm", "G"] and sheet["key"] == "D major" and verse["hold"] == ""
     assert sheet["phrases"][0]["section"] == "Intro 1" and sheet["phrases"][-1]["section"] == "Ending 1"
+    # the player holds one chord in the intro and in the ending: the style changes the chords by itself
+    for p in (sheet["phrases"][0], sheet["phrases"][-1]):
+        assert p["hold"] == "D" and [c for bar in p["bars"] for c in bar if c] == ["D"] and len(p["bars"]) == 4
+    minor = dict(raw, key={"fifths": 0, "mode": "minor", "name": "A minor"})
+    assert Y.chord_sheet(minor, {})["phrases"][0]["hold"] == "Am"
+
+
+# ---- the style from the bars that were chosen ------------------------------------------------------------------------------------
+
+def track(i, stem, program, notes, name="", near=()):
+    return {"id": i, "name": name or f"T{i}", "stem": stem, "drums": stem == "drums", "program": program, "pan": 64, "near": list(near),
+            "notes": np.asarray(notes, float).reshape(-1, 4)}
+
+
+def test_the_instruments_of_the_chosen_bars_get_the_parts():
+    """Bars of 2 s; the style has bars 4 to 7 and 12 to 15."""
+    line = lambda a, b, pitch=60, each=0.5: [[t, t + 0.4, pitch, 80] for t in np.arange(2 * a, 2 * b, each)]
+    tracks = [track(0, "bass", 33, line(0, 8, 40)), track(1, "guitar", 27, line(0, 40, 70, 0.125)[:200]),      # a solo in bars 0 to 12
+              track(2, "other", 80, line(12, 16)), track(3, "other", 38, line(8, 16, 38)), track(4, "piano", 0, line(20, 40)),
+              track(5, "other", 73, line(4, 8)), track(6, "other", 56, line(12, 14)), track(7, "other", 61, line(4, 6)),
+              track(8, "other", 66, line(12, 16)), track(9, "other", 57, line(14, 16))]
+    beats = np.arange(161) * 0.5
+    spans = Y._half_beats(beats, np.arange(0, 161, 4), [{"name": "Main A", "bar": 4, "bars": 4}, {"name": "Main B", "bar": 12, "bars": 4}])
+    sounds = Y.presence(tracks, spans)
+    assert len(sounds[0]) == 2 * 2 * 32 and sounds[4].sum() == 0 and sounds[0].sum() == 64
+    use = Y.assign(tracks, 0.5, sounds)
+    assert use[4] == "" and use[0] == use[3] == "Bass"                   # the piano does not play there; the second bass fills the gaps
+    pitched = [use[i] for i in (1, 2, 5, 8, 7, 6)]
+    assert all(pitched) and len(set(pitched[:5])) == 5
+    assert use[9] == use[6]                                              # two horns that do not play together share a part
+    third = track(10, "other", 58, line(14, 16))                         # but not a third one that plays with the second
+    again = Y.assign([*tracks, third], 0.5, Y.presence([*tracks, third], spans))
+    assert again[10] == "" and again[9] == again[6]
+    Y._main_first(tracks, use, sounds)
+    assert [t["id"] for t in tracks][:4] == [0, 1, 2, 3]
+    soft = Y.presence(tracks, spans, {"bass": [-20.0] * 40, "other": [-40.0] * 40, "guitar": [-20.0] * 40})
+    assert soft[2].sum() < 0.4 * sounds[2].sum() and soft[0].sum() == sounds[0].sum()
+
+
+def test_a_second_bass_plays_where_the_first_one_is_silent():
+    first = [(0.0, 1.0, 40, 90), (4.0, 5.0, 40, 90)]
+    assert Y._in_gaps(first, [(0.5, 0.9, 38, 90), (1.0, 2.0, 38, 90), (4.0, 5.0, 28, 90)]) == [*first, (1.0, 2.0, 38, 90)]
+    # the end of the first bass stops for the first note of the other one, and a long note stops when the first bass comes back
+    assert Y._in_gaps([(3.0, 4.1, 40, 90)], [(4.0, 4.9, 38, 90)]) == [(3.0, 4.0, 40, 90), (4.0, 4.9, 38, 90)]
+    assert Y._in_gaps([(4.0, 5.0, 40, 90)], [(2.0, 4.2, 38, 90)]) == [(4.0, 5.0, 40, 90), (2.0, 4.0, 38, 90)]
+
+
+def test_the_bass_guitar_stays_the_bass():
+    """The synthesizer bass plays in more bars, but the bass guitar is in the Bass track."""
+    line = lambda a, b, pitch: [[t, t + 0.4, pitch, 80] for t in np.arange(2 * a, 2 * b, 0.5)]
+    tracks = [track(0, "other", 38, line(4, 16, 38)), track(1, "bass", 33, line(4, 8, 40) + line(12, 14, 40))]
+    beats = np.arange(81) * 0.5
+    style = [{"name": "Main A", "bar": 4, "bars": 4}, {"name": "Main B", "bar": 12, "bars": 4}]
+    sounds = Y.presence(tracks, Y._half_beats(beats, np.arange(0, 81, 4), style))
+    assert sounds[0].sum() > sounds[1].sum()
+    use = Y.assign(tracks, 0.5, sounds)
+    Y._main_first(tracks, use, sounds)
+    assert use == {0: "Bass", 1: "Bass"} and [t["id"] for t in tracks] == [1, 0]
+
+
+def test_the_volume_of_the_bass_does_not_count_a_doubled_note():
+    raw, _, _ = raw_of()
+    raw = dict(raw, loud={t["stem"]: [-10.0] * (len(raw["lines"]) - 1) for t in raw["tracks"]})
+    bass = next(t for t in raw["tracks"] if t["part"] == "Bass")
+    two = dict(raw, tracks=[*raw["tracks"], dict(bass, id=99, stem="other", program=38)])
+    assert Y.volumes(two, {}) == Y.volumes(raw, {})
+
+
+def test_a_main_does_not_repeat_the_crash_that_opens_it():
+    hats = [[k / 2, k / 2 + 0.1, 42, 70] for k in range(1, 32)]
+    drums = np.array([[0.0, 0.1, 49, 110], [0.0, 0.1, 36, 100], *hats])
+    out = Y._no_crash(drums)
+    assert 49 not in out[:, 2] and [42.0, 70.0] in out[out[:, 0] == 0][:, 2:].tolist() and len(out) == len(drums)
+    ride = np.array([[float(k), k + 0.1, 57, 100] for k in range(16)])   # the crash is the rhythm
+    assert np.array_equal(Y._no_crash(ride), ride)
+
+
+def test_a_fill_keeps_the_instruments_of_its_main():
+    raw, _, _ = raw_of()
+    choice = lambda r: next(s for s in Y._arrange(r, Y.check(r, {}))[0] if s["name"] == "Fill A")
+    same = choice(raw)
+    assert same["chords"] == same["lines"]                               # the piano and the bass play in the fill too
+    keys, fill = next(t for t in raw["tracks"] if t["name"] == "Piano"), next(s for s in raw["sections"] if s["name"] == "Fill A")
+    a, b = (raw["beats"][raw["lines"][fill["bar"] + k]] for k in (0, 1))
+    silent = dict(raw, tracks=[dict(t, notes=[n for n in t["notes"] if not a - 0.1 <= n[0] < b - 0.1]) if t is keys else t for t in raw["tracks"]])
+    other = choice(silent)
+    main = next(s for s in raw["sections"] if s["name"] == "Main A")
+    assert other["chords"] == raw["lines"][main["bar"] + main["bars"] - 1: main["bar"] + main["bars"] + 1]
+    assert set(other["notes"]) == {"Rhy2", "Bass", "Chd2"} and np.array_equal(other["notes"]["Rhy2"], same["notes"]["Rhy2"])
+
+
+def test_a_last_chorus_in_a_higher_key_comes_back_to_the_key_of_the_song():
+    raw, _, _ = raw_of()
+    assert raw["lift"] == [0] * (len(raw["lines"]) - 1)
+    end = next(s for s in raw["sections"] if s["name"] == "Ending 1")
+    x = raw["beats"][raw["lines"][end["bar"]]] - 0.05
+    higher = dict(raw, lift=[0] * end["bar"] + [2] * (len(raw["lift"]) - end["bar"]),
+                  tracks=[dict(t, notes=[[*n[:2], n[2] + (0 if t["drums"] or n[0] < x else 2), n[3]] for n in t["notes"]]) for t in raw["tracks"]],
+                  chords=[c and ([(c[0] + 2) % 12, *c[1:]] if i >= raw["lines"][end["bar"]] else c) for i, c in enumerate(raw["chords"])])
+    assert Y.midi(higher, {}) == Y.midi(raw, {})
+
+
+def in_chords(text, up=0):
+    """"C G Am" -> the chords, one bar each."""
+    names = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+    return [C.Chord((names[c[0]] + up) % 12, C.MIN if c.endswith("m") else C.MAJ) for c in text.split() for _ in range(4)]
+
+
+@pytest.mark.parametrize("up", [1, 2])
+def test_a_last_chorus_in_a_higher_key_is_found(up):
+    song_ = in_chords("C G Am F " * 6) + in_chords("C G Am F " * 2, up)
+    lines = np.arange(0, len(song_) + 1, 4)
+    fit, lift = C.song_key(song_, lines)
+    assert lift == [0] * 24 + [up] * 8 and int(fit.argmax()) == 0
+    # A minor, then A major: the first note of the key stays, so nothing moves
+    assert C.song_key(in_chords("Am F C G " * 6 + "A D E A " * 3), np.arange(0, 145, 4))[1] == [0] * 36
+    assert C.song_key([None] * 8, [0, 4, 8]) == (None, [0, 0]) and C.song_key([], [0]) == (None, [])
+
+
+@pytest.mark.parametrize("chords, key", [("G C", "G major"), ("G Em C G", "G major"), ("A A D A", "A major"), ("Em Em Am Em", "E minor"),
+                                         ("B E", "B major"), ("C G Am F", "C major"), ("Am F C G Am", "A minor")])
+def test_the_key_from_the_chords_and_the_notes(chords, key):
+    song_ = in_chords((chords + " ") * 8)
+    notes = [[b / 2, b / 2 + 0.5, 48 + c.root + x, 80] for b, c in enumerate(song_) for x in C.TYPES[c.kind][1]]
+    notes += [[b / 2, b / 2 + 0.5, 36 + c.root, 80] for b, c in enumerate(song_)]
+    part = [PartIn("Piano", "piano", False, np.array(notes, float), 0)]
+    beats = np.arange(len(song_) + 1) / 2
+    found = C.find(part, beats, np.arange(len(beats)) % 4, 4)
+    assert [c.name() for c in found[::4]] == [c.name() for c in song_[::4]]
+    assert key_name(*find_key(part, C.song_key(found, np.arange(0, len(song_) + 1, 4))[0])) == key
+    assert find_key(part[:0], None) == (0, "major")
+
+
+def test_a_guitar_with_no_thirds_gets_the_chords_of_the_key():
+    """E5 C5 G5 D5: in a song in G, the first one is E minor."""
+    rows = [[2 * b, 2 * b + 1.9, 40 + root + x, 90] for b, root in enumerate([0, 8, 3, 10] * 6) for x in (0, 7, 12)]
+    beats = np.arange(97) / 2
+    found = C.find([PartIn("Guitar", "guitar", False, np.array(rows, float), 30)], beats, np.arange(97) % 4, 4)
+    assert [c.name() for c in found[:16:4]] == ["Em", "C", "G", "D"]
+
+
+def test_the_chord_sheet_says_hold_only_where_the_section_plays():
+    raw, _, _ = raw_of()
+    end = next(s for s in raw["sections"] if s["name"] == "Ending 1")
+    short = [dict(s, bar=s["bar"] + 1, bars=2) if s["name"] == "Ending 1" else s for s in raw["sections"]]
+    last = Y.chord_sheet(raw, {"sections": short})["phrases"][-3:]
+    assert [(p["section"], p["hold"], p["bar"], len(p["bars"])) for p in last] == [
+        ("", "", end["bar"] + 1, 1), ("Ending 1", "C", end["bar"] + 2, 2), ("", "", end["bar"] + 4, 1)]
+    assert last[0]["bars"][0][0] == "F" and last[2]["bars"][0][0] == "C"
+    higher = Y.chord_sheet(dict(raw, lift=[0] * end["bar"] + [2] * 4), {})["phrases"][-1]
+    assert higher["hold"] == "D"                                             # the player is in the higher key now
+
+
+def test_a_bar_with_a_missing_note_gets_the_chord_of_its_repeats():
+    """The same four chords eight times; in one bar, the note writer missed the third of the chord. E major is not in the key of C."""
+    def names_of(whole):
+        chords = (in_chords("C E Am F") * 8)[: 4 * whole: 4]
+        rows = [[2.0 * b, 2.0 * b + 1.9, 48 + c.root + x, 80] for b, c in enumerate(chords) for x in C.TYPES[c.kind][1] if b != 5 % whole or x != 4]
+        beats = np.arange(whole * 4 + 1) * 0.5
+        found = C.find([PartIn("Piano", "piano", False, np.array(rows, float), 0)], beats, np.arange(len(beats)) % 4, 4)
+        return [found[4 * b].name() for b in range(whole)]
+    assert names_of(32) == ["C", "E", "Am", "F"] * 8
+    assert names_of(4) == ["C", "Em", "Am", "F"]                             # with no repeats, only the key gives the third
+    assert C.TYPES[10][0] == "5" and [t[0] for t in C.TYPES[:4]] == ["", "m", "7", "maj7"]                 # the songs in the history use the numbers
 
 
 def test_the_sound_of_a_section_is_exact(tmp_path):
@@ -514,6 +678,43 @@ def test_the_window_saves_the_yamaha_file(tmp_path, monkeypatch):
     assert (tmp_path / r["file"]).read_bytes() != first
     assert {"name": r["file"], "kind": "file"} in b.snapshot([])["final"]["extras"]
     assert b.chord_sheet()["title"] == "Tést song"
+
+
+def test_the_style_file_is_saved_without_a_question(tmp_path, monkeypatch):
+    raw, _, _ = raw_of()
+    b = backend(tmp_path, monkeypatch, raw)
+    assert b.snapshot([])["final"]["extras"] == [] and not list(tmp_path.glob("*(Yamaha)*"))              # which keyboard?
+    b = backend(tmp_path, monkeypatch, raw)
+    b.save_prefs({"keyboard": "PSR-SX720"})
+    assert {"name": "Song (Yamaha).mid", "kind": "file"} in b.snapshot([])["final"]["extras"]
+    path = tmp_path / "Song (Yamaha).mid"
+    assert path.read_bytes() == Y.midi(raw, {"keyboard": "PSR-SX720"}) and b.yamaha()["file"] == path.name
+    assert b.yamaha()["fileKeyboard"] == "PSR-SX720"
+    path.unlink()
+    b.snapshot([])
+    assert not path.exists() and b.yamaha()["file"] == ""                    # one time only, and the page knows that it is gone
+    b = backend(tmp_path, monkeypatch, None)                                 # a song with no sections: no file, no error
+    b.save_prefs({"keyboard": "PSR-SX720"})
+    assert b.snapshot([])["status"] == "finished" and not path.exists()
+
+
+def test_a_style_that_is_late_does_not_go_into_the_file_of_another_song(tmp_path, monkeypatch):
+    """The user opens another song from the history while a style is saved."""
+    from songtomidi.gui.server import ApiError
+
+    raw, _, _ = raw_of()
+    b = backend(tmp_path, monkeypatch, raw)
+    b.save_prefs({"keyboard": "PSR-SX720"})
+    b.snapshot([])
+    before, midi = (tmp_path / "Song (Yamaha).mid").read_bytes(), Y.midi
+
+    def slow(*a):
+        b.run = type(b.run)(tmp_path, raw)                                   # the other song
+        return midi(*a) + b"x"
+    monkeypatch.setattr(Y, "midi", slow)
+    with pytest.raises(ApiError, match="another song"):
+        b.yamaha_save({})
+    assert (tmp_path / "Song (Yamaha).mid").read_bytes() == before
 
 
 def test_bad_requests_for_the_yamaha_file(tmp_path, monkeypatch):

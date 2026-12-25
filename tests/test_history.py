@@ -49,6 +49,22 @@ def raw():
     return raw_of()[0]
 
 
+def test_a_song_with_a_style_file_that_nobody_changed_opens_on_the_result(tmp_path, monkeypatch, raw):
+    b = backend(tmp_path, monkeypatch, raw)
+    b.save_prefs({"keyboard": "PSR-SX720"})
+    show(b, finished(tmp_path, raw), Song("Dreams", "Band", "", 30.0, "https://youtu.be/1"))
+    b.save_prefs({"keyboard": "Genos2"})
+    sid = b.history_list()["songs"][0]["id"]
+    snap = b.history_open(sid)
+    assert not snap["style"] and {"name": "Song (Yamaha).mid", "kind": "file"} in snap["final"]["extras"]
+    page = b.yamaha()
+    assert (page["keyboard"], page["fileKeyboard"], page["file"]) == ("Genos2", "PSR-SX720", "Song (Yamaha).mid")
+    path = tmp_path / "Music" / page["file"]
+    path.unlink()
+    b.snapshot([])
+    assert not path.exists()                                                       # SongToMIDI does not save it a second time by itself
+
+
 def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, raw):
     b = backend(tmp_path, monkeypatch, raw)
     show(b, finished(tmp_path, raw), Song("Dreams", "Band", "", 30.0, "https://youtu.be/1"))

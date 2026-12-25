@@ -254,9 +254,11 @@
   async function setKeyboard(value) {
     state.keyboard = value;
     if (value === "none" && state.view === "yamaha") show("done");
-    renderOffer();
+    if (value === "none") renderOffer();
     await api.savePrefs({ keyboard: value }).catch(() => {});
-    yamaha.keyboardChanged();
+    if (state.keyboard !== value) return;            // the user chose another one in the meantime
+    renderOffer();
+    if (yamahaReady()) yamaha.keyboardChanged();
   }
   const yamahaReady = () => state.keyboard !== "none" && !!((state.run && state.run.final) || {}).yamaha;
   $("set-keyboard").addEventListener("change", (e) => setKeyboard(e.target.value));

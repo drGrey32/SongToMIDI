@@ -70,7 +70,7 @@ def test_names_that_windows_keeps_for_itself():
 
 def test_a_settings_file_that_is_held_for_a_moment_is_not_thrown_away(tmp_path, monkeypatch):
     path = tmp_path / "settings.json"
-    path.write_text('{"theme": "dark", "rates": {"notes:cpu": 2.0}}', encoding="utf-8")
+    path.write_text('{"theme": "dark", "rates": {"notes-4s:cpu": 2.0}}', encoding="utf-8")
     real = Path.read_text
     monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: (_ for _ in ()).throw(PermissionError("in use"))
                         if self == path else real(self, *a, **k))
@@ -93,13 +93,13 @@ def test_a_damaged_settings_file_is_kept_aside(tmp_path):
 def test_odd_values_in_the_settings_do_not_break_anything(tmp_path):
     s = Settings(tmp_path / "s.json")
     s.data.update(rates=["not", "a", "dict"], last_output_dir=42)
-    assert s.rate("notes:cpu") == 4.0
-    s.learn_rate("notes:cpu", 20, 10)
-    assert s.data["rates"]["notes:cpu"] == 2.0
-    s.data["rates"] = {"notes:cpu": "fast", "split:fast:cpu": float("nan"), "split:best:cpu": -1}
-    assert s.rate("notes:cpu") == 4.0 and s.rate("split:fast:cpu") == 0.8 and s.rate("split:best:cpu") == 3.5
-    s.learn_rate("notes:cpu", 20, 10)
-    assert s.data["rates"]["notes:cpu"] == 2.0
+    assert s.rate("notes-4s:cpu") == 1.4
+    s.learn_rate("notes-4s:cpu", 20, 10)
+    assert s.data["rates"]["notes-4s:cpu"] == 2.0
+    s.data["rates"] = {"notes-4s:cpu": "fast", "split:fast:cpu": float("nan"), "split:best:cpu": -1}
+    assert s.rate("notes-4s:cpu") == 1.4 and s.rate("split:fast:cpu") == 0.8 and s.rate("split:best:cpu") == 3.5
+    s.learn_rate("notes-4s:cpu", 20, 10)
+    assert s.data["rates"]["notes-4s:cpu"] == 2.0
     assert s.last_output_dir.name == "SongToMIDI"
 
 
@@ -481,10 +481,12 @@ def test_the_automatic_quality_follows_the_speed_of_this_computer(tmp_path, monk
     assert app.auto_quality(Hardware("cuda", "card", 8.0), s, 240) == "best"
     assert app.auto_quality(Hardware("cuda", "small card", 4.0), s, 240) == "balanced"    # Best runs out of memory
     assert app.auto_quality(Hardware("mps", "Apple M2", None), s, 240) == "best"
-    # with the built-in guesses no model is quick enough on a processor: the quickest one
-    assert app.auto_quality(Hardware("cpu", "8 cores", None), s, 240) == "fast"
+    # with the built-in guesses no model is quick enough on a processor: Good, because Quick has no guitar and no piano
+    assert app.auto_quality(Hardware("cpu", "8 cores", None), s, 240) == "balanced"
+    s.data["rates"] = {"notes-4s:cpu": 4.0}                                              # a very slow computer: the quickest one
+    assert app.auto_quality(Hardware("cpu", "2 cores", None), s, 240) == "fast"
     # this processor measured a quicker note writer: Best now finishes a 4-minute song in 20 minutes
-    s.data["rates"] = {"notes:cpu": 0.4, "split:best:cpu": 1.0, "voices:best:cpu": 1.0}
+    s.data["rates"] = {"notes-4s:cpu": 0.4, "split:best:cpu": 1.0, "voices:best:cpu": 1.0}
     assert app.auto_quality(Hardware("cpu", "8 cores", None), s, 240) == "best"
 
 

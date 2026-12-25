@@ -282,3 +282,21 @@ def test_a_part_that_is_only_a_leak_goes_out_whole():
     lines = {line.name: line for _, _, line in planned}
     assert lines["Guitar"].kept and not lines["Piano"].kept and "Guitar track" in lines["Piano"].reason
     assert len(planned) == 2                                                # the notes are not counted two times
+
+
+def test_a_drum_hit_gets_one_key():
+    """The drum model writes one snare as two kinds of snare, and the hi-hat also as a cabasa."""
+    hits = lambda pitch, times, v=90: [[t, t + 0.1, pitch, v] for t in times]
+    beat = np.arange(32) * 0.5
+    kit = hits(36, beat[::2]) + hits(38, beat[1::2], 100) + hits(40, beat[1::2] + 0.01) + hits(42, beat) + hits(44, beat[:4])
+    kit += hits(69, beat + 0.01, 40) + hits(40, [16.25]) + hits(54, beat[1::2] + 0.25)      # a lonely snare; a tambourine of its own
+    planned = plan({"drums": [Part("Drums", 0, np.array(kit, float), True)]})
+    notes, line = next((p.notes, line) for _, p, line in planned if line.kept)
+    count = {k: int((notes[:, 2] == k).sum()) for k in (36, 38, 40, 42, 44, 54, 69)}
+    assert count == {36: 16, 38: 17, 40: 0, 42: 32, 44: 0, 54: 16, 69: 0} and line.notes == len(notes)
+    assert sum(line.notes for _, _, line in planned if not line.kept) == 16 + 4 + 32
+    assert sum(len(p.notes) for _, p, line in plan({"drums": [Part("Drums", 0, np.array(kit, float), True)]}, clean_up=False)) == len(kit)
+    # a loud tambourine on beats 2 and 4 is an instrument, also with a hi-hat at the same time
+    loud = hits(42, beat, 70) + hits(38, beat[1::2], 100) + hits(54, beat[1::2], 110)
+    notes = next(p.notes for _, p, line in plan({"drums": [Part("Drums", 0, np.array(loud, float), True)]}) if line.kept)
+    assert (notes[:, 2] == 54).sum() == 16

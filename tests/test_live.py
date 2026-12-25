@@ -308,3 +308,25 @@ def test_the_last_report_is_in_the_view_when_the_run_ends():
     ends.set()
     reader.join()
     assert not run.alive and run.read() == ({"finished": True}, {"final:0": [1]})
+
+
+def test_without_a_graphics_card_the_note_writer_does_half_the_work(monkeypatch):
+    """dettato asks for the mean of all pieces (every 2 s) and of every second one: on a processor, both are the pieces every 4 s."""
+    from songtomidi import notes
+
+    calls, moved = [], []
+
+    def run(audio, hop_frac=0.25, batch=2, taps=(), sub_hop_frac=None, sub_taps=()):
+        calls.append((hop_frac, taps, sub_hop_frac))
+        out = f"maps {hop_frac}", {k: f"{k} {hop_frac}" for k in taps}
+        return out if sub_hop_frac is None else (*out, ("other maps", {k: k for k in sub_taps}))
+
+    model = types.SimpleNamespace(to=lambda **kw: moved.append(kw))
+    transcriber = types.SimpleNamespace(run=run, model=model)
+    notes._quicker(transcriber)
+    maps, heard, (maps2, heard2) = transcriber.run([0.0], hop_frac=0.25, batch=2, taps=("hidden",), sub_hop_frac=0.5, sub_taps=("hidden", "stem"))
+    assert calls == [(0.5, ("hidden", "stem"), None)] and maps == maps2 == "maps 0.5"
+    assert heard == {"hidden": "hidden 0.5"} and heard2 == {"hidden": "hidden 0.5", "stem": "stem 0.5"}
+    assert heard.pop("hidden") and "hidden" in heard2                       # dettato takes it out of the first one
+    assert transcriber.run([0.0]) == ("maps 0.25", {})                      # another use of it stays as it is
+    notes._quicker(types.SimpleNamespace(run=run))                          # another dettato: no error

@@ -23,7 +23,7 @@ DEFAULT_RATES = {
     "split:best:cuda": 0.20, "split:best:mps": 0.9, "split:best:cpu": 3.5,
     "split:balanced:cuda": 0.06, "split:balanced:mps": 0.35, "split:balanced:cpu": 1.2,
     "split:fast:cuda": 0.04, "split:fast:mps": 0.25, "split:fast:cpu": 0.8,
-    "notes:cuda": 0.08, "notes:mps": 0.35, "notes:cpu": 4.0, "combine:cpu": 0.12,
+    "notes:cuda": 0.08, "notes-4s:mps": 0.2, "notes-4s:cpu": 1.4, "combine:cpu": 0.12,
     # the Vocals track split into lead and backing vocals (Roformer for Best, a VR model for the others)
     "voices:best:cuda": 0.20, "voices:best:mps": 0.9, "voices:best:cpu": 3.5,
     "voices:balanced:cuda": 0.05, "voices:balanced:mps": 0.3, "voices:balanced:cpu": 1.0,
@@ -31,6 +31,12 @@ DEFAULT_RATES = {
 }
 # Fixed seconds on top (loading a model, reading files)
 DEFAULT_OVERHEAD = {"split": 8.0, "notes": 10.0, "combine": 0.0}
+
+
+def notes_rate(device: str) -> str:
+    """The name of the speed of the note writer. Without an NVIDIA card it listens every 4 s, not every 2 s, since 0.19 (notes.STEP): a speed
+    that this computer measured before says nothing."""
+    return "notes:cuda" if device == "cuda" else f"notes-4s:{device}"
 
 
 def _real(p: Path) -> Path:

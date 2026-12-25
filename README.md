@@ -34,7 +34,7 @@ opens. From then on, use this icon.
 3. Wait. The window shows the time that is left.
 4. Click **Show in folder**. Open the MIDI file in your music program.
 
-**Yamaha keyboard:** click **Make keyboard style**. You see the buttons of your keyboard and hear what each one plays.
+**Yamaha keyboard:** choose your keyboard in **Settings**. Each song then also gets a file for Yamaha's free style app.
 [How to do it](docs/GUIDE.md#yamaha-keyboard).
 
 **Your last 3 songs:** click **History** to open them again.
@@ -46,7 +46,7 @@ opens. From then on, use this icon.
 | Problem | What to do |
 |---|---|
 | SongToMIDI starts with an error | Click **Settings**, then **Repair SongToMIDI**. |
-| It is very slow | This is normal without a graphics card: about 20 minutes for one song. |
+| It is very slow | This is normal without a graphics card: 20 to 45 minutes for one song. |
 | A song is not in the list | Click **Search more places**, or paste a link to the song. |
 | Something else | Click **Open the log file** and send that file when you ask for help. |
 

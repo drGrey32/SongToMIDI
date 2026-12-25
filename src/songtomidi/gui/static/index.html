@@ -200,7 +200,12 @@
       <section class="offer" id="offer" aria-labelledby="offer-h" hidden>
         <h2 id="offer-h">Play it on a Yamaha keyboard</h2>
         <div class="offer-keys" id="offer-keys" aria-hidden="true"></div>
-        <button class="btn secondary" type="button" id="to-yamaha"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg><span id="to-yamaha-word">Make keyboard style</span></button>
+        <label class="yam-model" id="offer-model" hidden><span>Keyboard</span><select class="select" id="offer-keyboard"></select></label>
+        <p id="offer-saved" hidden></p>
+        <div class="buttons">
+          <button class="btn secondary" type="button" id="offer-way" hidden>Put it on the keyboard</button>
+          <button class="btn secondary" type="button" id="to-yamaha"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg><span id="to-yamaha-word">Make keyboard style</span></button>
+        </div>
       </section>
     </div>
     <p class="action-result" id="show-folder-note" role="status"></p>
@@ -494,8 +499,9 @@
           <h3>Open it in MIDI Song to Style</h3>
           <p>This is a free app from Yamaha.</p>
           <button class="btn secondary" type="button" id="yam-app">Get the app</button>
-          <p>The first time, click <b>Setting</b> and turn on:</p>
+          <p>Click <b>Setting</b>. This must be on:</p>
           <p class="way-switch"><span class="switch" data-on aria-hidden="true"></span><b>Utilize Song Meta Events for assigning Sections/Parts</b></p>
+          <p>The app then shows <b>Ending I</b> in colour. If it does not, open the file again.</p>
         </div>
       </li>
       <li>

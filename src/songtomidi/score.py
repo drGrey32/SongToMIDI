@@ -328,8 +328,12 @@ def find_metre(parts: list[PartIn], beats: np.ndarray) -> tuple[Meter, int]:
     return Meter(4, False), p4
 
 
-def find_key(parts: list[PartIn]) -> tuple[int, str]:
-    """-> (key signature in fifths, -7..7, "major" or "minor")."""
+CHORDS_SAY = 5.0                # how much the chords count next to the notes in the choice of the key
+
+
+def find_key(parts: list[PartIn], scales: np.ndarray | None = None) -> tuple[int, str]:
+    """-> (key signature in fifths, -7..7, "major" or "minor"). scales: how well the chords of the song fit each of the 12 major scales
+    (chords.song_key). The notes alone take the key of the fifth for one song in five."""
     hist = np.zeros(12)
     for p in parts:
         if p.is_drum or not len(p.notes):
@@ -339,10 +343,12 @@ def find_key(parts: list[PartIn]) -> tuple[int, str]:
         np.add.at(hist, notes[:, 2].astype(int) % 12, w)
     if hist.sum() <= 0:
         return 0, "major"
-    best = (-2.0, 0, "major")
+    best = (-9.0, 0, "major")
     for tonic in range(12):
         for mode, prof in (("major", KK_MAJOR), ("minor", KK_MINOR)):
             r = float(np.corrcoef(hist, np.roll(prof, tonic))[0, 1])
+            if scales is not None:
+                r += CHORDS_SAY * float(scales[tonic if mode == "major" else (tonic + 3) % 12])
             if r > best[0]:
                 best = (r, tonic, mode)
     _, tonic, mode = best
@@ -598,9 +604,9 @@ def _drum_chords(starts: np.ndarray, pitches: np.ndarray, meter: Meter) -> list:
 
 # ---- 6. the whole score ------------------------------------------------------------------------------------------
 
-def build(parts: list[PartIn], title: str = "", artist: str = "", grid=None) -> dict:
+def build(parts: list[PartIn], title: str = "", artist: str = "", grid=None, scales: np.ndarray | None = None) -> dict:
     """-> the score as a dict for the window (and for to_musicxml). grid (beats.Grid): the beats and the bar lines heard
-    in the recording; without it, both come from the notes."""
+    in the recording; without it, both come from the notes. scales: see find_key."""
     parts = [p for p in parts if len(p.notes)]
     parts.sort(key=lambda p: ORDER.get(p.stem, 3))
     if grid is not None and parts:
@@ -609,7 +615,7 @@ def build(parts: list[PartIn], title: str = "", artist: str = "", grid=None) -> 
     else:
         beats = find_beats(parts)
         meter, phase = find_metre(parts, beats)
-    fifths, mode = find_key(parts)
+    fifths, mode = find_key(parts, scales)
     if len(beats) > 2:                                   # the average tempo: a straight line through the beats
         period = float(np.polyfit(np.arange(len(beats)), beats, 1)[0])
     else:

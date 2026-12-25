@@ -18,7 +18,7 @@ window.SongToMIDIYamaha = (function () {
     const { $, el, icon, api, state, colour, clock, words, setText, swatch, listenButton, paintListen } = app;
     let v = null;                 // /api/yamaha: the song as bars, pieces, chords and tracks
     let sections = [], active = "", shift = 0, beat = 0, parts = {}, sounds = {}, saved = "";
-    let dirty = false, editing = false, keepTimer = 0;
+    let dirty = false, editing = false, keepTimer = 0;               // dirty: the user changed something after the last save
 
     // ---- The data -------------------------------------------------------------------------------------------------
     /* Get the style of the song that the window shows, one time. */
@@ -46,7 +46,7 @@ window.SongToMIDIYamaha = (function () {
       }
       active = (sections.find((s) => s.name === "Main A") || sections[0] || {}).name || "";
       saved = got.file || "";
-      dirty = false;
+      dirty = !!kept.unsaved;
       setEditing(false);
       setText($("yam-note"), "");
       paintLevels();                                 // the sound card still has the volumes of the song before it
@@ -110,11 +110,16 @@ window.SongToMIDIYamaha = (function () {
     /* The choices stay with the song (History). */
     function keep() {
       clearTimeout(keepTimer);
-      keepTimer = setTimeout(() => api.yamahaKeep(choice()).catch(() => {}), 300);
+      keepTimer = setTimeout(() => api.yamahaKeep(Object.assign({ unsaved: dirty }, choice())).catch(() => {}), 300);
     }
     function changed() {
       dirty = true;
+      changes++;
       setText($("yam-note"), "");
+      repaint();
+    }
+    let changes = 0;                                             // how many: one can come while a save runs
+    function repaint() {
       keep();
       render();
       askVolumes();
@@ -608,6 +613,8 @@ window.SongToMIDIYamaha = (function () {
     }
     function fetchPiece(name) {
       const s = find(name), here = [state.song.id, s.bar, s.bars, beat].join("|");
+      // a fill has the instruments of its Main, and its notes when they do not play in the fill (yamaha._arrange)
+      const own = isFill(name) && find("Main " + letter(name)), more = own ? [own.bar + own.bars, JSON.stringify(parts)].join() : name.slice(0, 4);
       if (hear() === "song") {
         const from = timeOf(s.bar), to = timeOf(s.bar + s.bars);
         return Promise.all(v.audio.map(async (k) => [k, await fetched([here, k].join("|"), () => api.yamahaSound(k, from, to))]));
@@ -615,7 +622,7 @@ window.SongToMIDIYamaha = (function () {
       const now = choice(), used = v.parts.map((p) => p[0]).filter((p) => playersOf(p).length);
       return Promise.all(used.map(async (p) => {
         const mine = v.tracks.filter((t) => parts[t.id] === p).map((t) => t.id + "=" + soundOf(t).id);
-        return [p, await fetched([here, p, shift, mine.join()].join("|"), () => api.yamahaPiece(now, name, p))];
+        return [p, await fetched([here, p, shift, mine.join(), more].join("|"), () => api.yamahaPiece(now, name, p))];
       }));
     }
     /* Start a piece at an exact time of the sound card. skip: s, from this place in the piece. at: when its start is (or was) */
@@ -819,15 +826,19 @@ window.SongToMIDIYamaha = (function () {
     function switchInstrument(t, on) {
       setText($("yam-shared"), "");
       if (on) {
-        const used = new Set(Object.values(parts)), order = [last[t.id], t.part].concat(t.drums ? v.drumParts.slice().reverse() : PITCHED).filter(Boolean);
-        const free = order.find((p) => !used.has(p));
+        const used = new Set(Object.values(parts)), was = last[t.id] || { part: t.part, shared: v.tracks.some((x) => x !== t && x.part === t.part) };
+        const order = [was.part, t.part].concat(t.drums ? v.drumParts.slice().reverse() : PITCHED).filter(Boolean);
+        const free = was.part && was.shared ? was.part : order.find((p) => !used.has(p));
         if (!free) {
           renderInstruments();
           setText($("yam-shared"), "A style has room for " + (t.drums ? "2 drum tracks" : "6 instruments and the drums") + ". Switch another one off first.");
           return;
         }
         parts[t.id] = free;
-      } else { last[t.id] = parts[t.id]; parts[t.id] = ""; }
+      } else {
+        last[t.id] = { part: parts[t.id], shared: v.tracks.some((x) => x !== t && parts[x.id] === parts[t.id]) };
+        parts[t.id] = "";
+      }
       changed();
       paintLevels();
     }
@@ -865,6 +876,7 @@ window.SongToMIDIYamaha = (function () {
           delete volume.dataset.typing;
           const value = volume.value.trim() === "" || !Number.isFinite(volume.valueAsNumber) ? null : Math.max(1, Math.min(127, Math.round(volume.valueAsNumber)));
           dirty = true;
+          changes++;
           renderSaved();
           askVolumes({ part: volume.dataset.part, value });
         });
@@ -1047,49 +1059,70 @@ window.SongToMIDIYamaha = (function () {
       for (const s of sections) { s.bar = Math.min(s.bar, bars() - 1); s.bars = Math.min(s.bars, bars() - s.bar); }
       changed();
     });
-    $("yam-keyboard").addEventListener("change", (e) => app.setKeyboard(e.target.value));
+    for (const list of [$("yam-keyboard"), $("offer-keyboard")]) list.addEventListener("change", () => app.setKeyboard(list.value));
     let keyboardAsked = 0;
     async function keyboardChanged() {              // also from Settings: the sounds of the other keyboard
-      const mine = ++keyboardAsked, style = v;
-      if (!style) return;
+      const mine = ++keyboardAsked, song = state.song;
       try {
+        await load();                                                 // the first choice of a keyboard: the page did not need the style yet
         const got = await api.yamaha();
-        if (mine !== keyboardAsked || v !== style) return;           // another keyboard or another song was chosen after this one
+        if (mine !== keyboardAsked || state.song !== song) return;    // another keyboard or another song was chosen after this one
         for (const k of ["keyboard", "tracks", "volumes", "soundNames"]) v[k] = got[k];
         sounds = {};
-        if (state.styleOpen) changed();
-      } catch (e) { setText($("yam-note"), words(e)); }
+        if (state.styleOpen) repaint();
+        if (!dirty && v.keyboards.includes(v.keyboard)) await save();         // a style with changes: the user saves it
+        else if (!dirty && saved) { dirty = true; renderSaved(); }
+      } catch (e) { setText($(state.view === "done" ? "done-note" : "yam-note"), words(e)); }
+      if (mine === keyboardAsked && state.song === song) paintOffer();
     }
 
     // ---- Save, print, and the way to the keyboard -----------------------------------------------------------------------------
     function renderSaved() {
       $("yam-steps").hidden = !saved;
       setText($("yam-file"), saved);
-      if (saved && dirty) setText($("yam-note"), "Changed after the last save.");
+      const note = $("yam-note"), late = "Changed after the last save.";
+      if (saved && dirty) setText(note, late);
+      else if (note.textContent === late) setText(note, "");
     }
     const way = $("to-keyboard");
     const showWay = () => { stop(); setText($("to-keyboard-note"), ""); app.openModal(way, $("to-keyboard-h")); way.querySelector(".drawer-body").scrollTop = 0; };
-    $("yam-steps").addEventListener("click", showWay);
-    app.closesWith(way, $("to-keyboard-close"), () => { app.closeModal(way); $("yam-steps").focus(); });
+    for (const b of [$("yam-steps"), $("offer-way")]) b.addEventListener("click", showWay);
+    app.closesWith(way, $("to-keyboard-close"), () => app.closeModal(way));          // the button that opened it gets the focus back
     $("yam-folder").addEventListener("click", () => api.openFolder().then((r) => setText($("to-keyboard-note"), r.note || ""), (e) => setText($("to-keyboard-note"), words(e))));
     $("yam-app").addEventListener("click", () => api.yamahaApp().then(() => setText($("to-keyboard-note"), "Yamaha’s page opens in your web browser."), (e) => setText($("to-keyboard-note"), words(e))));
 
+    let saving = Promise.resolve();            // one save after the other: the last choice is in the file
+    function save() {
+      const style = v;
+      saving = saving.catch(() => {}).then(async () => {
+        if (v !== style) return;               // the window shows another song now
+        const at = changes, keyboard = v.keyboard, r = await api.yamahaSave(choice());
+        if (v !== style) return;
+        saved = r.file;
+        v.fileKeyboard = keyboard;
+        dirty = changes !== at;
+        if (state.styleOpen) keep();
+        renderSaved();
+        paintOffer();
+        app.refreshDone();                     // "Other files" of the Saved view has the new file
+      });
+      return saving;
+    }
+    let told = false;                          // the way to the keyboard opened one time after a save
     $("yam-save").addEventListener("click", async () => {
-      const b = $("yam-save"), first = !saved;
+      const b = $("yam-save");
+      let ok = false;
       b.disabled = true;
       setText($("yam-note"), "");
       try {
         await volumesBusy;                   // a volume that the user typed just before the click
-        const r = await api.yamahaSave(choice());
-        saved = r.file;
-        dirty = false;
-        renderSaved();
+        await save();
         setText($("yam-note"), "Saved.");
-        app.refreshDone();                   // "Other files" of the Saved view has the new file
+        ok = true;
       } catch (e) { setText($("yam-note"), words(e)); }
       b.disabled = false;
       b.focus();
-      if (first && saved) showWay();
+      if (ok && !told) { told = true; showWay(); }
     });
     $("yam-print").addEventListener("click", async () => {
       setText($("yam-note"), "");
@@ -1102,12 +1135,24 @@ window.SongToMIDIYamaha = (function () {
     async function offer() {
       const song = state.song;
       $("offer-keys").replaceChildren();
-      setText($("to-yamaha-word"), "Make keyboard style");
+      paintOffer();
       try { await load(); } catch { return; }
       if (song !== state.song) return;
-      if (v.choice || state.styleOpen) setText($("to-yamaha-word"), "Open keyboard style");
+      renderSaved();
+      paintOffer();
       draw();
     }
+    /* The file is there: the way to the keyboard. It is not there and the keyboard is not known (the first song): which one is it? */
+    function paintOffer() {
+      const here = v && v.song === state.song, file = here && saved, list = $("offer-keyboard");
+      setText($("to-yamaha-word"), here && (v.choice || file || state.styleOpen) ? "Open keyboard style" : "Make keyboard style");
+      $("offer-way").hidden = $("offer-saved").hidden = !file;
+      if (file) setText($("offer-saved"), "The style file" + (v.fileKeyboard ? " for the " + v.fileKeyboard : "") + " is saved.");
+      const ask = here && !v.keyboard;
+      if (ask) app.keyboardOptions(list, v.keyboards);
+      $("offer-model").hidden = !ask && document.activeElement !== list;          // the arrow keys can still go to another model
+    }
+    $("offer-keyboard").addEventListener("blur", () => { $("offer-model").hidden = !v || !!v.keyboard; });
     function drawOffer() {
       const show = sections.filter((s) => !isFill(s.name) && s.name !== "Break"), tone = colour("--text-2");
       $("offer-keys").replaceChildren(...show.map((s) => {

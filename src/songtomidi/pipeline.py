@@ -19,7 +19,7 @@ from . import sounds
 from .live import LiveNotes, LiveSound
 from .merge import Part, build_midi, density, plan, stem_title
 from .search import Song, clock
-from .settings import Settings, cache_dir, models_folder
+from .settings import Settings, cache_dir, models_folder, notes_rate
 from .state import UNEXPECTED, RunState, Status, Stem, Stopped
 from .system import WORK_PREFIX, free_bytes, memory_gb, replace_file, write_whole
 
@@ -646,7 +646,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
         raise FriendlyError("SongToMIDI found no instruments in this recording, so it has no notes to write down.",
                             "Check that the correct file or song was chosen. A recording with very quiet music can "
                             "also cause this.")
-    rate_key = f"notes:{opts.device}"
+    rate_key = notes_rate(opts.device)
     per_stem = settings.rate(rate_key) * secs + 2
     # What counts from each track (merge.plan): drum hits from the Drums track only, and only drum hits from it
     want = {k: "all" if k == "song" or not opts.clean_up else "drums" if k == "drums" else "notes" for k in todo}
@@ -857,10 +857,11 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
                           for stem, p, line in planned if line.kept]
     step.phase, step.now = "Finding the tempo and the beats", {"key": "beats"}
     grid, spec = _beats(state, opts, planned, wav)
-    state.score = _score(opts, planned, grid)
+    song_chords = _chords(planned, grid)
+    state.score = _score(opts, planned, grid, song_chords)
     if grid is not None and state.score and opts.style:
         step.now = {"key": "sections"}
-        state.yamaha = _sections(state, opts, planned, grid, spec, fade is not None, wav, stems)
+        state.yamaha = _sections(state, opts, planned, grid, spec, song_chords, fade is not None, wav, stems)
     kept = sum(1 for line in state.merge_lines if line.kept)
     folded = [line for line in state.merge_lines if line.into]
     removed = [line for line in state.merge_lines if not line.kept and not line.into and line.notes]
@@ -956,15 +957,24 @@ def _beats(state: RunState, opts: Options, planned, wav: str):
     return grid, spec
 
 
-def _sections(state: RunState, opts: Options, planned, grid, spec, fades: bool, wav: str, stems) -> dict | None:
-    """What the Yamaha screen needs: the sections, the chords and the notes. It is extra: the MIDI file is saved without
-    it, too."""
-    from . import chords, sections, yamaha
+def _chords(planned, grid) -> list:
+    """The chord of each beat. []: there is no beat, or an error (the score sheet and the style need them, the MIDI file does not)."""
+    from . import chords
 
     try:
-        parts = _note_parts(planned)
-        found_chords = chords.find(parts, grid.times, grid.numbers, grid.meter)
-        found = sections.choose(spec, grid, parts, found_chords, fades, _parts_heard(state, opts, stems))
+        return chords.find(_note_parts(planned), grid.times, grid.numbers, grid.meter) if grid is not None else []
+    except Exception:
+        log.exception("could not find the chords")
+        return []
+
+
+def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords: list, fades: bool, wav: str, stems) -> dict | None:
+    """What the Yamaha screen needs: the sections, the chords and the notes. It is extra: the MIDI file is saved without
+    it, too."""
+    from . import sections, yamaha
+
+    try:
+        found = sections.choose(spec, grid, _note_parts(planned), found_chords, fades, _parts_heard(state, opts, stems))
         if not found["sections"]:
             return None
         out = yamaha.prepare(planned, grid, found, found_chords, state.score["key"],
@@ -1037,15 +1047,17 @@ def _listen_files(wav: str, stems: dict[str, str]) -> dict:
         return {}
 
 
-def _score(opts: Options, planned, grid) -> dict | None:
+def _score(opts: Options, planned, grid, song_chords: list) -> dict | None:
     """The score sheet. It is extra: when it cannot be written, the MIDI file is still saved."""
+    from . import chords
     from . import score as sc
 
     try:
         parts = _note_parts(planned)
         if not parts:
             return None
-        return sc.build(parts, opts.song.title or "", opts.song.artist or "", grid)
+        scales = chords.song_key(song_chords, grid.bars)[0] if grid is not None else None
+        return sc.build(parts, opts.song.title or "", opts.song.artist or "", grid, scales)
     except Exception:
         log.exception("could not write the score sheet")
         return None

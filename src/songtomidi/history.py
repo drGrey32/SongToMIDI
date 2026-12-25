@@ -165,7 +165,7 @@ class History:
                 shutil.copyfile(final["path"], here / "song.mid")
                 now = time.time()
                 self._write(here, {"format": FORMAT, "id": sid, "made": now, "used": now, "song": asdict(song), "job": job,
-                                   "yamaha_file": "", "score_saved": "", "style": None})
+                                   "yamaha_file": "", "yamaha_keyboard": "", "score_saved": "", "style": None})
             except Exception as e:  # noqa: BLE001
                 log.warning("could not keep this song in the history: %s", e)
                 if sound and not os.path.isdir(sound):         # the style page still plays it, until the next song
