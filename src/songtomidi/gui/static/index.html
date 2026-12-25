@@ -78,6 +78,7 @@
   </nav>
   <div class="bar-end">
     <span class="example-tag" id="example-tag" hidden>Example data only</span>
+    <button class="btn quiet" type="button" id="plug-btn" aria-haspopup="dialog" aria-controls="plug" hidden><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg><span id="plug-name">Keyboard</span></button>
     <button class="btn quiet" type="button" id="history-btn" aria-haspopup="dialog" aria-controls="history"><svg class="icon" aria-hidden="true"><use href="#i-history" /></svg><span>History</span></button>
     <button class="btn quiet" type="button" id="settings-btn" aria-haspopup="dialog" aria-controls="settings"><svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg><span>Settings</span></button>
   </div>
@@ -342,6 +343,7 @@
 
     <div class="action-bar" id="yam-bar">
       <button class="btn primary" type="button" id="yam-save">Save style</button>
+      <button class="btn secondary" type="button" id="yam-send" hidden></button>
       <button class="btn secondary" type="button" id="yam-print"><svg class="icon" aria-hidden="true"><use href="#i-print" /></svg>Print chords</button>
       <button class="btn quiet" type="button" id="yam-steps" aria-haspopup="dialog" hidden>Steps for the keyboard</button>
       <p class="action-note" id="yam-note" role="status"></p>
@@ -427,6 +429,17 @@
     <ul id="pasts"></ul>
     <p class="action-result" id="history-note" role="status"></p>
     <p class="past-limit">SongToMIDI keeps the last 3 songs.</p>
+  </div>
+</dialog>
+
+<dialog class="drawer" id="plug" aria-labelledby="plug-h">
+  <div class="drawer-head">
+    <h2 id="plug-h" tabindex="-1"></h2>
+    <button class="btn quiet" type="button" id="plug-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
+  </div>
+  <div class="drawer-body">
+    <p class="action-result" id="plug-note" role="status"></p>
+    <div id="drives"></div>
   </div>
 </dialog>
 

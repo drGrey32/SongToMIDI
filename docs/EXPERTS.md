@@ -202,6 +202,28 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the song: the conversion keeps each one as Ogg Vorbis (exact to the sample, about 1 MB a minute for each track). The window
   gets the bars of a piece as WAV, one file for each instrument, and plays them together with Web Audio at 44.1 kHz. The next
   piece is started ahead of time, so the change is exactly on the bar line.
+- **The keyboard on the USB cable** (`usb.py`). The PSR-SX720 has no storage mode: files go as MIDI messages (System Exclusive) through USB TO HOST. Yamaha does
+  not publish them. Sources: a recording of the owner's PSR-SX720 with Yamaha's app MIDI Song to Style 1.2 (2026-12-25, "Save to Instrument"), and a public
+  recording of a Genos (https://sandsoftwaresound.net/hidden-arranger-smarts-file-system-sysex/). All messages start with `F0 43 50` and end with `F7`:
+
+  | Message | Answer | Meaning |
+  |---|---|---|
+  | `F0 7E 7F 06 01 F7` (a standard message, without `43 50`) | `F0 7E 7F 06 02 43 00 44 42 1F ...` | Who are you? `44 42 1F`: PSR-SX720. `44 42 1C`: Genos |
+  | `00 00 01 00 01`, `00 00 01 00 00` | `00 00 01 02 01`, `... 00` | Connect, and let go. While it is connected, the keyboard cannot play |
+  | `00 00 07 01` | `00 00 07 02`, length, name | The name of the model |
+  | `00 05 0B 00`, drive | `00 05 0B 01 42 00`, name | The name of a drive: "USER", "USB1" |
+  | `00 05 06 00`, drive | `00 05 06 01`, number | The free space in bytes |
+  | `00 05 04 00 3F`, path with `*.*` | `00 05 04 01`, entry | The first entry of a folder |
+  | `00 05 05 00` | `00 05 05 01`, entry | The next entry. `00 05 7F 01 01 01 42`: the end of the list. `35` in this place: no such folder |
+  | `00 06 01 00`, number (size), number (0), path, `00` | `00 03 00` | A new file |
+  | `01`, length, `02 02`, count, data, checksum | `00 03 00` | 210 bytes of the file. The checksum makes the sum from `02 02` on a multiple of 128 |
+  | `00 03 02` | `00 03 03` | The file is complete |
+
+  A number: how many bytes, then 7 bits in each byte. A text: its length in 2 bytes, then the text with a zero at its end, with one byte of high bits before each
+  7 bytes. An entry: attributes (`10` folder, `01` read-only), 14 characters of date and time, the size (number), the name (text). The dates are not used:
+  the keyboard has no clock, and most files are of 1 January 2024. When a list is left before its end, the keyboard gives no more answers until it is
+  connected again. **Known from the recordings only up to 27 packets:** after packet 127, SongToMIDI counts from 0 again, as the MIDI Sample Dump does. SongToMIDI
+  looks at the size of the new file in the folder afterwards. **Not known:** the messages to read, replace and delete a file.
 - **History** (`history.py`): the last 3 results in the cache folder, `history/<id>`: `info.json` (the song, the saved files,
   the choices on the style page), `result.json.gz` (the window's data, the score, the style), `song.mid`, and `sound/` (the recording as it was
   downloaded, and the sound of each instrument and part as Ogg Vorbis). The WAV files of **Instrument sounds** are made from these Ogg files;

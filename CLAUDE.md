@@ -83,6 +83,9 @@ change the window. These values override your own taste.
   style (one controller 7 for each part, at the start); the user's corrections are `yamaha_volumes` in the settings. A chosen sound is
   for its own song only: never start another song with it. `yamaha.piece` is what the style page plays: the notes, volumes and
   places of the file with an example of each chosen sound.
+- `usb.py`: the Yamaha keyboard on a USB cable (DESIGN.md 4.19, EXPERTS). `Watcher` looks for it all the time and sets the model; `Keyboard` reads its
+  folders and sends a style. Yamaha does not publish these messages: use only the ones that a recording of a real keyboard has. **Never send an unknown number:
+  it can delete files.** Read each list to its end, else the keyboard stops answering. `tests/usb_keyboard.py` is the simulated keyboard.
 - Safety and privacy (`SECURITY.md`, keep it true): signed updates (`sign.py`: Ed25519 and the file list;
   `update.PUBLIC_KEYS`; `.github/workflows/sign-release.yml` signs each new version on `main` with the environment
   secret `SONGTOMIDI_RELEASE_KEY` and pushes the tag and `release/` to `main`, so merge `origin/main` before a push

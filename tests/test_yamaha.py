@@ -921,7 +921,7 @@ def test_the_window_saves_the_yamaha_file(tmp_path, monkeypatch):
     assert first == F.style(raw, {"keyboard": "PSR-SX720"}) and b.yamaha()["saved"] == {"name": name, "old": False}
     assert save(b, out, "style", choice={"shift": 2})["style"] == name                  # the same file again, not a second one
     assert (out / name).read_bytes() != first
-    assert {"kind": "style", "name": name, "folder": str(out)} in b.snapshot([])["final"]["files"]
+    assert {"kind": "style", "name": name, "folder": str(out), "sent": False} in b.snapshot([])["final"]["files"]
     assert b.chord_sheet()["title"] == "Tést song"
     assert save(b, out, "app", choice={})["app"] == "Song - Band (Yamaha).mid"           # the second way: the file for Yamaha's app
     assert (out / "Song - Band (Yamaha).mid").read_bytes() == Y.midi(raw, {"keyboard": "PSR-SX720"})

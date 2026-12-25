@@ -44,20 +44,12 @@ The owner (2026-12-25): connect the keyboard at any time, the app knows which on
 
 - **Answers of the owner:** a style goes to the keyboard only with a click. The app shows all files of the keyboard. The user can delete styles
   and copy files to the PC.
-- **What is known.** The PSR-SX720 sends and takes files as MIDI messages through USB TO HOST (Owner's Manual, page 112); it has no storage mode. Yamaha's
-  MIDI Song to Style sends a style in this way ("Save to Instrument"). The messages are not in Yamaha's lists. A person recorded the read messages of a Genos
-  (https://sandsoftwaresound.net/hidden-arranger-smarts-file-system-sysex/): who it is, connect, the names of the drives, the contents of a folder.
-- [x] First test with the PSR-SX720 of the owner (2026-12-25, on a Mac): it answers as the Genos does. Identity: `43 00 44 42 1F 02 00 00 01` (Genos:
-      `42 1C`). MIDI ports: "Digital Keyboard Port 1" (in and out) and "Port 2" (out). Drive 0 is "USER", with the folders SONG, STYLE, VOICE, REGIST,
-      MULTI PAD, SYSTEM, TEXT, PLAYLIST, CHORDLOOPER, MIDI and Expansion (read-only).
-- **An entry of a folder**, after the attributes (`10` folder, `01` read-only): 14 characters of date and time; the size as a count of bytes and then 7 bits
-  in each byte; the length of the name in 2 bytes; the name with one byte of high bits before each 7 bytes, and a zero at its end. The size is read
-  from folders only (4096 bytes), not yet from a file. Error `35`: there is no such folder. `42`: the end of the list.
-- [ ] Second test page (it reads the files, and records Yamaha's app through the IAC ports of the Mac).
-- The app must work on Windows and on the Mac. The window on the Mac has no Web MIDI, so the program itself must do the MIDI part.
-- [ ] Record one transfer, one replaced file and one deleted file from Yamaha's own app on the owner's PC. No public source has these messages, and none for the
-      free space. **Never send an unknown number to a real keyboard: it can be "delete" or "format".**
-- [ ] Then: the connection (Windows first), the simulated keyboard for the tests, the contents, **Send to keyboard**, delete, copy to the PC.
+- [x] The connection, the contents, the free space, the model, and **Send to** (0.22.0, `usb.py`). The messages are in EXPERTS.
+- [ ] The owner tests it with the PSR-SX720: the program finds the keyboard when it is connected while SongToMIDI is open (Mac and Windows), shows the files, and
+      sends a style of a real song. Look at: a style of more than 27 KB (more than 128 packets) arrives complete, and the keyboard plays it.
+- [ ] Record "delete a file", "copy a file to the computer" and "replace a file" with Yamaha's Musicsoft Downloader (Windows only). No public source has these
+      messages. **Never send an unknown number to a real keyboard: it can be "delete" or "format".** Then add **Delete** (with a question) and **Copy to the computer**.
+- [ ] Python 3.13: `python-rtmidi` has no file for it yet, so the keyboard is not found there. The installer uses Python 3.12 when it can choose.
 - Do not use StylePlayer.io as a source: its terms forbid access by programs.
 
 ## Later: the song's own sounds on the keyboard

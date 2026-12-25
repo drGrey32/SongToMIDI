@@ -41,6 +41,10 @@ search words and the recordings that the user chooses. This is necessary for the
 The window page cannot connect to any other host: its content security policy allows scripts, styles, fonts, sound
 and connections from the window's own server only (`'self'`), and pictures from the album-art hosts above.
 
+**The keyboard on a USB cable** (`usb.py`): SongToMIDI asks each MIDI device of the computer one time who it is (a standard MIDI message). It connects to a
+Yamaha keyboard only: to read the names and sizes of its files when the user opens the list of files, and to write one new style file when the user clicks
+**Send to**. It does not replace or delete a file. The names of the files go to the window only, not into the log and not to the internet.
+
 ## 3. Inbound traffic (what comes in)
 
 - One HTTP server, bound to `127.0.0.1` on a random port. Other computers cannot connect to it.

@@ -71,7 +71,9 @@ def test_a_conversion_saves_nothing_by_itself(result):
     b, folder, state = result
     assert not folder.exists() and not os.path.exists(state.kept["folder"])             # the result moved into the history
     assert set(state.kept["files"]) == {"vocals", "bass"} and set(state.kept["parts"]) == {"Vocals - lead"}      # nobody plays the piano
-    assert b.snapshot([])["final"]["files"] == [{"kind": k, "name": "", "folder": ""} for k in ("midi", "style", "app", "score", "mp3", "tracks")]
+    files = b.snapshot([])["final"]["files"]
+    assert [f["kind"] for f in files] == ["midi", "style", "app", "score", "mp3", "tracks"]
+    assert not any(f["name"] or f["folder"] or f.get("sent") for f in files)
     with pytest.raises(ApiError, match="Save it again"):
         b.open_folder({})
 

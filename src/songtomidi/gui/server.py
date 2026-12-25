@@ -220,6 +220,8 @@ class Backend:
         self.want_score = False               # "Show score sheet" now: it can change in a run and after it
         self.saved: dict[str, dict] = {}      # {kind of file: {"path", "state"}}: what the user saved from this result (saving.KINDS)
         self.last_saved = ""                  # the file that "Show in folder" shows
+        self.sent: dict = {}                  # the style of this result that the user sent to the keyboard: {"name", "state"}
+        self.usb = None                       # usb.Watcher: the keyboard on the USB cable (the program starts it, not the tests)
         self.style: dict | None = None        # the user's choices on the keyboard style page of this result
         self.yamaha_choice: dict = {}         # the sections, key and parts of the last "Print chords"
         self.job: dict = {}                   # the choices of the last conversion (a reloaded page needs them)
@@ -438,7 +440,7 @@ class Backend:
         updated, self.updated = self.updated, None
         if updated and not updated.get("ok"):
             updated = {"ok": False, "message": str(updated.get("message") or "")[:300], "repair": bool(updated.get("repair"))}
-        return {"prefs": self.prefs(), "run": run, "example": False, "native": self.native, "version": __version__,
+        return {"prefs": self.prefs(), "run": run, "example": False, "keyboard": self._plugged(), "native": self.native, "version": __version__,
                 "folder": self.output_dir(),
                 "update": self.updater.info(), "interrupted": interrupted, "updated": updated,
                 "unsaved": None if run or updated or interrupted else self._unsaved()}
@@ -446,7 +448,7 @@ class Backend:
     def _unsaved(self) -> dict | None:
         """The last song, when SongToMIDI closed and none of its files was saved: the window says one time where it is."""
         info = next(iter(self.history.songs()), None)
-        if info is None or _saved(info) or info.get("told"):
+        if info is None or _saved(info) or info.get("sent") or info.get("told"):
             return None
         self.history.update(info["id"], told=True)
         return {"id": info["id"], "title": (info.get("song") or {}).get("title") or ""}
@@ -665,7 +667,7 @@ class Backend:
             self.run = (self.make_run or ProcessRun)(opts, str(self.settings.path), self.log_path, estimates, song.label)
             self.song, self.sid, self.result_seen = song, body.get("song"), False
             self.want_score = self.prefs()["score"] == "on"
-            self.saved, self.last_saved, self.style, self.yamaha_choice, self.entry = {}, "", None, {}, ""
+            self.saved, self.last_saved, self.sent, self.style, self.yamaha_choice, self.entry = {}, "", {}, None, {}, ""
             self._clear_results()
             self.job = {"quality": quality}
             self._write_journal(song)
@@ -797,7 +799,8 @@ class Backend:
         return hashlib.sha256(json.dumps(now, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
     def _files(self) -> list[dict]:
-        """The kinds of file that this result can give: [{"kind", "name", "folder"}]. name: the file that the user saved, "" when there is none,
+        """The kinds of file that this result can give: [{"kind", "name", "folder", and "sent" for the style: it is on the keyboard as it is now}].
+        name: the file that the user saved, "" when there is none,
         when it is gone, or when the user changed something after it. Versions before 0.21 did not keep what a file depends on ("state"),
         and their style file does not follow the chords of the player: it is old."""
         result, out = self._result(), []
@@ -811,23 +814,103 @@ class Backend:
             except (TypeError, ValueError, KeyError, AttributeError):         # a choice that is not usable
                 there = False
             out.append({"kind": kind, "name": os.path.basename(path) if there else "", "folder": os.path.dirname(path) if there else ""})
+            if kind == "style":
+                out[-1]["sent"] = self._is_sent(result)
         return out
+
+    def _is_sent(self, result) -> bool:
+        try:
+            return bool(self.sent) and self.sent.get("state") == self._state("style", result)
+        except (TypeError, ValueError, KeyError, AttributeError):             # a choice that is not usable
+            return False
 
     def save(self, body: dict) -> dict:
         """Save the kinds of file that the user chose in the folder. The same file again: it is written over, in the same folder."""
         folder = self.check_folder(body["folder"] if isinstance(body.get("folder"), str) and body["folder"] else self.output_dir())["folder"]
-        with self.lock:                               # what the window shows now: it can show another song when this save starts
+        run, entry, result, song = self._shown(body)
+        self.settings.last_output_dir = folder
+        self._save_settings()
+        kinds = [k for k in result.kinds() if k in (body.get("kinds") or [])]
+        with self.save_lock:
+            problem, elsewhere = self._save(kinds, folder, run, entry, result, song)
+        return {"files": self._files() if self.run is run else [], "folder": folder, "problem": problem, "elsewhere": elsewhere}
+
+    def _shown(self, body: dict) -> tuple:
+        """What the window shows now, with the choices of the style page in this request: the window can show another song when the files are
+        written. -> (the run, its entry in the history, saving.Result, the name of the song for a file)"""
+        with self.lock:
             if self.run is None or not ((self.run.read()[0] or {}).get("final") or {}).get("path"):
                 raise ApiError("There is no result yet.", status=404)
             if isinstance(body.get("choice"), dict):
                 self.yamaha_choice_keep(body["choice"])
-            run, entry, result, song = self.run, self.entry, self._result(), self.song
-            self.settings.last_output_dir = folder
-        self._save_settings()
-        kinds = [k for k in result.kinds() if k in (body.get("kinds") or [])]
-        with self.save_lock:
-            problem, elsewhere = self._save(kinds, folder, run, entry, result, os.path.splitext(song.file_name)[0])
-        return {"files": self._files() if self.run is run else [], "folder": folder, "problem": problem, "elsewhere": elsewhere}
+            return self.run, self.entry, self._result(), os.path.splitext(self.song.file_name)[0]
+
+    # -- the keyboard on the USB cable
+    def _plugged(self) -> dict | None:
+        """The keyboard that is connected now: its own name, and its value in the list of keyboards."""
+        from ..yamaha import KEYBOARDS
+
+        model = self.usb.model if self.usb is not None else ""
+        known = model.rstrip("+")                    # the PSR-SX720+ has the sounds of the PSR-SX720
+        return {"model": model, "keyboard": known if known in KEYBOARDS else OTHER} if model else None
+
+    def _on_keyboard(self, step):
+        from ..usb import NOT_THERE, UsbError
+
+        try:
+            if self.usb is None:
+                raise UsbError(NOT_THERE)
+            return self.usb.use(step)
+        except UsbError as e:
+            log.warning("the keyboard on the USB cable: %s", e.__cause__ or e)
+            raise ApiError(str(e), status=409, code="keyboard") from e
+
+    def keyboard_files(self, folder: str) -> dict:
+        """The contents of a folder of the keyboard. folder: its path as hexadecimal digits (a name can have any bytes), "" for all drives."""
+        def rows(path: bytes, entries) -> list[dict]:
+            return [{"name": e.title, "folder": (path + e.name + b"\\").hex() if e.folder else "", "bytes": e.size} for e in entries]
+
+        def drives(k) -> list[dict]:
+            out = []
+            for n in range(3):
+                name = k.drive(n)
+                if not name:
+                    break
+                path = f"{n}:\\".encode("ascii")
+                out.append({"name": name, "free": k.free(n), "rows": rows(path, k.folder(path))})
+            return out
+
+        if not folder:
+            return {"drives": self._on_keyboard(drives)}
+        try:
+            path = bytes.fromhex(folder)
+        except ValueError:
+            path = b""
+        if not re.fullmatch(rb"\d:\\([^\x00-\x1f\\]+\\)*", path):
+            raise ApiError("There is no such folder.", status=404)
+        return {"rows": rows(path, self._on_keyboard(lambda k: k.folder(path)))}
+
+    def keyboard_send(self, body: dict) -> dict:
+        """Send the style of the result to the keyboard. It needs no file on this computer."""
+        from ..stylefile import style
+
+        run, entry, result, song = self._shown(body)
+        if not result.yamaha:
+            raise ApiError("This song has no keyboard style.", status=404)
+        try:
+            content, state = style(result.yamaha, result.choice), self._state("style", result)
+        except (TypeError, ValueError, KeyError, AttributeError) as e:
+            log.warning("the choice for the style is not usable: %s", e)
+            raise ApiError("The keyboard style has no buttons. Add one, then send it again.") from e
+        with self.save_lock:                          # the window closes only when the style is complete
+            name = self._on_keyboard(lambda k: k.send_style(saving.file_name("style", song), content))
+            sent = {"name": name, "state": state}
+            with self.lock:
+                if entry:
+                    self.history.update(entry, sent=sent)
+                if self.run is run:
+                    self.sent = sent
+        return {"files": self._files() if self.run is run else [], "name": name}
 
     def _save(self, kinds: list[str], folder: str, run, entry: str, result, name: str) -> tuple[str, bool]:
         """-> the problem in words for the user ("": none), and True when another folder can help"""
@@ -899,7 +982,8 @@ class Backend:
         for info in self.history.songs():
             fields = {k: v for k, v in (info.get("song") or {}).items() if k in Song.__dataclass_fields__}
             files = [x["path"] for x in _saved(info).values()]
-            songs.append({"id": info["id"], "made": info.get("made"), "unsaved": not files, "bytes": self.history.bytes(info["id"]),
+            songs.append({"id": info["id"], "made": info.get("made"), "unsaved": not files and not info.get("sent"),
+                          "bytes": self.history.bytes(info["id"]),
                           "song": self.song_json("", Song(**fields)), "open": info["id"] == self.entry,
                           "there": any(os.path.exists(f) for f in files)})
         return {"songs": songs, "busy": self.running}
@@ -931,6 +1015,7 @@ class Backend:
             self.entry, self.song, self.sid = sid, song, self._keep_song(song)["id"]
             self.want_score, self.result_seen = self.prefs()["score"] == "on", True
             self.saved, self.last_saved, self.style, self.yamaha_choice = _saved(info), "", info.get("style"), {}
+            self.sent = info.get("sent") or {}
             self.job = info.get("job") or {}
         return self.snapshot([])
 
@@ -980,7 +1065,7 @@ class Backend:
         keyboard = self._model()
         names = {v["id"]: v["name"] for drums in (False, True) for _, rows in groups(keyboard, drums) for v in rows if v["id"] in kept}
         return {**view(raw, keyboard, self._trims()), "audio": sorted(self._sounds(raw)), "soundNames": names,
-                "choice": style, "saved": self._style_file()}
+                "choice": style, "saved": self._style_file(), "sent": self._is_sent(self._result())}
 
     def _kept(self, sid: str) -> bool:
         try:
@@ -1017,7 +1102,7 @@ class Backend:
                 log.info("the choice for the style is not complete: %s", e)
             if self.entry:
                 self.history.update(self.entry, style=self.style)
-        return {"saved": self._style_file()}
+        return {"saved": self._style_file(), "sent": self._is_sent(self._result())}
 
     def _model(self) -> str:
         """The keyboard whose sounds the style gets. "": the sounds that all models have."""
@@ -1236,8 +1321,9 @@ class Backend:
             raise ApiError(str(e), "Start the SongToMIDI installer again: it repairs the installation.") from e
 
     def ping(self, page: str = "") -> dict:
-        """An open page says that it is open. current is False when a newer window of SongToMIDI opened."""
-        return {"ok": True, "current": not page or not self.page or page == self.page}
+        """An open page says that it is open, and learns which keyboard is on the USB cable. current is False when a newer window of SongToMIDI
+        opened."""
+        return {"ok": True, "current": not page or not self.page or page == self.page, "keyboard": self._plugged()}
 
     def _refresh_downloader_later(self):
         if not self.downloader_refreshed:
@@ -1521,6 +1607,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                     return backend.yamaha_example(q("track"), q("kind"))
                 if name == "history":
                     return backend.history_list()
+                if name == "keyboard-files":
+                    return backend.keyboard_files(q("folder"))
                 if name == "chord-sheet":
                     return backend.chord_sheet()
                 if name == "update":
@@ -1541,6 +1629,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                            "open-folder": lambda: backend.open_folder(body), "open-log": backend.open_log,
                            "print-score": backend.print_score,
                            "save": lambda: backend.save(body),
+                           "keyboard-send": lambda: backend.keyboard_send(body),
                            "yamaha-piece": lambda: backend.yamaha_piece(body),
                            "yamaha-app": backend.yamaha_app,
                            "yamaha-choice": lambda: backend.yamaha_choice_keep(body),
@@ -1843,6 +1932,10 @@ def _main(log_path: str, lock, first: bool) -> int:
         backend = Backend(log_path, journal=cache / "run.json", defer_hardware=True)
         backend.read_journal()
         backend.read_update_result(cache / "update-result.json")
+        from ..usb import Watcher
+
+        backend.usb = Watcher()
+        backend.usb.start()
         server = make_server(backend)
         threading.Thread(target=server.serve_forever, daemon=True, name="window server").start()
         url = f"http://127.0.0.1:{server.server_address[1]}/?t={server.token}"

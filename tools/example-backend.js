@@ -49,6 +49,13 @@
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
   let keyboard = "", hidden = [], chosen = null;        // the settings of the user
+  /* The keyboard on the USB cable. In the artifact (a page in a frame), one comes after 8 s. */
+  let plugged = null;
+  const plug = (model) => { plugged = model ? { model, keyboard: model } : null; };
+  if (window !== window.top) setTimeout(plug, 8000, "PSR-SX720");
+  const row = (name, bytes) => ({ name, folder: "", bytes }), dir = (name) => ({ name, folder: name, bytes: 4096 });
+  const onKeyboard = { SONG: [dir("MISC_IMP"), row("My waltz.mid", 41200)], STYLE: [row("60s Shuffle.sty", 48211), row("Take It Easy - Eagles.sty", 39870)], REGIST: [row("Sunday.rgt", 212400)],
+    "MULTI PAD": [], PLAYLIST: [row("Band night.plt", 5200)], MISC_IMP: [row("Old demo.mid", 11841)] };
   const kinds = () => chosen || (keyboard && keyboard !== "none" ? ["midi", "style"] : ["midi"]);
   let nextId = 1, firstUse = true, folder = "C:\\Users\\You\\Music\\SongToMIDI", run = null;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -299,8 +306,9 @@
   const stateOf = (kind) => (kind === "score" ? JSON.stringify(hidden) : kind === "style" || kind === "app" ? JSON.stringify([kept || {}, keyboard, yamahaTyped]) : "");
   function filesOf(R) {
     const shown = Object.keys(ENDS).filter((k) => (keyboard !== "none" || !["style", "app"].includes(k)) && (k !== "tracks" || R.model[5].length));
-    return shown.map((kind) => { const f = R.saved[kind]; return f && f.state === stateOf(kind) ? { kind, name: f.name, folder: f.folder } : { kind, name: "", folder: "" }; });
+    return shown.map((kind) => { const f = R.saved[kind]; return Object.assign({ kind, name: "", folder: "" }, f && f.state === stateOf(kind) && { name: f.name, folder: f.folder }, kind === "style" && { sent: isSent(R) }); });
   }
+  const isSent = (R) => R.sent === stateOf("style");
   const styleFile = () => { const f = run.saved.style; return { name: f ? f.name : "", old: !!f && f.state !== stateOf("style") }; };
   const yamahaTyped = {};
   function yamaha() {
@@ -319,7 +327,7 @@
     for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[4], bars: at(x)[5] }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
     sections.push({ name: "Ending 1", bar: count - 4, bars: 4 });
     return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept || {},
-      audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), saved: styleFile() });
+      audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), saved: styleFile(), sent: isSent(run) });
   }
 
   function newRun(song, job, t0) {
@@ -363,7 +371,7 @@
   }
 
   window.SONGTOMIDI_EXAMPLE = {
-    async hello() { return { prefs: prefs(), folder, run: null, example: true, native: false, version: VERSION, update: updateInfo(), interrupted: null, updated: null }; },
+    async hello() { return { prefs: prefs(), folder, run: null, example: true, native: false, version: VERSION, update: updateInfo(), interrupted: null, updated: null, keyboard: plugged }; },
     async search(q, wide) {
       // Like the real search: the quick search, then the wide search when nothing matches well. "jerma rats" is found
       // only by the wide search (a video); words that match nothing give spelling suggestions.
@@ -479,7 +487,7 @@
       const t = y.tracks.find((q) => choice.parts[q.id] === part);
       return this.yamahaSound(t.stem, at(s.bar), at(s.bar + s.bars));
     },
-    async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { saved: styleFile() }; },
+    async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { saved: styleFile(), sent: isSent(run) }; },
     async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
     async yamahaVolumes(choice) {
       await wait(30);
@@ -506,7 +514,23 @@
       });
     },
     async printChords() { fail("Example only: in the app, this opens the chords in the web browser."); },
-    async ping() { return { ok: true, current: true }; },
+    async ping() { return { ok: true, current: true, keyboard: plugged }; },
+    plug,
+    async keyboardFiles(path) {
+      await wait(120);
+      if (!plugged) fail("The keyboard is not connected.");
+      return path ? { rows: onKeyboard[path] } : { drives: [{ name: "USER", free: 1061703680, rows: ["MULTI PAD", "PLAYLIST", "REGIST", "SONG", "STYLE"].map(dir) }] };
+    },
+    async keyboardSend(choice) {
+      if (choice) await this.yamahaKeep(choice);
+      await wait(900);
+      if (!plugged) fail("The keyboard is not connected.");
+      const name = niceName(run.song).replace(/\.mid$/, ".sty");
+      onKeyboard.STYLE.push(row(name, 44120));
+      onKeyboard.STYLE.sort((a, b) => a.name.localeCompare(b.name));
+      run.sent = stateOf("style");
+      return { files: filesOf(run), name };
+    },
     bye() { return true; },
     async update() { return updateInfo(); },
     async checkUpdate() { await wait(900); update.state = "current"; return updateInfo(); },

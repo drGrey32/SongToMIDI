@@ -57,6 +57,8 @@
       printChords: (choice) => post("/api/print-chords", choice),
       yamahaKeep: (choice) => post("/api/yamaha-choice", choice),
       yamahaApp: () => post("/api/yamaha-app"),
+      keyboardFiles: (folder) => get("/api/keyboard-files?folder=" + x(folder)),
+      keyboardSend: (choice) => post("/api/keyboard-send", { choice }),
       yamahaSounds: () => get("/api/yamaha-sounds"),
       yamahaPiece: (choice, name, part) => sound("/api/yamaha-piece", asJson(Object.assign({ name, part }, choice))),
       yamahaExample: (track, kind) => sound("/api/yamaha-example?track=" + x(track) + "&kind=" + x(kind)),
@@ -220,6 +222,8 @@
     splitOn: true,       // "Split instruments into parts" (Settings), kept between sessions
     keyboard: "",        // the Yamaha keyboard (Settings): "" (not chosen yet), "none", "other" (not in the list), or a model
     askKeyboard: false,
+    plugged: null,       // the keyboard on the USB cable: { model: its own name, keyboard: its value in the list }
+    sending: false,      // a style goes to the keyboard now
     styleOpen: false,    // the user made a keyboard style from this result: step 4 shows
     native: false,       // the pywebview window, which cannot print: printing goes to the web browser
     sheet: null,         // the drawn score sheet
@@ -276,6 +280,38 @@
     if (kept) state.choice.save = kept.save;         // the first keyboard: its style is one of the files to save
     if (yamahaReady()) await yamaha.keyboardChanged();
     await refreshDone();
+  }
+  /* A keyboard comes and goes while the window is open (the ping says which one is there). It is then the keyboard of the styles. */
+  function setPlugged(now) {
+    const was = state.plugged;
+    if ((now && now.model) === (was && was.model)) return;
+    state.plugged = now;
+    $("plug-btn").hidden = !now;
+    if (now) {
+      setText($("plug-name"), now.model);
+      say(now.model + " is connected");
+      if (state.keyboard !== now.keyboard) setKeyboard(now.keyboard);
+    }
+    if (plug.open) fillDrives();
+    if (state.run && state.run.final) renderSave();
+    yamaha.renderSend();
+  }
+  /* Send the style of this song to the keyboard. note: where the result shows */
+  const SENT = "Sent. On the keyboard, it is in the styles, under USER.";
+  async function sendStyle(choice, note) {
+    const song = state.song;
+    state.sending = true;
+    setText(note, "");
+    renderSave();
+    yamaha.renderSend();
+    let problem = "", files = [];
+    try { files = (await api.keyboardSend(choice)).files; } catch (e) { problem = words(e); }
+    state.sending = false;
+    if (state.song !== song) return;                // the window shows another song now
+    if (files.length) state.run.final.files = files;
+    yamaha.filesSaved(files);
+    renderSave();
+    if (problem) setProblem(note, problem); else setText(note, SENT);
   }
   const yamahaReady = () => state.keyboard !== "none" && !!((state.run && state.run.final) || {}).yamaha && ofThisSong();
   $("set-keyboard").addEventListener("change", (e) => setKeyboard(e.target.value));
@@ -1720,22 +1756,36 @@
       const body = el("span", "choice-body"), head = el("span", "choice-head"), title = el("span", "choice-name", name);
       title.append(" ", el("span", "choice-end", end));
       head.append(title);
-      if (f.name) { const done = el("span", "choice-saved", isSaved(f) ? "Saved" : "Saved in " + folderName(f.folder)); done.prepend(icon("check")); head.append(done); }
+      for (const word of [f.name && (isSaved(f) ? "Saved" : "Saved in " + folderName(f.folder)), f.sent && "Sent"].filter(Boolean)) {
+        const done = el("span", "choice-saved", word);
+        done.prepend(icon("check"));
+        head.append(done);
+      }
       body.append(head, el("span", "choice-desc", use || "The accompaniment for " + (KEYBOARDS.includes(state.keyboard) ? "the " + state.keyboard : "a Yamaha keyboard")));
       label.append(input, body);
       li.append(label);
-      if (f.kind === "style") li.append(...styleTools());
+      if (f.kind === "style") li.append(...styleTools(f));
       return li;
     }));
     if (focus && $(focus)) $(focus).focus();
     paintSave();
   }
-  /* In the row of the keyboard style: which keyboard it is for, while SongToMIDI does not know it, and the way to its page */
-  function styleTools() {
+  /* In the row of the keyboard style: the way to its page, and the way to the connected keyboard. With no keyboard: which one it is for, while
+     SongToMIDI does not know it. */
+  function styleTools(f) {
     const open = el("button", "btn secondary", "Listen and change");
     open.type = "button";
     open.id = "to-yamaha";
     open.addEventListener("click", () => yamaha.open());
+    if (state.plugged) {
+      if (f.sent) return [open];
+      const send = el("button", "btn secondary", sendWords());
+      send.type = "button";
+      send.id = "send-style";
+      send.disabled = state.sending;
+      send.addEventListener("click", () => sendStyle(yamaha.choices(), $("save-note")));
+      return [open, send];
+    }
     if (!state.askKeyboard) return [open];
     const label = el("label", "yam-model"), select = el("select", "select");
     label.id = "save-model";
@@ -1745,6 +1795,7 @@
     label.append(el("span", null, "Keyboard"), select);
     return [open, label];
   }
+  const sendWords = () => (state.sending ? "Sending…" : "Send to " + state.plugged.model);
   function paintSave() {
     const files = state.run.final.files, open = files.filter((f) => chosen(f) && !isSaved(f)), saved = files.filter((f) => f.name), done = saved.length > 0 && !open.length;
     const b = $("save");
@@ -1756,7 +1807,7 @@
     // One main action (COMP-01): when all chosen files are saved, it is the way to them
     $("show-folder").hidden = !done;
     if ($("save-model")) $("save-model").hidden = !state.choice.save.includes("style");
-    $("way-keyboard").hidden = !saved.some((f) => f.kind === "style");
+    $("way-keyboard").hidden = !!state.plugged || !saved.some((f) => f.kind === "style");
     $("way-app").hidden = !saved.some((f) => f.kind === "app");
     $("ways").hidden = $("way-keyboard").hidden && $("way-app").hidden;
   }
@@ -1946,7 +1997,7 @@
 
   // The keyboard style page (yamaha.js)
   const yamaha = window.SongToMIDIYamaha.start({ $, el, icon, api, state, colour, clock, words, setText, setProblem, amount, trackName, folderName, show, artNode, toneOf, swatch, listenButton, paintListen,
-    keyboardOptions, setKeyboard, openModal, closeModal, closesWith, refreshDone, saveFiles, showFolder });
+    keyboardOptions, setKeyboard, openModal, closeModal, closesWith, refreshDone, saveFiles, showFolder, sendStyle, sendWords });
 
   $("again").addEventListener("click", () => {
     state.run = null;
@@ -2035,6 +2086,54 @@
     }
   }
   pastBtn.addEventListener("click", openHistory);
+
+  // ---- The keyboard on the USB cable: its files ---------------------------------------------------------------------
+  const plug = $("plug"), plugBtn = $("plug-btn");
+  let drivesAsked = 0;
+  /* A folder reads its contents when it opens: the keyboard cannot play while it is read, and a drive can have thousands of files. */
+  function fillFolder(list, rows) {
+    list.replaceChildren(...rows.map((r) => {
+      const li = el("li");
+      if (!r.folder) {
+        li.className = "file";
+        li.append(el("span", "file-name", r.name), el("span", "file-size num", size(r.bytes)));
+        return li;
+      }
+      const box = el("details"), inside = el("ul");
+      box.append(el("summary", null, r.name), inside);
+      box.addEventListener("toggle", async () => {
+        if (!box.open || inside.childElementCount) return;
+        setText($("plug-note"), "");
+        try { fillFolder(inside, (await api.keyboardFiles(r.folder)).rows); }
+        catch (e) { box.open = false; setProblem($("plug-note"), words(e)); }
+      });
+      li.append(box);
+      return li;
+    }));
+    if (!rows.length) list.append(el("li", "file-none", "Empty"));
+  }
+  async function fillDrives() {
+    const mine = ++drivesAsked, box = $("drives");
+    if (state.plugged) setText($("plug-h"), state.plugged.model);
+    box.replaceChildren();
+    setText($("plug-note"), state.plugged ? "Reading the keyboard…" : "The keyboard is not connected.");
+    if (!state.plugged) return;
+    let drives = [], problem = "";
+    try { drives = (await api.keyboardFiles("")).drives; } catch (e) { problem = words(e); }
+    if (mine !== drivesAsked) return;
+    setProblem($("plug-note"), problem);
+    box.replaceChildren(...drives.map((d) => {
+      const part = el("section", "drive"), head = el("div", "drive-head"), name = el("h3", null, d.name), list = el("ul");
+      name.id = "drive-" + d.name;
+      part.setAttribute("aria-labelledby", name.id);
+      head.append(name, el("span", "file-size num", size(d.free) + " free"));
+      fillFolder(list, d.rows);
+      part.append(head, list);
+      return part;
+    }));
+  }
+  plugBtn.addEventListener("click", () => { fillDrives(); openModal(plug, $("plug-h")); });
+  closesWith(plug, $("plug-close"), () => closeModal(plug, plugBtn.hidden ? $("history-btn") : plugBtn));
   closesWith(past, $("history-close"), closeHistory);
 
   // ---- Version, updates, notices from the last session, closing --------------------------------------------------------
@@ -2177,6 +2276,7 @@
       state.native = h.native;
       $("example-tag").hidden = !h.example;
       renderUpdate(h.update);
+      setPlugged(h.keyboard);
       showStartNotice(h);
       if (h.run && (h.run.status === "running" || h.run.status === "stopping")) {
         // The window was opened again while a run was busy: show it.
@@ -2201,11 +2301,12 @@
   q.focus();
   hello(0);
   window.addEventListener("pagehide", () => api.bye(PAGE));
-  // An open page says so every 20 s, so a second start can tell whether this window is still open.
+  // An open page says so every 3 s, so a second start can tell whether this window is still open. The answer says which keyboard is connected.
   setInterval(() => {
-    if (state.running || state.closed) return;
+    if (state.closed) return;
     api.ping(PAGE).then((r) => {
-      if (!r.current) closedScreen("SongToMIDI is open in another window. You can close this window.");
+      if (!r.current && !state.running) closedScreen("SongToMIDI is open in another window. You can close this window.");
+      else setPlugged(r.keyboard);
     }, () => {});
-  }, 20000);
+  }, 3000);
 })();

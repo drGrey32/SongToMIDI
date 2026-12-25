@@ -102,6 +102,67 @@ tests["the controls keep the colours of the page in a viewer with other colours"
   assert.deepEqual(await scheme(), ["dark", "dark"]);
 };
 
+const plug = (p, model) => p.evaluate((m) => window.SONGTOMIDI_EXAMPLE.plug(m), model);
+tests["a keyboard that comes later gets the style with one click"] = async (p) => {
+  await openPast(p);
+  assert.equal(await p.locator("#plug-btn").isHidden(), true);
+  assert.equal(await p.locator("#send-style").count(), 0);
+  await plug(p, "PSR-SX720");
+  await p.waitForSelector("#send-style");
+  assert.equal(await text(p, "#plug-name"), "PSR-SX720");
+  assert.equal(await p.locator("#save-model").count(), 0, "SongToMIDI knows the keyboard: it does not ask");
+  await p.waitForSelector("#save-style:checked");
+  await patch(p, "keyboardSend", "(...a) => old(...a)");
+  await p.click("#send-style");
+  assert.equal(await text(p, "#send-style"), "Sending…");
+  assert.ok(await p.isDisabled("#send-style"));
+  await p.waitForFunction(() => document.querySelector("#save-note").textContent.startsWith("Sent. "));
+  assert.match(await fileRow(p, "style"), /Sent/);
+  assert.equal(await p.locator("#send-style").count(), 0);
+  await p.click("#to-yamaha");
+  await p.waitForSelector(VIEW("yamaha"));
+  assert.equal(await p.locator("#yam-send").isHidden(), true);
+  await p.click("summary:has-text('Sounds, volumes and key')");
+  await p.selectOption("#yam-key", "2");
+  await p.waitForSelector("#yam-send:not([hidden])");
+  await p.click("#yam-send");
+  await p.waitForFunction(() => document.querySelector("#yam-note").textContent.startsWith("Sent. "));
+  assert.equal(await p.evaluate(() => window.calls.keyboardSend[1][0].shift), 2);
+  await plug(p, "");
+  await p.waitForSelector("#plug-btn", { state: "hidden" });
+};
+
+tests["the files of the keyboard"] = async (p) => {
+  await plug(p, "PSR-SX720");
+  await p.click("#plug-btn");
+  await p.waitForSelector(".drive");
+  assert.match(await text(p, ".drive-head"), /^USER\s+1\.1.GB free$/);
+  await p.click("summary:has-text('SONG')");
+  await p.click("summary:has-text('MISC_IMP')");
+  await p.waitForSelector(".file:has-text('Old demo.mid')");
+  await p.click("summary:has-text('MULTI PAD')");
+  await p.waitForSelector(".file-none");
+  await patch(p, "keyboardFiles", '() => Promise.reject(Object.assign(new Error("The keyboard did not answer."), { hint: "" }))');
+  await p.click("summary:has-text('STYLE')");
+  await p.waitForFunction(() => /did not answer/.test(document.querySelector("#plug-note").textContent));
+  assert.equal(await p.locator("details:has(> summary:has-text('STYLE'))").getAttribute("open"), null, "a click tries it again");
+  await plug(p, "");
+  await p.waitForFunction(() => document.querySelector("#plug-note").textContent === "The keyboard is not connected.");
+  await p.click("#plug-close");
+  await closed(p, "#plug");
+  assert.equal(await p.evaluate(() => document.activeElement.id), "history-btn");
+};
+
+tests["a problem of the transfer shows, and the button is there again"] = async (p) => {
+  await openPast(p);
+  await plug(p, "PSR-SX720");
+  await patch(p, "keyboardSend", '() => Promise.reject(Object.assign(new Error("The keyboard did not take the style. Try again."), { hint: "" }))');
+  await p.click("#send-style");
+  await p.waitForFunction(() => /did not take the style/.test(document.querySelector("#save-note").textContent));
+  assert.equal(await text(p, "#send-style"), "Send to PSR-SX720");
+  assert.ok(!(await p.isDisabled("#send-style")));
+};
+
 tests["the Quality view of a song from the history"] = async (p) => {
   await openPast(p, "Take It Easy");
   await p.click('.step[data-step="quality"]');

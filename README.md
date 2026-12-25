@@ -34,7 +34,7 @@ opens. From then on, use this icon.
 3. Choose the files that you want: a MIDI file, a keyboard style, a score sheet, the recording or the sound of each instrument.
 4. Click **Save file**. Open the file in your music program.
 
-**Yamaha keyboard:** choose **Keyboard style** in the list of files. Open it on the keyboard from a USB flash drive.
+**Yamaha keyboard:** connect it with a USB cable, and click **Send to** your keyboard. Or save **Keyboard style**, and use a USB flash drive.
 [How to do it](docs/GUIDE.md#yamaha-keyboard).
 
 **Your last 3 songs:** click **History** to open them again.

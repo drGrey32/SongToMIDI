@@ -227,7 +227,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    have one", which hides the two files for a Yamaha keyboard (4.18). The style page repeats the list, because it changes the sounds there.
 4. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-5. **Version**: "SongToMIDI 0.21.0", "By Michael Lucena" and "Not a Yamaha product" under it (the one place that says so), **Check for updates** or **Install update**, and the
+5. **Version**: "SongToMIDI 0.22.0", "By Michael Lucena" and "Not a Yamaha product" under it (the one place that says so), **Check for updates** or **Install update**, and the
    update line.
 6. **Repair SongToMIDI** (installed copy only), the last group: one text says when to use it and what it does, because it
    closes the app. A problem that a repair can fix also shows this button at the problem.
@@ -376,6 +376,23 @@ follows the same order.
 - A problem shows under the buttons, with its sign and the next step. What was saved before it stays.
 - Step 3 has the name **Save** while a result shows. It is off when the user has chosen another song: the result is then in the history.
 
+### 4.19 The keyboard on the USB cable
+
+The owner (2026-12-25): connect the keyboard at any time; the app knows which one it is, shows its files and its storage, and sends the style to it. A style goes
+to the keyboard only with a click. The app shows all files, not only styles.
+
+- **Found by itself.** SongToMIDI looks every 2 seconds. When a keyboard is there, its name shows as a button in the header ("PSR-SX720", with the icon of a
+  keyboard), and it becomes the keyboard of the styles, in place of the one in Settings. When the cable is out, the button goes away. There is no message and
+  no setting.
+- **Send to PSR-SX720** (secondary) is in the row of the keyboard style in "Save as", in the place of the Keyboard list, and in the action bar of the style page. It
+  needs no file on the computer. It says "Sending…" while it works (1 to 3 s). Then the row says "Sent", with a check mark, and one line says where the
+  style is on the keyboard. After a change of the style, the button is there again. A style that was sent counts as saved in the history.
+- While a keyboard is connected, **Steps for the keyboard** (the way with a USB flash drive) does not show.
+- **The button in the header** opens a drawer: each drive with its free space, its folders and its files with their sizes. A folder reads its contents when the
+  user opens it, because the keyboard cannot play while it is read. The dates do not show: the keyboard has no clock, so they are not true.
+- **No file is replaced or deleted.** A second style with the same name gets a number. Delete and copy to the computer come when their messages are known (TODO).
+- A problem shows where the user clicked, with the next step ("The keyboard did not answer. Stop the style and the song on the keyboard, then try again.").
+
 ## 5. Signature moment
 
 **The song opens into its instruments.** Until then the song is one waveform over the full width, 160 to 280 px high,
@@ -433,7 +450,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One row: one sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Convert it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.21.0", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.22.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -464,7 +481,7 @@ Added for the search:
 
 ## 7. Layout
 
-Header 64 px: the app mark and name (link to the Song view), the step indicator, **History**, **Settings** (icons only under
+Header 64 px: the app mark and name (link to the Song view), the step indicator, the connected keyboard (4.19), **History**, **Settings** (icons only under
 800 px).
 
 The layout grid (LAYOUT-23). Page margin 24 px, 8 px unit, one column.
@@ -511,6 +528,7 @@ Tested at 768 × 380, 960 × 490, 1093 × 555, 1120 × 760, 1160 × 780 (large t
 | Open, Open it, Open an audio file, Open the log file | Show it in SongToMIDI, or in the program for it | Show in folder |
 | Change folder, Use this folder | Choose where the files go | Save file |
 | Choose another song | Go back to the search | Convert another song (from the result) |
+| Send to <keyboard> | Put the style on the connected keyboard | Save style: a file on the computer |
 | Steps for the keyboard, Steps for Yamaha's app, Get the app | Show the steps with a saved file; open Yamaha's page | Save style |
 | Stop, Stop and discard, Stop and close, Keep converting | End the conversion, or not | Close |
 | Try again, Search again, Check again | Do the same step again after a problem | Convert it again |
@@ -582,6 +600,7 @@ See `CLAUDE.md`.
 | Date | Decision | Reason |
 |---|---|---|
 | 2026-12-25 | Nothing is saved after a conversion. The result shows "Save as": 6 kinds of file, each with one line that says what it is for (4.18). Withdrawn: the style file that saves itself, "Files to keep" and the folder in Settings, the block "Play it on a Yamaha keyboard" | Owner: "Do not automatically save the file(s) after track conversion. Have options as to what file it should save as" |
+| 2026-12-25 | The keyboard on the USB cable: found at any time, sets the model, shows all its files, and takes the style with one click (4.19) | Owner: "I want to be able to plug in the keyboard to my pc, the app recognizes it and just transfer the style to the keyboard directly from the app" |
 | 2026-12-25 | The band follows the left hand of the player, always. Withdrawn: the choice "Chords on the keyboard" and the style with automatic chords (4.16) | Owner: "I dont want automatic. I play however i want" |
 | 2026-12-25 | "Play here: The style, The original song" (4.16). Withdrawn: "Listen to: Your style, The recording" | Owner question: "what are these for" |
 | 2026-12-25 | "Save as" is on the right side of the result, the tracks on the left (4.18) | Owner: "put the save as options panel on the right side of the screen" |

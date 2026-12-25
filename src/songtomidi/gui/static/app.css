@@ -551,7 +551,8 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 .choice-saved { display: inline-flex; align-items: center; align-self: center; gap: var(--space-1); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text); }
 .choice-saved .icon { color: var(--accent-text); }
 /* In line with the text of its row */
-.save-row .yam-model { grid-column: 1 / -1; margin: 0 0 var(--space-2) calc(20px + var(--space-4) + var(--space-3)); }
+.save-row #send-style { justify-self: start; }
+.save-row .yam-model, .save-row #send-style { grid-column: 1 / -1; margin: 0 0 var(--space-2) calc(20px + var(--space-4) + var(--space-3)); }
 /* Always in view, also in a low window */
 .save-to { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) 0; background: var(--page); }
 .save-to .btn.primary { min-width: 10.5rem; padding-inline: var(--space-3); }
@@ -570,7 +571,7 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 .action-result { margin-top: var(--space-3); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .action-result:empty { display: none; }
 .removed { margin-top: var(--space-4); }
-.removed summary {
+.removed summary, .drive summary {
   display: inline-flex;
   align-items: center;
   min-height: var(--control-h);
@@ -584,8 +585,8 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
   transition: background-color var(--dur-hover-out) var(--ease-out);
 }
 /* The sign that the row opens: a chevron that points right when closed and down when open. */
-.removed summary::-webkit-details-marker { display: none; }
-.removed summary::before {
+:is(.removed, .drive) summary::-webkit-details-marker { display: none; }
+:is(.removed, .drive) summary::before {
   content: "";
   flex: none;
   width: 8px;
@@ -596,8 +597,10 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
   transform: rotate(-45deg);
   transition: transform var(--dur-state) var(--ease-out);
 }
-.removed[open] summary::before { transform: rotate(45deg); }
+:is(.removed, .drive details)[open] > summary::before { transform: rotate(45deg); }
 @media (hover: hover) { .removed summary:hover { background: var(--surface-2); transition-duration: 0ms; } }
+.drive summary { display: flex; margin: 0 calc(-1 * var(--space-3)); color: var(--text); font-size: var(--type-body); line-height: var(--lh-body); overflow-wrap: anywhere; }
+@media (hover: hover) { .drive summary:hover { background: var(--surface-3); transition-duration: 0ms; } }
 .removed ul { margin-top: var(--space-2); border-top: 1px solid var(--line); }
 .removed li {
   display: grid;
@@ -842,6 +845,20 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 .past-limit { padding-top: var(--space-4); }
 #history-note .btn { vertical-align: middle; }
 
+/* ---- The keyboard on the USB cable: its drives, folders and files ------------------------------------------------- */
+.drive { padding-top: var(--space-4); }
+#plug-name { white-space: nowrap; }
+.drive-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); padding-bottom: var(--space-2); }
+.drive > ul { border-top: 1px solid var(--line); }
+.drive li { border-bottom: 1px solid var(--line); }
+.drive li li:last-child { border-bottom: 0; }
+.drive details > ul { padding-left: var(--space-5); border-top: 1px solid var(--line); }
+.file { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4); padding: var(--space-2) 0; }
+.file-name { overflow-wrap: anywhere; }
+.file-size, .file-none { font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.file-size { align-self: center; }
+.file-none { padding: var(--space-2) 0; }
+
 /* ---- Settings drawer (COMP-13): right side, 480 px, its own scroll -------------------------------------------- */
 .drawer {
   position: fixed;
@@ -1022,6 +1039,11 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 @media (max-width: 1120px) {
   .steps:has(#step-style:not([hidden])) .step:not([aria-current]) .step-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+/* With the name of a connected keyboard in the header */
+@media (max-width: 1280px) {
+  .bar:has(#plug-btn:not([hidden])) .example-tag { display: none; }
+  .bar:has(#plug-btn:not([hidden])) .steps:has(#step-style:not([hidden])) .step:not([aria-current]) .step-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 @media (max-width: 960px) {
   .step:not([aria-current]) .step-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .step { min-width: var(--control-h); padding: 0 var(--space-2); }
@@ -1057,6 +1079,7 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
   .yam-model { margin-left: 0; }
   .save-row { grid-template-columns: minmax(0, 1fr); padding-bottom: var(--space-1); }
   .save-row .btn { justify-self: start; margin: 0 0 0 calc(20px + var(--space-4) + var(--space-3)); }
+  .save-row #send-style { margin-top: var(--space-2); }
   .save-to { position: static; }
   .save-to .btn.quiet { margin-left: calc(-1 * var(--space-4)); }
   .step-word { white-space: normal; }

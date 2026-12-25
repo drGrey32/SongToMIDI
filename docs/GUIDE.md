@@ -92,10 +92,21 @@ Each change applies at once, and SongToMIDI remembers it.
 
 ## Yamaha keyboard
 
-SongToMIDI makes a style file (`.sty`) of the song. The keyboard opens this file from a USB flash drive. You need no other app. SongToMIDI
+SongToMIDI makes a style (`.sty`) of the song. It goes to the keyboard through a USB cable, or on a USB flash drive. You need no other app. SongToMIDI
 is not a Yamaha product.
 
-**The short way**
+**With a USB cable**
+
+1. Connect **USB TO HOST** on the keyboard to the computer. You can do this at any time. SongToMIDI finds out which keyboard it is, and shows its
+   name at the top of the window.
+2. When the song is converted, click **Send to PSR-SX720** (with the name of your keyboard). Stop the style on the keyboard before you click.
+3. On the keyboard, open the styles, then **USER**, and select the style.
+4. Turn on **ACMP**, press **MAIN A** and **START/STOP**, and play chords with your left hand.
+
+Click the name of the keyboard at the top to see all its files, and its free space. While SongToMIDI reads or sends, the keyboard does not play
+for a moment. SongToMIDI never replaces a file on the keyboard: a second style of the same song gets the number 2.
+
+**With a USB flash drive**
 
 1. When the song is converted, choose **Keyboard style** under **Save as**. The first time, choose your keyboard next to it: each model
    gets its own sounds. SongToMIDI remembers both.
@@ -237,6 +248,8 @@ it.
 | SongToMIDI or the computer stopped during a conversion | Start SongToMIDI again. It tells you that the last conversion did not finish. Click **Convert it again**. |
 | SongToMIDI is already open | When you start it a second time, the open window comes to the front. SongToMIDI does not open two copies. |
 | The style on the keyboard does not sound like the song | The band follows your left hand. Play the chords of the song: **Print chords** on the page **Keyboard style** shows them. |
+| SongToMIDI does not show the keyboard | Use the port **USB TO HOST** (the square one), and no USB hub. Turn the keyboard on. On Windows, close Yamaha's apps and BandLab, and install Yamaha's [USB-MIDI Driver](https://usa.yamaha.com/support/updates/) if the keyboard still does not show. |
+| "The keyboard did not answer" | Stop the style and the song on the keyboard, then try again. |
 | The style plays only drums | Turn on **ACMP** on the keyboard, and play a chord with your left hand. |
 | Yamaha's app shows wrong instruments or other sections, or it leaves instruments out | In the app, click **Setting**, turn on **Utilize Song Meta Events for assigning Sections/Parts**, and open the file again. The app writes "Piano" for each empty channel: SongToMIDI uses channels 9 to 16. |
 | A part of the style is too loud or too soft on the keyboard | On the page **Keyboard style**, open **Sounds, volumes and key** and type the correct number in its **Volume** field. Then save the style again. SongToMIDI remembers it for the next songs. |
