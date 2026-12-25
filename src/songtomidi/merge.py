@@ -168,7 +168,7 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
                     # Every separator puts the drums in the Drums track. When that track was too quiet to use, the
                     # song has no drums, and these "hits" are consonants of the voice or strums of a guitar.
                     line.kept, line.reason = False, (
-                        "Drums that leaked into this track" if has_drum_stem else
+                        f"Drums that leaked into the {stem_title(stem)} track" if has_drum_stem else
                         "Sharp sounds, for example consonants: this song has no drum part")
                 elif not p.is_drum and stem == "drums":
                     line.kept, line.reason = False, "The sound of drums, heard as notes"

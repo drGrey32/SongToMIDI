@@ -441,7 +441,8 @@ class Backend:
             updated = {"ok": False, "message": str(updated.get("message") or "")[:300], "repair": bool(updated.get("repair"))}
         return {"prefs": self.prefs(), "run": run, "example": False, "native": self.native, "version": __version__,
                 "folder": self.output_dir(),
-                "update": self.updater.info(), "interrupted": interrupted, "updated": updated, "unsaved": None if run else self._unsaved()}
+                "update": self.updater.info(), "interrupted": interrupted, "updated": updated,
+                "unsaved": None if run or updated or interrupted else self._unsaved()}
 
     def _unsaved(self) -> dict | None:
         """The last song, when SongToMIDI closed and none of its files was saved: the window says one time where it is."""
@@ -581,7 +582,7 @@ class Backend:
         try:
             return {"folder": str(folder_for_files(folder))}
         except FolderError as e:
-            raise ApiError(str(e), e.hint) from e
+            raise ApiError(str(e), e.hint, code="folder") from e
 
     def options(self, sid: str) -> dict:
         from ..app import auto_quality, step_estimates
@@ -591,6 +592,8 @@ class Backend:
         from ..settings import models_folder
 
         song = self._song(sid)
+        if not self.running:
+            self._name_window("SongToMIDI")
         hw = self._hardware()
         self.settings.reload()               # the speeds the last conversion measured
         secs = song.seconds or 210
@@ -725,7 +728,7 @@ class Backend:
         if final is not None:
             final = {**final, "score": bool(final.get("score") and self.want_score), "files": self._files() if status == "finished" else []}
             if status == "finished" and not self.entry:
-                final["note"] = f"{final.get('note') or ''} SongToMIDI cannot keep this song. Save the files before you convert another one.".strip()
+                final["note"] = f"{final.get('note') or ''} SongToMIDI cannot keep this song. Save the files now.".strip()
             final.pop("path", None)
         out = {k: v for k, v in data.items()
                if k not in have and k not in ("score_raw", "yamaha_raw", "kept") and (k != "score" or (final and final["score"]))}
@@ -741,13 +744,16 @@ class Backend:
         now = f"{max(1, round(left / 60))} min left" if left else "Converting"
         state = {"finished": "Ready", "failed": "Not converted", "running": now}.get(status)
         title = f"{state}: {song}" if state else "SongToMIDI"
+        self._name_window(title)
+        return title
+
+    def _name_window(self, title: str):
         if self.name_window and title != self.window_title:
             self.window_title = title
             try:
                 self.name_window(title)
             except Exception as e:  # noqa: BLE001
                 log.info("could not name the window: %s", e)
-        return title
 
     def _hidden(self) -> list[str]:
         """The parts left out of the score sheet: only while the user sees the sheet and its parts."""
@@ -773,27 +779,37 @@ class Backend:
                       score=self._chosen(score) if score else None,
                       tags={"title": song.title, "artist": song.artist, "album": song.album} if song else {})
 
+    @staticmethod
+    def _plain(raw: dict, choice: dict) -> dict:
+        """The choice for a style, complete and in one form: two choices that give the same style are equal."""
+        from ..yamaha import check
+
+        return {k: v for k, v in check(raw, choice).items() if k != "trims"}
+
     def _state(self, kind: str, result) -> str:
         """What a file of this kind depends on, as a short text. When it changes, the file on the disk is old."""
         if kind == "score":
             return json.dumps(sorted(self._hidden()))
         if kind not in ("style", "app"):
             return ""
-        from ..yamaha import check, volumes
+        from ..yamaha import volumes
 
-        c = check(result.yamaha, result.choice)
-        now = [{k: v for k, v in c.items() if k != "trims"}, {p: v["now"] for p, v in volumes(result.yamaha, result.choice).items()}]
+        c = self._plain(result.yamaha, result.choice)
+        if kind == "app":
+            c.pop("follow", None)                     # in Yamaha's app, the left hand always gives the chord
+        now = [c, {p: v["now"] for p, v in volumes(result.yamaha, result.choice).items()}]
         return hashlib.sha256(json.dumps(now, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
     def _files(self) -> list[dict]:
         """The kinds of file that this result can give: [{"kind", "name", "folder"}]. name: the file that the user saved, "" when there is none,
-        when it is gone, or when the user changed something after it."""
+        when it is gone, or when the user changed something after it. Versions before 0.21 did not keep what a file depends on ("state")."""
         result, out = self._result(), []
         for kind in result.kinds():
             old = self.saved.get(kind) or {}
             path = old.get("path") or ""
             try:
-                there = bool(path) and os.path.exists(path) and (kind not in saving.CHANGE or old.get("state") == self._state(kind, result))
+                there = bool(path) and os.path.exists(path) and (
+                    kind not in saving.CHANGE or "state" not in old or old["state"] == self._state(kind, result))
             except (TypeError, ValueError, KeyError, AttributeError):         # a choice that is not usable
                 there = False
             out.append({"kind": kind, "name": os.path.basename(path) if there else "", "folder": os.path.dirname(path) if there else ""})
@@ -802,20 +818,28 @@ class Backend:
     def save(self, body: dict) -> dict:
         """Save the kinds of file that the user chose in the folder. The same file again: it is written over, in the same folder."""
         folder = self.check_folder(body["folder"] if isinstance(body.get("folder"), str) and body["folder"] else self.output_dir())["folder"]
+        with self.lock:                               # what the window shows now: it can show another song when this save starts
+            if self.run is None or not ((self.run.read()[0] or {}).get("final") or {}).get("path"):
+                raise ApiError("There is no result yet.", status=404)
+            if isinstance(body.get("choice"), dict):
+                self.yamaha_choice_keep(body["choice"])
+            run, entry, result, song = self.run, self.entry, self._result(), self.song
+            self.settings.last_output_dir = folder
+        self._save_settings()
+        kinds = [k for k in result.kinds() if k in (body.get("kinds") or [])]
         with self.save_lock:
-            return self._save(body, folder)
+            problem, elsewhere = self._save(kinds, folder, run, entry, result, os.path.splitext(song.file_name)[0])
+        return {"files": self._files() if self.run is run else [], "folder": folder, "problem": problem, "elsewhere": elsewhere}
 
-    def _save(self, body: dict, folder: str) -> dict:
+    def _save(self, kinds: list[str], folder: str, run, entry: str, result, name: str) -> tuple[str, bool]:
+        """-> the problem in words for the user ("": none), and True when another folder can help"""
         from ..audio import unique_path
+        from ..system import free_bytes
 
-        if self.run is None or not ((self.run.read()[0] or {}).get("final") or {}).get("path"):
-            raise ApiError("There is no result yet.", status=404)
-        if isinstance(body.get("choice"), dict):
-            self.yamaha_choice_keep(body["choice"])
         with self.lock:
-            run, entry, result, saved, song = self.run, self.entry, self._result(), dict(self.saved), self.song
-        name, problem = os.path.splitext(song.file_name)[0], ""
-        for kind in [k for k in result.kinds() if k in (body.get("kinds") or [])]:
+            saved = dict(self.saved) if self.run is run else _saved(self.history.info(entry)) if entry and self._kept(entry) else {}
+        full = "The disk is full. Make space on it, then save again."
+        for kind in kinds:
             path = (saved.get(kind) or {}).get("path") or ""
             if os.path.dirname(path) != folder:
                 path = ""
@@ -827,25 +851,23 @@ class Backend:
                 log.info("saved %s", path)
             except OSError as e:
                 log.warning("could not save %s: %s", path, e)
-                problem = f"SongToMIDI could not save “{os.path.basename(path)}”. " + (
-                    "The disk is full. Make space on it, then save again." if e.errno == errno.ENOSPC else "Choose another folder, then save again.")
-                break
+                if e.errno == errno.ENOSPC:
+                    return f"SongToMIDI could not save “{os.path.basename(path)}”. {full}", False
+                return f"SongToMIDI could not save “{os.path.basename(path)}”. Choose another folder, then save again.", True
             except RuntimeError as e:                              # ffmpeg
                 log.warning("could not make %s: %s", path, e)
-                problem = f"SongToMIDI could not make “{os.path.basename(path)}”. Try again."
-                break
+                left = free_bytes(Path(folder))
+                why = full if left is not None and left < FULL_BYTES else "Try again."
+                return f"SongToMIDI could not make “{os.path.basename(path)}”. {why}", False
             except (TypeError, ValueError, KeyError, AttributeError) as e:
                 log.warning("the choice for the style is not usable: %s", e)
-                problem = "The keyboard style has no buttons. Add one, then save again."
-                break
+                return "The keyboard style has no buttons. Add one, then save again.", False
             with self.lock:
                 if entry:
                     self.history.update(entry, saved=saved)
                 if self.run is run:                               # else the window shows another song now
                     self.saved, self.last_saved = saved, path
-        self.settings.last_output_dir = folder
-        self._save_settings()
-        return {"files": self._files() if self.run is run else [], "folder": folder, "problem": problem}
+        return "", False
 
     def score(self) -> dict:
         """The score sheet of the last finished run, with the parts chosen: for the print page."""
@@ -910,7 +932,7 @@ class Backend:
             self.run = self.remembered = run
             self.entry, self.song, self.sid = sid, song, self._keep_song(song)["id"]
             self.want_score, self.result_seen = self.prefs()["score"] == "on", True
-            self.saved, self.last_saved, self.style, self.yamaha_choice = _saved(info), "", None, {}
+            self.saved, self.last_saved, self.style, self.yamaha_choice = _saved(info), "", info.get("style"), {}
             self.job = info.get("job") or {}
         return self.snapshot([])
 
@@ -922,7 +944,7 @@ class Backend:
     def history_remove(self, sid) -> dict:
         self._entry(sid)
         try:
-            self.history.remove(sid)
+            self.history.remove(sid, self.entry)
         except OSError as e:
             log.warning("could not remove a song from the history: %s", e)
             raise ApiError("SongToMIDI could not remove this song. Close other programs that use it, then try again.") from e
@@ -962,9 +984,9 @@ class Backend:
         return {**view(raw, keyboard, self._trims()), "audio": sorted(self._sounds(raw)), "soundNames": names,
                 "choice": style, "saved": self._style_file()}
 
-    def _kept(self) -> bool:
+    def _kept(self, sid: str) -> bool:
         try:
-            return bool(self.history.info(self.entry))
+            return bool(self.history.info(sid))
         except KeyError:
             return False
 
@@ -972,11 +994,9 @@ class Backend:
         """The choices for the style of this song: the user's changes, or the ones of the file that the user saved. Else what a new song has."""
         from ..yamaha import newer
 
-        style = self.style
-        if style is None and self.entry and self._kept():
-            style = self.history.info(self.entry).get("style")
-        if style:
-            return newer(raw, style)
+        return newer(raw, self.style) if self.style else self._first_style()
+
+    def _first_style(self) -> dict:
         return (self.saved.get("style") or {}).get("choice") or {"follow": self.prefs()["chords"] == "hand"}
 
     def _style_file(self) -> dict:
@@ -989,8 +1009,14 @@ class Backend:
     def yamaha_choice_keep(self, choice) -> dict:
         """The user changed something on the style page: it is there again when the song is opened from the history."""
         if isinstance(choice, dict):
-            kept = ("sections", "shift", "beat", "parts", "chosen", "follow", "keyboard")
+            kept = ("sections", "shift", "beat", "parts", "chosen", "follow", "keyboard", "others")
             self.style = {"whole": True, **{k: choice[k] for k in kept if k in choice}}      # whole: see yamaha.newer
+            try:                                      # no change: the song has no style of its own (History._tidy)
+                raw, first = self._yamaha(), self._yamaha_choice(self._first_style())
+                if not choice.get("others") and self._plain(raw, self._yamaha_choice(self.style)) == self._plain(raw, first):
+                    self.style = None
+            except (ApiError, TypeError, ValueError, KeyError, AttributeError) as e:
+                log.info("the choice for the style is not complete: %s", e)
             if self.entry:
                 self.history.update(self.entry, style=self.style)
         return {"saved": self._style_file()}
@@ -1891,6 +1917,7 @@ def _splash(theme: str) -> str:
             + style + "</style></head><body><p>Starting SongToMIDI…</p></body></html>")
 
 
+FULL_BYTES = 20_000_000   # less free space than this: a file that could not be made did not fit
 NO_ANSWER_S = 2           # a page that does not answer the close button for this time: the next click closes the window
 WATCHDOG_SECONDS = 30     # no page in the native window after this time: the window opens in a browser instead
 
@@ -1947,7 +1974,7 @@ def _show(backend: Backend, url: str) -> int:
             def on_closing():
                 # A file is saved now: the window closes when it is complete. A conversion runs: ask in the page first (the page
                 # calls /api/quit when the user agrees). Only a page that does not answer lets a later click close the window.
-                if backend.save_lock.locked() and not backend.close_ok:
+                if backend.save_lock.locked() and not backend.running and not backend.close_ok:
                     threading.Thread(target=backend.quit, daemon=True).start()
                     return False
                 if backend.running and not backend.close_ok:
@@ -2052,6 +2079,8 @@ def _show(backend: Backend, url: str) -> int:
         ended["tick"] = now
         if backend.quit_requested:
             return True
+        if backend.save_lock.locked():
+            return False
         if backend.running:
             ended["at"] = None
             return False

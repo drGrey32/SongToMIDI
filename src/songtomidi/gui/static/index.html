@@ -207,8 +207,8 @@
           <p class="field-help" id="folder-help" role="status"></p>
         </div>
         <div class="buttons" id="ways">
-          <button class="btn secondary" type="button" id="way-keyboard">Put style on keyboard</button>
-          <button class="btn secondary" type="button" id="way-app">Open file in Yamaha’s app</button>
+          <button class="btn secondary" type="button" id="way-keyboard" aria-haspopup="dialog">Steps for the keyboard</button>
+          <button class="btn secondary" type="button" id="way-app" aria-haspopup="dialog">Steps for Yamaha’s app</button>
         </div>
         <p class="action-result" id="save-note" role="status"></p>
       </section>
@@ -350,7 +350,7 @@
     <div class="action-bar" id="yam-bar">
       <button class="btn primary" type="button" id="yam-save">Save style</button>
       <button class="btn secondary" type="button" id="yam-print"><svg class="icon" aria-hidden="true"><use href="#i-print" /></svg>Print chords</button>
-      <button class="btn quiet" type="button" id="yam-steps" hidden>Put style on keyboard<svg class="icon" aria-hidden="true"><use href="#i-next" /></svg></button>
+      <button class="btn quiet" type="button" id="yam-steps" aria-haspopup="dialog" hidden>Steps for the keyboard</button>
       <p class="action-note" id="yam-note" role="status"></p>
     </div>
   </section>
@@ -463,7 +463,7 @@
 
 <dialog class="drawer" id="to-keyboard" aria-labelledby="to-keyboard-h">
   <div class="drawer-head">
-    <h2 id="to-keyboard-h" tabindex="-1">Put style on keyboard</h2>
+    <h2 id="to-keyboard-h" tabindex="-1">Steps for the keyboard</h2>
     <button class="btn quiet" type="button" id="to-keyboard-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
   </div>
   <div class="drawer-body">
@@ -497,7 +497,7 @@
 
 <dialog class="drawer" id="to-app" aria-labelledby="to-app-h">
   <div class="drawer-head">
-    <h2 id="to-app-h" tabindex="-1">Open file in Yamaha’s app</h2>
+    <h2 id="to-app-h" tabindex="-1">Steps for Yamaha’s app</h2>
     <button class="btn quiet" type="button" id="to-app-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
   </div>
   <div class="drawer-body">
@@ -512,8 +512,8 @@
       <li>
         <span class="way-n" aria-hidden="true">2</span>
         <div>
-          <h3>Click Setting and turn this on</h3>
-          <p class="way-switch"><span class="switch" data-on aria-hidden="true"></span><b>Utilize Song Meta Events for assigning Sections/Parts</b></p>
+          <h3>Click Setting</h3>
+          <p>Turn on <b>Utilize Song Meta Events for assigning Sections/Parts</b>.</p>
         </div>
       </li>
       <li>

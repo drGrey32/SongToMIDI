@@ -277,7 +277,7 @@
     if (yamahaReady()) await yamaha.keyboardChanged();
     await refreshDone();
   }
-  const yamahaReady = () => state.keyboard !== "none" && !!((state.run && state.run.final) || {}).yamaha;
+  const yamahaReady = () => state.keyboard !== "none" && !!((state.run && state.run.final) || {}).yamaha && ofThisSong();
   $("set-keyboard").addEventListener("change", (e) => setKeyboard(e.target.value));
 
   /* Settings: a drawer on the right side (COMP-13), the one home of each setting (NAV-07). Each setting applies at
@@ -386,7 +386,7 @@
     $("step-style").hidden = !(finished && state.styleOpen && yamahaReady());
     for (const b of document.querySelectorAll(".step")) {
       const i = ["song", "quality", "making", "yamaha"].indexOf(b.dataset.step);
-      const done = i < where;
+      const done = i < where && (i !== 2 || state.run.final.files.some((f) => f.name));      // step 3, "Save": when a file is saved
       if (i === where) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
       const target = b.dataset.step === "making" && finished ? "done" : b.dataset.step;
       b.disabled = !canGo(target) && i !== where;
@@ -786,6 +786,7 @@
     clearTimeout(searchTimer);
     clearTimeout(slowTimer);
     message("", "");
+    document.title = "SongToMIDI";
     dropFailedRun();
     state.song = song;
     state.options = null;
@@ -842,9 +843,9 @@
       return;
     }
     if (o.error) {
-      hw.className = "group-note caution";
+      hw.className = "group-note caution problem-note";
       const canFix = o.error.code === "hardware" && updateInfo.canInstall;
-      hw.append(icon("alert"), el("span", null, canFix ? o.error.message : words(o.error)));
+      hw.append(icon("error"), el("span", null, canFix ? o.error.message : words(o.error)));
       const row = el("div", "buttons extra group-note");
       const again = el("button", "btn secondary", "Check again");
       again.type = "button";
@@ -1694,9 +1695,9 @@
   const FILES = {
     midi: ["MIDI file", ".mid", "For a music program, such as BandLab"],
     style: ["Keyboard style", ".sty", ""],
-    app: ["MIDI file for Yamaha’s app", ".mid", "Only if you make styles with MIDI Song to Style"],
-    score: ["Score sheet", ".musicxml", "For a notation program, such as MuseScore"],
-    mp3: ["Recording", ".mp3", "The original song, to play with the MIDI file"],
+    app: ["MIDI file for Yamaha’s app", ".mid", "Only for the app “MIDI Song to Style”"],
+    score: ["Score sheet", ".musicxml", "To read and print the notes in MuseScore"],
+    mp3: ["Recording", ".mp3", "The original song, in time with the MIDI file"],
     tracks: ["Instrument sounds", ".wav", "One audio file for each instrument, to mix or mute"],
   };
   const isSaved = (f) => !!f.name && f.folder === state.choice.folder;          // in this folder
@@ -1710,7 +1711,8 @@
       input.id = "save-" + f.kind;
       input.checked = chosen(f);
       input.addEventListener("change", () => {
-        state.choice.save = state.run.final.files.map((x) => x.kind).filter((k) => $("save-" + k).checked);
+        const here = state.run.final.files.map((x) => x.kind);        // a kind that this song cannot give stays chosen for the next one
+        state.choice.save = state.choice.save.filter((k) => !here.includes(k)).concat(here.filter((k) => $("save-" + k).checked));
         api.savePrefs({ save: state.choice.save }).catch(() => {});
         setText($("save-note"), "");
         paintSave();
@@ -1749,7 +1751,7 @@
     setText(b, open.length > 1 || open.some((f) => f.kind === "tracks") ? "Save files" : "Save file");
     b.disabled = !open.length;
     b.hidden = done;
-    if (!state.choice.save.length) setText($("save-note"), "Choose a file.");
+    if (!files.some(chosen)) setText($("save-note"), "Choose a file.");
     else if ($("save-note").textContent === "Choose a file.") setText($("save-note"), "");
     // One main action (COMP-01): when all chosen files are saved, it is the way to them
     $("show-folder").hidden = !done;
@@ -1758,37 +1760,40 @@
     $("way-app").hidden = !saved.some((f) => f.kind === "app");
     $("ways").hidden = $("way-keyboard").hidden && $("way-app").hidden;
   }
-  /* Save these kinds of file, also from the keyboard style page (choice: its choices). -> "" or the problem, in words for the user */
+  /* Save these kinds of file, also from the keyboard style page (choice: its choices). -> { problem: "" or words for the user, elsewhere: true
+     when another folder can help } */
   async function saveFiles(kinds, choice) {
+    const folder = state.choice.folder;
     let r;
-    try { r = await api.save({ kinds, folder: state.choice.folder, choice }); } catch (e) { return words(e); }
+    try { r = await api.save({ kinds, folder, choice }); } catch (e) { return { problem: words(e), elsewhere: e.code === "folder" }; }
     if (state.run && state.run.final && r.files.length) {
-      state.choice.folder = r.folder;
+      if (state.choice.folder === folder) state.choice.folder = r.folder;           // else the user chose another one in the meantime
       state.run.final.files = r.files;
       yamaha.filesSaved(r.files);
       renderSave();
       renderFolder();
     }
-    return r.problem;
+    return r;
   }
   $("save").addEventListener("click", async () => {
-    const b = $("save"), run = state.run, busy = icon("busy", "busy");
+    const b = $("save"), song = state.song, files = state.run.final.files, busy = icon("busy", "busy");
     b.disabled = true;
     b.setAttribute("aria-busy", "true");
     const late = setTimeout(() => b.prepend(busy), 1000);           // a short save shows no sign of work
     setText($("save-note"), "");
-    const problem = await saveFiles(run.final.files.filter((f) => chosen(f) && !isSaved(f)).map((f) => f.kind), yamaha.choices());
+    const { problem } = await saveFiles(files.filter((f) => chosen(f) && !isSaved(f)).map((f) => f.kind), yamaha.choices());
     b.removeAttribute("aria-busy");
     clearTimeout(late);
     busy.remove();                             // it is gone already when the button got another text
-    if (state.run !== run) return;
+    if (state.song !== song) return;           // the window shows another song now
     paintSave();
     setProblem($("save-note"), problem);
-    if (!problem) say("Saved");
+    if (problem) $("save-note").scrollIntoView({ block: "nearest" });
+    else say("Saved");
     if (document.activeElement === document.body) (b.hidden ? $("show-folder") : b).focus();
   });
   /* A file that is not there any more: the list then has "Save file" again. */
-  const showFolder = (kind, note) => api.openFolder(kind).then((r) => setText(note, r.note || ""), (e) => { setProblem(note, words(e)); refreshDone(); });
+  const showFolder = (kind, note) => api.openFolder(kind).then((r) => setText(note, r.note || ""), (e) => { setProblem(note, words(e)); refreshDone(); yamaha.fileGone(); });
   window.addEventListener("focus", () => { if (state.view === "done") refreshDone(); });          // the user can have moved a file
   $("show-folder").addEventListener("click", () => showFolder("", $("save-note")));
 
@@ -1990,7 +1995,8 @@
       files.hidden = !s.there;
       files.addEventListener("click", () => api.historyFiles(s.id).then((r) => setText($("history-note"), r.note || ""), (e) => setProblem($("history-note"), words(e))));
       const remove = el("button", "btn quiet", "Remove");
-      remove.addEventListener("click", async () => {
+      remove.addEventListener("click", async (click) => {
+        if (click.detail > 1) return;                    // a double click: the next song is under the pointer now
         try {
           renderPast(await api.historyRemove(s.id));
           const note = $("history-note"), back = el("button", "btn quiet", "Undo");
@@ -2025,7 +2031,7 @@
       closeModal(past, $("done-h"));
     } catch (e) {
       button.disabled = false;
-      setProblem($("history-note"), words(e));
+      if (past.open) setProblem($("history-note"), words(e)); else notice(words(e));
     }
   }
   pastBtn.addEventListener("click", openHistory);

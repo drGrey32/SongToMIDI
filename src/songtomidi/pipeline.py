@@ -1054,10 +1054,12 @@ def _keep(state: RunState, opts: Options, pm, stems: dict[str, str], wav: str) -
             raise FriendlyError("The disk is full, so the result could not be kept.", "Free up some space (a few GB) and try again.") from e
         raise FriendlyError("SongToMIDI could not keep the result on this computer.", "Restart the computer, then try again.") from e
     kept = {"folder": str(folder), "midi": "song.mid", "files": {}, "parts": {}, "song": opts.song.path or "", "shift": state.audio_shift}
-    if not kept["song"] and state.original:
-        name = "song" + os.path.splitext(state.original)[1].lower()
+    dropped = bool(kept["song"]) and Path(kept["song"]).is_relative_to(cache_dir() / "dropped")       # a copy, which is deleted after a day
+    original = kept["song"] if dropped else "" if kept["song"] else state.original
+    if original:
+        name = "song" + os.path.splitext(original)[1].lower()
         try:
-            shutil.move(state.original, folder / name)
+            (shutil.copyfile if dropped else shutil.move)(original, folder / name)
             kept["song"] = name
         except OSError as e:          # the other files are there: no failure
             log.warning("could not keep the recording: %s", e)

@@ -97,12 +97,16 @@ class History:
         return self.folder / sid
 
     def info(self, sid: str) -> dict:
+        return self._info(self._dir(sid))
+
+    @staticmethod
+    def _info(here: Path) -> dict:
         try:
-            info = json.loads((self._dir(sid) / "info.json").read_text(encoding="utf-8"))
+            info = json.loads((here / "info.json").read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
-            raise KeyError(sid) from e
+            raise KeyError(here.name) from e
         if not isinstance(info, dict) or info.get("format") != FORMAT:
-            raise KeyError(sid)
+            raise KeyError(here.name)
         return info
 
     def songs(self) -> list[dict]:
@@ -119,9 +123,8 @@ class History:
         return size_of(self._dir(sid))
 
     def sound(self, sid: str) -> Path:
-        """The folder with the sound of the instruments, also when the song was removed a moment ago."""
-        here = self._dir(sid)
-        return next((p for p in (here / "sound", self.folder / f"removed-{sid}" / "sound") if p.is_dir()), here / "sound")
+        """The folder with the sound of the instruments."""
+        return self._here(sid) / "sound"
 
     def open(self, sid: str) -> tuple[SavedRun, dict]:
         info = self.info(sid)
@@ -135,9 +138,13 @@ class History:
         self.update(sid, used=time.time())
         return run, info
 
+    def _here(self, sid: str) -> Path:
+        """The folder of a song, also when the user removed it a moment ago: the window can still show it."""
+        here, removed = self._dir(sid), self.folder / f"removed-{sid}"
+        return removed if removed.is_dir() and not here.is_dir() else here
+
     def midi(self, sid: str) -> bytes:
-        here = self._dir(sid)
-        return next(p for p in (here / "song.mid", self.folder / f"removed-{sid}" / "song.mid") if p.is_file()).read_bytes()
+        return (self._here(sid) / "song.mid").read_bytes()
 
     # -- writing
     def add(self, run, song, job: dict) -> str:
@@ -202,15 +209,17 @@ class History:
         """Change values in info.json: the choices on the style page, the saved files."""
         with self.lock:
             try:
-                self._write(self._dir(sid), {**self.info(sid), **changes})
+                here = self._here(sid)
+                self._write(here, {**self._info(here), **changes})
             except (KeyError, OSError, TypeError, ValueError) as e:
                 log.info("could not change the song %s in the history: %s", sid, e)
 
     # -- removing
-    def remove(self, sid: str):
+    def remove(self, sid: str, shown: str = ""):
+        """shown: the song in the window. When it was removed before, it stays until the window closes."""
         with self.lock:
             self.info(sid)
-            self.purge()
+            self.purge(shown)
             os.replace(self._dir(sid), self.folder / f"removed-{sid}")
 
     def bring_back(self, sid: str):
@@ -220,9 +229,9 @@ class History:
                 raise KeyError(sid)
             os.replace(self.folder / f"removed-{sid}", here)
 
-    def purge(self):
+    def purge(self, shown: str = ""):
         """Delete the removed songs, and folders that are not complete."""
         with self.lock:
             for p in self.folder.glob("*") if self.folder.is_dir() else ():
-                if p.is_dir() and (p.name.startswith("removed-") or not (p / "info.json").is_file()):
+                if p.is_dir() and p.name != f"removed-{shown}" and (p.name.startswith("removed-") or not (p / "info.json").is_file()):
                     shutil.rmtree(p, ignore_errors=True)

@@ -142,13 +142,52 @@ def test_problems_with_a_file(result, monkeypatch):
     assert [f["kind"] for f in r["files"] if f["name"]] == ["midi"]                     # what was saved before it stays
     monkeypatch.setattr(saving, "write", write)
     monkeypatch.setattr("songtomidi.audio.to_mp3", lambda *a: (_ for _ in ()).throw(RuntimeError("ffmpeg")))
-    assert "could not make" in b.save({"kinds": ["mp3"], "folder": str(folder)})["problem"]
+    assert b.save({"kinds": ["mp3"], "folder": str(folder)})["problem"].endswith("Try again.")
+    monkeypatch.setattr("songtomidi.system.free_bytes", lambda _path: 1000)
+    assert "The disk is full" in b.save({"kinds": ["mp3"], "folder": str(folder)})["problem"]
     (b.history.sound(b.entry) / "song.wav").unlink()                                    # the recording is gone: no MP3 file
     assert "mp3" not in {f["kind"] for f in b.snapshot([])["final"]["files"]}
     for bad in ("relative", str(folder / "Song - Band.mid")):
         with pytest.raises(ApiError):
             b.save({"kinds": ["midi"], "folder": bad})
     assert not [p for p in folder.rglob("*") if p.suffix in (".part", ".tmp")]
+
+
+def test_a_save_that_waits_belongs_to_its_own_song(result, raw, monkeypatch):
+    """The user opens another song while files of the first one are still written: the style and the choices do not go to the other song."""
+    import threading
+
+    b, folder, _ = result
+    first, other = b.entry, finished(folder.parent, raw, "Other")
+    b.save_lock.acquire()
+    waits = threading.Thread(target=lambda: answers.append(b.save({"kinds": ["style"], "folder": str(folder), "choice": {"shift": 4}})))
+    answers = []
+    waits.start()
+    for _ in range(200):
+        if b.style:
+            break
+        threading.Event().wait(0.01)
+    show(b, other, Song("Other", "", "", 3.0, "https://y"))
+    b.save_lock.release()
+    waits.join(10)
+    assert answers[0]["files"] == [] and [p.name for p in folder.iterdir()] == ["Song - Band.sty"]
+    assert b.saved == {} and b.style is None and not b.history.info(b.entry)["saved"]
+    b.history_open(first)
+    assert b.yamaha()["choice"]["shift"] == 4 and b.yamaha()["saved"] == {"name": "Song - Band.sty", "old": False}
+
+
+def test_a_dropped_file_is_kept_with_the_result(tmp_path, monkeypatch):
+    """The copy of a file that the user dropped into the window is deleted after a day."""
+    import pretty_midi
+
+    monkeypatch.setattr(P, "cache_dir", lambda: tmp_path / "cache")
+    (tmp_path / "cache" / "dropped" / "ab").mkdir(parents=True)
+    path = click(tmp_path / "cache" / "dropped" / "ab" / "mine.wav")
+    state = RunState("Song")
+    state.song_seconds, state.original = 3.0, path
+    opts = P.Options(song=Song("mine", path=path), quality="none", out_dir=None, file_name="mine.mid")
+    kept = P._keep(state, opts, pretty_midi.PrettyMIDI(), {}, path)
+    assert kept["song"] == "song.wav" and os.path.exists(path) and os.path.isfile(os.path.join(kept["folder"], "song.wav"))
 
 
 def test_a_file_of_the_user_is_not_moved(tmp_path, monkeypatch):

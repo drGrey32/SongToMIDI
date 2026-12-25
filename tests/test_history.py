@@ -77,7 +77,7 @@ def test_the_files_of_an_older_version(tmp_path, monkeypatch, raw):
     snap = b.history_open(sid)
     assert {k: os.path.basename(x["path"]) for k, x in b.saved.items()} == {**names, "tracks": "Song - instrument tracks"}
     files = {f["kind"]: f["name"] for f in snap["final"]["files"]}
-    assert files["midi"] == "Song.mid" and files["style"] == files["app"] == ""                # it can be older than the style
+    assert files["midi"] == "Song.mid" and files["style"] == "" and files["app"] == names["app"]
     assert sorted(p.name for p in music.iterdir()) == sorted([*names.values(), "Song - instrument tracks"])      # nothing new
 
 
@@ -140,6 +140,32 @@ def test_an_unsaved_song_stays_longer_than_a_saved_one(tmp_path, monkeypatch, ra
     assert [s["song"]["title"] for s in b.history_list()["songs"]] == ["S3", "S2", "S0"]               # S1 is on the disk of the user
 
 
+def test_the_song_on_the_screen_can_be_saved_after_two_removals(tmp_path, monkeypatch, raw):
+    b = backend(tmp_path, monkeypatch, raw)
+    for i in range(2):
+        show(b, finished(tmp_path, raw, f"S{i}"), Song(f"S{i}", "", "", 30.0, f"https://youtu.be/{i}"))
+    first, other = b.entry, next(s["id"] for s in b.history_list()["songs"] if s["id"] != b.entry)
+    b.history_remove(first)
+    b.history_remove(other)
+    assert set(save(b, tmp_path / "Music", "midi", "style").values()) >= {"S1.mid", "S1.sty"}
+    b.end_previews()
+    assert not list((tmp_path / "cache" / "history").iterdir())
+
+
+def test_a_style_without_a_change_is_not_a_change(tmp_path, monkeypatch, raw):
+    b = backend(tmp_path, monkeypatch, raw)
+    show(b, finished(tmp_path, raw), Song("A", "", "", 30.0, "https://youtu.be/1"))
+    page = b.yamaha()
+    parts = {str(t["id"]): t["part"] for t in page["tracks"]}
+    same = {"sections": page["sections"], "shift": 0, "beat": 0, "parts": parts, "chosen": {}, "follow": False, "keyboard": "", "others": {}}
+    save(b, tmp_path / "Music", "style", choice=same)
+    assert b.history.info(b.entry)["style"] is None
+    b.yamaha_choice_keep({**same, "shift": 1})
+    assert b.history.info(b.entry)["style"]["shift"] == 1
+    b.yamaha_choice_keep(same)
+    assert b.history.info(b.entry)["style"] is None and b.yamaha()["saved"] == {"name": "A.sty", "old": False}
+
+
 def test_a_song_with_changes_of_the_style_stays_after_a_second_conversion(tmp_path, monkeypatch, raw):
     b = backend(tmp_path, monkeypatch, raw)
     for shift in (2, 0):
@@ -177,6 +203,14 @@ def test_a_removed_song_can_come_back(tmp_path, monkeypatch, raw):
     assert b.history_remove(sid)["songs"] == []
     assert b.yamaha()["audio"] == ["bass", "drums"]                                # it still shows: its sound plays, and it can be saved
     assert save(b, tmp_path / "New", "midi")["midi"] == "A.mid"
+    b.yamaha_choice_keep({"shift": 3})
+    b.history_bring_back(sid)                                                      # with what happened in the meantime
+    row = b.history_list()["songs"][0]
+    assert not row["unsaved"] and row["there"]
+    b.history_open(sid)
+    assert b.yamaha()["choice"]["shift"] == 3
+    b.history_remove(sid)
+    assert b.yamaha()["choice"]["shift"] == 3                                      # the style of the song on the screen stays
     assert b.history_bring_back(sid)["songs"][0]["id"] == sid
     b.history_remove(sid)
     b.end_previews()                                                               # the window closes

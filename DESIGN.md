@@ -59,7 +59,7 @@ persistent navigation is needed; a three-step indicator shows the place in the t
 | 5 | Recover from a failure | The failed step shows the reason; Try again, or Choose another song |
 | 6 | Stop a long run | Stop (next to the title), confirm "Stop and discard", back on the Quality view with the same choices |
 | 7 | Make the text larger | Settings (top right), Large text |
-| 7a | Make a style for a Yamaha keyboard | In "Save as", check Keyboard style, Save files, Put style on keyboard |
+| 7a | Make a style for a Yamaha keyboard | In "Save as", check Keyboard style, Save files, Steps for the keyboard |
 | 7b | Change a style | Listen and change (or History, Open), Change this piece, Save style |
 | 8 | Save another kind of file, or in another folder | Check it in "Save as", Change folder, Save file; a song that was closed: History, Open |
 
@@ -300,8 +300,8 @@ is for from what it does, not from a text. From the top:
 3. **The song**: its sound, with the letter of the button over each phrase (a click plays that button). The piece of the
    chosen button is in the accent colour, and a line goes from the button to it. The bars of the other buttons are strong (`--text-2`), and
    the rest of the song is faint (`--line`): the other verses and choruses, which have the same button.
-4. **One sentence** says what the left hand does, and for an intro, a fill, a break or an ending what the button does ("Intro plays one time. Then A
-   starts."). For A to D, the name of their group says it ("Hold any chord with your left hand.", "Play the chords of the song with your left hand.", or "Hold G" in the intro and the ending).
+4. **One sentence** for an intro, a fill, a break or an ending says what the button does ("Intro plays one time. Then A starts."). For A to D, the name of
+   their group says it. With **From your left hand**, a sentence says what the hand does ("Play the chords of the song with your left hand.", or "Hold G" in the intro and the ending).
 5. **Change this piece** opens the editor: **Place in the song** (a list of all parts with their names and times; the parts in the
    picture of the song do the same), **Earlier / Later**, **Shorter / Longer**, the frame with two handles over the notes,
    **Restore A** (only after a change) and **Remove A**. Another part gives a letter that whole part, and its fill goes
@@ -323,7 +323,7 @@ is for from what it does, not from a text. From the top:
    starts with its own nearest sounds (owner, 2026-12-25).
 
 **Save style** is the one accent fill, in the action bar with **Print chords**. It saves the style file in the folder of the result (4.18). When the
-file is there, **Put style on keyboard** opens a drawer with the three numbered steps to the keyboard. "Changed after the last save." shows
+file is there, **Steps for the keyboard** opens a drawer with the three numbered steps to the keyboard. "Changed after the last save." shows
 after a change. The page with the chords says "Hold any chord with your
 left hand. The style plays these chords."; when the style follows the left hand, the intro and the ending show one chord, "Hold G.": these two sections have their own chords. When fewer than
 85 % of the bar lines were heard clearly, a caution line says where to correct beat 1. No Yamaha logo; Settings says that SongToMIDI is
@@ -357,9 +357,9 @@ user chooses the files. One list, "Save as": a checkbox, the name of the file wi
 |---|---|---|
 | MIDI file | .mid | For a music program, such as BandLab |
 | Keyboard style | .sty | The accompaniment for the PSR-SX720 |
-| MIDI file for Yamaha's app | .mid | Only if you make styles with MIDI Song to Style |
-| Score sheet | .musicxml | For a notation program, such as MuseScore |
-| Recording | .mp3 | The original song, to play with the MIDI file |
+| MIDI file for Yamaha's app | .mid | Only for the app "MIDI Song to Style" |
+| Score sheet | .musicxml | To read and print the notes in MuseScore |
+| Recording | .mp3 | The original song, in time with the MIDI file |
 | Instrument sounds | .wav | One audio file for each instrument, to mix or mute |
 
 - **What is checked**: the last choice of the user. The first time: the MIDI file, and the style when the keyboard is known. A file that this song
@@ -371,7 +371,7 @@ user chooses the files. One list, "Save as": a checkbox, the name of the file wi
 - **After a save**, the row says "Saved", with a check mark. When all checked files are saved, **Show in folder** takes the place of Save. A saved style or
   sheet that the user changed after the save is not "Saved" any more, and a file that is gone from the folder is not either (the window looks again when
   it gets the focus). In another folder, the row says "Saved in Music".
-- **Put style on keyboard** and **Open file in Yamaha's app** show when that file is saved: a drawer with the steps.
+- **Steps for the keyboard** and **Steps for Yamaha's app** show when that file is saved: a drawer with the steps.
 - A problem shows under the buttons, with its sign and the next step. What was saved before it stays.
 - Step 3 has the name **Save** while a result shows. It is off when the user has chosen another song: the result is then in the history.
 
@@ -464,7 +464,7 @@ Added for the search:
 ## 7. Layout
 
 Header 64 px: the app mark and name (link to the Song view), the step indicator, **History**, **Settings** (icons only under
-760 px).
+800 px).
 
 The layout grid (LAYOUT-23). Page margin 24 px, 8 px unit, one column.
 
@@ -510,7 +510,7 @@ Tested at 768 × 380, 960 × 490, 1093 × 555, 1120 × 760, 1160 × 780 (large t
 | Open, Open it, Open an audio file, Open the log file | Show it in SongToMIDI, or in the program for it | Show in folder |
 | Change folder, Use this folder | Choose where the files go | Save file |
 | Choose another song | Go back to the search | Convert another song (from the result) |
-| Put style on keyboard, Open file in Yamaha's app, Get the app | Show the steps with a saved file; open Yamaha's page | Save style |
+| Steps for the keyboard, Steps for Yamaha's app, Get the app | Show the steps with a saved file; open Yamaha's page | Save style |
 | Stop, Stop and discard, Stop and close, Keep converting | End the conversion, or not | Close |
 | Try again, Search again, Check again | Do the same step again after a problem | Convert it again |
 | Search more places, Search for “<words>” | Search YouTube and SoundCloud, or with other words | Search again |

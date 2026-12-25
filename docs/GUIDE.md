@@ -30,8 +30,8 @@ On Windows, the window opens the next time with the size that you gave it.
 | **MIDI file** (.mid) | The notes of all instruments, for a music program such as BandLab |
 | **Keyboard style** (.sty) | To play the song on a Yamaha keyboard with accompaniment styles (see [Yamaha keyboard](#yamaha-keyboard)) |
 | **MIDI file for Yamaha's app** ("(Yamaha).mid") | Only for the app MIDI Song to Style. Use it when your keyboard cannot open the style file |
-| **Score sheet** (.musicxml) | For a notation program such as MuseScore (free), Sibelius, Finale or Dorico |
-| **Recording** (.mp3) | The original song, in time with the MIDI file, to play the two together |
+| **Score sheet** (.musicxml) | To read, print and change the notes in a notation program: MuseScore (free), Sibelius, Finale or Dorico |
+| **Recording** (.mp3) | The original song, in time with the MIDI file |
 | **Instrument sounds** (.wav) | A folder with one audio file for each instrument, to mix it or to mute it. A split track also gets one file for each part, for example `Vocals - lead.wav`. Melody and chords have no separate audio: they come from the same sound |
 
 - SongToMIDI remembers your choice for the next song.
@@ -100,7 +100,7 @@ is not a Yamaha product.
 1. When the song is converted, choose **Keyboard style** under **Save as**. The first time, choose your keyboard next to it: each model
    gets its own sounds. SongToMIDI remembers both.
 2. Click **Save file**.
-3. Click **Put style on keyboard** and do what the window shows:
+3. Click **Steps for the keyboard** and do what the window shows:
    - Copy the file to a USB flash drive, and connect the drive to the keyboard.
    - Open the list of styles on the keyboard, choose the USB drive, and select the style.
    - Turn on **ACMP**, press **MAIN A** and **START/STOP**, and hold any chord with your left hand.
@@ -118,7 +118,7 @@ You do not have to check or change anything. SongToMIDI chooses the bars, the in
 **Yamaha's app.** The free app [MIDI Song to Style](https://usa.yamaha.com/support/updates/midi-song-win.html) also makes a style from a MIDI
 file. Use it if your keyboard cannot open the style file from a USB flash drive. In its styles, **A** to **D** always stay on one chord, the one
 that you hold. So the app sounds different from SongToMIDI: in 6 test songs, 70 % of the notes in these buttons had another pitch. To make the file for
-the app, choose **MIDI file for Yamaha's app** under **Save as**, click **Save file**, then **Open file in Yamaha's app**. In the app, click **Setting** first:
+the app, choose **MIDI file for Yamaha's app** under **Save as**, click **Save file**, then **Steps for Yamaha's app**. In the app, click **Setting** first:
 **Utilize Song Meta Events for assigning Sections/Parts** must be on. Now open the file with "(Yamaha)" in its name. It has the whole song, and the app
 shows each section at its place in the song. If two sections have the same bar, for example a fill at the end of a verse, a copy comes after the song.
 

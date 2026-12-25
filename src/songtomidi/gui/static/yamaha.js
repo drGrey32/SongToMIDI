@@ -39,10 +39,10 @@ window.SongToMIDIYamaha = (function () {
       sections = (kept.sections || got.sections).map((s) => Object.assign({}, s));
       shift = kept.shift || 0;
       beat = kept.beat || 0;
-      byHand = "follow" in kept ? kept.follow : got.follow;
+      byHand = !!kept.follow;
       parts = {};
       sounds = {};
-      soundsOf = {};
+      soundsOf = kept.others || {};
       removed = {};
       for (const t of got.tracks) {
         parts[t.id] = kept.parts && t.id in kept.parts ? kept.parts[t.id] : t.part;
@@ -75,7 +75,7 @@ window.SongToMIDIYamaha = (function () {
     const timeOf = (bar) => v.beats[lines()[Math.max(0, Math.min(bars(), bar))]];
     const find = (name) => sections.find((s) => s.name === name);
     const current = () => find(active);
-    const choice = () => ({ sections, shift, beat, parts, follow: byHand, keyboard: v.keyboard, chosen: sounds });       // chosen: only what the user chose
+    const choice = () => ({ sections, shift, beat, parts, follow: byHand, keyboard: v.keyboard, chosen: sounds, others: soundsOf });       // chosen: only what the user chose
     const found = (name) => v.sections.find((s) => s.name === name);            // where SongToMIDI put the piece
     const known = () => Object.keys(v.roles).length > 0;                          // a song that was not separated has no names of parts
     /* A part of the song: [first bar, bar after the last, letter, role, its best bars: first and how many, the bar of its fill] */
@@ -161,7 +161,7 @@ window.SongToMIDIYamaha = (function () {
         }
         const light = el("span", "key-light"), label = el("span", "key-name", face(name)), what = role(name);
         light.append(el("i"));
-        if (what) label.append(el("span", "key-role", what === "Interlude" && window.innerWidth < 480 ? "Solo" : what));
+        if (what) label.append(el("span", "key-role", what));
         b.append(light, label, el("canvas", "key-wave"));
         b.setAttribute("aria-pressed", String(name === active));
         b.setAttribute("aria-label", spoken(name) + (what ? ", " + what.toLowerCase() : "") + ", " + barsText(find(name).bars));
@@ -234,7 +234,7 @@ window.SongToMIDIYamaha = (function () {
         const name = tag === "intro" ? "Intro 1" : tag === "ending" ? "Ending 1" : "Main " + tag, there = !!find(name);
         const room = (box.clientWidth || 880) * ((timeOf(b) - timeOf(a)) / end);
         const word = editing ? partName(part) : tag.length === 1 ? tag : tag === "intro" ? "Intro" : "Ending";
-        const block = el("button", "yam-block", word.length === 1 || room > 16 + word.length * 9 ? word : "");
+        const block = el("button", "yam-block", word.length === 1 || room > 10 + word.length * 7.5 ? word : tag.length === 1 ? tag : "");
         block.type = "button";
         block.tabIndex = -1;                                  // the same as the buttons above, for the mouse
         block.style.left = (timeOf(a) / end) * 100 + "%";
@@ -265,7 +265,7 @@ window.SongToMIDIYamaha = (function () {
 
     /* What the left hand does while the piece plays. A style that follows it: an intro and an ending need the chord of the key. */
     function leftHand(name) {
-      if (!byHand) return "Hold any chord with your left hand.";
+      if (!byHand) return "";
       const key = v.keys.find((k) => k.shift === shift).name;
       if (START.includes(name) || END.includes(name)) return "Hold " + key.replace(" major", "").replace(" minor", "m") + " with your left hand.";
       return "Play the chords of the song with your left hand.";
@@ -1110,10 +1110,15 @@ window.SongToMIDIYamaha = (function () {
       b.disabled = true;
       setText($("yam-note"), "");
       await volumesBusy;                     // a volume that the user typed just before the click
-      const style = v, problem = await app.saveFiles(["style"], choice());
-      if (v !== style) return;               // the window shows another song now
-      if (problem) setProblem($("yam-note"), problem); else setText($("yam-note"), "Saved in " + state.choice.folder + ".");
+      const style = v, { problem, elsewhere } = await app.saveFiles(["style"], choice());
       b.disabled = false;
+      if (v !== style) return;               // the window shows another song now
+      if (elsewhere) {                       // the folder is in the step before
+        app.show("done");
+        setProblem($("save-note"), problem);
+        return;
+      }
+      if (problem) setProblem($("yam-note"), problem); else setText($("yam-note"), "Saved in " + state.choice.folder + ".");
       b.focus();
     });
     $("yam-print").addEventListener("click", async () => {
@@ -1134,7 +1139,9 @@ window.SongToMIDIYamaha = (function () {
       const f = files.find((x) => x.kind === "style" && x.name);
       if (f && here()) { saved = { name: f.name, old: false }; renderSaved(); }
     }
-    return { stop, draw, open, filesSaved, forget, keyboardChanged, showWay: () => load().then(showWay, () => {}), choices: () => (here() && state.styleOpen ? choice() : null), ready: here };
+    /* "Show in folder" did not find a file: the page says "Saved" only for a file that is there */
+    const fileGone = () => { if (here() && saved.name) keep(); };
+    return { stop, draw, open, filesSaved, fileGone, forget, keyboardChanged, showWay: () => load().then(showWay, () => {}), choices: () => (here() && state.styleOpen ? choice() : null), ready: here };
   }
 
   return { start };

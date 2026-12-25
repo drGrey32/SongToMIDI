@@ -331,7 +331,7 @@ tests["the chords come from the song or from the left hand"] = async (p) => {
   await p.click("#yam-save");
   await p.waitForFunction(() => document.querySelector("#yam-note").textContent.startsWith("Saved in "));
   assert.ok(await p.isChecked("#yam-chords-song"));
-  assert.match(await text(p, "#yam-now"), /^Hold any chord with your left hand\.$/);
+  assert.equal(await text(p, "#yam-now"), "");
   await p.check("#yam-chords-hand");
   await p.waitForFunction(() => document.querySelector("#yam-note").textContent === "Changed after the last save.");
   await p.click("#yam-save");
@@ -426,6 +426,33 @@ tests["a style that changed after the last save"] = async (p) => {
   await p.click("#to-yamaha");
   await p.waitForSelector(VIEW("yamaha"));
   assert.equal(await text(p, "#yam-note"), "");
+};
+
+tests["a failed save shows its problem also when the window gets the focus in the meantime"] = async (p) => {
+  await openPast(p);
+  await patch(p, "save", "() => new Promise((_, no) => { setTimeout(() => no(Object.assign(new Error('The disk is full.'), { hint: '' })), 500); })");
+  await p.click("#save");
+  await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await p.waitForFunction(() => /disk is full/.test(document.querySelector("#save-note").textContent));
+  assert.equal(await p.evaluate(() => document.activeElement.id), "save");
+};
+
+tests["a problem with the folder shows where the user can change it"] = async (p) => {
+  await openStyle(p);
+  await patch(p, "save", "async () => ({ files: [], folder: '', problem: 'Choose another folder, then save again.', elsewhere: true })");
+  await p.click("#yam-save");
+  await p.waitForSelector(VIEW("done"));
+  assert.match(await text(p, "#save-note"), /Choose another folder/);
+  assert.equal(await p.locator("#yam-save").isDisabled(), false);
+};
+
+tests["a double click removes one song"] = async (p) => {
+  await p.click("#history-btn");
+  await p.locator(".past").first().getByRole("button", { name: "Remove" }).dblclick({ delay: 20 });
+  await p.waitForTimeout(400);
+  assert.equal(await p.locator(".past").count(), 1);
+  await p.getByRole("button", { name: "Undo" }).click();
+  await p.waitForFunction(() => document.querySelectorAll(".past").length === 2);
 };
 
 tests["one of two files cannot be saved"] = async (p) => {
@@ -551,7 +578,7 @@ tests["a style without letters, and the last step of a button"] = async (p) => {
   for (const x of ["A", "B", "C", "D"]) { await p.click(`[data-piece="Main ${x}"]`); await p.click("#yam-remove"); }
   await p.click("#yam-edit");
   await p.click('[data-piece="Intro 1"]');
-  assert.equal(await text(p, "#yam-now"), "Intro plays one time. Hold any chord with your left hand.");
+  assert.equal(await text(p, "#yam-now"), "Intro plays one time.");
   await p.click("#yam-edit");
   await p.click('[data-piece="Intro 1"]');
   await p.focus("#yam-shorter");
