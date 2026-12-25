@@ -479,7 +479,7 @@ window.SongToMIDIYamaha = (function () {
       if (!v || state.view !== "yamaha") return;
       const s = current(), strong = colour("--accent"), soft = colour("--line-strong"), used = colour("--text-2"), rest = colour("--line");
       const span = (q) => [timeOf(q.bar), timeOf(q.bar + q.bars)], inside = ([a, b], t) => t >= a && t < b;
-      // only the bars of the buttons are in the style: the rest of the song is light
+      // only the bars of the buttons are in the style: the rest of the song is faint
       const here = s ? span(s) : [0, 0], all = sections.map(span);
       wave($("yam-wave"), 0, v.seconds, (t) => (inside(here, t) ? strong : all.some((x) => inside(x, t)) ? used : rest));
       for (const [name, tile] of tiles) {
