@@ -103,6 +103,18 @@ def voices(keyboard: str, track: dict) -> list[dict]:
     return [{"id": f"0/0/{p + 1}", "name": GM[p], "group": _BASIC, "kind": library.by_program().get(p, "")} for p in programs[: keyboards.NEAREST]]
 
 
+def preferred(rows: list[dict], own: dict[str, str], keyboard: str, track: dict) -> list[dict]:
+    """The nearest sounds (voices) with the user's own sound first. own: {kind of sound: the sound that the user chose for this kind in
+    another song}. The kind comes from the song; which sound of this kind is the best one, the user hears on the keyboard."""
+    kind = rows[0]["kind"]
+    vid = own.get(kind)
+    if not vid or vid == rows[0]["id"] or _kinds(keyboard).get(vid) != kind:
+        return rows
+    found = next(({"id": v["id"], "name": v["name"], "group": group, "kind": kind} for group, all_ in groups(keyboard, track["drums"])
+                  for v in all_ if v["id"] == vid), None)
+    return [found, *[r for r in rows if r["id"] != vid]][: keyboards.NEAREST] if found else rows
+
+
 def sounds_kits(program: int) -> list[str]:
     """The kinds of kit for the number of a kit in the MIDI file (an older song in the history has no list of kinds)."""
     first = next((k for k, row in library.index().items() if row.get("kit") and row["program"] == program), "kit")
@@ -261,7 +273,7 @@ def prepare(planned, grid, found: dict, song_chords, key: dict, title: str, arti
         "compound": bool(compound), "sure": round(float(grid.sure), 3), "key": key,
         "tempo": 60.0 / beat_s * (1.5 if compound else 1.0),
         "places": [round(float(x), 4) for x in rhythm(u, compound)],
-        "sections": found["sections"], "phrases": found["phrases"],
+        "sections": found["sections"], "phrases": found["phrases"], "roles": found.get("roles") or {},
         "chords": [[c.root, c.kind, c.bass] if c else None for c in song_chords],
         "tracks": [{**t, "part": use[t["id"]], "notes": np.round(t["notes"], 4).tolist()} for t in tracks],
         "loud": loud or {},
@@ -546,18 +558,19 @@ def keys(raw: dict) -> list[dict]:
 
 # ---- for the window --------------------------------------------------------------------------------------------------
 
-def view(raw: dict, keyboard: str = "", trims: dict | None = None) -> dict:
-    """What the page needs (no notes: it has the pictures of the tracks)."""
+def view(raw: dict, keyboard: str = "", trims: dict | None = None, own: dict | None = None) -> dict:
+    """What the page needs (no notes: it has the pictures of the tracks). own: the sounds that the user prefers (preferred)."""
+    rows = {t["id"]: preferred(voices(keyboard, t), own or {}, keyboard, t) for t in raw["tracks"]}
     return {
         **{k: raw[k] for k in ("title", "artist", "seconds", "beats", "lines", "meter", "compound", "sure", "tempo",
                                "sections", "phrases", "chords")},
-        "time": _time(raw), "keys": [{**k, "flats": flats(raw, k["shift"])} for k in keys(raw)],
+        "roles": raw.get("roles") or {}, "time": _time(raw), "keys": [{**k, "flats": flats(raw, k["shift"])} for k in keys(raw)],
         "chordTypes": [t[0] for t in C.TYPES], "names": list(NAMES), "oneBar": list(ONE_BAR),
         "parts": [[p, name] for p, name, _ in PARTS], "drumParts": list(DRUM_PARTS), "keyboards": KEYBOARDS,
-        "keyboard": keyboard, "volumes": volumes(raw, {"keyboard": keyboard, "trims": trims}),
+        "keyboard": keyboard, "volumes": volumes(raw, {"keyboard": keyboard, "trims": trims, "voices": {str(i): v[0]["id"] for i, v in rows.items()}}),
         "words": library.WORDS,
         "tracks": [{"id": t["id"], "name": t["name"], "stem": t["stem"], "drums": t["drums"], "part": t["part"],
-                    "notes": len(t["notes"]), "voices": voices(keyboard, t)} for t in raw["tracks"]],
+                    "notes": len(t["notes"]), "voices": rows[t["id"]]} for t in raw["tracks"]],
     }
 
 
@@ -573,7 +586,7 @@ def chord_sheet(raw: dict, choice: dict) -> dict:
     has = {s["name"] for s in c["sections"]}
     names = {"intro": "Intro 1", "ending": "Ending 1", **{x: "Main " + x for x in "ABCD"}}
     phrases_ = []
-    for a, b, tag in raw["phrases"]:
+    for a, b, tag, *_ in raw["phrases"]:
         bars = []
         for x, y in zip(lines[a:b], lines[a + 1:b + 1]):
             cells, before = [], None
@@ -622,6 +635,55 @@ def example(raw: dict, track: int, kind: str = "", song: str = "") -> bytes:
     return out.getvalue()
 
 
+PIECE_LOUD = -15.0                                              # dB: a style plays about as loud as a quiet record
+
+
+def kind_of(vid: str, keyboard: str, track: dict) -> str:
+    """The kind of sound (library.py) of a sound of the keyboard. A sound without a kind: the nearest one to the song."""
+    kind = _kinds(keyboard).get(vid, "")
+    if kind and bool(library.index()[kind].get("kit")) == track["drums"]:
+        return kind
+    near = [k for k in track.get("near") or [] if k in library.index()]
+    return near[0] if near else "kit" if track["drums"] else (library.usual(track["program"]) or ["grand"])[0]
+
+
+@functools.lru_cache(4)
+def _kinds(keyboard: str) -> dict[str, str]:
+    return {vid: kind for rows in all_sounds(keyboard).values() for _, group in rows for vid, _, kind in group}
+
+
+def piece(raw: dict, choice: dict, name: str, part: str) -> bytes:
+    """What one part of the style plays in a section, as a WAV file: the notes, velocities, volume and place of the file, at the tempo
+    of the style, with an example of the sound that the user chose."""
+    import soundfile as sf
+
+    c = check(raw, choice)
+    sections, _, auto, _ = _levelled(raw, c)
+    s = next(s for s in sections if s["name"] == name)
+    track = next(t for t in raw["tracks"] if c["parts"][t["id"]] == part and t["notes"])      # two tracks in one part: the sound of the first
+    kind = kind_of(c["voices"][track["id"]] or voices(c["keyboard"], track)[0]["id"], c["keyboard"], track)
+    beat_s, rate = _beat_s(raw), library.RATE
+    seconds, notes = s["seconds"], s["notes"].get(part)
+    n = int(round(seconds * rate))
+    x = np.zeros(n, np.float32)
+    if notes is not None and len(notes):
+        near = notes * [beat_s, beat_s, 1, 1]
+        near[:, 1] = np.minimum(near[:, 1], seconds - 0.01)
+        x = library.play(kind, near, seconds + 0.01)[:n]
+        now = balance.measure(x, rate)
+        want = balance.loudness("kit" if track["drums"] else family(track["program"]), notes, seconds, beat_s) + 40 * np.log10(auto.get(part, 100) / 100)
+        x = x * 10 ** ((want + PIECE_LOUD - now) / 20)
+        x = np.where(np.abs(x) > 0.7, np.sign(x) * (0.7 + 0.3 * np.tanh((np.abs(x) - 0.7) / 0.3)), x)      # no hard clipping
+        k = min(int(0.004 * rate), n // 2)
+        if k:
+            x[-k:] *= np.linspace(1, 0, k)
+    side = track.get("pan", 64) / 127 * np.pi / 2
+    out = io.BytesIO()
+    sf.write(out, np.stack([x * np.cos(side), x * np.sin(side)], 1), rate, format="WAV", subtype="PCM_16")
+    return out.getvalue()
+
+
+@functools.lru_cache(4)
 def all_sounds(keyboard: str) -> dict:
     """Every sound of the keyboard for the window: {"notes" and "drums": [[group, [[id, name, kind]]]]}. A sound with no kind has no
     example."""

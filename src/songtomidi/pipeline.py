@@ -922,7 +922,7 @@ def _sections(state: RunState, opts: Options, planned, grid, spec, fades: bool, 
     try:
         parts = _note_parts(planned)
         found_chords = chords.find(parts, grid.times, grid.numbers, grid.meter)
-        found = sections.choose(spec, grid, parts, found_chords, fades)
+        found = sections.choose(spec, grid, parts, found_chords, fades, _parts_heard(state, opts, stems or {}))
         if not found["sections"]:
             return None
         out = yamaha.prepare(planned, grid, found, found_chords, state.score["key"],
@@ -930,8 +930,31 @@ def _sections(state: RunState, opts: Options, planned, grid, spec, fades: bool, 
         out["audio"] = _listen_files(wav, stems or {}) if (state.song_seconds or 0) <= LISTEN_MAX else {}
         log.info("sections: %s", ", ".join(f"{s['name']} {s['bar'] + 1}+{s['bars']}" for s in out["sections"]))
         return out
+    except Stopped:
+        raise
     except Exception:  # noqa: BLE001
         log.exception("could not find the sections")
+        return None
+
+
+def _parts_heard(state: RunState, opts: Options, stems: dict[str, str]) -> dict | None:
+    """The parts of the song (intro, verse, chorus ...) that the network hears in the separated instruments (sections.hear). None: the
+    song is not separated; then the sections come from the phrases that sound alike."""
+    from . import sections
+
+    step = state.step("combine")
+    base = step.fraction()
+
+    def on_piece(i, n):
+        state.check_stop()
+        step.progress = max(base, base + (0.97 - base) * i / n)
+
+    try:
+        return sections.hear({k: p for k, p in stems.items() if p and os.path.exists(p)}, opts.device if opts.device == "cuda" else "cpu", on_piece)
+    except Stopped:
+        raise
+    except Exception:  # noqa: BLE001
+        log.exception("could not listen for the parts of the song; the phrases give the sections")
         return None
 
 

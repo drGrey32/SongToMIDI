@@ -27,8 +27,9 @@
       if (!res.ok) throw new ApiError(data.message || "SongToMIDI could not do this (problem " + res.status + ").", data.hint || "", false, res.status, data.code);
       return data;
     }
-    async function sound(path) {
-      const res = await fetch(path, { headers: { "X-SongToMIDI": token } });
+    async function sound(path, body) {
+      const res = await fetch(path, body === undefined ? { headers: { "X-SongToMIDI": token } }
+        : { method: "POST", headers: { "X-SongToMIDI": token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (res.ok) return res.arrayBuffer();
       const data = await res.json().catch(() => ({}));
       throw new ApiError(data.message || "SongToMIDI cannot play this piece.", data.hint || "", false, res.status);
@@ -59,6 +60,7 @@
       yamahaKeep: (choice) => call("/api/yamaha-choice", choice),
       yamahaApp: () => call("/api/yamaha-app", {}),
       yamahaSounds: () => call("/api/yamaha-sounds"),
+      yamahaPiece: (choice, name, part) => sound("/api/yamaha-piece", Object.assign({ name, part }, choice)),
       yamahaExample: (track, kind) => sound("/api/yamaha-example?track=" + track + "&kind=" + encodeURIComponent(kind)),
       history: () => call("/api/history"),
       historyOpen: (id) => call("/api/history-open", { id }),

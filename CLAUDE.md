@@ -64,10 +64,15 @@ change the window. These values override your own taste.
   `keyboards.py`: every sound of 16 keyboards (`keyboards.json.gz`, from Yamaha's lists by `tools/keyboard_lists.py`); `kind_of` finds the
   kind of a sound from its name and group, `nearest` gives the 5 sounds for the style page. All of it comes with the app: no download.
 - `beats.py`: the beats and bar lines from the recording (`beatthis/`: the network and its weights, MIT, no download), moved
-  onto the notes; `score.build(..., grid)` and `sections.py` use them. `chords.py`, `sections.py` and `yamaha.py` make
+  onto the notes; `score.build(..., grid)` and `sections.py` use them. `sections.hear` listens to
+  the separated instruments with `allin1/` (All-In-One, weights MIT, no download, made by `tools/section_weights.py`): the parts of the
+  song; `sections.choose` makes Intro, Main A to D (verse, "lift", chorus, bridge), fills that lead into their Main, and Ending.
+  Measure a change on songs with known parts before you keep it (EXPERTS, Sections). `chords.py`, `sections.py` and `yamaha.py` make
   `RunState.yamaha`; the window process writes the file (`yamaha.midi`), so it needs no PyTorch. The texts and channels in
   `yamaha.py` come from Yamaha's manual, page 32: do not change them. `balance.py` sets the volumes and velocities of the
-  style (one controller 7 for each part, at the start); the user's corrections are `yamaha_volumes` in the settings.
+  style (one controller 7 for each part, at the start); the user's corrections are `yamaha_volumes` in the settings, and the
+  sounds that the user prefers for a kind are `yamaha_sounds`. `yamaha.piece` is what the style page plays: the notes, volumes and
+  places of the file with an example of each chosen sound.
 - Safety and privacy (`SECURITY.md`, keep it true): signed updates (`sign.py`: Ed25519 and the file list;
   `update.PUBLIC_KEYS`; `.github/workflows/sign-release.yml` signs each new version on `main` with the environment
   secret `SONGTOMIDI_RELEASE_KEY` and pushes the tag and `release/` to `main`, so merge `origin/main` before a push

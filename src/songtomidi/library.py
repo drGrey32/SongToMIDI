@@ -21,6 +21,8 @@ KIT_S = 0.7                                             # s: each hit of a drum 
 HITS = (36, 38, 37, 39, 42, 46, 49, 51, 41, 45, 48)
 # the hits of a drum track that sound like one of HITS
 LIKE = {35: 36, 40: 38, 44: 42, 26: 46, 52: 49, 55: 49, 57: 49, 53: 51, 59: 51, 43: 41, 47: 45, 50: 48, 31: 37, 28: 39, 27: 39}
+PERCUSSION = (54, 56, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 73, 74, 75, 76, 77, 80, 81)      # the same in each kit
+KIT_FADE_S = 0.25                                       # a cymbal that is longer than KIT_S fades out
 FOLDER = Path(__file__).with_name("library")
 
 
@@ -36,7 +38,8 @@ def notes_of(kind: str, which: int = 0) -> np.ndarray:
     import soundfile as sf
 
     row = index()[kind]
-    n, size = (len(HITS), int(KIT_S * RATE)) if row.get("kit") else (len(row["pitches"]), int((HOLD + GAP) * RATE))
+    drums = HITS if row.get("kit") else PERCUSSION if kind == "percussion" else None
+    n, size = (len(drums), int(KIT_S * RATE)) if drums else (len(row["pitches"]), int((HOLD + GAP) * RATE))
     with sf.SoundFile(str(FOLDER / "sounds.ogg")) as f:
         f.seek(int(round(row["at"][which] * RATE)))
         return f.read(n * size, dtype="float32").reshape(n, size)
@@ -45,19 +48,23 @@ def notes_of(kind: str, which: int = 0) -> np.ndarray:
 def play(kind: str, notes, seconds: float, which: int = 0) -> np.ndarray:
     """The notes (start s, end s, pitch, velocity) with a sound of the library, mono at RATE."""
     row = index()[kind]
-    return render(notes_of(kind, which), None if row.get("kit") else row["pitches"], notes, seconds)
+    if not row.get("kit"):
+        return render(notes_of(kind, which), row["pitches"], notes, seconds)
+    return render(notes_of(kind, which), None, notes, seconds) + render(notes_of("percussion"), None, notes, seconds, PERCUSSION)
 
 
-def render(sound: np.ndarray, pitches, notes, seconds: float) -> np.ndarray:
-    """The same with recorded notes (note, samples at RATE) of these pitches. pitches None: the hits of a drum kit (HITS)."""
+def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS) -> np.ndarray:
+    """The same with recorded notes (note, samples at RATE) of these pitches. pitches None: the hits of a drum kit."""
     out = np.zeros(int((seconds + 2) * RATE), np.float32)
     rows = np.asarray(notes, np.float64).reshape(-1, 4)
     if pitches is None:
+        end = np.ones(sound.shape[1], np.float32)
+        end[-int(KIT_FADE_S * RATE):] = np.linspace(1, 0, int(KIT_FADE_S * RATE)) ** 2
         for a, _, p, v in rows:
             p = LIKE.get(int(p), int(p))
-            if p in HITS and 0 <= a < seconds:
+            if p in hits and 0 <= a < seconds:
                 i = int(a * RATE)
-                x = sound[HITS.index(p)][: len(out) - i]
+                x = (sound[hits.index(p)] * end)[: len(out) - i]
                 out[i: i + len(x)] += x * (v / 100) ** 1.5
         return out[: int(seconds * RATE)]
     pitches, fade = np.asarray(pitches), int(0.1 * RATE)

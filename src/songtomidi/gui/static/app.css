@@ -645,13 +645,14 @@ strong, b { font-weight: var(--weight-strong); }
 .yam-model { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; }
 .yam-model > span { color: var(--text-2); }
 /* The panel: the same order as the row of buttons on the keyboard. One group for each thing that a button does. */
+.hear { margin-top: var(--space-3); }
+.hear + .panel { margin-top: var(--space-1); }
 .panel { display: flex; align-items: stretch; gap: var(--space-5); margin-top: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-4); border-radius: var(--radius-float); background: var(--surface-1); }
 .panel-group { display: grid; grid-template-rows: auto 1fr; gap: var(--space-2); min-width: 0; }
 .panel-group { flex: 1 1 0; }
 .panel-repeat { flex: 4.6 1 0; }
 .panel-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); white-space: nowrap; }
 .panel-name .icon { width: 18px; height: 18px; }
-.ramp { flex: 1; min-width: var(--space-6); height: 12px; margin-left: var(--space-3); fill: var(--line-strong); opacity: 0.5; }
 .panel-keys { display: flex; align-items: stretch; gap: var(--space-2); min-width: 0; }
 .key-column { flex: 1 1 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .key-column.key-break { flex-grow: 0.7; }
@@ -699,6 +700,7 @@ strong, b { font-weight: var(--weight-strong); }
 .key-light i { display: block; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left center; }
 .key-name { font-weight: var(--weight-strong); }
 .key-main .key-name { font-size: var(--type-title-2); line-height: var(--lh-title-2); letter-spacing: var(--track-title-2); }
+.key-role { display: block; font-size: var(--type-caption); line-height: var(--lh-caption); font-weight: var(--weight-text); letter-spacing: var(--track-caption); color: var(--text-2); overflow-wrap: anywhere; }
 .key-wave { width: 100%; height: 32px; }
 .key-small { flex: none; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 48px; padding: var(--space-1) var(--space-2); }
 .key-small .key-light { grid-column: 1 / -1; }
@@ -1084,7 +1086,6 @@ strong, b { font-weight: var(--weight-strong); }
   .rail-word { white-space: nowrap; }
   .action-bar { position: static; }
   .yam-model { margin-left: 0; }
-  .panel-name .ramp, .panel-name .ramp + span { display: none; }
   .step-word { white-space: normal; }
   .panel { padding-inline: var(--space-2); gap: var(--space-3) var(--space-2); }
   .panel-play { width: 72px; }

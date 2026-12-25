@@ -290,37 +290,41 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
 **The idea.** The page is the row of buttons on the keyboard, and it behaves like that row. The user learns what each button
 is for from what it does, not from a text. From the top:
 
+0. **Listen to** (two radio buttons): **Your style** (the notes of the file with an example of each chosen sound, at one tempo,
+   with the volumes and places of the file and a little room) or **The recording** (without the instruments that are off).
 1. **The panel** (`.panel`): **Play / Stop**, and the buttons in three groups with one name each: "Start" (Intro), "Repeats
-   while you play" (A to D, each with its Fill under it, and Break), "End" (Ending). A wedge with "louder" goes from A to D. A
-   button has a light, its name, and the real sound of its piece. The light fills while the piece plays, and flashes while the
-   button waits for the next bar.
+   while you play" (A to D, each with its Fill under it, and Break), "End" (Ending). A letter has the name of its part of the song
+   under it (14 px): Verse, Pre-chorus, Chorus, Bridge, Interlude, Quiet part. It goes away when the user moves the piece. A
+   button has a light, its name, and a picture of the sound of its piece. The light fills while the piece plays, and flashes
+   while the button waits for the next bar.
 2. **What a click does** is what the keyboard does: an intro plays one time and goes to A; a letter repeats; from letter to
    letter, the change is on the next bar line and the fill of the new letter plays first; the letter that plays, pressed
    again, plays its fill; an ending stops the style. All changes are exact to the sample (Web Audio, each piece is started
    ahead of time).
 3. **The song**: its sound, with the letter of the button over each phrase (a click plays that button). The piece of the
    chosen button is in the accent colour, and a line goes from the button to it.
-4. **One sentence** says what the chosen button does ("A repeats until you press another button.").
+4. **One sentence** says what the chosen button does ("A, the verse, repeats until you press another button.").
 5. **Change this piece** opens the editor: **Earlier / Later**, **Shorter / Longer**, the frame with two handles over the
    notes, and **Remove A**. The piece then plays as a loop, and each change plays at once. Only now, the panel shows a dashed
    button with a plus for each piece that the song does not have.
-6. **Instruments**: one switch each, with the icon and the colour of the instrument. A switch works at once, in the middle of a
-   bar. The line under the name shows how loud the instrument is now (not under reduced motion).
+6. **Instruments**: one switch each, with the icon and the colour of the instrument. Off works at once, in the middle of a
+   bar; on, and a new sound, start on the next bar line. The line under the name shows how loud the instrument is now (not under reduced motion).
 7. **Sounds, volumes and key** (closed at first): for the instruments that are on, the part of the style, the sound of the
    keyboard and the volume. The sound is a field that opens a drawer, "Sound for Guitar": "Your song" and the 5 nearest sounds
    (the first one is chosen), each with **Listen**; then all sounds of the keyboard, with a name field and the groups of the
    keyboard. Under each name is its group and what it is, in simple words ("E.Guitar: clean guitar with chorus"). An example
    plays the same 8 s of the song each time; the text says that it is an example, because Yamaha gives no recordings. The key and
-   beat 1 are here too. The volume is the number that the mixer of the keyboard shows. The user can type another number: it stays for this sound in each new song. An empty field gives the calculated number again.
+   beat 1 are here too. The volume is the number that the mixer of the keyboard shows. The user can type another number: it stays for this sound in each new song. An empty field gives the calculated number again. The user does not have
+   to choose anything here: a line under the table and the drawer say so. A sound of the same kind that the user chose is the first
+   one in the next songs (`yamaha_sounds` in the settings).
 
 **Save style** is the one accent fill, in the action bar with **Print chords**. The first save opens a drawer, "Put it on the
 keyboard", with the three steps to the keyboard, each with its icon; **Put it on the keyboard** opens it again. When fewer than
-85 % of the bar lines were heard clearly, a caution line says where to correct beat 1. The sound is the recording without the
-instruments that are off, not the sounds of the keyboard: the guide says so. No Yamaha logo; the drawer says that SongToMIDI is
+85 % of the bar lines were heard clearly, a caution line says where to correct beat 1. No Yamaha logo; the drawer says that SongToMIDI is
 not a Yamaha product.
 
 A select is a native list with the height of the controls (48 px) and an own arrow. A small caption (14 px) is on the dashed
-buttons only. In a window of 860 px or less, the panel has two rows: Play, Start and End, then the letters.
+buttons and under the letters only. In a window of 860 px or less, the panel has two rows: Play, Start and End, then the letters.
 
 ### 4.17 History
 
@@ -523,6 +527,7 @@ See `CLAUDE.md`.
 |---|---|---|
 | 2026-12-24 | The page behind Settings and the dialogs gets darker in 300 ms, and a theme change is one 300 ms fade | Owner report: both changes were instant and jarring. The scrim had no transition; the theme had none by rule (MOT-38) |
 | 2026-12-24 | "By Michael Lucena" under the version; **Repair SongToMIDI** is a group of its own, with one text | Owner request, and the owner's question what the button is for: its name alone did not say it, and one click closes the app |
+| 2026-12-25 | The style page plays the style with the chosen sounds; the recording is the second choice. The buttons A to D say which part of the song they are; the wedge "louder" is gone, because the order is now verse, pre-chorus, chorus, bridge | Owner: "Listening to the result plays the instrumental, not with the changes made with the sound". The sections were not accurate enough: a network now hears the parts of the song (EXPERTS, Sections) |
 | 2026-12-25 | All sounds of 16 keyboards from Yamaha's own lists; the 5 nearest sounds with **Listen**, then the complete list (4.16). SongToMIDI finds the kind of each sound from its name, and compares the song with a library of 179 kinds | Owner answer: use all sounds of the selected keyboard, choose the nearest one by itself, show the 5 nearest with Listen. The owner did not want to record the keyboard. Before, the app had about 125 sounds, for two models only |
 | 2026-12-24 | Each track gets the sound that is nearest to the recording (`sounds.py`), with no new control: the choice is the first sound in the list of the style page. No text says "chosen by listening" | Owner request: the style must sound as near to the song as possible. Before, all electric guitars had the jazz guitar in the MIDI file and the clean guitar on the keyboard, and all songs had the same drum kit. Measured in docs/EXPERTS.md; an answer that is not sure keeps the usual sound |
 | 2026-12-24 | The keyboard style is a page of its own (step 4) that looks and behaves like the buttons of the keyboard; simple first, the details behind a click (4.16). Withdrawn: the flat list of 10 sections, the bar numbers, **Listen** for one section, the table of parts as the first thing | Owner report: the page "looks like a bunch of song info" and was confusing inside the MIDI file page. The user must see what each button is for and how to change it, with few words |

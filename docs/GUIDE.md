@@ -89,11 +89,13 @@ are set. Yamaha's page has the list of keyboards that can use these styles. Song
 2. Choose your **Keyboard** (one time only). Each model gets its own sounds.
 3. You see the buttons of your keyboard. Click a button to hear what it plays:
    - **Intro** plays one time, then **A** starts.
-   - **A**, **B**, **C** and **D** repeat while you play. A is the quietest part of the song, and D is the loudest.
+   - **A**, **B**, **C** and **D** repeat while you play. The word under the letter says which part of the song it is: A is the
+     verse, then come the part before the chorus, the chorus, and the bridge or an interlude.
    - **Fill** is one bar that leads to its letter. When you go from A to C, you hear the fill of C first.
    - **Ending** plays one time, then the style stops.
 
-   The green line shows where in the song the button comes from. The letters over the song show which button to press
+   You hear **Your style**: the notes of the style, with the sounds and volumes that the file gets. Choose **The recording** to
+   compare it with the song. The green line shows where in the song the button comes from. The letters over the song show which button to press
    when you play the whole song.
 4. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. You
    hear the change at once.
@@ -121,7 +123,7 @@ play these chords with your left hand.
 
 **Which sound does each instrument get?** SongToMIDI knows every sound of 16 Yamaha keyboards: about 2,000 for the PSR-SX720. It listens
 to the instrument in the song, compares it with 179 kinds of sound, and chooses the nearest sound of your keyboard. It also
-sets the instrument to the left or to the right, as in the song. To choose another sound:
+sets the instrument to the left or to the right, as in the song. You do not have to choose anything. If you want another sound:
 
 1. Open **Sounds, volumes and key**, and click the sound of the instrument.
 2. You see the 5 nearest sounds. Click **Listen** next to **Your song**, and then next to a sound, to compare them. Yamaha gives no
@@ -129,8 +131,10 @@ sets the instrument to the left or to the right, as in the song. To choose anoth
 3. Click the sound that you want. Below, you find all other sounds: type a part of the name, or choose the group as on the
    keyboard.
 
-You hear the recording, without the instruments that are off. The keyboard plays the notes with its own sounds, so it is near
-the song, but not the same. A style
+The style plays with the new sound at once, and **Save style** puts it into the file. If you chose another sound of the same
+kind (another clean guitar), your next songs with this kind of sound start with it.
+
+The sounds that you hear in SongToMIDI are examples. The keyboard plays the notes with its own sounds. A style
 repeats short pieces and follows your chords, so it does not play the song from start to end. A computer found the chords
 and the pieces: listen, and correct what is wrong.
 

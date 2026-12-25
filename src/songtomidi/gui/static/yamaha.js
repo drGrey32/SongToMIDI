@@ -1,6 +1,7 @@
 /* The keyboard style page (DESIGN.md 4.16): the buttons of a Yamaha keyboard, and what each of them plays. A click plays the
-   piece as the keyboard does: an intro goes to A, A repeats, a fill goes to the next letter, an ending stops. The page shows
-   where in the song the piece is; the user can move it, and can switch instruments off.
+   piece as the keyboard does: an intro goes to A, A repeats, a fill goes to the next letter, an ending stops. It plays the notes of
+   the style with the chosen sounds, or the recording to compare. The page shows where in the song the piece is; the user can move
+   it, and can switch instruments off.
    app.js gives this file its helpers (SongToMIDIYamaha.start). */
 "use strict";
 
@@ -11,6 +12,7 @@ window.SongToMIDIYamaha = (function () {
   const LENGTHS = [1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32];
   const START = ["Intro 1", "Intro 2", "Intro 3"], END = ["Ending 1", "Ending 2", "Ending 3"];
   const PITCHED = ["Bass", "Chd1", "Chd2", "Phr1", "Phr2", "Pad"];
+  const ROLES = { verse: "Verse", lift: "Pre-chorus", chorus: "Chorus", bridge: "Bridge", solo: "Interlude", break: "Quiet part" };
 
   function start(app) {
     const { $, el, icon, api, state, colour, words, setText } = app;
@@ -32,7 +34,7 @@ window.SongToMIDIYamaha = (function () {
       sounds = {};
       for (const t of got.tracks) {
         parts[t.id] = kept.parts && t.id in kept.parts ? kept.parts[t.id] : t.part;
-        if (kept.voices && kept.voices[t.id]) sounds[t.id] = kept.voices[t.id];
+        if (kept.voices && kept.voices[t.id] && (kept.keyboard === undefined || kept.keyboard === got.keyboard)) sounds[t.id] = kept.voices[t.id];
       }
       active = (sections.find((s) => s.name === "Main A") || sections[0] || {}).name || "";
       saved = got.file || "";
@@ -64,7 +66,12 @@ window.SongToMIDIYamaha = (function () {
     const timeOf = (bar) => v.beats[lines()[Math.max(0, Math.min(bars(), bar))]];
     const find = (name) => sections.find((s) => s.name === name);
     const current = () => find(active);
-    const choice = () => ({ sections, shift, beat, parts, voices: sounds });
+    const choice = () => ({ sections, shift, beat, parts, keyboard: v.keyboard, voices: Object.fromEntries(v.tracks.map((t) => [t.id, soundOf(t).id])) });
+    /* What A to D are in the song: "Verse". Not known when the song was not separated, or when the user moved the piece. */
+    function role(name) {
+      const s = find(name), first = v.sections.find((x) => x.name === name), r = v.roles && ROLES[v.roles[name]];
+      return r && s && first && s.bar === first.bar ? r : "";
+    }
     const barsText = (k) => k + (k === 1 ? " bar" : " bars");
     const isFill = (name) => name.startsWith("Fill");
     const letter = (name) => name.slice(-1);
@@ -88,6 +95,7 @@ window.SongToMIDIYamaha = (function () {
       keep();
       render();
       askVolumes();
+      renew();
     }
 
     // ---- The whole page ---------------------------------------------------------------------------------------------
@@ -126,11 +134,12 @@ window.SongToMIDIYamaha = (function () {
           b.addEventListener("click", () => add(name));
           return b;
         }
-        const light = el("span", "key-light");
+        const light = el("span", "key-light"), label = el("span", "key-name", face(name)), what = role(name);
         light.append(el("i"));
-        b.append(light, el("span", "key-name", face(name)), el("canvas", "key-wave"));
+        if (what) label.append(el("span", "key-role", what));
+        b.append(light, label, el("canvas", "key-wave"));
         b.setAttribute("aria-pressed", String(name === active));
-        b.setAttribute("aria-label", spoken(name) + ", " + barsText(find(name).bars));
+        b.setAttribute("aria-label", spoken(name) + (what ? ", " + what.toLowerCase() : "") + ", " + barsText(find(name).bars));
         b.addEventListener("click", () => press(name));
         tiles.set(name, b);
         return b;
@@ -216,7 +225,8 @@ window.SongToMIDIYamaha = (function () {
       if (END.includes(name)) return face(name) + " plays one time. Then the style stops.";
       if (isFill(name)) return "This fill is one bar that leads to " + letter(name) + ".";
       if (name === "Break") return "Break is one bar with a short stop. Then the style goes on.";
-      return face(name) + " repeats until you press another button.";
+      const what = role(name);
+      return face(name) + (what ? ", the " + what.toLowerCase() + "," : "") + " repeats until you press another button.";
     }
 
     /* The line from the button to its piece in the song */
@@ -442,7 +452,10 @@ window.SongToMIDIYamaha = (function () {
     /* now: the piece that sounds. next: the piece that starts at an exact moment (a bar line, or the end of `now`).
        queued: the button that the user pressed, until its piece starts. */
     const player = { audio: null, stems: new Map(), now: null, next: null, queued: "", loading: "", loaded: new Map(), asked: 0, tick: 0 };
-    const hasSound = () => v.audio && v.audio.length > 0;
+    /* What plays: "style", the notes of the style with the chosen sounds, or "song", the recording */
+    const hear = () => ($("yam-hear-song").checked && v.audio.length ? "song" : "style");
+    const hasSound = () => v.tracks.some((t) => t.notes);
+    const beatS = () => (60 / v.tempo) * (v.compound ? 1.5 : 1);                       // the keyboard keeps one tempo
     const repeats = (name) => editing || MAINS.includes(name);
     const main = (name) => (find(name) ? name : (sections.find((s) => MAINS.includes(s.name)) || {}).name || "");
     function after(name) {
@@ -464,12 +477,33 @@ window.SongToMIDIYamaha = (function () {
         gain.gain.value = loudness(key);
         gain.connect(meter);
         meter.connect(a.destination);
+        if (v.parts.some((p) => p[0] === key)) {                      // the keyboard has a little room on each sound
+          const send = a.createGain();
+          send.gain.value = v.drumParts.includes(key) ? 0.05 : 0.12;
+          meter.connect(send);
+          send.connect(room());
+        }
         player.stems.set(key, { gain, meter });
       }
       return player.stems.get(key);
     }
-    /* An instrument that is off is silent. A volume that the user typed counts here too. */
+    function room() {
+      if (!player.room) {
+        const a = context(), n = Math.round(1.3 * a.sampleRate), wall = a.createBuffer(2, n, a.sampleRate), soft = a.createBiquadFilter();
+        for (let c = 0; c < 2; c++) { const x = wall.getChannelData(c); for (let i = 0; i < n; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(10, (-3 * i) / n); }
+        player.room = a.createConvolver();
+        player.room.buffer = wall;
+        soft.type = "lowpass";
+        soft.frequency.value = 5000;
+        player.room.connect(soft);
+        soft.connect(a.destination);
+      }
+      return player.room;
+    }
+    /* An instrument that is off is silent. A volume that the user typed counts here too. key: a part of the style, or a track of the song */
+    const playersOf = (key) => v.tracks.filter((t) => parts[t.id] && (parts[t.id] === key || t.stem === key));
     function loudness(key) {
+      if (v.parts.some((p) => p[0] === key)) { const x = v.volumes[key]; return playersOf(key).length ? (x ? Math.pow(x.now / x.auto, 2) : 1) : 0; }
       const on = v.tracks.filter((t) => t.stem === key && parts[t.id]);
       if (!on.length) return key === "song" && v.tracks.some((t) => parts[t.id]) ? 1 : 0;
       const db = on.map((t) => { const x = v.volumes[parts[t.id]]; return x ? 40 * Math.log10(x.now / x.auto) : 0; });
@@ -479,30 +513,41 @@ window.SongToMIDIYamaha = (function () {
       if (player.audio) for (const [key, s] of player.stems) s.gain.gain.setTargetAtTime(loudness(key), player.audio.currentTime, 0.015);
     }
 
-    /* The sound of a piece, one buffer for each instrument */
-    function fetchPiece(name) {
-      const s = find(name), key = [state.song && state.song.id, s.bar, s.bars, beat].join("|");
+    /* The sound of a piece, one buffer for each instrument: [[key, buffer]] */
+    function fetched(key, get) {
       if (!player.loaded.has(key)) {
-        const from = timeOf(s.bar), to = timeOf(s.bar + s.bars), a = context();
-        const all = Promise.all(v.audio.map(async (k) => [k, await a.decodeAudioData(await api.yamahaSound(k, from, to))]));
-        player.loaded.set(key, all);
-        all.catch(() => player.loaded.delete(key));
-        if (player.loaded.size > 24) player.loaded.delete(player.loaded.keys().next().value);
+        const one = get().then((x) => context().decodeAudioData(x));
+        player.loaded.set(key, one);
+        one.catch(() => player.loaded.delete(key));
+        if (player.loaded.size > 200) player.loaded.delete(player.loaded.keys().next().value);
       }
       return player.loaded.get(key);
     }
-    /* Start a piece at an exact time of the sound card */
-    function launch(name, buffers, at) {
-      const a = player.audio, s = find(name), l = lines(), from = timeOf(s.bar), out = [];
-      const p = { name, at, seconds: buffers[0][1].duration, loop: repeats(name), from, out, bars: [] };
-      for (let b = s.bar; b <= s.bar + s.bars; b++) p.bars.push(v.beats[l[b]] - from);
+    function fetchPiece(name) {
+      const s = find(name), here = [state.song && state.song.id, s.bar, s.bars, beat].join("|");
+      if (hear() === "song") {
+        const from = timeOf(s.bar), to = timeOf(s.bar + s.bars);
+        return Promise.all(v.audio.map(async (k) => [k, await fetched([here, k].join("|"), () => api.yamahaSound(k, from, to))]));
+      }
+      const now = choice(), used = v.parts.map((p) => p[0]).filter((p) => playersOf(p).length);
+      return Promise.all(used.map(async (p) => {
+        const mine = v.tracks.filter((t) => parts[t.id] === p).map((t) => t.id + "=" + soundOf(t).id);
+        return [p, await fetched([here, p, shift, mine.join()].join("|"), () => api.yamahaPiece(now, name, p))];
+      }));
+    }
+    /* Start a piece at an exact time of the sound card. skip: s, from this place in the piece. at: when its start is (or was) */
+    function launch(name, buffers, begins, skip = 0) {
+      const a = player.audio, s = find(name), l = lines(), from = timeOf(s.bar), to = timeOf(s.bar + s.bars), out = [], song = hear() === "song";
+      const beats = l[s.bar + s.bars] - l[s.bar], seconds = buffers.length ? buffers[0][1].duration : song ? to - from : beats * beatS();
+      const p = { name, begins, at: begins - skip, seconds, loop: repeats(name), from, scale: (to - from) / seconds, out, bars: [] };
+      for (let b = s.bar; b <= s.bar + s.bars; b++) p.bars.push(song ? v.beats[l[b]] - from : ((l[b] - l[s.bar]) / beats) * seconds);
       for (const [key, buffer] of buffers) {
         const source = a.createBufferSource(), fade = a.createGain();
         source.buffer = buffer;
         source.loop = p.loop;
         source.connect(fade);
         fade.connect(stem(key).gain);
-        source.start(at);
+        source.start(begins, skip);
         out.push({ source, fade });
       }
       return p;
@@ -535,18 +580,36 @@ window.SongToMIDIYamaha = (function () {
       if (mine === player.asked) player.loading = "";
       paintPlay();
     }
-    /* `p` sounds from now on. A piece that does not repeat has the next one ready behind it. */
+    /* Another sound, or an instrument on or off: the piece goes on with it at the next bar */
+    async function renew() {
+      if (!player.now || player.queued || hear() === "song") return;
+      const mine = ++player.asked, name = player.now.name;
+      try {
+        const buffers = await fetchPiece(name);
+        if (mine !== player.asked || !player.now || player.now.name !== name) return;
+        const a = player.audio, now = player.now, t = a.currentTime + 0.06, place = now.loop ? (t - now.at) % now.seconds : t - now.at;
+        const line = now.bars.find((x) => x > place);
+        halt(player.next, a.currentTime);
+        player.next = null;
+        if (line === undefined || (!now.loop && line >= now.seconds - 0.01)) { chain(now); return; }      // its last bar: the next piece gets the change
+        halt(now, t + line - place);
+        player.next = launch(name, buffers, t + line - place, line % now.seconds);
+      } catch (e) { if (mine === player.asked) setText($("yam-note"), words(e)); }
+    }
+    /* A piece that does not repeat has the next one ready behind it. */
+    function chain(p) {
+      const name = after(p.name), mine = player.asked;
+      if (!name) { p.last = true; return; }
+      if (!p.loop) fetchPiece(name).then((buffers) => {
+        if (player.now === p && !player.next && mine === player.asked) player.next = launch(name, buffers, Math.max(p.at + p.seconds, player.audio.currentTime + 0.02));
+      }, () => stop());
+    }
+    /* `p` sounds from now on. */
     function turnOn(p) {
       player.now = p;
       if (MAINS.includes(p.name)) player.lastMain = p.name;
       if (p.name === player.queued) player.queued = "";
-      if (!p.loop) {
-        const name = after(p.name), mine = player.asked;
-        if (!name) p.last = true;
-        else fetchPiece(name).then((buffers) => {
-          if (player.now === p && !player.next && mine === player.asked) player.next = launch(name, buffers, Math.max(p.at + p.seconds, player.audio.currentTime + 0.02));
-        }, () => stop());
-      }
+      if (!p.loop) chain(p);
       if (active !== p.name) { active = p.name; render(); }
       cancelAnimationFrame(player.tick);
       player.tick = requestAnimationFrame(follow);
@@ -589,9 +652,9 @@ window.SongToMIDIYamaha = (function () {
       const p = player.now;
       if (!p) return;
       const late = player.audio.outputLatency || player.audio.baseLatency || 0, t = player.audio.currentTime - late;
-      if (player.next && t >= player.next.at) { const n = player.next; player.next = null; turnOn(n); return; }
+      if (player.next && t >= player.next.begins) { const n = player.next; player.next = null; turnOn(n); return; }
       if (p.last && t >= p.at + p.seconds) { stop(); return; }
-      const at = p.loop ? Math.max(0, t - p.at) % p.seconds : Math.min(p.seconds, Math.max(0, t - p.at)), here = p.from + at;
+      const at = p.loop ? Math.max(0, t - p.at) % p.seconds : Math.min(p.seconds, Math.max(0, t - p.at)), here = p.from + at * p.scale;
       const tile = tiles.get(p.name);
       if (tile) tile.querySelector(".key-light i").style.transform = "scaleX(" + at / p.seconds + ")";
       const line = $("yam-line");
@@ -609,7 +672,8 @@ window.SongToMIDIYamaha = (function () {
           let sum = 0;
           for (const x of box) sum += x * x;
           const db = 10 * Math.log10(sum / 512 + 1e-9), level = Math.max(0, Math.min(1, (db + 50) / 42));
-          for (const m of $("yam-insts").querySelectorAll('[data-stem="' + key + '"] .inst-level i')) m.style.transform = "scaleX(" + level.toFixed(3) + ")";
+          if (v.parts.some((q) => q[0] === key) !== (hear() === "style")) continue;
+          for (const q of playersOf(key)) { const m = $("yam-insts").querySelector('[data-track="' + q.id + '"] .inst-level i'); if (m) m.style.transform = "scaleX(" + level.toFixed(3) + ")"; }
         }
       }
       player.tick = requestAnimationFrame(follow);
@@ -623,13 +687,14 @@ window.SongToMIDIYamaha = (function () {
         b.dataset.on = String(on);
         b.replaceChildren(icon(on ? "stop" : "play"), el("span", null, on ? "Stop" : "Play"));
       }
-      setText($("yam-hint"), sound ? "Click a button to hear what it plays on your keyboard." : "The sound of this song is not on this computer any more. You can still change and save the style.");
+      $("yam-hear").hidden = !v.audio.length;                 // the recording is not on this computer any more
       for (const [name, tile] of tiles) {
         tile.toggleAttribute("data-plays", !!player.now && player.now.name === name);
         tile.toggleAttribute("data-waits", player.queued === name || player.loading === name);
         if (!player.now || player.now.name !== name) tile.querySelector(".key-light i").style.transform = "";
       }
     }
+    for (const x of [$("yam-hear-style"), $("yam-hear-song")]) x.addEventListener("change", () => { if (player.now) begin(player.now.name); });
     $("yam-play").addEventListener("click", () => {
       if (player.now || player.loading) { stop(); return; }
       const first = editing ? active : (sections.find((s) => START.includes(s.name)) || find("Main A") || current() || {}).name;
@@ -642,7 +707,7 @@ window.SongToMIDIYamaha = (function () {
       const box = $("yam-insts"), focus = document.activeElement && document.activeElement.dataset.inst;
       box.replaceChildren(...v.tracks.map((t) => {
         const row = el("label", "inst"), input = el("input"), mark = el("span", "inst-icon"), level = el("span", "inst-level");
-        row.dataset.stem = t.stem;
+        row.dataset.track = t.id;
         row.style.setProperty("--c", "var(" + app.toneOf(t.stem) + ")");
         input.type = "checkbox";
         input.setAttribute("role", "switch");
@@ -734,7 +799,7 @@ window.SongToMIDIYamaha = (function () {
       stop();
       picking = t;
       setText($("yam-pick-h"), "Sound for " + t.name);
-      setText($("yam-near-help"), "Listen plays your song’s notes with an example of this kind of sound. The keyboard itself sounds a little different.");
+      setText($("yam-near-help"), "SongToMIDI has already chosen the first sound. Listen plays your song’s notes with an example of this kind of sound. The keyboard itself sounds a little different.");
       setText($("yam-pick-note"), "");
       $("yam-near").replaceChildren(songRow(t), ...t.voices.map((x) => pickRow(t, x)));
       $("yam-all-part").hidden = true;
@@ -784,6 +849,7 @@ window.SongToMIDIYamaha = (function () {
         sounds[t.id] = x.id;
         v.names = Object.assign({}, v.names, { [x.id]: x.name });
         changed();
+        api.yamahaKeep(Object.assign(choice(), { picked: t.id })).catch(() => {});       // the next songs start with this sound
       });
       row.append(label);
       if (x.kind) row.append(listenButton(t, x.kind, x.name));

@@ -144,14 +144,14 @@ def test_the_chords_of_each_bar():
 def test_the_sections_start_where_the_song_changes():
     raw, times, lines = raw_of()
     first = int(np.argmin([abs(raw["beats"][x] - times[0]) for x in raw["lines"]]))
-    borders = [a - first for a, _, _ in raw["phrases"]]
+    borders = [a - first for a, *_ in raw["phrases"]]
     assert borders == [0, 4, 12, 20, 28, 36]
-    tags = [t for _, _, t in raw["phrases"]]
+    tags = [t for _, _, t, _ in raw["phrases"]]
     assert tags[0] == "intro" and tags[-1] == "ending" and tags[1] == tags[3] != tags[2] == tags[4]
     by = {s["name"]: s for s in raw["sections"]}
     assert by["Intro 1"]["bar"] - first == 0 and by["Intro 1"]["bars"] == 4
     assert by["Main A"]["bar"] - first in (4, 20) and by["Main B"]["bar"] - first in (12, 28)
-    assert by["Fill A"]["bar"] - first in (11, 27) and by["Fill B"]["bar"] - first in (19, 35)       # the bars with the toms
+    assert by["Fill A"]["bar"] - first == 19 and by["Fill B"]["bar"] - first in (11, 27)       # the bars with the toms that lead to them
     assert by["Ending 1"]["bar"] - first == 36 and by["Ending 1"]["bars"] == 4
 
 
@@ -165,11 +165,14 @@ def test_notes_that_leaked_into_the_vocals_are_not_a_singer():
     assert found["sections"][0]["name"] == "Intro 1" and found["phrases"][0][2] == "intro"
 
 
-def test_a_song_that_fades_out_has_no_ending():
-    parts, _, _, heard, spec = song()
+def test_a_song_that_fades_out_ends_before_the_silence():
+    parts, times, _, heard, spec = song()
     g = grid_of(parts, heard)
-    names = [s["name"] for s in S.choose(spec, g, parts, None, fades=True)["sections"]]
-    assert "Ending 1" not in names and "Main A" in names
+    n, spec = len(spec), spec.copy()
+    spec[int(0.88 * n):] *= np.linspace(1, 0, n - int(0.88 * n))[:, None]
+    end = {s["name"]: s for s in S.choose(spec, g, parts, None, fades=True)["sections"]}["Ending 1"]
+    last = S.choose(spec, g, parts, None)["phrases"][-1][1]
+    assert end["bars"] in (4, 8) and end["bar"] + end["bars"] < last
 
 
 def test_very_short_songs_do_not_fail():
@@ -326,6 +329,78 @@ def test_an_example_of_a_sound(tmp_path):
         assert r == (rate if not kind else 32000) and len(x) == pytest.approx(8 * r, abs=2) and np.abs(x).max() < 1
         loud.append(np.sqrt(np.mean(x ** 2)))
     assert max(loud[:3]) / min(loud[:3]) < 1.3                                                # all are equally loud
+
+
+def test_the_style_plays_with_the_chosen_sounds(tmp_path):
+    """What the page plays is what the file has: the same length, notes, balance and place, with an example of the chosen sound."""
+    import soundfile as sf
+
+    from songtomidi import balance
+
+    raw, _, _ = raw_of()
+    piano, bass = (next(t for t in raw["tracks"] if t["name"] == n) for n in ("Piano", "Bass"))
+    choice = {"keyboard": "PSR-SX720"}
+    main = next(s for s in raw["sections"] if s["name"] == "Main A")
+
+    def play(part, name="Main A", **more):
+        x, rate = sf.read(io.BytesIO(Y.piece(raw, {**choice, **more}, name, part)), always_2d=True)
+        assert rate == 32000
+        return x
+    x = play(piano["part"])
+    assert len(x) == pytest.approx(main["bars"] * 4 * 60 / raw["tempo"] * 32000, abs=2) and 0.02 < np.abs(x).max() < 1
+    # another sound, another key: another sound, as loud as before
+    organ = next(v[0] for g, rows in Y.all_sounds("PSR-SX720")["notes"] for v in rows if v[2] == "jazzorgan")
+    y, z = play(piano["part"], voices={str(piano["id"]): organ}), play(piano["part"], shift=3)
+    for other in (y, z):
+        assert np.abs(np.corrcoef(x[:, 0], other[:, 0])[0, 1]) < 0.9
+        assert balance.measure(other[:, 0], 32000) == pytest.approx(balance.measure(x[:, 0], 32000), abs=1.5)
+    # the place: left is louder
+    piano["pan"] = 20
+    left = play(piano["part"])
+    assert np.abs(left[:, 0]).max() > 2 * np.abs(left[:, 1]).max()
+    # the volumes of the file: the parts are next to each other as loud as the balance wants them
+    c = Y.check(raw, choice)
+    sections, _, auto, _ = Y._levelled(raw, c)
+    notes = next(s for s in sections if s["name"] == "Main A")["notes"]
+    want = [balance.loudness("bass", notes["Bass"], 1.0, 0.5) + 40 * np.log10(auto["Bass"]), balance.loudness("piano", notes[piano["part"]], 1.0, 0.5) + 40 * np.log10(auto[piano["part"]])]
+    got = [balance.measure(play("Bass")[:, 0], 32000), balance.measure(x[:, 0], 32000)]
+    assert got[0] - got[1] == pytest.approx(want[0] - want[1], abs=1.0)
+    assert np.abs(play("Rhy2", "Fill A")).max() > 0.05 and bass["part"] == "Bass"
+    with pytest.raises(StopIteration):
+        Y.piece(raw, choice, "Main A", "Pad")
+
+
+def test_percussion_can_be_heard():
+    from songtomidi import library
+
+    for pitch in library.PERCUSSION:
+        assert np.abs(library.play("rockkit", [[0.1, 0.2, pitch, 100]], 1.0)).max() > 0.02, pitch
+
+
+def test_a_sound_that_the_user_chose_comes_first_in_the_next_song(tmp_path, monkeypatch):
+    raw, _, _ = raw_of()
+    b = backend(tmp_path, monkeypatch, raw)
+    b.save_prefs({"keyboard": "PSR-SX720"})
+    t = next(t for t in b.yamaha()["tracks"] if t["name"] == "Bass")
+    kind = t["voices"][0]["kind"]
+    same = next(v for g, rows in b.yamaha_sounds()["notes"] for v in rows if v[2] == kind and v[0] not in {x["id"] for x in t["voices"]})
+    other = next(v for g, rows in b.yamaha_sounds()["notes"] for v in rows if v[2] == "tuba")
+    first = lambda: next(q for q in b.yamaha()["tracks"] if q["name"] == "Bass")["voices"]  # noqa: E731
+    b.yamaha_choice_keep({"voices": {str(t["id"]): other[0]}, "picked": t["id"]})             # another kind: only for this song
+    assert first() == t["voices"]
+    b.yamaha_choice_keep({"voices": {str(t["id"]): same[0]}, "picked": t["id"]})
+    assert first()[0]["name"] == same[1] and len(first()) == 5 and first()[1] == t["voices"][0]
+    assert b.yamaha()["volumes"]["Bass"]["key"] == same[0]
+    b.save_prefs({"keyboard": "PSR-SX920"})
+    assert "PSR-SX920" not in b.settings.data["yamaha_sounds"] and b._own_sounds() == {}      # another keyboard has its own choices
+    b.save_prefs({"keyboard": "PSR-SX720"})
+    b.yamaha_choice_keep({"voices": {str(t["id"]): t["voices"][0]["id"]}, "picked": t["id"]})                 # back to the nearest one
+    assert first() == t["voices"]
+    for damaged in ("x", {"PSR-SX720": 3}, {"PSR-SX720": {kind: 5, 7: "a"}}, {"PSR-SX720": {kind: "9/9/9"}}):
+        b.settings.data["yamaha_sounds"] = damaged
+        assert first() == t["voices"]
+    b.yamaha_choice_keep({"picked": 99})
+    b.yamaha_choice_keep({"voices": 3, "picked": None})
 
 
 def test_a_choice_that_does_not_fit_the_song_is_not_used():

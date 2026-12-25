@@ -79,8 +79,9 @@ uninstaller removes the program, and asks before it removes the models and the s
   changed file, or a release that the key did not sign, stops the update. See section 7.
 - **Note writer (dettato).** `notes.PINS`: one revision of each Hugging Face repo and the SHA-256 of each file. A file
   that does not agree is downloaded again one time, then refused. dettato cannot download a file that is not pinned.
-- **Beat model.** It is a part of SongToMIDI (`src/songtomidi/beatthis/small0.safetensors`), so nothing is downloaded, and
-  the signature of the update covers it. A safetensors file holds numbers only and cannot run code.
+- **Beat model and section model.** They are parts of SongToMIDI (`src/songtomidi/beatthis/small0.safetensors`,
+  `src/songtomidi/allin1/harmonix.safetensors`), so nothing is downloaded, and the signature of the update covers them. A
+  safetensors file holds numbers only and cannot run code.
 - **Sound model and sound library.** Also parts of SongToMIDI (`src/songtomidi/ced/ced-tiny.safetensors`, the tables `sounds.npz`
   and `near.npz`, `library/sounds.ogg`, `keyboards.json.gz`): no download, covered by the signature, and only numbers, names and
   sounds. The comparison runs on your computer; no sound leaves it.

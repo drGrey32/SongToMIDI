@@ -119,6 +119,14 @@ def weighting(n: int, rate: int) -> np.ndarray:
     return np.abs(out) ** 2
 
 
+def measure(x: np.ndarray, rate: int) -> float:
+    """How loud a sound is (dB, K-weighting)."""
+    if not len(x):
+        return -120.0
+    size = 1 << int(np.ceil(np.log2(len(x))))
+    return float(_db(2 * float((np.abs(np.fft.rfft(x, size)) ** 2 * weighting(size, rate)).sum()) / size / len(x)))
+
+
 def heard(paths: dict[str, str], times) -> dict[str, list[float]]:
     """How loud each instrument track of the recording is in each bar: {track: [dB]}. times: s, the bar lines."""
     import soundfile as sf

@@ -16,7 +16,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from songtomidi.library import GAP, HITS, HOLD, KIT_S, RATE  # noqa: E402
+from songtomidi.library import GAP, HITS, HOLD, KIT_S, PERCUSSION, RATE  # noqa: E402
 
 SR = 44100
 LOW, MIDDLE, HIGH = (28, 38, 48), (43, 57, 71), (60, 72, 84)
@@ -258,14 +258,14 @@ def main(folder: Path):
             sound.append(x)
             at += len(x)
         index[kind] = {"program": program, "pitches": list(pitches), "at": rows}
-    for kind, (program, source) in KITS.items():
+    for kind, (program, source) in {**KITS, "percussion": (0, "m0")}.items():
         hits = []
-        for p in HITS:
+        for p in PERCUSSION if kind == "percussion" else HITS:
             x = drum909(p) if source == "909" else play(source[0], 128, int(source[1:]), p, 0.1, KIT_S - 0.1, True)
             hits.append(exact(x, KIT_S))
         x = np.concatenate(hits)
         x = x / np.abs(x).max() * 0.9
-        index[kind] = {"program": program, "kit": True, "at": [round(at / RATE, 5)]}
+        index[kind] = {"program": program, **({} if kind == "percussion" else {"kit": True}), "at": [round(at / RATE, 5)]}
         sound.append(x)
         at += len(x)
     target = ROOT / "src" / "songtomidi" / "library"

@@ -2,13 +2,14 @@
 
 Everything here counts in bars of the beat grid (beats.py), so a section starts and ends exactly on a bar line.
 
-1. `look` describes each bar by its sound at 4 places in each beat; `alike` compares all bars with each other.
-2. `phrases` cuts the song into phrases: groups of bars that sound alike, that start where the sound changes, and that
-   are 8 bars long where possible, or else 4 (dynamic programming over all bars; Marmoret, Cohen and Bimbot 2023).
-3. `families` puts the phrases that sound alike together: the verses, the choruses. The families that cover the most
-   bars become Main A to D, from the quietest to the loudest, as on the keyboard.
-4. `choose` takes the best 4 or 8 bars of each family: typical for it, and with no drum fill at the end. Each Fill In
-   is the bar with the most different drums among the last bars of its phrases.
+1. `hear` listens to the separated instruments with a network that knows the parts of a song (allin1): where a new part starts, and
+   if it is an intro, a verse, a chorus, a bridge, a solo or the end.
+2. `parts_of` cuts the song into these parts: the bar lines where a new part is most likely, with parts of 8 or 4 bars where the
+   song agrees (dynamic programming over all bars). Without separated instruments, `guess` cuts it into phrases that sound alike.
+3. `mains` puts the parts with the same name and the same accompaniment together. The verse is first (Main A), then the part
+   before the chorus, the chorus, and the bridge or solo.
+4. `choose` takes the best 4 or 8 bars of each: from the start of the part, typical for it, and with no drum fill at the end. Each
+   Fill In is the bar with the clearest drum fill that leads into its Main.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .allin1_names import LABELS
 from .beats import FPS, Grid
 
 log = logging.getLogger("songtomidi")
@@ -38,7 +40,19 @@ NAMES = ("Intro 1", "Intro 2", "Intro 3", "Main A", "Main B", "Main C", "Main D"
 ONE_BAR = ("Fill A", "Fill B", "Fill C", "Fill D", "Break")
 MAX_BARS = 32                  # in one section
 SINGS = 30                     # velocity of a vocal note: 20 dB under the loud parts of the track (dynamics.py)
-INTRO_MAX = 16                 # a longer intro: only its last 8 bars
+EDGE_MAX = 16                  # a longer intro or ending: only the 8 bars next to the song, or the last 8 bars
+
+# the parts of a song, and the labels of the network (allin1.LABELS) for each
+ROLES = {"intro": ("start", "intro"), "verse": ("verse",), "chorus": ("chorus",), "bridge": ("bridge",), "solo": ("inst", "solo"),
+         "break": ("break",), "ending": ("outro", "end")}
+ORDER = {"verse": 0, "lift": 1, "chorus": 2, "bridge": 3, "solo": 4, "break": 5}      # "lift": the part between verse and chorus
+HEARD_FPS = 100
+UNSURE = 0.012                 # a new part starts here or not: the network says both equally often at this value
+LENGTHS = ((8, 0.0), (4, 0.3), (2, 1.0), (1, 2.0))    # what the length of a part costs: a multiple of 8 bars, of 4, ...
+SHORT = 1.5                    # and a part of less than 4 bars
+PART_MAX = 40                  # bars
+AGAIN = 0.7                    # a second Main with the same name counts this much, a third one this much again
+ALIKE = 0.45                   # two parts with the same name are one Main when their accompaniment is more alike than this
 
 
 @dataclass
@@ -61,21 +75,22 @@ def edges(grid: Grid) -> np.ndarray:
 
 # ---- 1. the picture of each bar -------------------------------------------------------------------------------------
 
-def look(spec: np.ndarray, grid: Grid) -> np.ndarray:
-    """(bars, places in a bar, BANDS): the sound of each bar from the spectrogram."""
-    s = np.asarray(spec).reshape(len(spec), BANDS, -1).mean(2).astype(np.float64)
-    total = np.concatenate([np.zeros((1, BANDS)), np.cumsum(s, 0)])
+def look(spec: np.ndarray, grid: Grid, fps: float = FPS) -> np.ndarray:
+    """(bars, places in a bar, bands): the sound of each bar from the spectrogram; 128 bands become BANDS."""
+    s = np.asarray(spec, np.float64)
+    s = s.reshape(len(s), BANDS, -1).mean(2) if s.shape[1] == 128 else s
+    total = np.concatenate([np.zeros((1, s.shape[1])), np.cumsum(s, 0)])
     lines, out = edges(grid), []
     index = np.arange(len(grid.times))
     for a, b in zip(lines[:-1], lines[1:]):
         t = np.interp(np.linspace(a, b, grid.meter * SLOTS + 1), index, grid.times)
-        f = np.clip(np.round(t * FPS).astype(int), 0, len(s))
+        f = np.clip(np.round(t * fps).astype(int), 0, len(s))
         x, y = f[:-1], np.maximum(f[1:], f[:-1] + 1)
         ok = x < len(s)
-        row = np.zeros((len(x), BANDS))
+        row = np.zeros((len(x), s.shape[1]))
         row[ok] = (total[np.minimum(y[ok], len(s))] - total[x[ok]]) / (y[ok] - x[ok])[:, None]
         out.append(row)
-    return np.array(out).reshape(len(lines) - 1, grid.meter * SLOTS, BANDS)
+    return np.array(out).reshape(len(lines) - 1, grid.meter * SLOTS, s.shape[1])
 
 
 def alike(bars: np.ndarray) -> np.ndarray:
@@ -86,7 +101,89 @@ def alike(bars: np.ndarray) -> np.ndarray:
     return x @ x.T
 
 
-# ---- 2. phrases -----------------------------------------------------------------------------------------------------
+# ---- 2. the parts of the song: what the network hears ------------------------------------------------------------------
+
+def hear(files: dict[str, str], device: str = "cpu", on_piece=None) -> dict | None:
+    """What the network hears in the separated instruments {track: path}: {"new": how sure a new part starts at each hundredth of a
+    second, "label": the parts (allin1.LABELS), "tracks": the spectrograms of bass, drums and the other instruments, "voice": how loud the
+    vocals are}. None: the song is not separated."""
+    import soundfile as sf
+
+    from . import allin1
+
+    if not files.get("drums") or not files.get("vocals"):
+        return None
+    rows, voice, length = [], None, 0
+    for track in allin1.TRACKS:
+        paths = [p for k, p in files.items() if (k if k in allin1.TRACKS else "other") == track and p]
+        x, rate = np.zeros(0, np.float32), allin1.RATE
+        for path in paths:
+            y, rate = sf.read(path, dtype="float32", always_2d=True)
+            y = y.mean(1)
+            if len(y) > len(x):
+                x = np.pad(x, (0, len(y) - len(x)))
+            x[:len(y)] += y
+        length = max(length, len(x))
+        if track == "vocals":
+            hop = max(1, rate // 10)
+            voice = np.sqrt(np.add.reduceat(np.square(x), np.arange(0, len(x), hop)) / hop) if len(x) else np.zeros(1)
+        rows.append(allin1.spectrogram(x, rate))
+    n = max(len(r) for r in rows)
+    spec = np.array([np.pad(r, ((0, n - len(r)), (0, 0))) for r in rows])
+    try:
+        new, label = allin1.listen(spec, device, on_piece)
+    except RuntimeError as e:
+        if device == "cpu":
+            raise
+        log.warning("the parts are found on the processor: %s", e)
+        new, label = allin1.listen(spec, "cpu", on_piece)
+    return {"new": new, "label": label, "tracks": spec[:3], "voice": voice}
+
+
+def bar_times(grid: Grid) -> np.ndarray:
+    """The time of each bar line, with the end of the last bar."""
+    step = float(np.median(np.diff(grid.times)))
+    return np.append(grid.times, grid.times[-1] + step * np.arange(1, 2 * grid.meter + 1))[edges(grid)]
+
+
+def _in_bars(heard: dict, grid: Grid) -> tuple[np.ndarray, np.ndarray]:
+    """(how sure a new part starts at each bar line, how likely each of ROLES is in each bar)."""
+    t, beat = bar_times(grid), float(np.median(np.diff(grid.times)))
+    at = lambda s: int(np.clip(round(s * HEARD_FPS), 0, len(heard["new"]) - 1))  # noqa: E731
+    most = lambda s, far: float(heard["new"][at(s - far): at(s + far) + 1].max())  # noqa: E731
+    # a part can start with an upbeat, or on beat 3 of a wrong bar: it counts half
+    new = np.array([max(most(x, 0.35 * beat), 0.5 * most(x, grid.meter / 2 * beat)) for x in t])
+    mix = np.array([[label in labels for label in LABELS] for labels in ROLES.values()], float)
+    share = np.array([heard["label"][at(a): max(at(a) + 1, at(b))].mean(0) for a, b in zip(t[:-1], t[1:])])
+    return new, share @ mix.T
+
+
+def parts_of(new: np.ndarray, share: np.ndarray, first: int, last: int) -> list[tuple[int, int, str]]:
+    """The parts between two bars: [(first bar, bar after the last, role)]."""
+    names, n = list(ROLES), last - first
+    sums = np.concatenate([np.zeros((1, len(names))), np.cumsum(np.log(share[first:last] + 0.02), 0)])
+    start = np.clip(np.log(new[first:last + 1] / UNSURE + 1e-9), -2.5, 3.0)
+    best, came = np.full(n + 1, -1e18), [(0, 0)] * (n + 1)
+    best[0] = 0
+    for j in range(1, n + 1):
+        for i in range(max(0, j - PART_MAX), j):
+            v, edge = sums[j] - sums[i], i == 0 or j == n
+            v[0] -= 4 * (i > 0)                                # an intro is at the start of the song only, an ending at its end
+            v[-1] -= 4 * (j < n)
+            k = int(np.argmax(v))
+            cost = next(c for m, c in LENGTHS if (j - i) % m == 0)
+            total = best[i] + v[k] + (start[i] if i else 0.0) - cost * (0.4 if edge else 1.0) - SHORT * (j - i < 4 and not edge)
+            if total > best[j]:
+                best[j], came[j] = total, (i, k)
+    out, j = [], n
+    while j > 0:
+        i, k = came[j]
+        out.append((i + first, j + first, names[k]))
+        j = i
+    return out[::-1]
+
+
+# ---- without separated instruments: phrases that sound alike -------------------------------------------------------------
 
 def change(a: np.ndarray, k: int = 4) -> np.ndarray:
     """How much the sound changes at each bar line, from the k bars before to the k bars after it (Foote 2000)."""
@@ -134,15 +231,16 @@ def phrases(a: np.ndarray) -> list[tuple[int, int]]:
     return list(zip(cut[:-1], cut[1:]))
 
 
-# ---- 3. families ----------------------------------------------------------------------------------------------------
+# ---- 3. the Mains ------------------------------------------------------------------------------------------------------
 
 def _match(a: np.ndarray, x: tuple[int, int], y: tuple[int, int]) -> float:
     n = min(x[1] - x[0], y[1] - y[0])
     return float(np.mean([a[x[0] + i, y[0] + i] for i in range(n)]))
 
 
-def families(a: np.ndarray, parts: list[tuple[int, int]], most: int = 4) -> list[list[int]]:
-    """Groups of phrases (their numbers) that sound alike: at most `most` large ones, when the song has that many."""
+def families(a: np.ndarray, parts: list[tuple[int, int]], most: int = 4, same: float = SAME) -> list[list[int]]:
+    """Groups of phrases (their numbers) that sound alike: phrases more alike than `same` are always together, and there are not
+    more than `most` groups when the song agrees."""
     n = len(parts)
     total = np.array([[_match(a, x, y) for y in parts] for x in parts])      # the sum over the phrases of two groups
     size = np.ones(n)
@@ -151,7 +249,7 @@ def families(a: np.ndarray, parts: list[tuple[int, int]], most: int = 4) -> list
         mean = total / np.outer(size, size)
         np.fill_diagonal(mean, -9.0)
         i, j = sorted(np.unravel_index(int(np.argmax(mean)), mean.shape), reverse=True)
-        if mean[i, j] < RELATED or (mean[i, j] < SAME and len(groups) <= most):
+        if mean[i, j] < RELATED or (mean[i, j] < same and (len(groups) <= most or most == 1)):
             break
         total[j] += total[i]
         total[:, j] += total[:, i]
@@ -222,78 +320,183 @@ def _window(a, odd, spans, chord_bars, new, whole) -> tuple[int, int]:
     return best[1], best[2]
 
 
-def choose(spec: np.ndarray, grid: Grid, parts=(), chords=None, fades: bool = False) -> dict:
-    """The sections and the phrases of a song. parts: the notes (score.PartIn); chords: one for each beat."""
-    bars = look(spec, grid)
-    n = len(bars)
-    a = alike(bars)
-    lines = edges(grid)
-    first, last = _music(parts, grid, n)
-    singing = _singing(parts, grid, n)
+def guess(a: np.ndarray, first: int, last: int, singing, fades: bool) -> list[tuple[int, int, str]]:
+    """The parts of a song that was not separated: phrases that sound alike. The bars before the singer are the intro, the last
+    phrase is the ending, and the loudest family is not known: all others are a "verse"."""
     cut = [(x + first, y + first) for x, y in phrases(a[first:last, first:last])]
-    out: list[Section] = []
-    if not cut:
-        return {"sections": [], "phrases": []}
+    if len(cut) < 2:
+        return [(x, y, "verse") for x, y in cut]
+    start = _after_intro(cut, singing, a)
+    out = [(x, y, "intro" if i < start else "verse") for i, (x, y) in enumerate(cut)]
+    sings = singing is not None and singing[cut[-1][0]:cut[-1][1]].mean() > 0.5
+    if len(cut) - start > 2 and not fades and not sings:
+        out[-1] = (*cut[-1], "ending")
+    return out
+
+
+def mains(a: np.ndarray, body: list[tuple[int, int, str]], loud: np.ndarray, known: bool = True) -> list[dict]:
+    """The Mains of a style: [{"role", "spans"}], at most 4, the verse first. known: the names of the parts are known."""
+    groups: list[dict] = []
+    for role in dict.fromkeys(r for _, _, r in body):
+        spans = [(x, y) for x, y, r in body if r == role]
+        for g in families(a, spans, 1 if known else len(MAINS), ALIKE if known else SAME):
+            groups.append({"role": role, "spans": sorted(spans[i] for i in g)})
+    size = lambda g: sum(y - x for x, y in g["spans"])  # noqa: E731
+    near = lambda g, h: float(np.mean([_match(a, x, y) for x in g["spans"] for y in h["spans"]]))  # noqa: E731
+    out: list[dict] = []
+    for role in ("verse", "chorus"):
+        mine = [g for g in groups if g["role"] == role]
+        if mine and known:
+            out.append(max(mine, key=size))
+    while len(out) < len(MAINS):
+        rest = [g for g in groups if not any(g is h for h in out)]
+        if not rest:
+            break
+        # long parts that sound new, and first a role that the style does not have yet
+        value = lambda g: size(g) * (1.1 - max([near(g, h) for h in out], default=0.0)) * AGAIN ** sum(h["role"] == g["role"] for h in out)  # noqa: E731
+        out.append(max(rest, key=value))
+    # a verse that always goes to the chorus, next to another verse: the lift
+    verses, chorus = [g for g in out if g["role"] == "verse"], {x for x, _, r in body if r == "chorus"}
+    if known and len(verses) > 1:
+        lift = [g for g in verses if np.mean([y in chorus for _, y in g["spans"]]) >= 0.6]
+        if 0 < len(lift) < len(verses):
+            for g in lift:
+                g["role"] = "lift"
+    level = lambda g: float(np.mean(np.concatenate([loud[x:y] for x, y in g["spans"]])))  # noqa: E731
+    return sorted(out, key=lambda g: (ORDER[g["role"]] if known else 0, level(g)))
+
+
+def fill(odd: np.ndarray, drums: np.ndarray | None, whole: np.ndarray, spans, body, taken) -> int | None:
+    """The bar with the clearest drum fill that leads into a Main. spans: the parts of the Main."""
+    n = len(odd)
+    hits = drums.sum((1, 2)) if drums is not None else np.ones(n)
+    usual = max(float(np.median(hits[hits > 0])) if (hits > 0).any() else 0.0, 1e-6)
+    best: tuple[float, int] | None = None
+    for x, y in spans:
+        # the bar before the part starts, and the last bar of each 4 inside it
+        for f, first in [(x - 1, True)] + [(k - 1, False) for k in range(x + 4, y, 4)]:
+            if f < 0 or not whole[f]:
+                continue
+            v = min(float(odd[f]), 6.0) + (1.5 if first else 0.5 if (f + 1 - x) % 8 == 0 else 0.0)
+            if drums is not None:
+                late = drums[f, drums.shape[1] // 2:]
+                v += min(1.5, 0.4 * float((late[:, 3] > 0).sum() + (late[:, 1] > 0).sum()))       # toms and snare in the second half
+                v -= 3.0 * max(0.0, 0.6 - float(hits[f]) / usual)                                # a silent bar is no fill
+            v -= 2.0 * (f in taken)
+            if best is None or v > best[0]:
+                best = (v, f)
+    return best[1] if best else None
+
+
+def choose(spec: np.ndarray, grid: Grid, parts=(), chords=None, fades: bool = False, heard: dict | None = None) -> dict:
+    """The sections and the parts of a song. parts: the notes (score.PartIn); chords: one for each beat; heard: `hear`.
+    -> {"sections": [...], "phrases": [[first bar, bar after the last, letter, "intro" or "ending", role]], "roles": {Main: role}}"""
+    lines = edges(grid)
+    n = len(lines) - 1
+    bars = look(np.concatenate(list(heard["tracks"]), 1), grid, HEARD_FPS) if heard else look(spec, grid)
+    a = alike(bars)
+    first, last = _music(parts, grid, n)
+    singing = _voice(heard["voice"], grid) if heard else _singing(parts, grid, n)
+    if last - first < 1:
+        return {"sections": [], "phrases": [], "roles": {}}
+    cut = parts_of(*_in_bars(heard, grid), first, last) if heard else guess(a, first, last, singing, fades)
+    cut = _edges(cut, singing)
     whole = np.diff(lines) == grid.meter                       # not a 2/4 bar in a 4/4 song
-    loud = bars.mean((1, 2))
-    new = change(a)
+    loud, new = bars.mean((1, 2)), change(a)
     chord_bars = None
     if chords:
         chord_bars = [tuple(chords[i] for i in range(lines[b], lines[b + 1]) if i < len(chords)) for b in range(n)]
-
-    # the bars before the singer (or before the first phrase that comes back) are the intro
-    start = _after_intro(cut, singing, a)
-    body = [i for i, (x, y) in enumerate(cut) if i >= start and y - x >= 4]
-    # the last phrase is the ending; with a fade-out the song has none
-    end_phrase = cut[-1]
-    if len(body) > 2 and body[-1] == len(cut) - 1 and not (singing is not None and singing[slice(*end_phrase)].mean() > 0.5):
-        body = body[:-1]
-    if not body:
-        body = [max(range(len(cut)), key=lambda i: cut[i][1] - cut[i][0])]
-    fams = [[cut[body[i]] for i in g] for g in families(a, [cut[i] for i in body])]
-    fams.sort(key=lambda g: -sum(y - x for x, y in g))
-    fams = fams[:len(MAINS)]
-    fams.sort(key=lambda g: float(np.mean(np.concatenate([loud[x:y] for x, y in g]))))
+    inside = [c for c in cut if c[2] not in ("intro", "ending")]
+    body = [c for c in inside if c[1] - c[0] >= 4] or inside or [max(cut, key=lambda c: c[1] - c[0])]
+    body = [(x, y, r if r in ORDER else "verse") for x, y, r in body]
+    groups = mains(a, body, loud, heard is not None)
     drums = drums_of(parts, grid)
-    odd = oddness(drums if drums is not None else bars, fams)
+    odd = oddness(drums if drums is not None else bars, [[(x, y)] for x, y, _ in cut])
 
-    intro = (first, cut[start][0]) if start else None
-    if intro and intro[1] - intro[0] >= 1:
-        x, y = intro
-        if y - x > INTRO_MAX:
-            x = y - 8
-        out.append(Section("Intro 1", x, y - x))
-    labels = {}
-    for name, g in zip(MAINS, fams):
-        at, length = _window(a, odd, g, chord_bars, new, whole)
+    out: list[Section] = []
+    before = [c for c in cut if c[2] == "intro"]
+    if before:
+        x, y = before[0][0], before[-1][1]
+        out.append(Section("Intro 1", x if y - x <= EDGE_MAX else y - 8, min(y - x, 8) if y - x > EDGE_MAX else y - x))
+    letter: dict[tuple[int, int], str] = {}
+    taken: set[int] = set()
+    for name, g in zip(MAINS, groups):
+        at, length = _window(a, odd, g["spans"], chord_bars, new, whole)
         out.append(Section(name, at, length))
-        for x, y in g:
-            labels[(x, y)] = name[-1]
-        ends = [y - 1 for x, y in g] + [y - 1 for x, y in g if y - x >= 8 for y in (x + 4,)]
-        ends = [e for e in ends if whole[e]] or ends
-        ends = [e for e in ends if not at <= e < at + length] or [y - 1 for _, y in g]
-        out.append(Section("Fill " + name[-1], max(ends, key=lambda e: (min(odd[e], 6), e)), 1))
-    stop = _break(drums, whole, fams, {s.bar for s in out if s.bars == 1})
+        letter.update({span: name[-1] for span in g["spans"]})
+        f = fill(odd, drums, whole, g["spans"], body, taken)
+        if f is None:
+            f = max((y - 1 for _, y in g["spans"]), key=lambda e: odd[e])
+        taken.add(f)
+        out.append(Section("Fill " + name[-1], f, 1))
+    stop = _break(drums, whole, [g["spans"] for g in groups], {s.bar for s in out if s.bars == 1})
     if stop is not None:
         out.append(Section("Break", stop, 1))
-    if not fades:
-        x, y = end_phrase
-        length = min(8, y - x) if y - x >= 2 else min(4, last - first)
-        x = max(first, y - (length if length in (2, 3, 4, 5, 6, 8) else 4))
-        out.append(Section("Ending 1", x, y - x))
+    after = [c for c in cut if c[2] == "ending"]
+    x, y = (after[0][0], after[-1][1]) if after else (max(first, last - 4), last)
+    if fades:                                                  # the last bars that are not almost silent
+        heard_bars = np.flatnonzero(loud[first:last] > 0.5 * float(np.median(loud[first:last]))) + first
+        y = int(heard_bars[-1]) + 1 if len(heard_bars) else y
+        x = max(first, min(x, y - 4), y - 8)
+    elif y - x > EDGE_MAX:
+        x = y - 8
+    elif y - x < 2:                                            # only the last chord: with the bars that lead to it
+        x = max(first, y - 4)
+    out.append(Section("Ending 1", x, y - x))
     order = {k: i for i, k in enumerate(NAMES)}
     out.sort(key=lambda s: order[s.name])
     spans = []
-    for x, y in cut:
-        # a phrase of no family (a short one, a bridge of its own): the family that it sounds most like
-        near = max(range(len(fams)), key=lambda i: np.mean([_match(a, (x, y), g) for g in fams[i]]))
-        tag = labels.get((x, y), MAINS[near][-1])
-        if intro and y <= intro[1]:
-            tag = "intro"
-        elif not fades and (x, y) == end_phrase and (x, y) not in labels:
-            tag = "ending"
-        spans.append([int(x), int(y), tag])
-    return {"sections": [s.as_dict() for s in out], "phrases": spans}
+    for x, y, role in cut:
+        tag = {"intro": "intro", "ending": "ending"}.get(role) or letter.get((x, y))
+        if tag is None:                                        # a part with no Main of its own: the one with this name that is most alike
+            same = [i for i, g in enumerate(groups) if g["role"] == role] or list(range(len(groups)))
+            tag = MAINS[max(same, key=lambda i: np.mean([_match(a, (x, y), s) for s in groups[i]["spans"]]))][-1]
+        spans.append([int(x), int(y), tag, role])
+    roles = {name: g["role"] for name, g in zip(MAINS, groups)} if heard else {}
+    return {"sections": [s.as_dict() for s in out], "phrases": spans, "roles": roles}
+
+
+def _edges(cut: list[tuple[int, int, str]], singing) -> list[tuple[int, int, str]]:
+    """Corrects the parts with the singer: the bars before the first voice are the intro, the bars after the last voice are the
+    ending, and a verse or chorus without a voice is an instrumental part."""
+    cut = list(cut)
+    if singing is not None and singing.any():
+        for i, (x, y, role) in enumerate(cut):
+            if role in ("verse", "chorus", "bridge") and singing[x:y].mean() < 0.25:
+                cut[i] = (x, y, "solo")
+        sings = [bool(singing[x:y].mean() >= 0.25) for x, y, _ in cut]
+        first, start = next((i for i, v in enumerate(sings) if v), 0), cut[0][0]
+        if first and cut[first][0] - start <= EDGE_MAX:
+            cut[:first] = [(x, y, "intro") for x, y, _ in cut[:first]]
+        end = len(sings) - next((i for i, v in enumerate(reversed(sings)) if v), 0)
+        if end < len(cut) and cut[-1][1] - cut[end][0] <= EDGE_MAX:
+            cut[end:] = [(x, y, "ending") for x, y, _ in cut[end:]]
+        # the singer comes some bars after the start of the first part, or stops before the end of the last one
+        x, y, role = cut[first]
+        voice = x + int(np.argmax(singing[x:y]))
+        if voice - x >= 2 and y - voice >= 4 and voice - start <= EDGE_MAX and role != "intro" and all(c[2] == "intro" for c in cut[:first]):
+            cut[first: first + 1] = [(x, voice, "intro"), (voice, y, role)]
+        x, y, role = cut[-1]
+        stop = y - int(np.argmax(singing[x:y][::-1])) if singing[x:y].any() else y
+        if role != "ending" and y - stop >= 2 and stop - x >= 4:
+            cut[-1:] = [(x, stop, role), (stop, y, "ending")]
+    # an intro or an ending in the middle is a part without a name: like a solo
+    body = [i for i, c in enumerate(cut) if c[2] not in ("intro", "ending")]
+    if body:
+        for i, (x, y, role) in enumerate(cut):
+            if (role == "intro" and i > body[0]) or (role == "ending" and i < body[-1]):
+                cut[i] = (x, y, "solo")
+    return cut
+
+
+def _voice(level: np.ndarray, grid: Grid) -> np.ndarray:
+    """In which bars the singer sings: the vocals are less than 20 dB under their loud parts (level: 10 values for each second)."""
+    t, x = bar_times(grid), np.asarray(level, np.float64)
+    loud = float(np.percentile(x, 95)) if len(x) else 0.0
+    if loud < 0.003:
+        return np.zeros(len(t) - 1, bool)
+    f = np.clip(np.round(t * 10).astype(int), 0, len(x))
+    return np.array([len(x[p:q]) > 0 and float((x[p:q] > 0.1 * loud).mean()) >= 0.4 for p, q in zip(f[:-1], f[1:])])
 
 
 def _music(parts, grid: Grid, n: int) -> tuple[int, int]:

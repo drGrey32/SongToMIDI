@@ -15,7 +15,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 | Sounds | Hears what each instrument sounds like and gives its track the nearest sound | [CED-tiny](https://huggingface.co/mispeech/ced-tiny) (comes with SongToMIDI), `sounds.py`, `library.py`, `keyboards.py` |
 | Beats | Listens to the whole recording and finds the beats and the bar lines | [Beat This!](https://github.com/CPJKU/beat_this) (the small model comes with SongToMIDI), `beats.py` |
 | Score | Finds the time signature and the key; writes the score sheet and MusicXML | `score.py` |
-| Sections | Finds the chords and the sections for a Yamaha keyboard | `chords.py`, `sections.py`, `yamaha.py` |
+| Sections | Finds the chords, the parts of the song and the sections for a Yamaha keyboard | [All-In-One](https://github.com/mir-aidj/all-in-one) (comes with SongToMIDI), `chords.py`, `sections.py`, `yamaha.py` |
 | Save | Writes the files to the folder | |
 
 | Separation setting | Model | Tracks |
@@ -88,12 +88,21 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   are a chord; each side needs 20 % of the notes and at least 30 notes. Use `--no-split` to turn it off.
 - **Chords** (`chords.py`): the notes without the vocals, as 12 pitch classes for each beat, the bass counted more; 11 chord
   types; a Viterbi path that pays less for a new chord on a bar line than inside a bar.
-- **Sections** (`sections.py`): each bar is a picture of 16 places × 32 bands of the spectrogram. Phrases come from a
-  dynamic program over the similarity of all bars (as Marmoret et al. 2023), with 8 bars preferred, then 4. Phrases that
-  sound alike become a family; the largest families are Main A to D, from quiet to loud. A Main section is the 4 or 8 most
-  typical bars of its family, without a drum fill at the end. A Fill In is the last bar of a phrase with the most different
-  drums. Measured on 19 full songs with marked parts (Harmonix set, only songs with the marks on the bar lines): 83 % of
-  the Main sections start on a marked phrase of 4 bars.
+- **Sections** (`sections.py`): the All-In-One network (Kim and Nam 2023; 4 networks of 300,000 numbers, trained by their makers on 912
+  songs) hears the separated bass, drums, vocals and other instruments. It says for each hundredth of a second how sure it is that
+  a new part of the song starts, and which part it is: intro, verse, chorus, bridge, solo, break or outro. A dynamic program over all
+  bars then cuts the song on bar lines, with parts of 8 or 4 bars where the song agrees. The vocals correct the result: the
+  bars before the singer are the intro, the bars after the last word are the ending, and a "chorus" with no voice is an
+  interlude. Parts with the same name and the same accompaniment are one Main. The order is verse, pre-chorus, chorus, then bridge
+  or interlude. A Main is the 4 or 8 most typical bars, from the start of the part, with no drum fill at the end. A Fill In is the
+  bar with the clearest drum fill (other drums than usual, toms, snare) that leads into its Main in the song. SongToMIDI has its own
+  code for the network (`allin1/`), so it needs no other library. A song that was not separated has no such parts: then phrases that
+  sound alike give the sections, from quiet to loud.
+  Measured on 14 full pop songs with known parts that were not used to build it (RWC Popular Music Database with the AIST
+  annotation, only for this test; the notes had 20 % errors on purpose; version 0.15.0 in brackets): the Mains stay inside one part
+  of the song in 95 % (79 %) and start on a phrase in 89 % (66 %); the name of a Main is correct in 91 %; the intro ends on the right
+  bar in 83 % (50 %) and the ending starts on the right bar in 77 % (46 %); a fill leads into its Main in 98 % (57 %) and is a clear
+  drum fill in 80 % (73 %).
 - **Yamaha file** (`yamaha.py`): the sections one after another at one tempo, each from a bar line, with the texts of the
   MIDI Song to Style manual, page 32 (markers "Intro 1", "Main A", "Fill A", ..., "End of Section"; track names "Rhy1",
   "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2"), the channels of a style (9 to 16), an XG reset, bank and program
@@ -112,9 +121,11 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the PSR-SX720), without the ones that a style cannot use (Organ Flutes, MegaVoices, S.Art2). Yamaha gives no recordings of
   them. The name and the group of a sound tell its kind: "SeventiesChorus" in "E.Guitar" is a clean guitar with chorus. The
   5 nearest sounds of the keyboard come from the 3 nearest kinds.
-- **The sound of the buttons:** the conversion keeps each instrument track as Ogg Vorbis (exact to the sample, about 1 MB a
-  minute for each track). The window gets the bars of a piece as WAV, one file for each instrument, and plays them together
-  with Web Audio at 44.1 kHz. The next piece is started ahead of time, so the change is exactly on the bar line.
+- **The sound of the buttons:** "Your style" is what the file has: `yamaha.piece` plays each part of a piece with the final notes, velocities,
+  volume, place and tempo, and with an example of the chosen sound from the library. "The recording" is the instrument tracks of
+  the song: the conversion keeps each one as Ogg Vorbis (exact to the sample, about 1 MB a minute for each track). The window
+  gets the bars of a piece as WAV, one file for each instrument, and plays them together with Web Audio at 44.1 kHz. The next
+  piece is started ahead of time, so the change is exactly on the bar line.
 - **History** (`history.py`): the last 3 results in the cache folder, `history/<id>`: `info.json` (the song, the saved files,
   the choices on the style page), `result.json.gz` (the window's data, the score, the style), `song.mid` and `sound/`.
 - **Volumes of the style** (`balance.py`): the loudness of each part is the energy of its notes, weighted as in ITU-R BS.1770,

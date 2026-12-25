@@ -149,7 +149,7 @@ def test_the_library_has_a_sound_for_each_kind():
     for kind, row in index.items():
         for which in range(len(row["at"])):
             x = L.notes_of(kind, which)
-            assert len(x) == len(L.HITS if row.get("kit") else row["pitches"]) and np.abs(x).max() > 0.02, kind
+            assert len(x) == len(L.HITS if row.get("kit") else L.PERCUSSION if kind == "percussion" else row["pitches"]) and np.abs(x).max() > 0.02, kind
 
 
 def test_the_library_plays_the_notes():

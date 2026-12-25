@@ -251,6 +251,12 @@
       <label class="yam-model"><span>Keyboard</span><select class="select" id="yam-keyboard"></select></label>
     </div>
 
+    <fieldset class="inline hear" id="yam-hear">
+      <legend>Listen to</legend>
+      <label class="opt"><input type="radio" name="hear" id="yam-hear-style" value="style" checked>Your style</label>
+      <label class="opt"><input type="radio" name="hear" id="yam-hear-song" value="song">The recording</label>
+    </fieldset>
+
     <!-- The buttons of the keyboard, in the order of its panel -->
     <section class="panel" id="panel" aria-label="Buttons of the keyboard">
       <button class="panel-play" type="button" id="yam-play"></button>
@@ -259,7 +265,7 @@
         <div class="panel-keys" id="keys-start"></div>
       </div>
       <div class="panel-group panel-repeat" role="group" aria-labelledby="g-repeat">
-        <p class="panel-name" id="g-repeat"><svg class="icon" aria-hidden="true"><use href="#i-loop" /></svg>Repeats while you play<svg class="ramp" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true"><path d="M0 6 100 0V12z" /></svg><span>louder</span></p>
+        <p class="panel-name" id="g-repeat"><svg class="icon" aria-hidden="true"><use href="#i-loop" /></svg>Repeats while you play</p>
         <div class="panel-keys" id="keys-repeat"></div>
       </div>
       <div class="panel-group" role="group" aria-labelledby="g-end">
@@ -314,6 +320,7 @@
           <div class="yam-parts">
             <div class="yam-track yam-track-head" aria-hidden="true"><span>Instrument</span><span>Part</span><span>Sound</span><span>Volume</span></div>
             <div class="yam-tracks" id="yam-tracks"></div>
+            <p class="hint">Each sound is the one of your keyboard that is nearest to the song. You do not have to change it.</p>
             <p class="hint">If a part is too loud or too soft on your keyboard, type the correct volume from its mixer here. SongToMIDI remembers it for this sound.</p>
           </div>
           <div class="yam-choices">

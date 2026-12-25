@@ -921,7 +921,7 @@ class Backend:
         style = self.history.info(self.entry).get("style") if self.entry and self._kept() else None
         kept = set((style or {}).get("voices", {}).values()) if isinstance((style or {}).get("voices"), dict) else set()
         names = {v["id"]: v["name"] for drums in (False, True) for _, rows in groups(self.prefs()["keyboard"], drums) for v in rows if v["id"] in kept}
-        return {**view(raw, self.prefs()["keyboard"], self._trims()), "audio": sorted(self._sounds(raw)), "names": names,
+        return {**view(raw, self.prefs()["keyboard"], self._trims(), self._own_sounds()), "audio": sorted(self._sounds(raw)), "names": names,
                 "choice": style, "file": os.path.basename(self.yamaha_file)}
 
     def _kept(self) -> bool:
@@ -933,8 +933,38 @@ class Backend:
     def yamaha_choice_keep(self, choice) -> dict:
         """The user changed something on the style page: it is there again when the song is opened from the history."""
         if self.entry and isinstance(choice, dict):
-            self.history.update(self.entry, style={k: choice[k] for k in ("sections", "shift", "beat", "parts", "voices") if k in choice})
+            self.history.update(self.entry, style={k: choice[k] for k in ("sections", "shift", "beat", "parts", "voices", "keyboard") if k in choice})
+        if isinstance(choice, dict) and choice.get("picked") is not None:
+            self._prefer(choice)
         return {"ok": True}
+
+    def _own_sounds(self) -> dict[str, str]:
+        """{kind of sound: the sound that the user chose for it on this keyboard} (yamaha.preferred)."""
+        saved = self.settings.data.get("yamaha_sounds")
+        own = saved.get(self.prefs()["keyboard"] or "other") if isinstance(saved, dict) else None
+        return {k: v for k, v in own.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(own, dict) else {}
+
+    def _prefer(self, choice: dict):
+        """The user chose another sound of the same kind for an instrument: the next songs start with it."""
+        from ..yamaha import kind_of, voices
+
+        keyboard, raw = self.prefs()["keyboard"], self._yamaha()
+        track = next((t for t in raw["tracks"] if t["id"] == choice["picked"]), None)
+        vid = str((choice.get("voices") or {}).get(str(choice["picked"]), ""))
+        if track is None or not vid:
+            return
+        near, own = voices(keyboard, track)[0], self._own_sounds()
+        if kind_of(vid, keyboard, {**track, "near": []}) != near["kind"]:
+            return
+        own.pop(near["kind"], None)
+        if vid != near["id"]:
+            own[near["kind"]] = vid
+        saved = self.settings.data.get("yamaha_sounds")
+        self.settings.set("yamaha_sounds", {**(saved if isinstance(saved, dict) else {}), keyboard or "other": own})
+        try:
+            self.settings.save()
+        except OSError as e:
+            log.info("could not save the sounds: %s", e)
 
     def _trims(self) -> dict:
         """The volumes that the user corrected for the keyboard in Settings: {sound: dB} (yamaha.trim)."""
@@ -1009,6 +1039,16 @@ class Backend:
         if not kind and not song:
             raise ApiError("The sound of this song is not available any more.", "Convert the song again to listen to it.", status=404)
         return example(raw, track, kind, song)
+
+    def yamaha_piece(self, body) -> bytes:
+        """One part of a section with the notes and the sound that the style file has (yamaha.piece)."""
+        from ..yamaha import piece
+
+        raw = self._yamaha()
+        try:
+            return piece(raw, self._yamaha_choice(body), str(body.get("name")), str(body.get("part")))
+        except (TypeError, ValueError, KeyError, AttributeError, StopIteration) as e:
+            raise ApiError("The request is not valid.") from e
 
     def yamaha_save(self, choice) -> dict:
         """The MIDI file for MIDI Song to Style, next to the MIDI file of the song. Saved again: the same file."""
@@ -1391,6 +1431,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 return self._preview_audio((query.get("id") or [""])[0])
             if url.path in ("/api/yamaha-sound", "/api/yamaha-example") and method == "GET":
                 return self._yamaha_sound(query, url.path.endswith("example"))
+            if url.path == "/api/yamaha-piece" and method == "POST":
+                return self._yamaha_sound(query, piece=True)
             try:
                 result = self._api(method, url.path[5:], query)
                 return self._json(200, result)
@@ -1464,9 +1506,12 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                     return actions[name]()
             raise ApiError("Unknown request.", status=404)
 
-        def _yamaha_sound(self, query: dict, example: bool = False):
-            """The bars of one section as WAV: the page plays them as a loop. Or an example of a sound for one instrument."""
+        def _yamaha_sound(self, query: dict, example: bool = False, piece: bool = False):
+            """The bars of one section as WAV: the page plays them as a loop. Or an example of a sound for one instrument, or a part of
+            the style (a "piece")."""
             try:
+                if piece:
+                    return self._send(200, backend.yamaha_piece(self._body()), "audio/wav")
                 if example:
                     return self._send(200, backend.yamaha_example(int((query.get("track") or ["-1"])[0]), (query.get("kind") or [""])[0]), "audio/wav")
                 start, end = (float((query.get(k) or [""])[0]) for k in ("from", "to"))

@@ -53,6 +53,7 @@ where = ["src"]
 "songtomidi" = ["*.npz", "*.json.gz", "library/*"]
 "songtomidi.beatthis" = ["*.safetensors", "*.txt"]
 "songtomidi.ced" = ["*.safetensors", "*.txt"]
+"songtomidi.allin1" = ["*.safetensors", "*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

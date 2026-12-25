@@ -319,7 +319,7 @@
     const sections = [{ name: "Intro 1", bar: 0, bars: 4 }];
     for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[0], bars: 4 }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
     sections.push({ name: "Ending 1", bar: count - 4, bars: 4 });
-    return Object.assign({}, base, { title: run.song.title, artist: run.song.artist, seconds: secs, beats, lines, chords, phrases, sections, keyboard, choice: kept,
+    return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, artist: run.song.artist, seconds: secs, beats, lines, chords, phrases, sections, keyboard, choice: kept,
       audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), file: yamahaFile });
   }
 
@@ -466,6 +466,11 @@
     async yamaha() { await wait(60); return yamaha(); },
     async yamahaSounds() { await wait(60); return window.SONGTOMIDI_EXAMPLE_SOUNDS[keyboard === "PSR-SX720" ? keyboard : ""]; },
     async yamahaExample(track) { return this.yamahaSound(yamaha().tracks.find((t) => t.id === track).stem, 13.3, 21.3); },
+    async yamahaPiece(choice, name, part) {                   // the same simple sounds, one tone for each part
+      const y = yamaha(), s = choice.sections.find((x) => x.name === name), at = (b) => y.beats[y.lines[b] + (choice.beat || 0)];
+      const t = y.tracks.find((q) => choice.parts[q.id] === part);
+      return this.yamahaSound(t.stem, at(s.bar), at(s.bar + s.bars));
+    },
     async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { ok: true }; },
     async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
     async yamahaSave() { await wait(200); yamahaFile = niceName(run.song).replace(/\.mid$/, " (Yamaha).mid"); return { file: yamahaFile, folder: run.folder }; },
