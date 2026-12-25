@@ -41,6 +41,7 @@ jobs:
           - { name: "Mac, Intel", os: macos-15-intel, parts: "" }
           - { name: "Mac, Apple chip", os: macos-15, parts: "" }
           - { name: "Mac, Apple chip, macOS 26", os: macos-26, parts: "" }
+          - { name: "Mac, Apple chip, macOS 27", os: xcode-27, parts: "" }
           - { name: "Mac, Apple chip, parts for macOS 12 and 13", os: macos-15, parts: "old-mac-apple.txt" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

@@ -57,6 +57,8 @@ change the window. These values override your own taste.
   `.github/workflows/computers.yml` tests an installation on real Macs and Windows computers: look at it before a push to `main`.
 - The conversion runs in a child process (`worker.ProcessRun`). The window process never imports torch. `worker.view_of` makes the
   data for the page; `gui/server.py` (`Backend`) passes it on. The tests use a thread (`tests/stand_ins.py`, `Backend(make_run=...)`).
+- `card.py`: the graphics part of an Apple chip can calculate wrong with no error. SongToMIDI compares it with the processor before it uses a model there for
+  the first time, and asks for a small sum after each long work. Never trust it because of a version number.
 - Write each file of the user and each settings file with `system.write_whole` (a temporary name, then renamed).
 - `search.py`: `Searcher.quick()` gives the songs under YouTube Music's own search field (about 0.1 s) while the user
   types; `find()` searches for the completed words (`Hint.searches`), ranks by words and plays (`_rank`) and keeps the
