@@ -23,8 +23,8 @@ from songtomidi import __version__, yamaha  # noqa: E402
 from songtomidi import score as sc  # noqa: E402
 
 SEARCH = ('<meta name="claude:search" content="A working copy of the SongToMIDI desktop window with example data. '
-          'Type a song name, choose settings, make a MIDI file and watch the instrument tracks appear, to test the '
-          'navigation. Light and dark themes, large text and reduced motion are in Display. A song to MIDI converter, '
+          'Type a song name, convert it, watch the instrument tracks appear, and choose the files to save, to test the '
+          'navigation. Light and dark colours, large text and reduced motion are in Settings. A song to MIDI converter, '
           'like a music transcription app.">')
 
 
