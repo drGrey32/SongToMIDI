@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import importlib.util
 import logging
 import os
 import re
+import sys
 import types
 from dataclasses import dataclass
 from collections.abc import Callable
@@ -318,10 +320,25 @@ def _same_each_time():
     torch.manual_seed(0)
 
 
+def _old_torch():
+    """PyTorch 2.2, for a Mac with an Intel processor (old-mac-intel.txt), does not have two things that audio-separator asks for. With
+    torch.nn.attention it chooses how a graphics card calculates: on the processor there is nothing to choose. And SongToMIDI compiles no model."""
+    import torch
+
+    if not hasattr(torch.compiler, "is_compiling"):
+        torch.compiler.is_compiling = lambda: False
+    if importlib.util.find_spec("torch.nn.attention") is None:
+        names = ("MATH", "FLASH_ATTENTION", "EFFICIENT_ATTENTION", "CUDNN_ATTENTION")
+        module = types.ModuleType("torch.nn.attention")
+        module.SDPBackend, module.sdpa_kernel = types.SimpleNamespace(**{n: n for n in names}), lambda *_, **__: contextlib.nullcontext()
+        sys.modules["torch.nn.attention"] = torch.nn.attention = module
+
+
 def _run(filename: str, wav: str, out_dir: str, models_dir: str, on_progress, device: str, on_sound=None) -> dict[str, str]:
     """Run one model of audio-separator on a WAV file. -> {what the file holds: wav path}."""
     from audio_separator.separator import Separator
 
+    _old_torch()
     os.makedirs(out_dir, exist_ok=True)
     restore = _patch_tqdm()
     _Hub.callback = on_progress

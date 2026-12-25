@@ -1,5 +1,6 @@
 """The conversion when something goes wrong: graphics cards, memory, odd tracks, silence, long names, locked files."""
 import os
+import sys
 import time
 import types
 from pathlib import Path
@@ -58,6 +59,22 @@ def test_the_graphics_part_of_an_apple_chip_needs_macos_14(monkeypatch, macos, d
     monkeypatch.setattr(hardware, "_nvidia_present", lambda: False)
     monkeypatch.setattr(hardware, "_gpu_setup", dict)
     assert hardware.detect().device == device
+
+
+def test_the_old_pytorch_of_an_intel_mac_has_what_the_separation_needs(monkeypatch):
+    from songtomidi import separate
+
+    torch = types.ModuleType("torch")
+    torch.nn, torch.compiler = types.ModuleType("torch.nn"), types.ModuleType("torch.compiler")
+    for name, module in (("torch", torch), ("torch.nn", torch.nn)):
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setitem(sys.modules, "torch.nn.attention", None)
+    monkeypatch.setattr(separate.importlib.util, "find_spec", lambda name: None)
+    separate._old_torch()
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+
+    with sdpa_kernel([SDPBackend.MATH, SDPBackend.CUDNN_ATTENTION]):
+        assert not torch.compiler.is_compiling()
 
 
 # ---- file names --------------------------------------------------------------------------------------------------------

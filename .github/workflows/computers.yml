@@ -16,6 +16,7 @@ on:
       - "old-mac-*.txt"
       - src/songtomidi/usb.py
       - src/songtomidi/hardware.py
+      - src/songtomidi/separate.py
       - tools/computer_test.py
       - tests/conftest.py
       - tests/test_usb_mac.py
@@ -74,8 +75,10 @@ jobs:
         working-directory: repo
         run: |
           "$PY" tools/computer_test.py make song.wav
-          PYTHONPATH=src "$PY" -m songtomidi.cli -y -q fast -o out song.wav
-          "$PY" tools/computer_test.py check out
+          for quality in fast best; do
+            PYTHONPATH=src "$PY" -m songtomidi.cli -y -q $quality -o "out-$quality" song.wav
+            "$PY" tools/computer_test.py check "out-$quality"
+          done
       - name: Open the window
         if: ${{ !cancelled() && env.PY != '' }}
         working-directory: repo
@@ -124,9 +127,11 @@ jobs:
         run: |
           $env:PYTHONPATH = "src"; $env:PYTHONUTF8 = "1"
           & $env:PY tools/computer_test.py make song.wav
-          & $env:PY -m songtomidi.cli -y -q fast -o out song.wav
-          & $env:PY tools/computer_test.py check out
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($quality in "fast", "best") {
+            & $env:PY -m songtomidi.cli -y -q $quality -o "out-$quality" song.wav
+            & $env:PY tools/computer_test.py check "out-$quality"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Open the window
         if: ${{ !cancelled() && env.PY != '' }}
         working-directory: repo
