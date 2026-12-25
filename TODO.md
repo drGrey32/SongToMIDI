@@ -24,10 +24,8 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
       that only the keyboard knows. Corrected: standard sounds only, and a bar for the set-up before the first section.
 - [x] Second test by the owner (2026-12-25): the instruments are correct, but the app sounds "completely different". Reason: a Main in a style
       from the app stays on one chord. SongToMIDI now writes the style file itself (0.20.0); in 0.21, the owner chose that the player gives the chords.
-- [ ] Open the style file (`.sty`) on the PSR-SX720 from a USB flash drive. Look at:
-  - the keyboard opens it, and each button (Intro, A to D, fills, Ending) plays what the window plays, with the chords of the song;
-  - the band follows other chords correctly;
-  - the sounds and the volumes.
+- [x] First test of a style file of SongToMIDI on the PSR-SX720 (2026-12-25, a test style that came through the USB cable; the owner: "it works").
+- [ ] The style of a real song on the PSR-SX720: the sounds, the volumes, and the chords of the left hand.
 - [ ] Open the new "(Yamaha)" file in MIDI Song to Style: it has the whole song, with each section at its place. Look at: the app takes the sections
       from the markers (also after "End of Section"), and it shows all bars.
 - [ ] If the keyboard refuses the file: compare it with a style that the keyboard saved itself (Style Creator).
@@ -45,8 +43,9 @@ The owner (2026-12-25): connect the keyboard at any time, the app knows which on
 - **Answers of the owner:** a style goes to the keyboard only with a click. The app shows all files of the keyboard. The user can delete styles
   and copy files to the PC.
 - [x] The connection, the contents, the free space, the model, and **Send to** (0.22.0, `usb.py`). The messages are in EXPERTS.
-- [ ] The owner tests it with the PSR-SX720: the program finds the keyboard when it is connected while SongToMIDI is open (Mac and Windows), shows the files, and
-      sends a style of a real song. Look at: a style of more than 27 KB (more than 128 packets) arrives complete, and the keyboard plays it.
+- [x] The owner's PSR-SX720 takes a style of 355 packets complete, sent from a test page with the same messages as `usb.py` (2026-12-25).
+- [ ] The same from the program itself, on the Mac and on Windows: it finds the keyboard when it is connected while SongToMIDI is open, shows the files, and sends
+      the style of a real song.
 - [ ] Record "delete a file", "copy a file to the computer" and "replace a file" with Yamaha's Musicsoft Downloader (Windows only). No public source has these
       messages. **Never send an unknown number to a real keyboard: it can be "delete" or "format".** Then add **Delete** (with a question) and **Copy to the computer**.
 - [ ] Python 3.13: `python-rtmidi` has no file for it yet, so the keyboard is not found there. The installer uses Python 3.12 when it can choose.

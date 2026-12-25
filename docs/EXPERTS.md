@@ -141,7 +141,8 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   - **Tested** with a simulated keyboard (`tests/keyboard.py`), written from the manual. It also reads the 51 real style files of this format. For 6 real
     songs in 2 keys, the chords of the song give all notes of `yamaha.piece` back. The form follows the real files: the set-up bar of 4 quarter notes, Main A first, the texts, the
     order of the messages. A public style course names the usual faults (www.jososoft.dk, Style Creation Course, part 12): for example, a bar
-    with no event can stop a keyboard, so each bar has one. **Not tested: a real keyboard.**
+    with no event can stop a keyboard, so each bar has one. A test style with four Mains, their
+    fills, an intro and an ending is on the owner's PSR-SX720 (2026-12-25: "it works").
 - **Yamaha file** (`yamaha.midi`), the second way: the whole song at one tempo, each bar from a bar line, and the sections at their places in the song.
   A section goes from its marker to the next one, and "End of Section" stands before the bars that are in none. Two sections with the same bars: the second one
   is a copy after the song. The app limits a style to 128 KB at first (manual, page 13); the styles here are smaller. The file has the texts of the
@@ -222,8 +223,8 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   A number: how many bytes, then 7 bits in each byte. A text: its length in 2 bytes, then the text with a zero at its end, with one byte of high bits before each
   7 bytes. An entry: attributes (`10` folder, `01` read-only), 14 characters of date and time, the size (number), the name (text). The dates are not used:
   the keyboard has no clock, and most files are of 1 January 2024. When a list is left before its end, the keyboard gives no more answers until it is
-  connected again. **Known from the recordings only up to 27 packets:** after packet 127, SongToMIDI counts from 0 again, as the MIDI Sample Dump does. SongToMIDI
-  looks at the size of the new file in the folder afterwards. **Not known:** the messages to read, replace and delete a file.
+  connected again. After packet 127, the count starts at 0 again. **Tested on the owner's PSR-SX720** (2026-12-25): a style of 74,346 bytes in 355 packets
+  arrived complete in 0.9 s. SongToMIDI looks at the size of the new file in the folder afterwards. **Not known:** the messages to read, replace and delete a file.
 - **History** (`history.py`): the last 3 results in the cache folder, `history/<id>`: `info.json` (the song, the saved files,
   the choices on the style page), `result.json.gz` (the window's data, the score, the style), `song.mid`, and `sound/` (the recording as it was
   downloaded, and the sound of each instrument and part as Ogg Vorbis). The WAV files of **Instrument sounds** are made from these Ogg files;
