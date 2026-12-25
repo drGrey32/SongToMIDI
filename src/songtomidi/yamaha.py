@@ -1,7 +1,8 @@
-"""The MIDI file for Yamaha's MIDI Song to Style app: the sections of the song, one after another, ready to convert.
+"""The sections of a song as a style for a Yamaha keyboard: the choice of the user, the notes, sounds and volumes, the data for the style page,
+and the MIDI file for Yamaha's MIDI Song to Style app (`midi`). `stylefile.py` writes the style file itself.
 
 The app can take the sections and the parts of the style from texts in the file ("Utilize Song Meta Events for assigning
-Sections/Parts" in its settings; MIDI Song to Style Owner's Manual, page 32). This file has these texts:
+Sections/Parts" in its settings; MIDI Song to Style Owner's Manual, page 32). The MIDI file has these texts:
 - a Marker at the start of each section ("Intro 1", "Main A", "Fill A", ...) and "End of Section" after the last one;
 - a Track Name for each part of the style ("Rhy1", "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2").
 
@@ -411,7 +412,7 @@ def check(raw: dict, choice: dict) -> dict:
     trims = {str(k): float(np.clip(v, -TRIM_MAX, TRIM_MAX)) for k, v in (choice.get("trims") or {}).items()}
     return {"sections": [sections[n] for n in NAMES if n in sections], "parts": parts, "voices": sounds, "trims": trims,
             "shift": max(-5, min(6, shift)), "beat": int(choice.get("beat") or 0) % raw["meter"],
-            "keyboard": str(choice.get("keyboard") or "")}
+            "keyboard": str(choice.get("keyboard") or ""), "follow": choice.get("follow") is True}
 
 
 def _ascii(text: str) -> str:
@@ -595,6 +596,17 @@ def trim(auto: int, wanted: int) -> float:
     return float(np.clip(40 * np.log10(max(1, wanted) / max(1, auto)), -TRIM_MAX, TRIM_MAX))
 
 
+def place_of(raw: dict, c: dict) -> dict[str, int]:
+    """The place of each part between left (0) and right (127), as its sound: from the first track."""
+    return {c["parts"][t["id"]]: int(t.get("pan", 64)) for t in reversed(raw["tracks"]) if t["notes"]}
+
+
+def _tonic(raw: dict, shift: int) -> tuple[int, bool]:
+    """(root, minor) of the chord of the key."""
+    minor = raw["key"]["mode"] == "minor"
+    return (7 * raw["key"]["fifths"] + (9 if minor else 0) + shift) % 12, minor
+
+
 def midi(raw: dict, choice: dict) -> bytes:
     """The file for MIDI Song to Style."""
     import mido
@@ -602,6 +614,8 @@ def midi(raw: dict, choice: dict) -> bytes:
     c = check(raw, choice)
     if not c["sections"]:
         raise ValueError("no sections")
+    # the app does not know the other sounds of the keyboard: the nearest standard sound takes their place
+    c["voices"] = {i: vid if vid in _standard(c["keyboard"]) else "" for i, vid in c["voices"].items()}
     meter, compound, shift = raw["meter"], raw["compound"], c["shift"]
     beat_ticks = PPQ * 3 // 2 if compound else PPQ
     sections, sounds, _, volume = _levelled(raw, c)
@@ -638,7 +652,7 @@ def midi(raw: dict, choice: dict) -> bytes:
     head.append((end_tick, mido.MetaMessage("marker", text="End of Section")))
     mid.tracks.append(_track(head, end_tick))
 
-    place = {c["parts"][t["id"]]: int(t.get("pan", 64)) for t in reversed(raw["tracks"]) if t["notes"]}      # as its sound: the first track
+    place = place_of(raw, c)
     for part, _, channel in PARTS:
         if part not in sounds:
             continue
@@ -667,14 +681,22 @@ def midi(raw: dict, choice: dict) -> bytes:
 
 def _cut(rows, a: int, b: int, drums: bool) -> list[tuple[float, float, int, int]]:
     """The notes of beats a to b, in beats from a. A note that is held into the section is played again at its start."""
-    here: dict[int, list] = defaultdict(list)
+    out = []
     for x, y, p, v in rows:
         if x >= b - 1e-6:
             break
         if x >= a - 1e-6:
-            here[p].append([x - a, y - a, v])
+            out.append((x - a, y - a, p, v))
         elif not drums and y >= a + 0.75:
-            here[p].append([0.0, y - a, v])
+            out.append((0.0, y - a, p, v))
+    return one_by_one(out)
+
+
+def one_by_one(rows) -> list[tuple[float, float, int, int]]:
+    """Notes of one part in which a pitch sounds only one time at each moment."""
+    here: dict[int, list] = defaultdict(list)
+    for x, y, p, v in rows:
+        here[p].append([x, y, v])
     out = []
     for p, list_ in here.items():
         list_.sort()
@@ -774,15 +796,14 @@ def _time(raw: dict) -> str:
 
 
 def chord_sheet(raw: dict, choice: dict) -> dict:
-    """The whole song as bars with chords, and which section to play for each phrase. The intro and the ending of a style change their
-    chords by themselves while the player holds one chord, the first chord of the key ("hold")."""
+    """The whole song as bars with chords, and which section to play for each phrase. The intro and the ending of a style that follows the
+    player change their chords by themselves while the player holds one chord, the first chord of the key ("hold")."""
     c = check(raw, choice)
     lines, lift = lines_of(raw, c["beat"]), raw.get("lift") or []
     roots, shift = spelling(raw, c["shift"]), c["shift"]
     has = {s["name"]: s for s in c["sections"]}
     names = {"intro": "Intro 1", "ending": "Ending 1", **{x: "Main " + x for x in "ABCD"}}
-    minor = raw["key"]["mode"] == "minor"
-    tonic = 7 * raw["key"]["fifths"] + (9 if minor else 0)
+    tonic, minor = _tonic(raw, 0)
 
     def cells(x: int, y: int) -> list[str]:
         out, before = [], None
@@ -804,14 +825,14 @@ def chord_sheet(raw: dict, choice: dict) -> dict:
             if last <= first or not spans:
                 continue
             rows, hold = [cells(p, q) for p, q in spans], ""
-            if inside:
+            if inside and c["follow"]:
                 hold = _pretty(C.Chord((tonic + (lift[first] if first < len(lift) else 0)) % 12, int(minor)).name(roots, shift))
                 rows = [[hold if i == j == 0 else "" for j in range(len(row))] for i, row in enumerate(rows)]
             name = section["name"] if section and (inside or tag not in ("intro", "ending")) else ""
             phrases_.append({"section": name, "bar": first + 1, "bars": rows, "hold": hold})
     key = next(k["name"] for k in keys(raw) if k["shift"] == shift)
     return {"title": raw["title"], "artist": raw["artist"], "key": key, "time": _time(raw), "tempo": round(raw["tempo"]),
-            "meter": raw["meter"], "phrases": phrases_}
+            "meter": raw["meter"], "follow": c["follow"], "phrases": phrases_}
 
 
 EXAMPLE_S = 8.0                                                 # s: how long an example of a sound plays
@@ -856,7 +877,7 @@ def kind_of(vid: str, keyboard: str, track: dict) -> str:
 
 @functools.lru_cache(4)
 def _kinds(keyboard: str) -> dict[str, str]:
-    return {vid: kind for rows in all_sounds(keyboard).values() for _, group in rows for vid, _, kind, _ in group}
+    return {vid: kind for rows in all_sounds(keyboard).values() for _, group in rows for vid, _, kind in group}
 
 
 def piece(raw: dict, choice: dict, name: str, part: str) -> bytes:
@@ -893,18 +914,26 @@ def piece(raw: dict, choice: dict, name: str, part: str) -> bytes:
 
 @functools.lru_cache(4)
 def all_sounds(keyboard: str) -> dict:
-    """Every sound of the keyboard for the window: {"notes" and "drums": [[group, [[id, name, kind, 1 when only the keyboard knows it]]]]}. A
-    sound with no kind has no example. Each program knows a sound of bank 0, or plays the basic sound with its number."""
+    """Every sound of the keyboard for the window: {"notes" and "drums": [[group, [[id, name, kind]]]]}. A sound with no kind has no example."""
     basic = {f"127/0/{pc}": kind for _, pc, kind in _XG_KITS} | {f"0/0/{p + 1}": k for p, k in library.by_program().items()}
     own = {(group, keyboards.sound_id(r)): r for group, rows in keyboards.groups(keyboard) for r in rows}
 
     def row(group: str, v: dict) -> list:
         r = own.get((group, v["id"]))
-        kind = keyboards.kind_of(group, r[0], r[1], r[3]) if r else basic.get(v["id"], "")
-        return [v["id"], v["name"], kind, int(bool(r) and r[1] != 0 and not keyboards.is_standard(r, kind))]
+        return [v["id"], v["name"], keyboards.kind_of(group, r[0], r[1], r[3]) if r else basic.get(v["id"], "")]
 
     return {key: [[group, [row(group, v) for v in rows]] for group, rows in groups(keyboard, drums)]
             for key, drums in (("notes", False), ("drums", True))}
+
+
+@functools.lru_cache(4)
+def _standard(keyboard: str) -> set[str]:
+    """The sounds that each program knows (keyboards.is_standard), or that it plays with the basic sound of their number (bank 0)."""
+    known = keyboards.groups(keyboard)
+    if not known:
+        return _ids(keyboard, True) | _ids(keyboard, False)
+    return {keyboards.sound_id(r) for group, rows in known for r in rows
+            if r[1] == 0 or keyboards.is_standard(r, keyboards.kind_of(group, r[0], r[1], r[3]))}
 
 
 def _read(f, start: float, end: float) -> np.ndarray:

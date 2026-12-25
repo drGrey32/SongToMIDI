@@ -306,8 +306,8 @@
   }
 
   /* The Yamaha screen: 96 BPM, 4 bars of G D Em C, phrases of 8 bars. */
-  let keyboard = "", yamahaFile = "", fileKeyboard = "";
-  const saveStyle = () => { yamahaFile = niceName(run.song).replace(/\.mid$/, " (Yamaha).mid"); fileKeyboard = keyboard; };
+  let keyboard = "", yamahaFile = "", fileKeyboard = "", follow = false;
+  const saveStyle = () => { yamahaFile = niceName(run.song).replace(/\.mid$/, ".sty"); fileKeyboard = keyboard; };
   const yamahaTyped = {};
   function yamaha() {
     const base = STYLE[keyboard === "PSR-SX720" ? keyboard : ""], secs = run.song.seconds, beat = 60 / 96;
@@ -323,7 +323,7 @@
     for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[0], bars: 4 }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
     sections.push({ name: "Ending 1", bar: count - 4, bars: 4 });
     return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept,
-      audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), file: yamahaFile, fileKeyboard });
+      audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), file: yamahaFile, fileKeyboard, follow });
   }
 
   function newRun(song, job, t0) {
@@ -463,6 +463,7 @@
     async savePrefs(p) {
       if (p && typeof p.folder === "string") folder = p.folder;
       if (p && typeof p.keyboard === "string") keyboard = p.keyboard;
+      if (p && p.chords) follow = p.chords === "hand";
       if (p && run && (p.score === "on" || p.score === "off")) run.score = p.score === "on";
       return { ok: true };
     },
@@ -477,6 +478,7 @@
     },
     async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { ok: true }; },
     async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
+    async yamahaAppFile() { await wait(200); return { file: niceName(run.song).replace(/\.mid$/, " (Yamaha).mid"), folder: run.folder }; },
     async yamahaSave() { await wait(200); saveStyle(); return { file: yamahaFile, folder: run.folder }; },
     async yamahaVolumes(choice) {
       await wait(30);

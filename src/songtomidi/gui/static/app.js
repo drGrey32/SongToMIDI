@@ -56,6 +56,7 @@
       yamahaVolumes: (choice) => post("/api/yamaha-volumes", choice),
       printChords: (choice) => post("/api/print-chords", choice),
       yamahaKeep: (choice) => post("/api/yamaha-choice", choice),
+      yamahaAppFile: (choice) => post("/api/yamaha-app-file", choice),
       yamahaApp: () => post("/api/yamaha-app"),
       yamahaSounds: () => get("/api/yamaha-sounds"),
       yamahaPiece: (choice, name, part) => sound("/api/yamaha-piece", asJson(Object.assign({ name, part }, choice))),
@@ -245,7 +246,7 @@
     return api.savePrefs(prefs).catch(() => {});
   }
 
-  /* "Yamaha keyboard" (Settings, and the keyboard style page): its sounds are in the file for Yamaha's app. */
+  /* "Yamaha keyboard" (Settings, and the keyboard style page): its sounds are in the style file. */
   const KEYBOARDS = ["PSR-SX720", "PSR-SX920", "PSR-SX620", "PSR-SX900", "PSR-SX700", "PSR-SX600", "Genos2", "Genos", "PSR-A5000", "PSR-A700", "PSR-E583", "PSR-E483", "PSR-E383", "PSR-EW320", "PSR-I300", "EZ-310"];
   function keyboardOptions(select, list, none) {
     select.replaceChildren(new Option("Another model", ""), ...list.map((k) => new Option(k, k)));

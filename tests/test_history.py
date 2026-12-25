@@ -56,13 +56,33 @@ def test_a_song_with_a_style_file_that_nobody_changed_opens_on_the_result(tmp_pa
     b.save_prefs({"keyboard": "Genos2"})
     sid = b.history_list()["songs"][0]["id"]
     snap = b.history_open(sid)
-    assert not snap["style"] and {"name": "Song (Yamaha).mid", "kind": "file"} in snap["final"]["extras"]
+    assert not snap["style"] and {"name": "Song.sty", "kind": "file"} in snap["final"]["extras"]
     page = b.yamaha()
-    assert (page["keyboard"], page["fileKeyboard"], page["file"]) == ("Genos2", "PSR-SX720", "Song (Yamaha).mid")
+    assert (page["keyboard"], page["fileKeyboard"], page["file"]) == ("Genos2", "PSR-SX720", "Song.sty")
     path = tmp_path / "Music" / page["file"]
     path.unlink()
     b.snapshot([])
     assert not path.exists()                                                       # SongToMIDI does not save it a second time by itself
+
+
+def test_a_song_of_an_older_version_gets_its_style_file(tmp_path, monkeypatch, raw):
+    """Before 0.20, SongToMIDI saved a MIDI file for Yamaha's app only."""
+    from songtomidi import stylefile
+
+    b = backend(tmp_path, monkeypatch, raw)
+    b.save_prefs({"keyboard": "PSR-SX720"})
+    show(b, finished(tmp_path, raw), Song("Dreams", "Band", "", 30.0, "https://youtu.be/1"))
+    music, sid = tmp_path / "Music", b.history_list()["songs"][0]["id"]
+    style = {"sections": [{"name": "Main A", "bar": 6, "bars": 2}], "shift": 2}
+    for old_file, new_file in ((True, True), (False, False)):                      # the user deleted the old file: no new one either
+        (music / "Song.sty").unlink()
+        (music / "Song (Yamaha).mid").write_bytes(b"old") if old_file else (music / "Song (Yamaha).mid").unlink()
+        b.history.update(sid, yamaha_file=str(music / "Song (Yamaha).mid"), style=style)
+        b.history_open(sid)
+        assert (music / "Song.sty").exists() == new_file and b.yamaha()["file"] == ("Song.sty" if new_file else "")
+        if new_file:
+            assert (music / "Song.sty").read_bytes() == stylefile.style(raw, {**style, "keyboard": "PSR-SX720"})      # with the user's changes
+            assert (music / "Song (Yamaha).mid").read_bytes() == b"old"
 
 
 def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, raw):
@@ -76,7 +96,7 @@ def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, 
     page = b.yamaha()
     assert page["audio"] == ["bass", "drums"] and page["choice"] is None
     assert b.yamaha_sound("bass", 0.5, 1.5)[:4] == b"RIFF"
-    edit = {"sections": [{"name": "Main A", "bar": 6, "bars": 2}], "shift": 2, "beat": 0, "parts": {"0": "Rhy2"}, "chosen": {}}
+    edit = {"sections": [{"name": "Main A", "bar": 6, "bars": 2}], "shift": 2, "beat": 0, "parts": {"0": "Rhy2"}, "chosen": {}, "follow": True}
     b.yamaha_choice_keep({**edit, "nonsense": 1})
     name = b.yamaha_save(edit)["file"]
 

@@ -34,7 +34,8 @@ opens. From then on, use this icon.
 3. Wait. The window shows the time that is left.
 4. Click **Show in folder**. Open the MIDI file in your music program.
 
-**Yamaha keyboard:** choose your keyboard in **Settings**. Each song then also gets a file for Yamaha's free style app.
+**Yamaha keyboard:** choose your keyboard in **Settings**. Each song then also gets a style file. Open it on the keyboard from a USB
+flash drive.
 [How to do it](docs/GUIDE.md#yamaha-keyboard).
 
 **Your last 3 songs:** click **History** to open them again.

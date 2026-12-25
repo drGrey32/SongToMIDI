@@ -49,7 +49,8 @@ def _stems(value) -> list[str]:
 
 
 PREF_VALUES = {"theme": ("system", "light", "dark"), "text": ("standard", "large"), "motion": ("system", "reduced", "off"),
-               "score": ("off", "on"), "keep": ("midi", "mp3", "all"), "split": ("on", "off")}
+               "score": ("off", "on"), "keep": ("midi", "mp3", "all"), "split": ("on", "off"),
+               "chords": ("song", "hand")}              # what a keyboard style plays: the chords of the song, or of the left hand
 YAMAHA_APP = "https://usa.yamaha.com/support/updates/midi-song-win.html"
 
 
@@ -194,8 +195,9 @@ class Backend:
         self.score_saved = ""                 # the MusicXML file that this process saved after the run
         self.score_note = ""                  # why that file could not be saved
         self.score_file_parts = None          # the parts left out of the MusicXML file as it is on the disk
-        self.yamaha_file = ""                 # the file for Yamaha's app from this result ...
-        self.yamaha_keyboard = ""             # ... and the keyboard that it is for
+        self.yamaha_file = ""                 # the style file from this result ...
+        self.yamaha_keyboard = ""             # ... the keyboard that it is for ...
+        self.yamaha_follow = False            # ... and if it follows the chords of the player
         self.styled = None                    # the run whose style file SongToMIDI saved by itself
         self.yamaha_choice: dict = {}         # the sections, key and parts of the last "Print chords"
         self.job: dict = {}                   # the choices of the last conversion (a reloaded page needs them)
@@ -630,7 +632,7 @@ class Backend:
             self.song, self.sid, self.want_score, self.result_seen = song, body.get("song"), score, False
             self.score_saved = self.score_note = ""
             self.score_file_parts = None
-            self.yamaha_file, self.yamaha_keyboard, self.yamaha_choice, self.entry = "", "", {}, ""
+            self.yamaha_file, self.yamaha_keyboard, self.yamaha_follow, self.yamaha_choice, self.entry = "", "", False, {}, ""
             self._clear_sections()
             self.job = {"quality": quality, "keep": keep, "folder": folder}
             self._write_journal(song)
@@ -789,7 +791,7 @@ class Backend:
         folder = final.get("folder") or ""
         files = [final.get("path")] + [os.path.join(folder, x["name"]) for x in final.get("extras") or []]
         self.history.update(self.entry, files=[f for f in files if f], score_saved=self.score_saved, yamaha_file=self.yamaha_file,
-                            yamaha_keyboard=self.yamaha_keyboard)
+                            yamaha_keyboard=self.yamaha_keyboard, yamaha_follow=self.yamaha_follow)
 
     def history_list(self) -> dict:
         from ..history import size_of
@@ -833,7 +835,10 @@ class Backend:
             self.score_saved, self.score_note = info.get("score_saved") or "", ""
             self.score_file_parts = tuple(self.prefs()["scoreHide"])
             self.yamaha_file, self.yamaha_choice = info.get("yamaha_file") or "", {}
-            self.yamaha_keyboard = info.get("yamaha_keyboard") or ""
+            self.yamaha_keyboard, self.yamaha_follow = info.get("yamaha_keyboard") or "", bool(info.get("yamaha_follow"))
+            if self.yamaha_file.endswith(".mid"):         # before 0.20 it was a file for Yamaha's app: the song gets its style file now
+                self.styled = None if os.path.isfile(self.yamaha_file) else run
+                self.yamaha_file = ""
             self.job = info.get("job") or {}
         return {**self.snapshot([]), "style": bool(info.get("style"))}
 
@@ -906,7 +911,7 @@ class Backend:
         names = {v["id"]: v["name"] for drums in (False, True) for _, rows in groups(keyboard, drums) for v in rows if v["id"] in kept}
         return {**view(raw, keyboard, self._trims()), "audio": sorted(self._sounds(raw)), "soundNames": names,
                 "choice": style, "file": os.path.basename(self.yamaha_file) if os.path.isfile(self.yamaha_file) else "",
-                "fileKeyboard": self.yamaha_keyboard}
+                "fileKeyboard": self.yamaha_keyboard, "follow": self.yamaha_follow if self.yamaha_file else self._follow()}
 
     def _kept(self) -> bool:
         try:
@@ -917,7 +922,7 @@ class Backend:
     def yamaha_choice_keep(self, choice) -> dict:
         """The user changed something on the style page: it is there again when the song is opened from the history."""
         if self.entry and isinstance(choice, dict):
-            kept = ("sections", "shift", "beat", "parts", "chosen", "keyboard", "unsaved")
+            kept = ("sections", "shift", "beat", "parts", "chosen", "follow", "keyboard", "unsaved")
             self.history.update(self.entry, style={k: choice[k] for k in kept if k in choice})
         return {"ok": True}
 
@@ -935,6 +940,10 @@ class Backend:
         if not webbrowser.open(YAMAHA_APP):
             raise ApiError("SongToMIDI could not open the web browser.", "Search for “Yamaha MIDI Song to Style”.")
         return {"ok": True}
+
+    def _follow(self) -> bool:
+        """The chords that a new style plays: the user's last choice."""
+        return self.prefs()["chords"] == "hand"
 
     def _yamaha_choice(self, choice) -> dict:
         return {**(choice if isinstance(choice, dict) else {}), "keyboard": self.prefs()["keyboard"], "trims": self._trims()}
@@ -1013,7 +1022,7 @@ class Backend:
             raise ApiError("The request is not valid.") from e
 
     def _save_style(self, run):
-        """The file for Yamaha's app next to the MIDI file, without a question (one time), when SongToMIDI knows the keyboard."""
+        """The style file next to the MIDI file, without a question (one time), when SongToMIDI knows the keyboard."""
         with self.lock:
             if self.styled is run or run is not self.run:
                 return
@@ -1023,13 +1032,15 @@ class Backend:
         if self.prefs()["keyboard"] not in KEYBOARDS:
             return
         try:
-            self.yamaha_save({})
+            style = self.history.info(self.entry).get("style") if self.entry and self._kept() else None
+            self.yamaha_save({"follow": self._follow(), **(style or {})})
         except ApiError as e:                 # the song has no sections, or the folder is full: the page can save it later
             log.info("no style file yet: %s", e)
 
-    def yamaha_save(self, choice) -> dict:
-        """The MIDI file for MIDI Song to Style, next to the MIDI file of the song. Saved again: the same file."""
+    def yamaha_save(self, choice, app: bool = False) -> dict:
+        """The style file, next to the MIDI file of the song. Saved again: the same file. app: the MIDI file for Yamaha's MIDI Song to Style."""
         from ..audio import unique_path
+        from ..stylefile import file_name, style
         from ..yamaha import midi
 
         with self.lock:
@@ -1037,27 +1048,29 @@ class Backend:
         if not mid:
             raise ApiError("There is no saved file yet.")
         try:
-            data = midi(raw, choice)
+            data = (midi if app else style)(raw, choice)
         except (TypeError, ValueError, KeyError, AttributeError) as e:
-            log.warning("the choice for the Yamaha file is not usable: %s", e)
+            log.warning("the choice for the style is not usable: %s", e)
             raise ApiError("Keep at least one section.") from e
         with self.lock:
             if self.run is not run:                       # another song was opened in this moment: its file stays as it is
                 raise ApiError("SongToMIDI shows another song now.", "Open the song again from History, then save its style.", status=409)
-            path = self.yamaha_file
+            path = "" if app else self.yamaha_file
             try:
                 if not path or not os.path.isdir(os.path.dirname(path)):          # the folder of an old song can be gone
                     folder = os.path.dirname(mid) if os.path.isdir(os.path.dirname(mid)) else self.output_dir()
                     os.makedirs(folder, exist_ok=True)
-                    path = unique_path(os.path.join(folder, os.path.splitext(os.path.basename(mid))[0] + " (Yamaha).mid"))
+                    song = os.path.splitext(os.path.basename(mid))[0]
+                    path = os.path.join(folder, song + " (Yamaha).mid") if app else unique_path(os.path.join(folder, file_name(song)))
                 write_whole(path, data)
             except OSError as e:
-                log.warning("could not write the Yamaha file: %s", e)
+                log.warning("could not write the style: %s", e)
                 raise ApiError(f"SongToMIDI could not save the file ({e.strerror or e}).",
                                "Close other programs that use this file, or check that its folder still exists.") from e
-            self.yamaha_file, self.yamaha_keyboard = path, choice["keyboard"]
-            self._note_files()
-        log.info("wrote the Yamaha file %s", path)
+            if not app:
+                self.yamaha_file, self.yamaha_keyboard, self.yamaha_follow = path, choice["keyboard"], choice.get("follow") is True
+                self._note_files()
+        log.info("wrote the style %s", path)
         return {"file": os.path.basename(path), "folder": os.path.dirname(path)}
 
     def chord_sheet(self) -> dict:
@@ -1484,6 +1497,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                            "open-folder": backend.open_folder, "open-log": backend.open_log,
                            "print-score": backend.print_score,
                            "yamaha-save": lambda: backend.yamaha_save(body),
+                           "yamaha-app-file": lambda: backend.yamaha_save(body, app=True),
                            "yamaha-piece": lambda: backend.yamaha_piece(body),
                            "yamaha-app": backend.yamaha_app,
                            "yamaha-choice": lambda: backend.yamaha_choice_keep(body),

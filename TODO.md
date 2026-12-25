@@ -22,14 +22,13 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
 - [x] Save the style file with the MIDI file, with no question, when the keyboard is known (0.19.0).
 - [x] First test in MIDI Song to Style by the owner (2026-12-25, a file of an older version): the app did not know all instruments. Reason: sounds
       that only the keyboard knows. Corrected: standard sounds only, and a bar for the set-up before the first section.
-- [ ] Test the corrected file in MIDI Song to Style with "Utilize Song Meta Events for assigning Sections/Parts" on. Look at:
-  - **Edit** shows the correct instrument for each of the channels 9 to 16;
-  - each section and each part is at the correct place (Intro I, Main A to D, Fills, Ending I);
-  - the app still has this setting after a restart;
-  - the "Section Key" of Intro I and Ending I is the key of the song;
-  - the notes of a Main follow other chords correctly. If not: write each Main over one chord (CM7), as the Reference Manual of the
-    PSR-SX720 says on page 25 for a style that a person records.
-- [ ] Load the style on the PSR-SX720. Play each section with different chords. Check the sounds.
+- [x] Second test by the owner (2026-12-25): the instruments are correct, but the app sounds "completely different". Reason: a Main in a style
+      from the app stays on one chord. SongToMIDI now writes the style file itself, with the chords of the song (0.20.0).
+- [ ] Open the style file (`.sty`) on the PSR-SX720 from a USB flash drive. Look at:
+  - the keyboard opens it, and each button (Intro, A to D, fills, Ending) plays what the window plays, with a held chord;
+  - **Chords**, **From your left hand**: the band follows other chords correctly;
+  - the sounds and the volumes.
+- [ ] If the keyboard refuses the file: compare it with a style that the keyboard saved itself (Style Creator).
 - [ ] Toms: the note writer hears only one tom in four, and writes the others as a snare or a bass drum. A drum model that knows toms better
       (ADT_STR, 289 MB, CC BY-SA) can correct the fills, if its licence allows it.
 
@@ -45,12 +44,7 @@ SongToMIDI has the separated drums: it can cut out clean hits (kick, snare, hi-h
 kit. Do this only if the owner wants the extra steps. Drums are possible; a guitar or a piano that plays chords gives no
 clean single notes. The sounds are parts of a recording: for private use only.
 
-## Later: save the style file itself
-
-SongToMIDI could write the style file (`.sty`) and not need Yamaha's app. Do this only if the results of the app are not
-good enough. A style file is a MIDI file plus one more block of data (CASM), which tells the keyboard how to change the
-notes when the player plays a different chord. The format is SFF GE for the PSR-SX720. Source: Style File Description
-(Wierzba and Bedesem).
+## The style file
 
 **Rules**
 

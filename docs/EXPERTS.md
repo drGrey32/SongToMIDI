@@ -128,13 +128,28 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | Break | The drums stop 100 %, and come back after it 100 % (67 %). Only 15 % of the songs have one |
   | Ending | Inside the ending of the song 100 % (96 %), the last chord rings to its end 100 % (63 %). Starts with a part or a phrase: 79 % on the exact bar (83 %), 89 % within 1 bar (93 %). 6.4 bars |
 
-- **Yamaha file** (`yamaha.py`): the sections one after another at one tempo, each from a bar line, with the texts of the
+- **The style file** (`stylefile.py`): a MIDI file of one track and the block CASM, which says how the keyboard changes the notes for the chord that
+  the player holds. The format is SFF: Yamaha's specification of the PSR-SX720 names SFF and SFF GE. The first user of SongToMIDI put Yamaha's app next to the window: "completely
+  different". The reason is a rule of the styles, not an error in the file. A Main plays one chord, the chord that the player holds (Reference Manual,
+  page 25), and Yamaha's app always uses this rule for a Main. The song has 2 to 5 chords in each Main: in 6 real songs, 70 % of the notes of the Mains
+  and fills get another pitch when one chord is held.
+  - **The chords of the song** (the usual file): "Root Fixed" with "Bypass", which does "not do any note conversion" (page 30). Yamaha's
+    own styles use exactly these settings for the noises of a guitar or a bass (31 channels in 58 style files, also in Mains).
+  - **The chords of the left hand** (`follow`): each bar is written over the chord C (`_over_c`), and "Root Trans" with "Bypass" moves it. Each part has a
+    version for major chords and one for minor chords, with the same chord lists as the intros in Yamaha's files. The intro and the ending keep their
+    own chords.
+  - **Tested** with a simulated keyboard (`tests/keyboard.py`), written from the manual. It also reads the 51 real style files of this format. For 6 real
+    songs in 2 keys, it plays each section with exactly the notes of `yamaha.piece`, for each chord held; with "left hand", the chords of the
+    song give all notes of the song back. The form follows the real files: the set-up bar of 4 quarter notes, Main A first, the texts, the
+    order of the messages. A public style course names the usual faults (www.jososoft.dk, Style Creation Course, part 12): for example, a bar
+    with no event can stop a keyboard, so each bar has one. **Not tested: a real keyboard.**
+- **Yamaha file** (`yamaha.midi`), the second way: the sections one after another at one tempo, each from a bar line, with the texts of the
   MIDI Song to Style manual, page 32 (markers "Intro 1", "Main A", "Fill A", ..., "End of Section"; track names "Rhy1",
   "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2"), the channels of a style (9 to 16), bank and program
   numbers, and the chords as XF events. One bar comes before the first marker: GM System On, XG System On, then the sounds, with more than
   50 ms after each (a Yamaha tone generator needs this time). The notes go to the places of the song's own rhythm (straight, triplets, or a swing
-  with its measured ratio). A note that is held into a section starts again with it. `Backend._save_style` writes the file with the
-  MIDI file when the keyboard is known.
+  with its measured ratio). A note that is held into a section starts again with it. The window saves this file only when the user asks for it;
+  `Backend._save_style` writes the style file with the MIDI file when the keyboard is known.
 - **What a style needs that a song does not have** (`yamaha._arrange`, `yamaha.assign`): the instruments that play in the chosen bars get the
   parts, not the ones with the most notes in the song; two instruments of one family that never play together share a part; a second
   bass fills the gaps of the first one. A fill has the pitched instruments of its Main: a player also presses the button of the Main that
@@ -175,7 +190,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   0.18.0, 17 of 23 parts in 6 test songs had such a sound; the first user who opened a file in Yamaha's app found instruments that
   the app did not know. On each keyboard, 1 to 7 kinds have no standard sound, for example the
   upright piano and the blues lead guitar: the next kind takes their place (`test_a_kind_without_a_standard_sound`). The
-  complete list on the style page marks the others "Keyboard only".
+  user can choose the others: they go into the style file, and the file for Yamaha's app gets the nearest standard sound.
 - **The sound of the buttons:** "Your style" is what the file has: `yamaha.piece` plays each part of a piece with the final notes, velocities,
   volume, place and tempo, and with an example of the chosen sound from the library. "The recording" is the instrument tracks of
   the song: the conversion keeps each one as Ogg Vorbis (exact to the sample, about 1 MB a minute for each track). The window

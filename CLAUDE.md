@@ -35,7 +35,8 @@ change the window. These values override your own taste.
 - Waiting: `live.py` sends each partial result once (`RunState.bits`): the sound of each instrument from the separation
   model (`separate._hear`) and the first draft of the notes (`notes.NoteWriter._watch`). `Step.now` says what runs. The
   window draws only results that arrived (DESIGN.md 5); no loop and no decoration to fill the time.
-- Keyboard style: when the keyboard is known, `Backend._save_style` saves the style file with the MIDI file, with no question. The user
+- Keyboard style: when the keyboard is known, `Backend._save_style` saves the style file (`.sty`) with the MIDI file, with no question. The page
+  must play what the keyboard plays: test each change with the simulated keyboard (`tests/keyboard.py`). The user
   must not have to check or correct anything (owner, 2026-12-25). The page (step 4, `static/yamaha.js`, DESIGN.md 4.16) is for changes only:
   the buttons of a Yamaha keyboard, which play as the keyboard does. Simple first: the editor, the sounds and the volumes are behind a click. All
   positions are whole bars. No Yamaha logo; the drawer after the first save says that SongToMIDI is not a Yamaha product.
@@ -67,14 +68,15 @@ change the window. These values override your own taste.
   that never play alone are heard together (`_guitars`). `yamaha._copies`: a soft copy of the guitar in the Other track gets no part.
   `keyboards.py`: every sound of 16 keyboards (`keyboards.json.gz`, from Yamaha's lists by `tools/keyboard_lists.py`); `kind_of` finds the
   kind of a sound from its name and group, `nearest` gives the 5 sounds for the style page: only standard ones (`is_standard`), because Yamaha's app does not know the
-  others. All of it comes with the app: no download.
+  others (the user can choose them for the style file). All of it comes with the app: no download.
 - `beats.py`: the beats and bar lines from the recording (`beatthis/`: the network and its weights, MIT, no download), moved
   onto the notes; `score.build(..., grid)` and `sections.py` use them. `sections.hear` listens to
   the separated instruments with `allin1/` (All-In-One, weights MIT, no download, made by `tools/section_weights.py`): the parts of the
   song; `sections.choose` makes Intro, Main A to D (verse, "lift", chorus, bridge), fills that lead into their Main, and Ending. A section
   has a few bars only (4 or 8; intro and ending 8 at most), never the whole song.
   Measure a change on songs with known parts before you keep it (EXPERTS, Sections). `chords.py`, `sections.py` and `yamaha.py` make
-  `RunState.yamaha`; the window process writes the file (`yamaha.midi`), so it needs no PyTorch. The texts and channels in
+  `RunState.yamaha`; the window process writes the file, so it needs no PyTorch: `stylefile.style` makes the style file (the chords of the song, or
+  `follow`: the chords of the left hand), and `yamaha.midi` the file for Yamaha's app, where a Main always stays on one chord. The texts and channels in
   `yamaha.py` come from Yamaha's manual, page 32: do not change them. `balance.py` sets the volumes and velocities of the
   style (one controller 7 for each part, at the start); the user's corrections are `yamaha_volumes` in the settings. A chosen sound is
   for its own song only: never start another song with it. `yamaha.piece` is what the style page plays: the notes, volumes and

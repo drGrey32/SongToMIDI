@@ -81,22 +81,33 @@ Each change applies at once, and SongToMIDI remembers it.
 
 ## Yamaha keyboard
 
-Yamaha's free app [MIDI Song to Style](https://usa.yamaha.com/support/updates/midi-song-win.html) makes a style for your
-keyboard from a MIDI file. SongToMIDI makes a file that is ready for this app: the sections, the parts and the sounds
-are set. Yamaha's page has the list of keyboards that can use these styles. SongToMIDI is not a Yamaha product.
+SongToMIDI makes a style file (`.sty`) of the song. The keyboard opens this file from a USB flash drive. You need no other app. SongToMIDI
+is not a Yamaha product.
 
 **The short way**
 
 1. Tell SongToMIDI one time which keyboard you have: **Settings**, **Yamaha keyboard**. Each model gets its own sounds.
-2. From now on, each new song gets a style file at once, next to its MIDI file. The name ends with "(Yamaha)".
+2. From now on, each new song gets a style file at once, next to its MIDI file. A song in **History** gets it when you open the song.
 3. Click **Put it on the keyboard** and do what the window shows:
-   - Start MIDI Song to Style. First click **Setting**: **Utilize Song Meta Events for assigning Sections/Parts** must be on.
-   - Then open the file. The app shows **Ending I** in colour. Is it grey? Then sections and instruments are missing: turn the
-     setting on, and open the file again.
-   - Save the style to the keyboard or to a USB flash drive.
-   - On the keyboard, set **Style** and **Right 1** to the same volume, for example 100.
+   - Copy the file to a USB flash drive, and connect the drive to the keyboard.
+   - Open the list of styles on the keyboard, choose the USB drive, and select the style.
+   - Turn on **ACMP**, press **MAIN A** and **START/STOP**, and hold any chord with your left hand.
+   - Set **Style** and **Right 1** to the same volume, for example 100.
 
 You do not have to check or change anything. SongToMIDI chooses the bars, the instruments, the sounds, the volumes and the key.
+
+**Who plays the chords?** Choose it on the page **Keyboard style**, next to **Chords**. SongToMIDI remembers it for the next song.
+
+- **From the song** (the usual choice): each button plays the notes of the song, with the chords of the song. Hold any chord. The keyboard plays
+  what you hear in SongToMIDI.
+- **From your left hand:** the band follows the chords that you play. **A** to **D** stay on one chord until you play another one. Play the
+  chords of the song, and you hear the song again. **Print chords** shows them.
+
+**Yamaha's app.** The free app [MIDI Song to Style](https://usa.yamaha.com/support/updates/midi-song-win.html) also makes a style from a MIDI
+file. Use it if your keyboard cannot open the style file from a USB flash drive. In its styles, **A** to **D** always stay on one chord, the one
+that you hold. So the app sounds different from SongToMIDI: in 6 test songs, 70 % of the notes in these buttons had another pitch. To make the file for
+the app, click **Put it on the keyboard**, **Use Yamaha's app**, **Save file for the app**. Then start the app and click **Setting** first:
+**Utilize Song Meta Events for assigning Sections/Parts** must be on. Now open the file with "(Yamaha)" in its name.
 
 **Why is only a small part of the song in the style?** A style does not play the song from start to end. Each button of the keyboard
 has a few bars, and **A**, **B**, **C** and **D** repeat them while you play. SongToMIDI listens to the whole song to find the best
@@ -139,8 +150,8 @@ A new page opens: step 4, **Keyboard style**.
 - **Key** moves the style and the chords to another key. "White keys" marks the key with no black keys.
 - **Beat 1**: if all buttons start on the wrong beat, choose how many beats later beat 1 is.
 
-**Print chords** opens a page with the chords of the whole song, and with the button to press for each part of it. You
-play these chords with your left hand. In the intro and the ending, hold the one chord that the page shows: the style changes the
+**Print chords** opens a page with the chords of the whole song, and with the button to press for each part of it. With **Chords**, **From your
+left hand**, you play these chords. In the intro and the ending, hold the one chord that the page shows: the style changes the
 chords by itself.
 
 **Which sound does each instrument get?** SongToMIDI knows every sound of 16 Yamaha keyboards: about 2,000 for the PSR-SX720. It listens
@@ -157,7 +168,7 @@ The style plays with the new sound at once, and **Save style** puts it into the 
 is for this song only: the next song starts with the sounds that are nearest to that song.
 
 The sounds that you hear in SongToMIDI are examples. The keyboard plays the notes with its own sounds. A style
-repeats short pieces and follows your chords, so it does not play the song from start to end. A computer found the chords
+repeats short pieces, so it does not play the song from start to end. A computer found the chords
 and the pieces: listen, and correct what is wrong.
 
 ## History
@@ -217,9 +228,9 @@ it.
 | The window shows "SongToMIDI has not reported progress for more than a minute" | A long step can be silent for some time. Wait some minutes. If nothing changes, click **Stop**, then try again. |
 | SongToMIDI or the computer stopped during a conversion | Start SongToMIDI again. It tells you that the last conversion did not finish. Click **Make it again**. |
 | SongToMIDI is already open | When you start it a second time, the open window comes to the front. SongToMIDI does not open two copies. |
-| Yamaha's app shows "S.Art", or plays wrong or no instruments | A style file from version 0.18 or older has sounds that only the keyboard knows. Open the song from **History**, open **Keyboard style** and click **Save style**. For better sounds, convert the song again. Then check the setting in the next line. |
-| Yamaha's app shows "Piano" for many channels | **Edit** shows 16 channels. SongToMIDI uses channels 9 to 16. The app writes "Piano" for each empty channel. |
-| The Yamaha app shows other sections than SongToMIDI, or instruments are missing | In MIDI Song to Style, click **Setting**, turn on **Utilize Song Meta Events for assigning Sections/Parts**, and open the file again. |
+| The style on the keyboard, or in Yamaha's app, stays on one chord | On the page **Keyboard style**, choose **Chords**, **From the song**, and save the style again. Yamaha's app cannot do this: open the style file (`.sty`) on the keyboard. |
+| The style plays only drums | Turn on **ACMP** on the keyboard, and hold a chord with your left hand. |
+| Yamaha's app shows wrong instruments or other sections, or it leaves instruments out | In the app, click **Setting**, turn on **Utilize Song Meta Events for assigning Sections/Parts**, and open the file again. The app writes "Piano" for each empty channel: SongToMIDI uses channels 9 to 16. |
 | A part of the style is too loud or too soft on the keyboard | On the page **Keyboard style**, open **Sounds, volumes and key** and type the correct number in its **Volume** field. Then save the style again. SongToMIDI remembers it for the next songs. |
 | The buttons start on the wrong beat | On the page **Keyboard style**, open **Sounds, volumes and key** and change **Beat 1**. |
 | Something else | The window tells you what happened. Click **Open the log file** and send that file when you ask for help. For a problem during the installation, send the file **install.log**: it is in the folder **logs**, where the separation models are (see [Where SongToMIDI keeps its files](#where-songtomidi-keeps-its-files)). |

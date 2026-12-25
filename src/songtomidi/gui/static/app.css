@@ -638,7 +638,7 @@ input:checked ~ .switch::after, .switch[data-on]::after { transform: translateX(
 .yam-model > span { color: var(--text-2); }
 .offer .yam-model { margin-left: 0; }
 /* The panel: the same order as the row of buttons on the keyboard. One group for each thing that a button does. */
-.hear { margin-top: var(--space-3); }
+.hear { display: flex; flex-wrap: wrap; column-gap: var(--space-6); margin-top: var(--space-3); }
 .hear + .panel { margin-top: var(--space-1); }
 .panel { display: flex; align-items: stretch; gap: var(--space-5); margin-top: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-4); border-radius: var(--radius-float); background: var(--surface-1); }
 .panel-group { flex: 1 1 0; display: grid; grid-template-rows: auto 1fr; gap: var(--space-2); min-width: 0; }
@@ -827,7 +827,11 @@ input:checked ~ .switch::after, .switch[data-on]::after { transform: translateX(
 .way p { margin-top: var(--space-1); color: var(--text-2); overflow-wrap: anywhere; }
 .way p b { color: var(--text); }
 .way .btn { margin-top: var(--space-2); }
-.way .way-switch { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
+.way-other p { margin-top: var(--space-3); color: var(--text-2); }
+.way-other p b { color: var(--text); }
+.way-other .buttons { margin-top: var(--space-3); }
+.way-other + .hint { margin-top: var(--space-4); }
+.way-other .way-switch { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
 .way-switch .switch { display: block; }
 
 /* ---- The sound of an instrument: the nearest ones, then all sounds of the keyboard ---------------------------- */

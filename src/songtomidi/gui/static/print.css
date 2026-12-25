@@ -26,6 +26,7 @@ h1 { margin: 0; font-size: var(--type-title-2); line-height: var(--lh-title-2); 
 
 /* The chord sheet: 4 bars on a line, each beat a chord or a stroke */
 .facts { margin: 0 0 var(--space-5); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.facts:empty { display: none; }
 .phrase { margin-bottom: var(--space-4); break-inside: avoid; }
 .phrase h2 { margin: 0 0 var(--space-1); font-size: var(--type-label); line-height: var(--lh-label); font-weight: var(--weight-strong); }
 .phrase .hold { margin: 0 0 var(--space-2); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }

@@ -291,7 +291,7 @@ tests["a sound from the full list shows as chosen"] = async (p) => {
   assert.equal(await p.locator("#yam-pick .pick:has(input:checked) .pick-name").innerText(), name);
 };
 
-tests["a sound that only the keyboard knows says so, and only the user's own choice is kept"] = async (p) => {
+tests["only the user's own choice of a sound is kept"] = async (p) => {
   await p.click("#settings-btn");
   await p.selectOption("#set-keyboard", "PSR-SX720");
   await p.click("#settings-close");
@@ -301,11 +301,8 @@ tests["a sound that only the keyboard knows says so, and only the user's own cho
   await p.click("summary:has-text('Sounds, volumes and key')");
   await p.click(".yam-sound >> nth=2");
   await p.waitForSelector("#yam-all .pick");
-  assert.equal(await p.locator("#yam-near .pick-group", { hasText: "Keyboard only" }).count(), 0);
   await p.selectOption("#yam-all-group", { label: "E.Guitar" });
-  assert.ok(await p.locator("#yam-only-help").isVisible());
   const row = p.locator("#yam-all .pick", { hasText: "50sVintageAmp" }).first();
-  assert.match(await row.locator(".pick-group").innerText(), /Keyboard only/);
   await row.locator("input").check();
   await p.click("#yam-pick-close");
   await p.click("#yam-save");
@@ -321,10 +318,34 @@ tests["a sound that only the keyboard knows says so, and only the user's own cho
   assert.equal(await p.locator(".yam-sound >> nth=2").innerText(), "50sVintageAmp");
 };
 
-tests["a style file of an older version asks to be saved again"] = async (p) => {
-  await patch(p, "yamaha", "() => old().then((x) => Object.assign(x, { file: 'Africa (Yamaha).mid', choice: { voices: { 1: '8/41/4' } } }))");
-  await openStyle(p);
-  assert.match(await text(p, "#yam-note"), /Changed after the last save/);
+tests["the chords come from the song or from the left hand"] = async (p) => {
+  await openPast(p);
+  await p.selectOption("#offer-keyboard", "PSR-SX720");
+  await p.waitForSelector("#offer-way:not([hidden])");
+  await p.click("#to-yamaha");
+  await p.waitForSelector(VIEW("yamaha"));
+  await patch(p, "yamahaSave", "(c) => old(c)");
+  assert.ok(await p.isChecked("#yam-chords-song"));
+  assert.match(await text(p, "#yam-now"), /^A, .*Hold any chord with your left hand\.$/);
+  await p.check("#yam-chords-hand");                             // the file had no other change: it is saved again at once
+  await p.waitForFunction(() => (window.calls.yamahaSave || []).length === 1);
+  assert.equal(await p.evaluate(() => window.calls.yamahaSave[0][0].follow), true);
+  await p.waitForFunction(() => document.querySelector("#yam-note").textContent === "");
+  assert.match(await text(p, "#yam-now"), /Play the chords of the song with your left hand\.$/);
+  await p.click('[data-piece="Intro 1"]');
+  assert.match(await text(p, "#yam-now"), /Hold [A-G]\S* with your left hand\.$/);
+  await p.click("#yam-steps");                                   // the second way: a file for Yamaha's app
+  await p.waitForSelector("#to-keyboard[open]");
+  assert.match(await text(p, "#to-keyboard-hold"), /play the chords/);
+  await p.click("summary:has-text('Use Yamaha')");
+  await p.click("#yam-app-file");
+  await p.waitForFunction(() => /^Saved: .*\(Yamaha\)\.mid$/.test(document.querySelector("#to-keyboard-note").textContent));
+  await p.click("#to-keyboard-close");
+  await p.waitForTimeout(400);                                   // the choice stays with the song
+  await openPast(p, "Take It Easy");
+  await openPast(p);
+  await p.waitForSelector(VIEW("yamaha"));
+  assert.ok(await p.isChecked("#yam-chords-hand"));
 };
 
 tests["the last keyboard of two quick changes counts, also from the Saved view"] = async (p) => {
@@ -358,10 +379,10 @@ tests["the style file is there without a question"] = async (p) => {
   await p.selectOption("#offer-keyboard", "PSR-SX720");          // now SongToMIDI knows the keyboard: it saves the file
   await p.waitForSelector("#offer-way:not([hidden])");
   assert.equal(await text(p, "#offer-saved"), "The style file for the PSR-SX720 is saved.");
-  assert.match(await text(p, "#files"), /\(Yamaha\)\.mid/);
+  assert.match(await text(p, "#files"), /\.sty/);
   await p.click("#offer-way");
   await p.waitForSelector("#to-keyboard[open]");
-  assert.match(await text(p, "#yam-file"), /\(Yamaha\)\.mid$/);
+  assert.match(await text(p, "#yam-file"), /\.sty$/);
   await p.click("#to-keyboard-close");
   await p.waitForFunction(() => !document.querySelector("#to-keyboard").open && document.activeElement.id === "offer-way");
   await setKeyboard("Genos2");                                   // the same file with the sounds of the other keyboard
@@ -451,7 +472,7 @@ tests["a style without letters, and the last step of a button"] = async (p) => {
   for (const x of ["A", "B", "C", "D"]) { await p.click(`[data-piece="Main ${x}"]`); await p.click("#yam-remove"); }
   await p.click("#yam-edit");
   await p.click('[data-piece="Intro 1"]');
-  assert.equal(await text(p, "#yam-now"), "Intro plays one time.");
+  assert.equal(await text(p, "#yam-now"), "Intro plays one time. Hold any chord with your left hand.");
   await p.click("#yam-edit");
   await p.click('[data-piece="Intro 1"]');
   await p.focus("#yam-shorter");

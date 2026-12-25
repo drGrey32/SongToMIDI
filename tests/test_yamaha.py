@@ -1,4 +1,5 @@
-"""The beat grid from the recording (beats.py), the chords, the sections, and the file for Yamaha's app (yamaha.py)."""
+"""The beat grid from the recording (beats.py), the chords, the sections, the style file (stylefile.py), and the file for Yamaha's app
+(yamaha.py)."""
 import io
 from itertools import pairwise
 
@@ -6,12 +7,14 @@ import mido
 import numpy as np
 import pytest
 import soundfile as sf
+from keyboard import Keyboard
 from stand_ins import FakeSearcher
 
 from songtomidi import beats as B
 from songtomidi import chords as C
 from songtomidi import keyboards
 from songtomidi import sections as S
+from songtomidi import stylefile as F
 from songtomidi import yamaha as Y
 from songtomidi.merge import MergeLine, Part
 from songtomidi.score import PartIn, build, find_key, key_name
@@ -346,7 +349,13 @@ def test_the_sounds_of_the_keyboard():
     bass = next(t for t in raw["tracks"] if t["name"] == "Bass")
     number = str(bass["id"])
     assert bank("PSR-SX720", {number: "0/112/35"}) == (0, 112, 35)
-    assert bank("PSR-SX720", {number: "104/10/88"}) == (104, 10, 88) or ("104/10/88" not in Y._ids("PSR-SX720", False))
+    # a sound that only the keyboard knows: it is in the style file, and Yamaha's app gets the nearest sound that it knows
+    special = next(x[0] for _, rows in Y.all_sounds("PSR-SX720")["notes"] for x in rows if x[0].startswith("8/"))
+    msb, lsb, program = (int(x) for x in special.split("/"))
+    chosen = {"keyboard": "PSR-SX720", "chosen": {number: special}}
+    volume = Y.volumes(raw, chosen)["Bass"]["now"]
+    assert Keyboard(F.style(raw, chosen)).setup[10] == {7: volume, 10: 64, 91: 6, 0: msb, 32: lsb, "program": program - 1}
+    assert bank("PSR-SX720", {number: special}) == (0, 114, 34)
     assert bank("PSR-SX720", {number: "99/99/99"}) == (0, 114, 34)                            # the keyboard does not have it
     assert bank("PSR-SX720", {number: "127/0/1"}) == (0, 114, 34)                             # a drum kit is not a bass
     bass["near"] = ["slapbass", "pickbass"]
@@ -401,9 +410,8 @@ def test_the_style_plays_with_the_chosen_sounds(tmp_path):
     assert len(x) == pytest.approx(main["bars"] * 4 * 60 / raw["tempo"] * 32000, abs=2) and 0.02 < np.abs(x).max() < 1
     # another sound, another key: another sound, as loud as before
     organ = next(v[0] for g, rows in Y.all_sounds("PSR-SX720")["notes"] for v in rows if v[2] == "jazzorgan")
-    only = {v[0]: v[3] for g, rows in Y.all_sounds("PSR-SX720")["notes"] for v in rows}
-    # "Keyboard only": 50sVintageAmp and AmbientGrand, not CleanGuitar and ElectricBass
-    assert only["8/41/4"] and only["104/9/1"] and not only["0/112/28"] and not only["0/114/34"]
+    # Yamaha's app knows CleanGuitar and ElectricBass, and not 50sVintageAmp and AmbientGrand
+    assert {"0/112/28", "0/114/34"} <= Y._standard("PSR-SX720") and not {"8/41/4", "104/9/1"} & Y._standard("PSR-SX720")
     y, z = play(piano["part"], chosen={str(piano["id"]): organ}), play(piano["part"], shift=3)
     for other in (y, z):
         assert np.abs(np.corrcoef(x[:, 0], other[:, 0])[0, 1]) < 0.9
@@ -534,14 +542,97 @@ def test_random_songs_keep_the_rules_of_a_style_file(seed):
     raw = Y.prepare(planned, g, found, song_chords, key, "Song", "", g.times[-1])
     raw["lift"] = [int(x) for x in r.choice([0, 0, 1, -2], bars)]
     for choice in ({}, {"beat": 1, "shift": -3}, {"parts": {str(t["id"]): "Rhy1" if t["drums"] else "Chd1" for t in raw["tracks"]}}):
+        same_notes_on_the_keyboard(raw, choice)
         _, marks, _ = read(Y.midi(raw, choice))                                    # read: no note sounds two times
         assert marks[-1][0] == "End of Section" and all(t % (Y.PPQ // 2) == 0 for _, t in marks)
         assert all(p["bars"] for p in Y.chord_sheet(raw, choice)["phrases"])
 
 
+# ---- the style file ------------------------------------------------------------------------------------------------------------
+
+CHANNEL = {part: channel for part, _, channel in Y.PARTS}
+
+
+def same_notes_on_the_keyboard(raw, choice):
+    """The keyboard plays each section exactly as SongToMIDI: with each chord (the chords of the song), and with the chords of the song when
+    the style follows the player."""
+    c = Y.check(raw, choice)
+    beat = 1.5 if raw["compound"] else 1.0
+    wanted = {}
+    for s in Y._levelled(raw, c)[0]:
+        notes = [(CHANNEL[part], a, min(b, s["beats"]), int(p), round(v)) for part, x in s["notes"].items() for a, b, p, v in x]
+        wanted[s["name"]] = (s, sorted(notes, key=lambda n: (n[0], round(n[1] * beat * F.PPQ), n[3], n[4])))
+    keyboard, hand = Keyboard(F.style(raw, choice)), Keyboard(F.style(raw, {**choice, "follow": True}))
+    assert set(keyboard.sections) == set(hand.sections) == {F.MARKERS[n] for n in wanted}
+    tonic, minor = Y._tonic(raw, c["shift"])
+    for name, (s, notes) in wanted.items():
+        section = keyboard.sections[F.MARKERS[name]]
+        assert section["end"] - section["start"] == s["beats"] * beat * F.PPQ
+        for chord in ((0, 0), (7, 19), (9, 8), (3, 17), (11, 33)):
+            got = sorted(keyboard.play(F.MARKERS[name], lambda t, chord=chord: chord), key=lambda n: (n[0], round(n[1] * F.PPQ), n[3], n[4]))
+            assert len(got) == len(notes)
+            for (ch, a, b, p, v), (ch2, a2, b2, p2, v2) in zip(got, notes):
+                assert (ch, p, v) == (ch2, p2, v2) and abs(a / beat - a2) < 0.001 and abs(b / beat - b2) < 0.05
+        held = F._held(raw, s, c["shift"])
+        chord = lambda t, held=held: (lambda r, m: (r, 8 if m else 0))(*held[min(int(t / beat + 1e-3), len(held) - 1)])
+        if name.startswith(("Intro", "Ending")):
+            chord = lambda t: (tonic, 8 if minor else 0)
+        got = {(ch, round(a / beat, 2), p) for ch, a, _, p, _ in hand.play(F.MARKERS[name], chord)}
+        assert {(ch, round(a, 2), p) for ch, a, _, p, _ in notes if 6 < p < 121} <= got
+
+
+def test_the_keyboard_plays_what_the_window_plays():
+    raw, _, _ = raw_of()
+    for choice in ({}, {"shift": 5, "keyboard": "PSR-SX720"}, {"beat": 1, "keyboard": "Genos2"}):
+        same_notes_on_the_keyboard(raw, choice)
+
+
+def test_a_style_that_follows_the_left_hand():
+    raw, _, _ = raw_of()
+    k = Keyboard(F.style(raw, {"follow": True}))
+    bass = lambda root, kind=0: {p % 12 for ch, _, _, p, _ in k.play("Main A", lambda t: (root, kind)) if ch == 10}
+    chords = lambda root, kind=0: {p % 12 for ch, _, _, p, _ in k.play("Main A", lambda t: (root, kind)) if ch in (11, 12, 13, 14, 15)}
+    assert bass(0) == {0} and bass(5) == {5} and bass(11, 10) == {11}              # one chord, also where the song changes its chord
+    assert chords(0) == {0, 4, 7} and chords(9, 8) == {9, 0, 4} and chords(7, 19) == {7, 11, 2}
+    fixed = Keyboard(F.style(raw, {}))
+    assert {p % 12 for ch, _, _, p, _ in fixed.play("Main A", lambda t: (0, 0)) if ch == 10} == {0, 7, 9, 5}
+
+
+def test_a_note_that_sounds_longer_than_its_chord_is_played_again():
+    held = [(0, False)] * 4 + [(7, False)] * 4 + [(9, True)] * 4
+    over = F._over_c(np.array([[0, 10, 67, 80], [3.5, 4.1, 60, 70]]), held, False)
+    assert over[:, :3].tolist() == [[0, 4, 67], [3.5, 4.0, 60], [4, 8, 72], [8, 10, 71]]      # G is the 5th of C, the root of G, the 7th of A minor
+    assert F._over_c(np.array([[0, 1, 64, 80], [8, 9, 72, 80]]), held, True)[:, 2].tolist() == [63, 75]      # the thirds of a minor chord
+
+
+def test_the_style_file_has_the_form_of_a_yamaha_style():
+    """The rules that all 58 real style files keep, and the common faults that a style course names (EXPERTS, The style file)."""
+    raw, _, _ = raw_of()
+    for follow in (False, True):
+        k = Keyboard(F.style(raw, {"follow": follow, "keyboard": "PSR-SX720"}))
+        q, marks = k.song.ticks_per_beat, [(t, m.text) for t, m in k.events if m.type == "marker"]
+        assert q == 1920 and marks[:3] == [(0, "SFF1"), (0, "SInt"), (4 * q, "Main A")]
+        assert [m for _, m in marks[2:]] == sorted((F.MARKERS[s["name"]] for s in raw["sections"]), key=[F.MARKERS[n] for n in F.ORDER].index)
+        assert all(k.sections[n]["end"] - k.sections[n]["start"] == 4 * q for n in k.sections if "Fill" in n)
+        for s in k.sections.values():                                              # a bar with no event stops some keyboards
+            for bar in range(s["start"], s["end"], 4 * q):
+                assert any(bar <= t < bar + 4 * q and m.type == "control_change" for t, m in k.events)
+        for channel, setup in k.setup.items():
+            assert {0, 7, 10, 32, 91, "program"} <= set(setup) and (setup[0] == 127) == (channel in (8, 9))
+        for rules in k.rules.values():
+            drums = [c for c in rules if c.to in (8, 9)]
+            assert drums and all((c.chords, c.rule, c.table) == (0x7FFFFFFFF, 1, 0) for c in drums)                      # also with no chord
+            for to in {c.to for c in rules}:                                       # each chord has one version of each part
+                assert all(sum(c.plays(kind) for c in rules if c.to == to) == 1 for kind in range(34))
+    assert F.file_name("Für Elise - Beethoven") == "Fur Elise - Beethoven.sty"
+    assert F.file_name("上を向いて歩こう") == "Song.sty" and len(F.file_name("x" * 200)) == 50
+
+
 def test_the_chord_sheet():
     raw, _, _ = raw_of()
-    sheet = Y.chord_sheet(raw, {"shift": 2})
+    sheet = Y.chord_sheet(raw, {"shift": 2})                                       # the style plays the chords of the song
+    assert not sheet["follow"] and all(p["hold"] == "" for p in sheet["phrases"]) and sheet["phrases"][0]["bars"][1][0] == "A"
+    sheet = Y.chord_sheet(raw, {"shift": 2, "follow": True})
     verse = next(p for p in sheet["phrases"] if p["section"] == "Main A")
     assert [b[0] for b in verse["bars"][:4]] == ["D", "A", "Bm", "G"] and sheet["key"] == "D major" and verse["hold"] == ""
     assert sheet["phrases"][0]["section"] == "Intro 1" and sheet["phrases"][-1]["section"] == "Ending 1"
@@ -549,7 +640,7 @@ def test_the_chord_sheet():
     for p in (sheet["phrases"][0], sheet["phrases"][-1]):
         assert p["hold"] == "D" and [c for bar in p["bars"] for c in bar if c] == ["D"] and len(p["bars"]) == 4
     minor = dict(raw, key={"fifths": 0, "mode": "minor", "name": "A minor"})
-    assert Y.chord_sheet(minor, {})["phrases"][0]["hold"] == "Am"
+    assert Y.chord_sheet(minor, {"follow": True})["phrases"][0]["hold"] == "Am"
 
 
 # ---- the style from the bars that were chosen ------------------------------------------------------------------------------------
@@ -700,11 +791,11 @@ def test_the_chord_sheet_says_hold_only_where_the_section_plays():
     raw, _, _ = raw_of()
     end = next(s for s in raw["sections"] if s["name"] == "Ending 1")
     short = [dict(s, bar=s["bar"] + 1, bars=2) if s["name"] == "Ending 1" else s for s in raw["sections"]]
-    last = Y.chord_sheet(raw, {"sections": short})["phrases"][-3:]
+    last = Y.chord_sheet(raw, {"sections": short, "follow": True})["phrases"][-3:]
     assert [(p["section"], p["hold"], p["bar"], len(p["bars"])) for p in last] == [
         ("", "", end["bar"] + 1, 1), ("Ending 1", "C", end["bar"] + 2, 2), ("", "", end["bar"] + 4, 1)]
     assert last[0]["bars"][0][0] == "F" and last[2]["bars"][0][0] == "C"
-    higher = Y.chord_sheet(dict(raw, lift=[0] * end["bar"] + [2] * 4), {})["phrases"][-1]
+    higher = Y.chord_sheet(dict(raw, lift=[0] * end["bar"] + [2] * 4), {"follow": True})["phrases"][-1]
     assert higher["hold"] == "D"                                             # the player is in the higher key now
 
 
@@ -770,23 +861,26 @@ def test_the_window_saves_the_yamaha_file(tmp_path, monkeypatch):
     assert Y._labels([{"name": x} for x in ("Guitar · a", "Bass", "Guitar · a")]) == ["Guitar · a", "Bass", "Guitar · a 2"]
     assert "yamaha_raw" not in b.snapshot([])["data"]
     r = b.yamaha_save({"shift": 0})
-    assert r["file"] == "Song (Yamaha).mid"
+    assert r["file"] == "Song.sty"
     first = (tmp_path / r["file"]).read_bytes()
     assert b.yamaha_save({"shift": 2})["file"] == r["file"]                  # the same file again, not a second one
     assert (tmp_path / r["file"]).read_bytes() != first
     assert {"name": r["file"], "kind": "file"} in b.snapshot([])["final"]["extras"]
     assert b.chord_sheet()["title"] == "Tést song"
+    app = b.yamaha_save({}, app=True)                                        # the second way: the file for Yamaha's app
+    assert app["file"] == "Song (Yamaha).mid" and (tmp_path / app["file"]).read_bytes() == Y.midi(raw, {"keyboard": "PSR-SX720"})
+    assert b.yamaha()["file"] == r["file"]
 
 
 def test_the_style_file_is_saved_without_a_question(tmp_path, monkeypatch):
     raw, _, _ = raw_of()
     b = backend(tmp_path, monkeypatch, raw)
-    assert b.snapshot([])["final"]["extras"] == [] and not list(tmp_path.glob("*(Yamaha)*"))              # which keyboard?
+    assert b.snapshot([])["final"]["extras"] == [] and not list(tmp_path.glob("*.sty"))                   # which keyboard?
     b = backend(tmp_path, monkeypatch, raw)
     b.save_prefs({"keyboard": "PSR-SX720"})
-    assert {"name": "Song (Yamaha).mid", "kind": "file"} in b.snapshot([])["final"]["extras"]
-    path = tmp_path / "Song (Yamaha).mid"
-    assert path.read_bytes() == Y.midi(raw, {"keyboard": "PSR-SX720"}) and b.yamaha()["file"] == path.name
+    assert {"name": "Song.sty", "kind": "file"} in b.snapshot([])["final"]["extras"]
+    path = tmp_path / "Song.sty"
+    assert path.read_bytes() == F.style(raw, {"keyboard": "PSR-SX720"}) and b.yamaha()["file"] == path.name
     assert b.yamaha()["fileKeyboard"] == "PSR-SX720"
     path.unlink()
     b.snapshot([])
@@ -804,15 +898,25 @@ def test_a_style_that_is_late_does_not_go_into_the_file_of_another_song(tmp_path
     b = backend(tmp_path, monkeypatch, raw)
     b.save_prefs({"keyboard": "PSR-SX720"})
     b.snapshot([])
-    before, midi = (tmp_path / "Song (Yamaha).mid").read_bytes(), Y.midi
+    before, style = (tmp_path / "Song.sty").read_bytes(), F.style
 
     def slow(*a):
         b.run = type(b.run)(tmp_path, raw)                                   # the other song
-        return midi(*a) + b"x"
-    monkeypatch.setattr(Y, "midi", slow)
+        return style(*a) + b"x"
+    monkeypatch.setattr(F, "style", slow)
     with pytest.raises(ApiError, match="another song"):
         b.yamaha_save({})
-    assert (tmp_path / "Song (Yamaha).mid").read_bytes() == before
+    assert (tmp_path / "Song.sty").read_bytes() == before
+
+
+def test_the_last_choice_of_the_chords_counts_for_the_next_song(tmp_path, monkeypatch):
+    raw, _, _ = raw_of()
+    b = backend(tmp_path, monkeypatch, raw)
+    b.save_prefs({"keyboard": "PSR-SX720", "chords": "hand"})
+    b.snapshot([])
+    assert (tmp_path / "Song.sty").read_bytes() == F.style(raw, {"keyboard": "PSR-SX720", "follow": True}) and b.yamaha()["follow"]
+    b.save_prefs({"chords": "song"})
+    assert b.yamaha()["follow"]                                              # this file still follows the left hand
 
 
 def test_bad_requests_for_the_yamaha_file(tmp_path, monkeypatch):

@@ -59,7 +59,7 @@ persistent navigation is needed; a three-step indicator shows the place in the t
 | 5 | Recover from a failure | The failed step shows the reason; Try again, or Choose another song |
 | 6 | Stop a long run | Stop (next to the title), confirm "Stop and discard", back on the Quality view with the same choices |
 | 7 | Make the text larger | Settings (top right), Large text |
-| 7a | Make a style for a Yamaha keyboard | Make keyboard style, click the buttons and listen, Save style; then Yamaha's app |
+| 7a | Make a style for a Yamaha keyboard | Make keyboard style, click the buttons and listen, Save style; then the USB flash drive |
 | 7b | Change a style again | History, Open, Change this piece, Save style |
 | 8 | Change the folder of the MIDI files | Settings, Change folder; or Change folder next to Make MIDI file |
 
@@ -281,8 +281,8 @@ pywebview window it opens `print.html` in the browser).
 
 ### 4.16 Keyboard style page
 
-**The short way (0.19).** The user finds a song, exports the file and converts it in Yamaha's app; nothing in between needs an answer. So
-the block "Play it on a Yamaha keyboard" on the Saved view has the way to the keyboard, not the way to an editor:
+**The short way (0.20).** The user finds a song, and SongToMIDI saves the style file (`.sty`), which the keyboard opens from a USB flash drive; nothing in
+between needs an answer. So the block "Play it on a Yamaha keyboard" on the Saved view has the way to the keyboard, not the way to an editor:
 
 - **The keyboard is not known yet** (the first song): the block has the **Keyboard** list and **Make keyboard style**.
 - **The keyboard is known:** SongToMIDI saves the style file with the MIDI file (`Backend._save_style`). The block says "The style file
@@ -298,7 +298,9 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
 is for from what it does, not from a text. From the top:
 
 0. **Listen to** (two radio buttons): **Your style** (the notes of the file with an example of each chosen sound, at one tempo,
-   with the volumes and places of the file and a little room) or **The recording** (without the instruments that are off).
+   with the volumes and places of the file and a little room) or **The recording** (without the instruments that are off). On the same row,
+   **Chords** (two radio buttons): **From the song** (the default: the keyboard plays what the page plays, for each chord) or **From your left
+   hand** (the band follows the player). The last choice counts for the next song. A style with no other change is saved again at once.
 1. **The panel** (`.panel`): **Play / Stop**, and the buttons in three groups with one name each: "Start" (Intro), "Repeats
    while you play" (A to D, each with its Fill under it, and Break), "End" (Ending). A letter has the name of its part of the song
    under it (14 px): Verse, Pre-chorus, Chorus, Bridge, Interlude, Quiet part. It goes away when the user moves the piece. A
@@ -311,7 +313,8 @@ is for from what it does, not from a text. From the top:
 3. **The song**: its sound, with the letter of the button over each phrase (a click plays that button). The piece of the
    chosen button is in the accent colour, and a line goes from the button to it. The bars of the other buttons are strong (`--text-2`), and
    the rest of the song is faint (`--line`): only a few bars of the song are in the style.
-4. **One sentence** says what the chosen button does ("A, the verse, repeats until you press another button.").
+4. **One sentence** says what the chosen button does ("A, the verse, repeats until you press another button."), and what the left hand does
+   ("Hold any chord with your left hand.", "Play the chords of the song with your left hand.", or "Hold G" in the intro and the ending).
 5. **Change this piece** opens the editor: **Part of the song** (a list of all parts with their names and times; the parts in the
    picture of the song do the same), **Earlier / Later**, **Shorter / Longer**, the frame with two handles over the notes,
    **Restore A** (only after a change) and **Remove A**. Another part gives a letter the best bars of that part, and its fill goes
@@ -333,9 +336,10 @@ is for from what it does, not from a text. From the top:
    starts with its own nearest sounds (owner, 2026-12-25).
 
 **Save style** is the one accent fill, in the action bar with **Print chords**. The first click opens a drawer, "Put it on the
-keyboard", with the three steps to the keyboard, each with its icon; **Put it on the keyboard** opens it again. The drawer tells the user
-how to see that Yamaha's app read the texts of the file: **Ending I** has a colour (its own analysis never fills it). The page with the
-chords shows one chord for the intro and the ending, "Hold G. The style changes the chords.": these two sections have their own chords. When fewer than
+keyboard", with the three steps to the keyboard, each with its icon; **Put it on the keyboard** opens it again. The second way is closed at first:
+**Use Yamaha's app** says why that style sounds different, and saves the MIDI file for the app. The page with the chords says "Hold any chord with your
+left hand. The style plays these chords."; when the style follows the left hand, the intro and the ending show one chord, "Hold G. The style changes the
+chords.": these two sections have their own chords. When fewer than
 85 % of the bar lines were heard clearly, a caution line says where to correct beat 1. No Yamaha logo; the drawer says that SongToMIDI is
 not a Yamaha product.
 
@@ -487,7 +491,7 @@ Tested at 768 × 380, 960 × 490, 1093 × 555, 1120 × 760, 1160 × 780 (large t
 Make MIDI file · Open an audio file · Choose another song · Change folder · Show in folder · Convert another song ·
 Stop · Stop and discard · Keep converting · Try again · Open the log file · Search again · Print score ·
 Search more places · Search for “<words>” · Listen · Make keyboard style · Play · Stop · Change this piece · Done · Earlier ·
-Later · Shorter · Longer · Remove <button> · Save style · Print chords · Put it on the keyboard · Get the app · Open · Show files ·
+Later · Shorter · Longer · Remove <button> · Save style · Print chords · Put it on the keyboard · Save file for the app · Get the app · Open · Show files ·
 Save files again · Remove · Undo
 
 ## 11. Design record
@@ -544,6 +548,7 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-25 | SongToMIDI writes the style file (`.sty`) itself, with the chords of the song in each button; the player can also choose **From your left hand**. Yamaha's app is the second way (4.16) | Owner report, with the page and Yamaha's app next to each other: "completely different". In a style from the app, a Main stays on one chord: 70 % of its notes had another pitch in 6 test songs (EXPERTS, The style file) |
 | 2026-12-25 | The style file is saved with the MIDI file when the keyboard is known; the style page is for changes only | The owner: "I shouldn't have to verify, confirm, adjust, or edit anything" |
 | 2026-12-25 | An intro and an ending have 8 bars at most (and up to 2 bars where the last chord rings) | The owner: Yamaha's app takes only a few bars for each section. Its own examples have 2 to 6 bars, a style course says 1 to 8 |
 | 2026-12-25 | A fill has the instruments of its Main; a Main has no crash on its first beat; all sections are in the key of the song | A Main repeats, and its fill also plays inside it; Yamaha's app has one key for the intro and the ending |
@@ -560,8 +565,8 @@ See `CLAUDE.md`.
 | 2026-12-24 | The style has calculated volumes: the same loudness for each song and section, the balance of the song, 1 dB under the right hand; the Volume field keeps a correction for each sound (4.16) | Owner request: no work on the mixer of the keyboard. Before, each part had volume 100: a soft pad was as loud as the main guitar. Measured on three sound sets: the style was 9 dB louder than a right-hand melody |
 | 2026-12-24 | Three corrections of the notes: leaks in the Bass track do not go into the bass part, a second strike that is not in the audio goes into the note before it, and the separation gives the same tracks each time | Owner question: how does the app find wrong notes, and is it repeatable? Measured on 2 songs with known notes: correct notes 69 % before, 76 % after; the same song gave 95 % of the same guitar and piano notes before, 100 % after |
 | 2026-12-24 | The Yamaha screen (4.16), and the beats and bar lines come from the recording, not from the notes | Owner request: sections, no vocals, listen before export, accurate and reliable timing. Measured: all bar lines correct in 64 % of 14 marked clips, 29 % before |
-| 2026-12-25 | The style file has only standard sounds (bank 0 and the General MIDI group of the instrument). The complete list marks the others "Keyboard only". The drawer says first the setting, then "open the file", and what a grey **Ending I** means | Owner report, first test with Yamaha's app: it did not know all instruments. The newest sounds of the keyboard have numbers that only the keyboard knows |
-| 2026-12-24 | SongToMIDI prepares a MIDI file for MIDI Song to Style; it does not write the style file | The app already does this and sends the style to the keyboard. It reads the sections and the parts from texts in the file |
+| 2026-12-25 | The style file has only standard sounds (bank 0 and the General MIDI group of the instrument). Withdrawn in 0.20: the mark "Keyboard only" on the other sounds, because the style file plays them | Owner report, first test with Yamaha's app: it did not know all instruments. The newest sounds of the keyboard have numbers that only the keyboard knows |
+| 2026-12-24 | Withdrawn in 0.20: SongToMIDI prepares a MIDI file for MIDI Song to Style; it does not write the style file | The app already does this and sends the style to the keyboard. It reads the sections and the parts from texts in the file |
 | 2026-12-22 | The wait shows the work: live sound for each track, a live first draft of the notes, results under each step, what is next, and the time of day when the file is ready (5) | Owner request: more engaging and informative than a countdown and a cursor. HighBar bans decoration in a wait and asks for useful partial results (PSY-52, STATE-05), so the pictures are real results only |
 | 2026-12-22 | The window opens inside the free part of the screen at each display scale, and keeps its size (4.7) | Owner report: the lower third of the window was under the taskbar. The window toolkit multiplies the size by the display scale and does not compare it with the screen |
 | 2026-12-22 | Withdrawn: the two panes. One column with one left edge; the tracks still take the full width | Owner request: a major polish. The side pane left large empty areas and put the buttons far from the work |

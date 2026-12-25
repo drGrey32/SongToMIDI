@@ -5,6 +5,7 @@ from itertools import pairwise
 
 import numpy as np
 import pytest
+from keyboard import Keyboard
 from test_yamaha import backend, raw_of, read
 
 from songtomidi import balance as BA
@@ -106,8 +107,7 @@ def test_a_volume_that_the_user_corrected_stays_for_this_sound(raw, tmp_path, mo
 
     def in_file(part):
         b.yamaha_save({})
-        track = read((tmp_path / "Song (Yamaha).mid").read_bytes())[2][part][0]
-        return next(e.value for e in track if e.type == "control_change" and e.control == 7)
+        return Keyboard((tmp_path / "Song.sty").read_bytes()).setup[next(channel for p, _, channel in Y.PARTS if p == part)][7]
     assert in_file("Bass") == 40 and in_file("Chd2") == before["Chd2"]["auto"]
     # the next song, after a new start: the same sound has the same correction, another sound and another keyboard do not
     louder = with_mix(raw, **MIXES[3])

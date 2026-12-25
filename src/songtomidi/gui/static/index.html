@@ -57,7 +57,7 @@
   <symbol id="i-edit" viewBox="0 0 20 20"><path d="m13 3.75 3.25 3.25L7 16.25l-3.75.5.5-3.75z" /><path d="m11 5.75 3.25 3.25" /></symbol>
   <symbol id="i-loop" viewBox="0 0 20 20"><path d="M3.75 9.5v-1a2.5 2.5 0 0 1 2.5-2.5H15m-2.5-2.75L15.25 6 12.5 8.75M16.25 10.5v1a2.5 2.5 0 0 1-2.5 2.5H5m2.5 2.75L4.75 14 7.5 11.25" /></symbol>
   <symbol id="i-history" viewBox="0 0 20 20"><path d="M3.75 10a6.25 6.25 0 1 0 2-4.6L3.5 7.5M3.25 3.75V7.5H7" /><path d="M10 6.75V10l2.25 1.5" /></symbol>
-  <symbol id="i-app" viewBox="0 0 20 20"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="1.5" /><path d="M2.75 7.5h14.5" /></symbol>
+  <symbol id="i-usb" viewBox="0 0 20 20"><rect x="5.25" y="8" width="9.5" height="9.25" rx="1.5" /><path d="M7 8V2.75h6V8M9 5.25v.5M11 5.25v.5" /></symbol>
   <symbol id="i-vocals" viewBox="0 0 20 20"><rect x="7.5" y="2.75" width="5" height="8.75" rx="2.5" /><path d="M4.75 9.5a5.25 5.25 0 0 0 10.5 0M10 14.75v2.5M7.25 17.25h5.5" /></symbol>
   <symbol id="i-drums" viewBox="0 0 20 20"><ellipse cx="10" cy="9" rx="6.5" ry="2.5" /><path d="M3.5 9v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V9M12 6.25l4-3.5M8 6.25l-4-3.5" /></symbol>
   <symbol id="i-bass" viewBox="0 0 20 20"><path d="M5 8a2 2 0 1 0 2-2.25C10.5 3 14 4.75 13.75 8.5 13.5 12.25 10.25 15 5.5 16.5" /><path d="M16.75 6.5v.1M16.75 10v.1" /></symbol>
@@ -255,11 +255,18 @@
       <label class="yam-model"><span>Keyboard</span><select class="select" id="yam-keyboard"></select></label>
     </div>
 
-    <fieldset class="inline hear" id="yam-hear">
+    <div class="hear">
+    <fieldset class="inline" id="yam-hear">
       <legend>Listen to</legend>
       <label class="opt"><input type="radio" name="hear" id="yam-hear-style" value="style" checked>Your style</label>
       <label class="opt"><input type="radio" name="hear" id="yam-hear-song" value="song">The recording</label>
     </fieldset>
+    <fieldset class="inline" aria-describedby="yam-now">
+      <legend>Chords</legend>
+      <label class="opt"><input type="radio" name="chords" id="yam-chords-song" value="song" checked>From the song</label>
+      <label class="opt"><input type="radio" name="chords" id="yam-chords-hand" value="hand">From your left hand</label>
+    </fieldset>
+    </div>
 
     <!-- The buttons of the keyboard, in the order of its panel -->
     <section class="panel" id="panel" aria-label="Buttons of the keyboard">
@@ -472,7 +479,6 @@
         <label><span class="field-label">Find a name</span><input class="text-field" type="search" id="yam-all-q" autocomplete="off" spellcheck="false"></label>
         <label><span class="field-label">Group on the keyboard</span><select class="select" id="yam-all-group"></select></label>
       </div>
-      <p class="field-help" id="yam-only-help" hidden><b>Keyboard only:</b> your keyboard plays this sound correctly. Yamaha’s app does not show its instrument and can be silent.</p>
       <div class="picks" role="radiogroup" aria-labelledby="yam-all-h" id="yam-all"></div>
       <p class="field-help" id="yam-all-more"></p>
     </section>
@@ -495,26 +501,33 @@
         </div>
       </li>
       <li>
-        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-app" /></svg></span>
+        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-usb" /></svg></span>
         <div>
-          <h3>Open it in MIDI Song to Style</h3>
-          <p>This is a free app from Yamaha.</p>
-          <button class="btn secondary" type="button" id="yam-app">Get the app</button>
-          <p>First click <b>Setting</b>. This must be on:</p>
-          <p class="way-switch"><span class="switch" data-on aria-hidden="true"></span><b>Utilize Song Meta Events for assigning Sections/Parts</b></p>
-          <p>Then open the style file. The app shows <b>Ending I</b> in colour.</p>
-          <p>Is <b>Ending I</b> grey? Then instruments are missing too. Turn the setting on and open the file again.</p>
+          <h3>Copy it to a USB flash drive</h3>
+          <p>Then connect the drive to the keyboard.</p>
         </div>
       </li>
       <li>
         <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg></span>
         <div>
-          <h3>Save it to the keyboard</h3>
-          <p>Send it from the app, or use a USB flash drive.</p>
-          <p>On the keyboard, set <b>Style</b> and <b>Right 1</b> to the same volume.</p>
+          <h3>Open it on the keyboard</h3>
+          <p>Open the list of styles, choose the USB drive, and select the style.</p>
+          <p>Turn on <b>ACMP</b>, press <b>MAIN A</b> and <b>START/STOP</b>, and <span id="to-keyboard-hold"></span>.</p>
+          <p>Set <b>Style</b> and <b>Right 1</b> to the same volume.</p>
         </div>
       </li>
     </ol>
+    <details class="removed way-other">
+      <summary>Use Yamaha’s app</summary>
+      <p>MIDI Song to Style is a free app from Yamaha. It makes a style from a MIDI file. In that style, A to D stay on one chord, the one that you hold. So it sounds different from this page.</p>
+      <div class="buttons">
+        <button class="btn secondary" type="button" id="yam-app-file">Save file for the app</button>
+        <button class="btn secondary" type="button" id="yam-app">Get the app</button>
+      </div>
+      <p>In the app, first click <b>Setting</b>. This must be on:</p>
+      <p class="way-switch"><span class="switch" data-on aria-hidden="true"></span><b>Utilize Song Meta Events for assigning Sections/Parts</b></p>
+      <p>Then open the file with “(Yamaha)” in its name.</p>
+    </details>
     <p class="action-result" id="to-keyboard-note" role="status"></p>
     <p class="hint">SongToMIDI is not a Yamaha product.</p>
   </div>
