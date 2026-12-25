@@ -38,6 +38,22 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
       which instrument is in this track (tested with 49 real songs). A better separation with more tracks or a larger network can help.
 - [ ] Fast heavy metal gives weak notes (EXPERTS, How exact is the result?).
 
+## Next: the keyboard connected by USB
+
+The owner (2026-12-25): connect the keyboard at any time, the app knows which one it is, shows its contents and storage, and sends the style to it.
+
+- **Answers of the owner:** a style goes to the keyboard only with a click. The app shows all files of the keyboard. The user can delete styles
+  and copy files to the PC.
+- **What is known.** The PSR-SX720 sends and takes files as MIDI messages through USB TO HOST (Owner's Manual, page 112); it has no storage mode. Yamaha's
+  MIDI Song to Style sends a style in this way ("Save to Instrument"). The messages are not in Yamaha's lists. A person recorded the read messages of a Genos
+  (https://sandsoftwaresound.net/hidden-arranger-smarts-file-system-sysex/): who it is, connect, the names of the drives, the contents of a folder.
+- [ ] The owner runs the test page (sent on 2026-12-25, not in the repository; it only reads) with the PSR-SX720. It shows the number of the model, the names of the
+      MIDI ports, the drives and the form of a file entry (size, date).
+- [ ] Record one transfer, one replaced file and one deleted file from Yamaha's own app on the owner's PC. No public source has these messages, and none for the
+      free space. **Never send an unknown number to a real keyboard: it can be "delete" or "format".**
+- [ ] Then: the connection (Windows first), the simulated keyboard for the tests, the contents, **Send to keyboard**, delete, copy to the PC.
+- Do not use StylePlayer.io as a source: its terms forbid access by programs.
+
 ## Later: the song's own sounds on the keyboard
 
 The sounds of the keyboard are never the same as the sounds of the song. Yamaha Expansion Manager (free) can make new voices and
