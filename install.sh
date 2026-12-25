@@ -38,11 +38,12 @@ fi
 
 OS="$(uname -s)"; ARCH="$(uname -m)"
 if [ "$OS" = "Darwin" ]; then
-  [ "$ARCH" = "arm64" ] || fail "This Mac has an Intel processor. SongToMIDI needs a Mac with Apple silicon (M1 or newer)." \
-                                "The program that separates the instruments (PyTorch) is no longer made for Intel Macs."
+  # A Terminal that runs in Rosetta says that an Apple chip is an Intel processor
+  [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ] && ARCH="arm64"
   MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
-  [ "${MAJOR:-0}" -ge 14 ] || fail "SongToMIDI needs macOS 14 (Sonoma) or newer. This Mac has macOS $(sw_vers -productVersion)." \
-                                   "Update macOS in System Settings, General, Software Update."
+  [ "${MAJOR:-0}" -ge 12 ] || fail "SongToMIDI needs macOS 12 (Monterey) or newer. This Mac has macOS $(sw_vers -productVersion)." \
+                                   "Update macOS in System Settings (or System Preferences), Software Update."
+  { [ "$ARCH" = "arm64" ] && [ "$MAJOR" -ge 14 ]; } || NEWEST=12      # the older parts for such a Mac have no files for Python 3.13
   APP_HOME="${SONGTOMIDI_HOME:-$HOME/Library/Application Support/SongToMIDI/App}"
   xattr -dr com.apple.quarantine "$HERE" 2>/dev/null || true     # downloaded files: let them open with a double-click
 elif [ "$OS" = "Linux" ]; then
@@ -56,8 +57,8 @@ TOOLS="$APP_HOME/.tools"
 export UV_PYTHON_INSTALL_DIR="$TOOLS/python"
 
 say "Getting ready. This takes a few seconds..."
-ok_python() {   # prints the path of a Python 3.11-3.13 that can make a .venv
-  "$1" -c 'import sys, venv, ensurepip; sys.exit(0 if (3,11) <= sys.version_info[:2] <= (3,13) else 1)' >/dev/null 2>&1 \
+ok_python() {   # prints the path of a Python 3.11-3.13 (3.12 on an old Mac) that can make a .venv
+  "$1" -c "import sys, venv, ensurepip; sys.exit(0 if (3,11) <= sys.version_info[:2] <= (3,${NEWEST:-13}) else 1)" >/dev/null 2>&1 \
     && command -v "$1"
 }
 private_python() {
@@ -80,6 +81,7 @@ get_private_python() {   # runs in $( ): messages go to stderr, the path of the 
   umask 077              # the private Python: only this user can change it
   case "$OS-$ARCH" in
     Darwin-arm64) uvt="aarch64-apple-darwin"; sum="9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1" ;;
+    Darwin-x86_64) uvt="x86_64-apple-darwin"; sum="07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45" ;;
     Linux-x86_64) uvt="x86_64-unknown-linux-gnu"; sum="5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9" ;;
     Linux-aarch64|Linux-arm64)
       uvt="aarch64-unknown-linux-gnu"; sum="8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef" ;;

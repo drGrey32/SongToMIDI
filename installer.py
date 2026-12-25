@@ -43,7 +43,9 @@ SOURCE = Path(__file__).resolve().parent
 WIN, MAC = sys.platform == "win32", sys.platform == "darwin"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TESTED = "tested-versions.txt"     # the versions of the parts that SongToMIDI was tested with
-CODE_ITEMS = ("src", "start.pyw", "pyproject.toml", TESTED, "README.md", "installer.py", "install.ps1",
+OLD_MAC = {"intel": "old-mac-intel.txt", "apple": "old-mac-apple.txt"}       # all parts for a Mac that the newest PyTorch does not run on
+NEW_MACOS = 14                     # the first macOS that the newest PyTorch runs on
+CODE_ITEMS = ("src", "start.pyw", "pyproject.toml", TESTED, *OLD_MAC.values(), "README.md", "installer.py", "install.ps1",
               "install.sh", "uninstall.ps1", "uninstall.sh", "SongToMIDI.bat", "SongToMIDI.command")
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info", ".DS_Store")
 QUICK_AGAIN = 5 * 60     # seconds: a second start of the downloaded folder in this time repairs the installed copy
@@ -250,10 +252,20 @@ def dependencies(source: Path) -> list[str]:
     return list(project.get("dependencies") or [])
 
 
+def old_mac() -> str:
+    """The list of parts for this Mac, when the newest PyTorch is not made for it: an Intel processor, or a macOS before 14. "": the usual parts."""
+    if not MAC:
+        return ""
+    if platform.machine() != "arm64":
+        return OLD_MAC["intel"]
+    return OLD_MAC["apple"] if parse_version(platform.mac_ver()[0])[:1] < (NEW_MACOS,) else ""
+
+
 def tested_versions(source: Path) -> list[str]:
-    """The lines of tested-versions.txt ("name==version"), without comments. [] when the file is not there."""
+    """The lines of tested-versions.txt ("name==version"), without comments; on an old Mac, the lines of its own list. [] when the file is not
+    there."""
     try:
-        text = (source / TESTED).read_text(encoding="utf-8")
+        text = (source / (old_mac() or TESTED)).read_text(encoding="utf-8")
     except OSError:
         return []
     return [line.split("#")[0].strip() for line in text.splitlines() if line.split("#")[0].strip()]
@@ -1092,6 +1104,9 @@ def repair_parts(py: Path, missing: list[str], source: Path | None = None) -> bo
     if not absent and not again:
         return False
     say("Repairing some parts: " + ", ".join(n for n in parts if n not in other) + "...", "warn")
+    if old_mac():                       # the version of its list, and no other parts: a newer one does not fit this Mac
+        listed = {part_name(line.split("==")[0]): line for line in tested_versions(source or SOURCE)}
+        absent = ["--no-deps", *(listed.get(part_name(n), n) for n in absent)] if absent else []
     done = bool(absent) and pip(py, "install", *absent, tries=2) == 0
     if again:
         # The second way: pip cannot take the old files away when its own list of them is damaged
@@ -1160,48 +1175,8 @@ def gpu_check_needed(result: dict, previous: dict, force: bool = False) -> bool:
     return True                                    # a new card, or an installer that did not record the card
 
 
-def install_parts(home: Path, source: Path, repair: bool, force_gpu: bool = False) -> dict:
-    """Make .venv if needed and install what source needs. Returns the record for install.json."""
-    py = venv_python(home)
-    if py.exists() and not _venv_works(home):
-        say("The program's Python parts do not work. Making them again...", "warn")
-        remove(home / ".venv")
-    made = False
-    if not py.exists():
-        need = NEW_VENV_GB
-        if free_gb(home) < need:
-            raise Failed(f"SongToMIDI needs about {need} GB of free disk space. The disk has "
-                         f"{free_gb(home):.0f} GB free.", "Delete files that you do not need, then try again.")
-        say("Making the program's Python folder (.venv)...")
-        r = run([sys.executable, "-m", "venv", home / ".venv"])
-        if r.returncode != 0 or not py.exists():
-            raise Failed("The program's Python folder could not be made.")
-        made = True
-    tag = last_line(run([py, "-c", "import sys; print('py=%d.%d' % sys.version_info[:2])"], quiet=True).stdout, "py=")
-    stamp = deps_stamp(source, tag)
-    record = read_json(home / "install.json")
-    previous = record.get("gpu_setup") if isinstance(record.get("gpu_setup"), dict) else {}
-    if not made and not repair and record.get("deps") == stamp:
-        say("Checking the parts that are installed (this can take a minute)...")
-        result = self_test(py, source)
-        card_unused = result.get("ok") and gpu_check_needed(result, previous, force_gpu)
-        if result.get("ok") and not card_unused:
-            say("All parts are installed already. Nothing to download.", "ok")
-            if str(result.get("gpu", "")).startswith("NVIDIA"):
-                card = nvidia_card() or {}
-                previous = {"card": card.get("name", ""), "driver": card.get("driver", ""), "result": "used"}
-            return {"deps": stamp, "python": tag, "gpu": result.get("gpu", ""), "gpu_setup": previous}
-        if card_unused:
-            say("SongToMIDI does not use the graphics card yet. Setting up the graphics card...")
-        else:
-            say("Some parts do not work. Installing them again...", "warn")
-
-    if free_gb(home) < UPDATE_GB:
-        raise Failed(f"The disk is full ({free_gb(home):.1f} GB free).", "Delete files that you do not need, then try again.")
-    wait_for_internet()
-    update_pip(py)
-    new_torch, gpu_setup = install_torch(py, tag, previous, force_gpu)
-    ensure_compiler(py)
+def install_usual(py: Path, source: Path):
+    """All parts but PyTorch, which is there already."""
     say("Installing the other parts of SongToMIDI...")
     with tempfile.TemporaryDirectory() as tmp:
         req, pins = Path(tmp) / "requirements.txt", Path(tmp) / "constraints.txt"
@@ -1225,6 +1200,67 @@ def install_parts(home: Path, source: Path, repair: bool, force_gpu: bool = Fals
         if code != 0:
             raise Failed("Some parts of SongToMIDI could not be installed (see the messages above).",
                          "Check the internet connection, then start the installer again.")
+
+
+def install_old_mac(py: Path, source: Path):
+    """All parts for an old Mac, PyTorch too, in the versions of its list. "--no-deps": the list is complete, and one part (audio-separator) asks
+    for a newer PyTorch than this Mac can run. SongToMIDI was tested with this list: the part works with the older one."""
+    ensure_compiler(py)
+    say("Installing the parts of SongToMIDI for this Mac. This is a large download...")
+    if pip(py, "install", "--no-deps", "-r", source / old_mac(), tries=2) != 0:
+        raise Failed("Some parts of SongToMIDI could not be installed (see the messages above).",
+                     "Check the internet connection, then start the installer again.")
+
+
+def install_parts(home: Path, source: Path, repair: bool, force_gpu: bool = False) -> dict:
+    """Make .venv if needed and install what source needs. Returns the record for install.json."""
+    py, record = venv_python(home), read_json(home / "install.json")
+    if py.exists() and record.get("mac", "") != old_mac():
+        say("This Mac has another macOS now. Getting the parts that are made for it...")
+        remove(home / ".venv")
+    if py.exists() and not _venv_works(home):
+        say("The program's Python parts do not work. Making them again...", "warn")
+        remove(home / ".venv")
+    made = False
+    if not py.exists():
+        need = NEW_VENV_GB
+        if free_gb(home) < need:
+            raise Failed(f"SongToMIDI needs about {need} GB of free disk space. The disk has "
+                         f"{free_gb(home):.0f} GB free.", "Delete files that you do not need, then try again.")
+        say("Making the program's Python folder (.venv)...")
+        r = run([sys.executable, "-m", "venv", home / ".venv"])
+        if r.returncode != 0 or not py.exists():
+            raise Failed("The program's Python folder could not be made.")
+        made = True
+    tag = last_line(run([py, "-c", "import sys; print('py=%d.%d' % sys.version_info[:2])"], quiet=True).stdout, "py=")
+    stamp = deps_stamp(source, tag)
+    previous = record.get("gpu_setup") if isinstance(record.get("gpu_setup"), dict) else {}
+    if not made and not repair and record.get("deps") == stamp:
+        say("Checking the parts that are installed (this can take a minute)...")
+        result = self_test(py, source)
+        card_unused = result.get("ok") and gpu_check_needed(result, previous, force_gpu)
+        if result.get("ok") and not card_unused:
+            say("All parts are installed already. Nothing to download.", "ok")
+            if str(result.get("gpu", "")).startswith("NVIDIA"):
+                card = nvidia_card() or {}
+                previous = {"card": card.get("name", ""), "driver": card.get("driver", ""), "result": "used"}
+            return {"deps": stamp, "python": tag, "mac": old_mac(), "gpu": result.get("gpu", ""), "gpu_setup": previous}
+        if card_unused:
+            say("SongToMIDI does not use the graphics card yet. Setting up the graphics card...")
+        else:
+            say("Some parts do not work. Installing them again...", "warn")
+
+    if free_gb(home) < UPDATE_GB:
+        raise Failed(f"The disk is full ({free_gb(home):.1f} GB free).", "Delete files that you do not need, then try again.")
+    wait_for_internet()
+    update_pip(py)
+    if old_mac():
+        new_torch, gpu_setup = True, {}
+        install_old_mac(py, source)
+    else:
+        new_torch, gpu_setup = install_torch(py, tag, previous, force_gpu)
+        ensure_compiler(py)
+        install_usual(py, source)
     if pip(py, "install", "--quiet", "pywebview>=5", tries=2) != 0:
         say("The window part did not install. SongToMIDI opens in your web browser instead.", "warn")
     say("Checking that everything works...")
@@ -1247,7 +1283,7 @@ def install_parts(home: Path, source: Path, repair: bool, force_gpu: bool = Fals
         gpu_setup = {**gpu_setup, "result": "none", "fix": "card",
                      "reason": "SongToMIDI cannot use the graphics card, so it uses the processor. This is slower, "
                                "but it works."}
-    return {"deps": stamp, "python": tag, "gpu": gpu, "gpu_setup": gpu_setup}
+    return {"deps": stamp, "python": tag, "mac": old_mac(), "gpu": gpu, "gpu_setup": gpu_setup}
 
 
 # ---- icons, the Windows "Apps" list, starting the program -----------------------------------------------------------

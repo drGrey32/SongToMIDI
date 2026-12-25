@@ -2,9 +2,11 @@
 a step fails. The PyTorch and pip steps are replaced here (they download gigabytes); the rest runs for real."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import types
 import venv
 from pathlib import Path
 
@@ -502,6 +504,52 @@ def test_the_tested_versions_come_first_then_the_newest(env, monkeypatch, tmp_pa
     assert any("not used now" in line and "librosa==0.11.0" in line for line in logged)     # the log tells it
 
 
+def on_a_mac(monkeypatch, chip, version):
+    monkeypatch.setattr(installer, "MAC", True)
+    monkeypatch.setattr(installer.platform, "machine", lambda: chip)
+    monkeypatch.setattr(installer.platform, "mac_ver", lambda: (version, ("", "", ""), chip))
+
+
+def test_an_old_mac_gets_its_own_list_of_parts(env, monkeypatch, tmp_path):
+    home, _, _ = env
+    monkeypatch.undo()
+    assert installer.old_mac() == ""                                   # not a Mac
+    for chip, version, name in (("x86_64", "12.7.6", "old-mac-intel.txt"), ("x86_64", "15.1", "old-mac-intel.txt"),
+                                ("arm64", "13.6", "old-mac-apple.txt"), ("arm64", "14.0", ""), ("arm64", "26.1", "")):
+        on_a_mac(monkeypatch, chip, version)
+        assert installer.old_mac() == name
+    lists = {}
+    for chip in ("x86_64", "arm64"):
+        on_a_mac(monkeypatch, chip, "12.7")
+        lists[chip] = installer.tested_versions(installer.SOURCE)
+    assert {"torch==2.2.2", "numpy==1.26.4"} <= set(lists["x86_64"]) and any(x.startswith("torch==2.") for x in lists["arm64"])
+    named = {installer.part_name(re.match(r"[\w.-]+", x)[0]) for x in installer.dependencies(installer.SOURCE)}
+    for lines in lists.values():                                       # each part that SongToMIDI names is in the list: pip looks for no other ones
+        assert named <= {installer.part_name(x.split("==")[0]) for x in lines}
+
+    src = download(tmp_path, "0.4.0")
+    on_a_mac(monkeypatch, "x86_64", "12.7.6")
+    (src / "old-mac-intel.txt").write_text("torch==2.2.2\nscipy==1.17.1\n", encoding="utf-8")
+    venv.create(home / ".venv", with_pip=False, symlinks=True)
+    (home / "install.json").write_text('{"mac": "old-mac-apple.txt"}', encoding="utf-8")
+    pips, made = [], []
+    monkeypatch.setattr(installer, "pip", lambda py, *a, **kw: pips.append(a) or 0)
+    monkeypatch.setattr(installer, "self_test", lambda py, src: {"ok": True, "gpu": "none"})
+    monkeypatch.setattr(installer, "ensure_compiler", lambda py: None)
+    monkeypatch.setattr(installer, "wait_for_internet", lambda: None)
+    monkeypatch.setattr(installer, "free_gb", lambda path: 99)
+    remove = installer.remove
+    monkeypatch.setattr(installer, "remove", lambda path: made.append(path.name) or remove(path))
+    record = installer.install_parts(home, src, repair=False)
+    assert made == [".venv"] and record["mac"] == "old-mac-intel.txt"               # the parts of another macOS are not used
+    assert ("install", "--no-deps", "-r", src / "old-mac-intel.txt") in pips
+    assert not any(a[0] == "install" and "torch" in a for a in pips)                # PyTorch comes from the list only
+    monkeypatch.setattr(installer, "run", lambda *a, **kw: types.SimpleNamespace(returncode=0, stderr="", stdout="dists=scipy=="))
+    pips.clear()
+    installer.repair_parts(Path("py"), ["scipy: ModuleNotFoundError: No module named 'scipy'"], src)
+    assert pips == [("install", "--no-deps", "scipy==1.17.1")]
+
+
 def test_the_downloaded_folder_starts_the_installed_copy_at_once(env, monkeypatch, tmp_path):
     home, calls, _ = env
     src = download(tmp_path, "0.4.0")
@@ -722,8 +770,8 @@ def test_a_folder_name_cannot_change_the_desktop_entry():
     assert '\\\\"' in arg and "\\\\$" in arg and "\\\\`" in arg and "%%f" in arg
 
 
-UV_ASSETS = ("uv-aarch64-apple-darwin.tar.gz", "uv-x86_64-unknown-linux-gnu.tar.gz", "uv-aarch64-unknown-linux-gnu.tar.gz",
-             "uv-x86_64-pc-windows-msvc.zip")
+UV_ASSETS = ("uv-aarch64-apple-darwin.tar.gz", "uv-x86_64-apple-darwin.tar.gz", "uv-x86_64-unknown-linux-gnu.tar.gz",
+             "uv-aarch64-unknown-linux-gnu.tar.gz", "uv-x86_64-pc-windows-msvc.zip")
 
 
 def test_the_scripts_get_one_uv_version_and_check_it():
@@ -737,7 +785,7 @@ def test_the_scripts_get_one_uv_version_and_check_it():
         script = ps if asset.endswith(".zip") else sh
         triple = asset.split("uv-")[1].split(".")[0]
         assert triple in script and re.search(r"[0-9a-fA-F]{64}", script)
-    assert len(set(re.findall(r"\b[0-9a-f]{64}\b", sh))) == 3
+    assert len(set(re.findall(r"\b[0-9a-f]{64}\b", sh))) == 4
     assert "sha256sum" in sh and "shasum -a 256" in sh and "Get-FileHash" in ps
     assert "--proto '=https'" in sh
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import platform
 import re
 from dataclasses import dataclass
 
@@ -176,7 +177,8 @@ def detect() -> Hardware:
         return _card_note(hw, f"The installed PyTorch does not run on the graphics card ({props.name}), so SongToMIDI "
                               "uses the processor. Click “Use graphics card”: SongToMIDI finds a PyTorch version that "
                               "runs on the card (a download of 2 to 4 GB), then opens again.")
-    if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+    # The graphics part of an Apple chip: PyTorch supports it from macOS 14. Before that, the processor is slower, but correct
+    if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available() and int(platform.mac_ver()[0].split(".")[0] or 0) >= 14:
         return Hardware("mps", _apple_chip(), None)
     hw = Hardware("cpu", f"{cores} processor cores", None)
     # A driver that does not answer: nvidia-smi fails, but the installer found the card and knows the reason

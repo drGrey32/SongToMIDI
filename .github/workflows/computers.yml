@@ -1,0 +1,123 @@
+# Installs SongToMIDI on real computers as a user does it, then runs all tests and converts a song: Macs with an Intel processor and with an Apple chip,
+# and Windows. It runs when a file changes that decides if an installation works. It has no secrets and changes nothing in the repository.
+# No actions from other repositories run here.
+name: Computers
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - .github/workflows/computers.yml
+      - installer.py
+      - install.sh
+      - install.ps1
+      - pyproject.toml
+      - tested-versions.txt
+      - "old-mac-*.txt"
+      - src/songtomidi/usb.py
+      - src/songtomidi/hardware.py
+      - tests/test_usb_mac.py
+      - tests/virtual_keyboard.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: computers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Mac, Intel", os: macos-15-intel, parts: "" }
+          - { name: "Mac, Apple chip", os: macos-15, parts: "" }
+          - { name: "Mac, Apple chip, parts for macOS 12 and 13", os: macos-14, parts: "old-mac-apple.txt" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Get the files
+        run: |
+          git init -q repo && cd repo
+          git fetch -q --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+          sw_vers; uname -m; sysctl -n machdep.cpu.brand_string
+      - name: Install
+        working-directory: repo
+        env:
+          PARTS: ${{ matrix.parts }}
+        run: |
+          # The list for macOS 12 and 13 on a newer Mac: GitHub has no computer with these versions
+          if [ -n "$PARTS" ]; then sed -i '' "s/^    return OLD_MAC\[\"apple\"\] if .*/    return \"$PARTS\"/" installer.py; grep -n "return \"$PARTS\"" installer.py; fi
+          bash install.sh --no-launch
+          PY="$HOME/Library/Application Support/SongToMIDI/App/.venv/bin/python"
+          echo "PY=$PY" >> "$GITHUB_ENV"
+          "$PY" -m pip install -q "pytest>=8"
+          "$PY" -m pip list 2>/dev/null | grep -i "^torch \|^numpy \|rtmidi\|separator\|onnxruntime\|pywebview"
+      - name: The keyboard on the USB cable
+        working-directory: repo
+        run: PYTHONPATH=src "$PY" -m pytest -q -s tests/test_usb_mac.py tests/test_usb.py
+      - name: All tests
+        working-directory: repo
+        run: PYTHONPATH=src "$PY" -m pytest -q
+      - name: Convert a song
+        working-directory: repo
+        run: |
+          "$PY" tools/computer_test.py make song.wav
+          PYTHONPATH=src "$PY" -m songtomidi.cli -y -q fast -o out song.wav
+          "$PY" tools/computer_test.py check out
+      - name: Open the window
+        working-directory: repo
+        run: PYTHONPATH=src "$PY" tools/computer_test.py window
+
+  windows:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Windows Server 2022 (Windows 10)", os: windows-2022 }
+          - { name: "Windows Server 2025 (Windows 11)", os: windows-2025 }
+          - { name: "Windows 11, ARM processor", os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Get the files
+        run: |
+          git init -q repo; cd repo
+          git fetch -q --depth=1 "https://github.com/$env:GITHUB_REPOSITORY.git" $env:GITHUB_SHA; git checkout -q FETCH_HEAD
+      - name: Install
+        working-directory: repo
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -NoLaunch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $py = "$env:LOCALAPPDATA\Programs\SongToMIDI\.venv\Scripts\python.exe"
+          "PY=$py" >> $env:GITHUB_ENV
+          & $py -m pip install -q "pytest>=8"
+          & $py -m pip list 2>$null | Select-String "^torch |^numpy |rtmidi|separator|onnxruntime|pywebview"
+      - name: The MIDI ports
+        working-directory: repo
+        run: |
+          $env:PYTHONPATH = "src"
+          & $env:PY -c "from songtomidi.usb import Ports; p = Ports(); print(p.names(), [s.get_ports() for s in p.sides])"
+      - name: All tests
+        working-directory: repo
+        run: |
+          $env:PYTHONPATH = "src"
+          & $env:PY -m pytest -q
+      - name: Convert a song
+        working-directory: repo
+        run: |
+          $env:PYTHONPATH = "src"; $env:PYTHONUTF8 = "1"
+          & $env:PY tools/computer_test.py make song.wav
+          & $env:PY -m songtomidi.cli -y -q fast -o out song.wav
+          & $env:PY tools/computer_test.py check out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Open the window
+        working-directory: repo
+        run: |
+          $env:PYTHONPATH = "src"
+          & $env:PY tools/computer_test.py window
