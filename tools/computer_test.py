@@ -50,6 +50,11 @@ def make(path: str):
 def check(folder: str):
     import mido
 
+    from songtomidi.settings import Settings, cache_dir
+
+    log = (cache_dir() / "songtomidi.log").read_text(encoding="utf-8", errors="replace")
+    print("the graphics part of an Apple chip:", Settings().data.get("graphics_part"))
+    print("\n".join(line for line in log.splitlines() if "graphics" in line))
     (path,) = Path(folder).rglob("*.mid")
     tracks = {t.name: Counter(m.note for m in t if m.type == "note_on" and m.velocity > 0) for t in mido.MidiFile(path).tracks if t.name}
     print(path.name, {name: sum(notes.values()) for name, notes in tracks.items()})

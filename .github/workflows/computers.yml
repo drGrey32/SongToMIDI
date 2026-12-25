@@ -15,6 +15,7 @@ on:
       - tested-versions.txt
       - "old-mac-*.txt"
       - src/songtomidi/usb.py
+      - src/songtomidi/card.py
       - src/songtomidi/hardware.py
       - src/songtomidi/separate.py
       - tools/computer_test.py
@@ -77,7 +78,7 @@ jobs:
           "$PY" tools/computer_test.py make song.wav
           for quality in fast best; do
             PYTHONPATH=src "$PY" -m songtomidi.cli -y -q $quality -o "out-$quality" song.wav
-            "$PY" tools/computer_test.py check "out-$quality"
+            PYTHONPATH=src "$PY" tools/computer_test.py check "out-$quality"
           done
       - name: Open the window
         if: ${{ !cancelled() && env.PY != '' }}

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import card
 from .audio import PIECE_S, piece_rms, read_mono
 from .state import Stopped
 
@@ -319,7 +320,7 @@ class NoteWriter:
     def __init__(self, device: str, on_stage: Callable[[int], None]):
         from dettato import Dettato
 
-        self.model = Dettato.from_pretrained(device)
+        self.model, self.device = Dettato.from_pretrained(device), device
         self.on_stage = on_stage
         for idx, (part, method) in enumerate([("transcriber", "run"), ("repairer", "from_run"), ("grouper", "group"),
                                               ("drums", "transcribe")]):
@@ -432,6 +433,7 @@ class NoteWriter:
         for i, (a, b) in enumerate(pieces):
             self._piece = Piece(i, len(pieces), a / rate, (b - a) / rate, where)
             result = self.model.transcribe(x[a:b], rate)
+            card.must_work(self.device)
             for t in result.tracks:
                 t.notes = self._piece.in_song(t.notes)
                 key = (t.name, t.program, t.is_drum)

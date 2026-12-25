@@ -7,7 +7,7 @@ import pytest
 
 from songtomidi import card, hardware, pipeline
 from songtomidi.settings import Settings
-from songtomidi.state import RunState
+from songtomidi.state import RunState, Stopped
 
 CHIP = "Apple M1"
 
@@ -48,8 +48,8 @@ def test_a_right_result_is_checked_one_time_for_each_model_and_each_macos(mac, t
         return card.works(song, str(tmp_path / "check"), models, settings, CHIP)
 
     one, two = _model("one", 1e-4, asked), _model("two", 1e-4, asked)
-    assert works(one) and asked == [("one", "cpu"), ("one", "mps")]
-    assert works(one, two) and asked == [("two", "cpu"), ("two", "mps")]
+    assert works(one) and asked == [("one", "mps"), ("one", "cpu")]            # never the right one first
+    assert works(one, two) and asked == [("two", "mps"), ("two", "cpu")]
     settings.save()
     settings = Settings(settings.path)
     assert works(one, two) and not asked and not (tmp_path / "check").exists()
@@ -62,7 +62,7 @@ def test_a_wrong_result_moves_all_the_work_to_the_processor(mac, tmp_path):
     asked = []
     wrong, after = _model("wrong", 0.1, asked), _model("after", 0, asked)
     assert not card.works(song, str(tmp_path / "check"), [wrong, after], settings, CHIP)
-    assert asked == [("wrong", "cpu"), ("wrong", "mps")] and card.is_wrong(settings, CHIP) and not card.is_wrong(settings, "Apple M4")
+    assert asked == [("wrong", "mps"), ("wrong", "cpu")] and card.is_wrong(settings, CHIP) and not card.is_wrong(settings, "Apple M4")
     asked.clear()
     assert not card.works(song, str(tmp_path / "check"), [after], settings, CHIP) and not asked
     version[0] = "26.8"
@@ -75,6 +75,30 @@ def test_an_error_of_the_graphics_part_is_wrong_but_a_full_one_is_not(mac, tmp_p
     _, settings, song = mac
     assert card.works(song, str(tmp_path / "check"), [_model("one", 0, [], error)], settings, CHIP) is right
     assert card.is_wrong(settings, CHIP) is known and "one" not in (settings.data.get("graphics_part") or {"right": []})["right"]
+
+
+def test_an_error_on_both_sides_is_not_from_the_graphics_part(mac, tmp_path):
+    def no_internet(wav, device):
+        raise OSError("no internet")
+
+    _, settings, song = mac
+    with pytest.raises(OSError):
+        card.works(song, str(tmp_path / "check"), [("one", no_internet, card.same_sound)], settings, CHIP)
+    assert "graphics_part" not in settings.data
+
+
+def test_a_graphics_part_that_stopped_gives_its_work_to_the_processor(monkeypatch):
+    """PyTorch prints the error of the graphics part and goes on with wrong numbers, so SongToMIDI asks for the answer of a small sum."""
+    works = [True]
+    monkeypatch.setattr(card, "still_works", lambda: works[0])
+    odd, full = AssertionError(), RuntimeError("MPS backend out of memory")
+    card.must_work("mps")
+    assert not card.gave_up(odd, "mps") and card.gave_up(full, "mps") and card.gave_up(full, "cuda") and not card.gave_up(full, "cpu")
+    works[0] = False
+    card.must_work("cpu")
+    with pytest.raises(RuntimeError) as error:
+        card.must_work("mps")
+    assert card.gave_up(error.value, "mps") and card.gave_up(odd, "mps") and not card.gave_up(Stopped(), "mps") and not card.gave_up(odd, "cuda")
 
 
 def test_the_piece_is_the_loudest_part_of_the_song(mac, tmp_path):
@@ -103,6 +127,7 @@ def test_a_song_uses_the_part_of_the_computer_that_is_right(monkeypatch, tmp_pat
     """The answer decides for all steps. A check that fails (no internet, for example) uses the processor and remembers nothing."""
     monkeypatch.setattr(card, "works", lambda *a: right)
     monkeypatch.setattr(hardware, "apple_chip", lambda: CHIP)
+    monkeypatch.setattr(card, "bias_in_a_second_step", lambda: None)
     state, settings = RunState("Song"), Settings(tmp_path / "s.json")
     opts = pipeline.Options(song=None, quality="fast", out_dir=None, file_name="Song.mid", device="mps")
     pipeline._check_card(state, opts, "song.wav", tmp_path, settings, [])
@@ -128,3 +153,16 @@ def test_the_graphics_part_needs_macos_14_and_right_results(monkeypatch, macos, 
     monkeypatch.setattr(card, "is_wrong", lambda settings, name: wrong)
     hw = hardware.detect()
     assert (hw.device, hw.note) == (device, card.WRONG if wrong else "")
+
+
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_a_linear_layer_is_right_on_this_computer(monkeypatch, device):
+    """With the real PyTorch, on the test computers (.github/workflows/computers.yml). Without the second step, macOS 26 fails here."""
+    torch = pytest.importorskip("torch")
+    if device == "mps" and not torch.backends.mps.is_available():
+        pytest.skip("this computer has no Apple chip")
+    layer, x = torch.nn.Linear(64, 64), torch.randn(8, 512, 64)
+    want = layer(x)
+    monkeypatch.setattr(torch.nn.functional, "linear", torch.nn.functional.linear)        # as it was, after the test
+    card.bias_in_a_second_step()
+    assert torch.allclose(layer.to(device)(x.to(device)).cpu(), want, atol=1e-4) and (device == "cpu" or card.still_works())

@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable
 import numpy as np
 
 from .settings import Settings
+from .state import Stopped
 
 log = logging.getLogger("songtomidi")
 
@@ -38,6 +39,49 @@ def _known(settings: Settings, name: str) -> dict:
 def is_wrong(settings: Settings, name: str) -> bool:
     """True when an earlier conversion on this Mac (name: its chip) found a wrong result."""
     return bool(_known(settings, name).get("wrong"))
+
+
+def bias_in_a_second_step():
+    """With macOS 26, a linear layer with a bias gives wrong numbers on the graphics part of an M1. Without the bias it is right, so the bias is
+    added after it."""
+    import torch.nn.functional as F
+
+    plain = F.linear
+    if getattr(plain, "second_step", False):
+        return
+
+    def linear(input, weight, bias=None):
+        if bias is None or input.device.type != "mps":
+            return plain(input, weight, bias)
+        out = plain(input, weight)
+        return out + bias.to(out.dtype)
+    linear.second_step = True
+    F.linear = linear
+
+
+def still_works() -> bool:
+    """False when the graphics part does not calculate any more. PyTorch prints such an error, but it goes on with wrong numbers."""
+    import torch
+
+    x = torch.rand(4096)
+    there = (x.to("mps") * 3 + 1).cpu()
+    return torch.allclose(there, x * 3 + 1)
+
+
+def must_work(device: str):
+    """After each long work: its result counts only when the graphics part still works."""
+    if device == "mps" and not still_works():
+        raise RuntimeError("the graphics part does not calculate any more")
+
+
+def gave_up(e: Exception, device: str) -> bool:
+    """True when the processor must do this work again: the graphics card is full, or the graphics part of an Apple chip stopped (any error can
+    come after that)."""
+    from .notes import out_of_memory
+
+    if isinstance(e, Stopped) or device == "cpu":
+        return False
+    return out_of_memory(e) or (device == "mps" and not still_works())
 
 
 def same_sound(a: dict[str, np.ndarray], b: dict[str, np.ndarray]) -> bool:
@@ -76,7 +120,8 @@ def piece(wav: str, path: str):
 
 def works(wav: str, folder: str, models: Iterable[tuple[str, Callable[[str, str], object], Callable]], settings: Settings, name: str) -> bool:
     """False when the graphics part gives another result than the processor for one of the models: (its name, run(wav, device), same(a, b)).
-    An error of the graphics part is also a wrong result."""
+    An error of the graphics part is also a wrong result. The graphics part comes first: when it stops, its result can be old numbers in the
+    memory, and these must not be the right ones."""
     from .notes import out_of_memory
 
     known, short = _known(settings, name), os.path.join(folder, "piece.wav")
@@ -86,12 +131,19 @@ def works(wav: str, folder: str, models: Iterable[tuple[str, Callable[[str, str]
     os.makedirs(folder, exist_ok=True)
     piece(wav, short)
     for model, run, same in todo:
-        right = run(short, "cpu")
+        there, error = None, None
         try:
-            answer = same(right, run(short, "mps"))
-        except (RuntimeError, TypeError) as e:           # full: this can be different the next time
+            there = run(short, "mps")
+        except Stopped:
+            raise
+        except Exception as e:
             log.warning("the graphics part cannot use %s", model, exc_info=True)
-            answer = None if out_of_memory(e) else False
+            error = e
+        right = run(short, "cpu")                        # an error here is not from the graphics part (no internet, for example)
+        if error is None:
+            answer = same(right, there)
+        else:                                            # full: this can be different the next time
+            answer = None if out_of_memory(error) else False
         if answer is not None:
             known = {**known, "right": [*known["right"], model]} if answer else {**known, "wrong": model}
             settings.set("graphics_part", known)

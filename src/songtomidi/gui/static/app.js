@@ -1190,7 +1190,7 @@
     beats: "Finding the tempo and the beats", sections: "Finding the chords and the sections", save: "Getting the files ready to save",
   };
   const WRITE = ["Finding the notes", "Checking the notes", "Sorting the notes", "Finding the drum hits"];
-  const SLOW = "The graphics card is full, so the processor does this work. It is slower.";
+  const SLOW = "The graphics card is full or does not answer, so the processor does this work. It is slower.";
   /* -> [the work, how far it is, true when it is slower than usual] */
   function nowWords(step, snap) {
     const now = step.now || {}, secs = snap.song_seconds, slow = !!now.slow;

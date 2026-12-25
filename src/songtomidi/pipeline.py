@@ -14,8 +14,8 @@ from pathlib import Path
 import numpy as np
 
 from . import audio as A
+from . import card, sounds
 from . import dynamics as D
-from . import sounds
 from .live import LiveNotes, LiveSound
 from .merge import Part, build_midi, density, plan, stem_title
 from .search import Song, clock
@@ -413,7 +413,7 @@ class _Model:
 def _check_card(state: RunState, opts: Options, wav: str, work: Path, settings: Settings, models: list):
     """An Apple chip: when its graphics part does not give the same results as the processor, the processor does all the work (card.py).
     models: the separation models that this song needs."""
-    from . import card, hardware
+    from . import hardware
     from .notes import NoteWriter
     from .separate import needs_download, sounds
 
@@ -439,6 +439,7 @@ def _check_card(state: RunState, opts: Options, wav: str, work: Path, settings: 
         finally:
             w.free()
 
+    card.bias_in_a_second_step()
     state.start("split")
     step.progress = 0.0
     try:
@@ -532,17 +533,17 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
         try:
             stems = run_on(device)
         except Exception as e:
-            if not (out_of_memory(e) and device in ("cuda", "mps")):
+            if not card.gave_up(e, device):
                 raise
-            # The graphics card has too little free memory for this song: do it again on the processor. It is
-            # slower, but the song gets done.
-            log.warning("the graphics card ran out of memory while separating; separating on the processor: %s", e)
+            # The graphics card has too little free memory for this song, or it stopped: do it again on the
+            # processor. It is slower, but the song gets done.
+            log.warning("the graphics card could not separate the song; separating on the processor: %s", e)
             state.check_stop()
             shutil.rmtree(work / "stems", ignore_errors=True)
             now.turns, now.last = 0, None
             more["slow"] = True
             step.progress, step.left, step.now, t_work[0] = None, None, {"key": "load", "slow": True}, None
-            step.phase = "The graphics card is full: separating on the processor (slower)"
+            step.phase = "Separating on the processor (slower): the graphics card is full or does not answer"
             device = "cpu"
             stems = run_on(device)
     except Stopped:
@@ -560,7 +561,7 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
                                 "Check the internet connection, then try again. Or choose another quality.") from e
         raise
     if device != opts.device:
-        state.add_note("The graphics card did not have enough free memory, so SongToMIDI separated the song on the processor.")
+        state.add_note("The graphics card was full or did not answer, so SongToMIDI separated the song on the processor.")
     else:                              # a run that moved to the processor says nothing about the card's speed
         settings.learn_rate(rate_key, time.monotonic() - (t_work[0] or t0), secs)
 
@@ -752,20 +753,17 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
         w.on_draft = on_draft
         return w
 
-    def card_full(e: Exception) -> bool:
-        return out_of_memory(e) and device in ("cuda", "mps")
-
     try:
         writer = make_writer(device)
     except Exception as e:
-        if not card_full(e):
+        if not card.gave_up(e, device):
             raise
-        log.warning("the graphics card has too little free memory for the note writer; the processor does the work: %s", e)
+        log.warning("the graphics card cannot use the note writer; the processor does the work: %s", e)
         device = "cpu"
         writer = make_writer(device)
     parts: dict[str, list[Part]] = {}
     failed: list[str] = []
-    # {"slow": True}: the graphics card is full, the processor does the work
+    # {"slow": True}: the graphics card is full or does not answer, the processor does the work
     slow: dict[str, bool] = {} if device == opts.device else {"slow": True}
     t_all = time.monotonic()
     # finished tracks count whole, the running one by its time spent / time expected
@@ -794,14 +792,14 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                 try:
                     result = writer.transcribe(path, fade, want[k])
                 except Exception as e:
-                    if not card_full(e):
+                    if not card.gave_up(e, device):
                         raise
-                    # Too little free graphics memory for this track: the processor does the rest of the tracks.
-                    log.warning("the graphics card ran out of memory on %s; writing notes on the processor: %s", k, e)
+                    # The processor does the rest of the tracks.
+                    log.warning("the graphics card could not write the notes of %s; the processor does it: %s", k, e)
                     writer.free()
                     device = "cpu"
                     state.check_stop()
-                    step.phase = f"{label} (on the processor: the graphics card is full)"
+                    step.phase = f"{label} (on the processor: the graphics card is full or does not answer)"
                     writer = make_writer(device)
                     st.stage, st.found = first_stage, before
                     if part:
@@ -848,7 +846,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                             "A recording with only speech, noise or very quiet music can cause this. Try a different "
                             "recording.")
     if device != opts.device:
-        state.add_note("The graphics card did not have enough free memory, so SongToMIDI wrote some notes on the processor.")
+        state.add_note("The graphics card was full or did not answer, so SongToMIDI wrote some notes on the processor.")
     if failed:
         state.add_note("SongToMIDI could not write the notes of these tracks: " + ", ".join(stem_title(k) for k in failed) + ".")
     state.finish("notes", f"Wrote down {total:,} notes from {len(done)} track{'s' if len(done) != 1 else ''}")

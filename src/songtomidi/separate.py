@@ -18,6 +18,7 @@ from collections.abc import Callable
 
 import tqdm as _tqdm_module
 
+from . import card
 from .state import Stopped
 
 log = logging.getLogger("songtomidi")
@@ -355,6 +356,7 @@ def _run(filename: str, wav: str, out_dir: str, models_dir: str, on_progress, de
             _same_each_time()
             with _hear(sep, on_sound):
                 files = sep.separate(wav)
+            card.must_work(device)
             del sep
     finally:
         _Hub.callback = None
