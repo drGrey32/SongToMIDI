@@ -144,7 +144,7 @@ def _cuda_works(torch) -> bool:
         return False
 
 
-def _apple_chip() -> str:
+def apple_chip() -> str:
     """ "Apple M2". """
     import subprocess
 
@@ -177,10 +177,17 @@ def detect() -> Hardware:
         return _card_note(hw, f"The installed PyTorch does not run on the graphics card ({props.name}), so SongToMIDI "
                               "uses the processor. Click “Use graphics card”: SongToMIDI finds a PyTorch version that "
                               "runs on the card (a download of 2 to 4 GB), then opens again.")
+    hw = Hardware("cpu", f"{cores} processor cores", None)
     # The graphics part of an Apple chip: PyTorch supports it from macOS 14. Before that, the processor is slower, but correct
     if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available() and int(platform.mac_ver()[0].split(".")[0] or 0) >= 14:
-        return Hardware("mps", _apple_chip(), None)
-    hw = Hardware("cpu", f"{cores} processor cores", None)
+        from . import card
+        from .settings import Settings
+
+        name = apple_chip()
+        if not card.is_wrong(Settings(), name):
+            return Hardware("mps", name, None)
+        hw.note = card.WRONG
+        return hw
     # A driver that does not answer: nvidia-smi fails, but the installer found the card and knows the reason
     if _nvidia_present() or _gpu_setup().get("fix") == "driver":
         return _card_note(hw, "SongToMIDI does not use the NVIDIA graphics card yet. Click “Use graphics card” to "

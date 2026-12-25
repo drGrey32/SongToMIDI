@@ -410,12 +410,63 @@ class _Model:
         return self.turns
 
 
+def _check_card(state: RunState, opts: Options, wav: str, work: Path, settings: Settings, models: list):
+    """An Apple chip: when its graphics part does not give the same results as the processor, the processor does all the work (card.py).
+    models: the separation models that this song needs."""
+    from . import card, hardware
+    from .notes import NoteWriter
+    from .separate import needs_download, sounds
+
+    step, models_dir = state.step("split"), models_folder()
+
+    def separation(m):
+        def run(piece: str, device: str):
+            now = _Model(step, "separation", needs_download(m, models_dir), ("model" if m is models[0] else "voices-model", "check"), {})
+
+            def progress(kind, done, total):
+                state.check_stop()
+                if kind == "download":
+                    now.downloads(done, total)
+            return sounds(m.filename, piece, str(work / "check" / device), models_dir, progress, device)
+        return m.filename, run, card.same_sound
+
+    def writer(piece: str, device: str):
+        state.check_stop()
+        step.now, step.phase = {"key": "check"}, "Checking the graphics part of this Mac"
+        w = NoteWriter(device, lambda _: state.check_stop())
+        try:
+            return np.concatenate([np.zeros((0, 4)), *(t.notes for t in w.transcribe(piece).tracks)])
+        finally:
+            w.free()
+
+    state.start("split")
+    step.progress = 0.0
+    try:
+        right = card.works(wav, str(work / "check"), [*map(separation, models), ("note writer", writer, card.same_notes)], settings,
+                           hardware.apple_chip())
+    except Stopped:
+        raise
+    except Exception:
+        if state.stop_requested:
+            raise
+        log.warning("the graphics part could not be checked", exc_info=True)       # the processor is always correct
+        opts.device = "cpu"
+        return
+    _save_settings(settings)
+    if not right:
+        opts.device = "cpu"
+        state.add_note(card.WRONG)
+
+
 def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Settings) -> dict[str, str]:
     from .notes import out_of_memory
     from .separate import first_use_seconds, model, needs_download, passes, separate, voices_model
 
     choice = model(opts.quality)
     secs = state.song_seconds or 180
+    voices = voices_model(choice) if opts.split and "vocals" in choice.stems else None
+    if opts.device == "mps":
+        _check_card(state, opts, wav, work, settings, [m for m in (choice, voices) if m and m.filename])
     if choice.filename is None:
         state.stems["song"] = Stem("song", wav, state.song_envelope, 1.0)
         state.stem_order = ["song"]
@@ -432,7 +483,6 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
     estimate = settings.estimate("split", rate_key, secs)
     models_dir = models_folder()
     first_time = needs_download(choice, models_dir)
-    voices = voices_model(choice) if opts.split and "vocals" in choice.stems else None
     voices_estimate = (settings.estimate("split", f"voices:{choice.key}:{opts.device}", secs)
                        + first_use_seconds(voices, models_dir)) if voices else 0.0
     main_estimate = estimate + first_use_seconds(choice, models_dir)

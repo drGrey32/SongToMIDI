@@ -392,6 +392,13 @@ def _no_telemetry():
         pass
 
 
+def sounds(filename: str, wav: str, out_dir: str, models_dir: str, on_progress, device: str) -> dict:
+    """The sound of each track that this model makes from a short piece (card.py)."""
+    import soundfile as sf
+
+    return {k: sf.read(path, dtype="float32")[0] for k, path in _run(filename, wav, out_dir, models_dir, on_progress, device).items()}
+
+
 def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str,
                  on_progress: Callable[[str, float, float | None], None], device: str) -> tuple[str, str]:
     """Split the Vocals track into the lead voice and the backing voices. -> (lead wav, backing wav).

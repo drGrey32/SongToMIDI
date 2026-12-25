@@ -1183,6 +1183,7 @@
     file: "Reading your audio file", ready: "Getting the audio ready",
     writer: "Getting the note writer, one time only", model: "Getting the instrument separator, one time only",
     "voices-model": "Getting the voice separator, one time only",
+    check: "Checking the graphics part of this Mac, one time only",
     load: "Loading the instrument separator", "load-voices": "Loading the voice separator", "load-writer": "Loading the note writer",
     listen: "Separating the instruments", measure: "Measuring each instrument", tracks: "Finishing the instrument tracks",
     voices: "Splitting the lead and backing vocals", combine: "Putting the tracks together", sounds: "Finding the nearest sounds",

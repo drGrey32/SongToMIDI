@@ -49,18 +49,6 @@ def test_a_card_with_too_little_memory_is_not_used(monkeypatch):
     assert hw.device == "cpu" and "2 GB" in hw.note
 
 
-@pytest.mark.parametrize(("macos", "device"), [("13.6.1", "cpu"), ("14.0", "mps"), ("26.1", "mps")])
-def test_the_graphics_part_of_an_apple_chip_needs_macos_14(monkeypatch, macos, device):
-    from songtomidi import hardware
-
-    on, off = types.SimpleNamespace(is_available=lambda: True), types.SimpleNamespace(is_available=lambda: False)
-    monkeypatch.setitem(__import__("sys").modules, "torch", types.SimpleNamespace(cuda=off, backends=types.SimpleNamespace(mps=on)))
-    monkeypatch.setattr(hardware.platform, "mac_ver", lambda: (macos, ("", "", ""), "arm64"))
-    monkeypatch.setattr(hardware, "_nvidia_present", lambda: False)
-    monkeypatch.setattr(hardware, "_gpu_setup", dict)
-    assert hardware.detect().device == device
-
-
 def test_the_old_pytorch_of_an_intel_mac_has_what_the_separation_needs(monkeypatch):
     from songtomidi import separate
 

@@ -1,7 +1,7 @@
 """The checks of an installed SongToMIDI on a test computer (.github/workflows/computers.yml).
 
     python tools/computer_test.py make song.wav      a short song with drums, a bass and chords
-    python tools/computer_test.py check <folder>     the MIDI file of this song has these instruments
+    python tools/computer_test.py check <folder>     the MIDI file has the notes of this song, and few others
     python tools/computer_test.py window             the window opens, and its page runs
 """
 from __future__ import annotations
@@ -11,18 +11,20 @@ import subprocess
 import sys
 import time
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RATE = 44100
+RATE, BARS = 44100, 10
+CHORDS = [(43, (67, 71, 74)), (38, (66, 69, 74)), (40, (67, 71, 76)), (36, (67, 72, 76))]        # the bass note and the chord of each bar
 
 
 def make(path: str):
     import numpy as np
     import soundfile as sf
 
-    rng, beat, bars = np.random.default_rng(1), 0.5, 10
-    out = np.zeros(int(RATE * (bars * 4 * beat + 1)), np.float32)
+    rng, beat = np.random.default_rng(1), 0.5
+    out = np.zeros(int(RATE * (BARS * 4 * beat + 1)), np.float32)
 
     def add(at: float, sound):
         i = int(at * RATE)
@@ -34,8 +36,8 @@ def make(path: str):
 
     t = np.arange(int(0.2 * RATE)) / RATE
     kick, snare = 0.9 * np.sin(2 * np.pi * (50 * t + 6 * (1 - np.exp(-30 * t)))) * np.exp(-18 * t), 0.4 * rng.normal(0, 1, len(t)) * np.exp(-25 * t)
-    for bar in range(bars):
-        root, chord = [(43, (67, 71, 74)), (38, (66, 69, 74)), (40, (67, 71, 76)), (36, (67, 72, 76))][bar % 4]
+    for bar in range(BARS):
+        root, chord = CHORDS[bar % 4]
         for b in range(4):
             at = (bar * 4 + b) * beat
             add(at, kick if b % 2 == 0 else snare)
@@ -49,9 +51,16 @@ def check(folder: str):
     import mido
 
     (path,) = Path(folder).rglob("*.mid")
-    tracks = {t.name: sum(m.type == "note_on" and m.velocity > 0 for m in t) for t in mido.MidiFile(path).tracks if t.name}
-    print(path.name, tracks)
-    assert sum(tracks.values()) > 60 and any("Drums" in n for n in tracks) and any("Bass" in n for n in tracks), "the MIDI file is not complete"
+    tracks = {t.name: Counter(m.note for m in t if m.type == "note_on" and m.velocity > 0) for t in mido.MidiFile(path).tracks if t.name}
+    print(path.name, {name: sum(notes.values()) for name, notes in tracks.items()})
+    bars = [CHORDS[i % 4] for i in range(BARS)]
+    drums = sum(sum(notes.values()) for name, notes in tracks.items() if "Drums" in name)
+    pitched = sum((notes for name, notes in tracks.items() if "Drums" not in name), Counter())
+    for what, song in (("bass", Counter(root for root, _ in bars for _ in range(4))), ("chords", Counter(p for _, chord in bars for p in chord))):
+        found = (pitched & song).total() / song.total()
+        print(f"{what}: {found:.0%} of the notes")
+        assert found >= 0.8, f"the notes of the {what} are not there"
+    assert 40 <= drums <= 80 and pitched.total() <= 90, "the MIDI file has notes that the song does not have"
 
 
 def window():
