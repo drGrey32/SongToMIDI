@@ -99,9 +99,16 @@ are set. Yamaha's page has the list of keyboards that can use these styles. Song
    when you play the whole song.
 4. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. You
    hear the change at once.
-5. Does a button start or stop at the wrong place? Click the button, then **Change this piece**. Click **Earlier**,
-   **Later**, **Shorter** or **Longer**, or drag the green frame. The new place plays at once. A **+** adds a button that
-   your song does not have.
+5. Is a button wrong? Click it, then **Change this piece**. You hear each change at once:
+   - **Wrong part of the song:** choose the correct one in **Part of the song**, or click it in the picture of the song. The
+     fill of the button goes with it.
+   - **Wrong bars:** click **Earlier** or **Later**, or drag the green frame.
+   - **Wrong length:** click **Shorter** or **Longer**, or drag one end of the frame. A fill is always one bar.
+   - **Not in your song:** click **Remove**. A **+** adds a button.
+   - **Restore** puts the button back where SongToMIDI found it.
+
+   Two buttons can use the same bars: each one is complete in the file. But a fill inside **A**, **B**, **C** or **D** comes back
+   each time the button repeats. Then you see a note, and **Shorter** takes the fill out.
 6. Click **Save style**. The window then shows how to put the style on your keyboard:
    - Open the file in MIDI Song to Style. The first time, click **Setting** and turn on **Utilize Song Meta Events for
      assigning Sections/Parts**.

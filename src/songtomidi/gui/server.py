@@ -921,7 +921,7 @@ class Backend:
         style = self.history.info(self.entry).get("style") if self.entry and self._kept() else None
         kept = set((style or {}).get("voices", {}).values()) if isinstance((style or {}).get("voices"), dict) else set()
         names = {v["id"]: v["name"] for drums in (False, True) for _, rows in groups(self.prefs()["keyboard"], drums) for v in rows if v["id"] in kept}
-        return {**view(raw, self.prefs()["keyboard"], self._trims()), "audio": sorted(self._sounds(raw)), "names": names,
+        return {**view(raw, self.prefs()["keyboard"], self._trims()), "audio": sorted(self._sounds(raw)), "soundNames": names,
                 "choice": style, "file": os.path.basename(self.yamaha_file)}
 
     def _kept(self) -> bool:

@@ -54,7 +54,7 @@ def test_the_parts_start_on_the_right_bars():
         grid, parts, heard = heard_song(unsure=unsure)
         found = S.choose(None, grid, parts, heard=heard)
         # the bars before the singer are the intro; two verses in a row stay two parts, because a new part starts there
-        assert [(a, b, r) for a, b, _, r in found["phrases"]] == [(a, b, r) for a, b, r in bars_of(SONG)]
+        assert [(a, b, r) for a, b, _, r, *_ in found["phrases"]] == [(a, b, r) for a, b, r in bars_of(SONG)]
 
 
 def test_the_mains_are_the_verse_the_lift_the_chorus_and_the_solo():
@@ -76,13 +76,37 @@ def test_a_fill_leads_to_its_main():
     assert at["Fill C"][0] in (15, 35, 51) and at["Fill D"][0] == 43                 # the bars with the toms before the chorus and the solo
 
 
+def test_a_main_has_no_fill_ending_or_break_inside():
+    """A Main repeats: a fill inside it would come back each time."""
+    plan = [("intro", "intro", 4, "a", False, False), ("verse", "verse", 8, "a", True, True), ("chorus", "chorus", 8, "c", True, True), ("verse", "verse", 8, "a", True, True),
+            ("chorus", "chorus", 8, "c", True, True), ("solo", "solo", 8, "d", False, True), ("chorus", "chorus", 8, "c", True, False)]
+    for seed in range(4):
+        grid, parts, heard = heard_song(plan, seed=seed)
+        found = S.choose(None, grid, parts, heard=heard)
+        at = by_name(found)
+        toms = {11, 19, 27, 35, 43}
+        others = toms | {b for n, (x, k) in at.items() if not n.startswith("Main") for b in range(x, x + k)}
+        for name in ("Main A", "Main B", "Main C"):
+            assert not others & set(range(at[name][0], sum(at[name]))), (name, at)
+        assert {at["Fill A"][0], at["Fill B"][0], at["Fill C"][0]} <= toms | {3}
+
+
+def test_each_part_of_the_song_has_its_best_bars():
+    """The user can put each part on another button."""
+    grid, parts, heard = heard_song()
+    for x, y, _, _, at, bars, fill in S.choose(None, grid, parts, heard=heard)["phrases"]:
+        assert x <= at and at + bars <= y and bars in (4, 8) and 0 <= fill < y
+    chorus = S.choose(None, grid, parts, heard=heard)["phrases"][3]
+    assert chorus[:2] == [16, 24] and chorus[6] == 15                                 # the bar with the toms before it
+
+
 def test_an_instrumental_part_is_no_chorus_and_the_intro_ends_where_the_singer_starts():
     plan = [("intro", "verse", 4, "a", False, False), ("solo", "chorus", 8, "c", False, False), ("verse", "verse", 8, "a", True, False), ("chorus", "chorus", 8, "c", True, False),
             ("solo", "chorus", 8, "d", False, False), ("verse", "verse", 8, "a", True, False), ("chorus", "chorus", 8, "c", True, False), ("ending", "chorus", 4, "a", False, False)]
     grid, parts, heard = heard_song(plan)
     found = S.choose(None, grid, parts, heard=heard)
     assert by_name(found)["Intro 1"] == (0, 12)                                       # 12 bars before the singer
-    assert [r for *_, r in found["phrases"]] == ["intro", "intro", "verse", "chorus", "solo", "verse", "chorus", "ending"] and by_name(found)["Ending 1"] == (52, 4)
+    assert [p[3] for p in found["phrases"]] == ["intro", "intro", "verse", "chorus", "solo", "verse", "chorus", "ending"] and by_name(found)["Ending 1"] == (52, 4)
     assert "solo" in found["roles"].values()
 
 

@@ -98,11 +98,12 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   bar with the clearest drum fill (other drums than usual, toms, snare) that leads into its Main in the song. SongToMIDI has its own
   code for the network (`allin1/`), so it needs no other library. A song that was not separated has no such parts: then phrases that
   sound alike give the sections, from quiet to loud.
-  Measured on 14 full pop songs with known parts that were not used to build it (RWC Popular Music Database with the AIST
+  A Main repeats, so its bars have no drum fill, and no bar of a fill, the break or the ending, if the part has other bars.
+  Measured on 15 full pop songs with known parts that were not used to build it (RWC Popular Music Database with the AIST
   annotation, only for this test; the notes had 20 % errors on purpose; version 0.15.0 in brackets): the Mains stay inside one part
-  of the song in 95 % (79 %) and start on a phrase in 89 % (66 %); the name of a Main is correct in 91 %; the intro ends on the right
-  bar in 83 % (50 %) and the ending starts on the right bar in 77 % (46 %); a fill leads into its Main in 98 % (57 %) and is a clear
-  drum fill in 80 % (73 %).
+  of the song in 97 % (80 %) and start on a phrase in 90 % (68 %); the name of a Main is correct in 90 %; the intro ends on the right
+  bar in 85 % (54 %) and the ending starts on the right bar in 77 % (46 %); a fill leads into its Main in 97 % (58 %) and is a clear
+  drum fill in 77 % (70 %). 15 % of the Mains have a drum fill inside (0.16.0: 25 %): mostly songs that play a short fill every 4 bars.
 - **Yamaha file** (`yamaha.py`): the sections one after another at one tempo, each from a bar line, with the texts of the
   MIDI Song to Style manual, page 32 (markers "Intro 1", "Main A", "Fill A", ..., "End of Section"; track names "Rhy1",
   "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2"), the channels of a style (9 to 16), an XG reset, bank and program

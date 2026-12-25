@@ -304,9 +304,14 @@ is for from what it does, not from a text. From the top:
 3. **The song**: its sound, with the letter of the button over each phrase (a click plays that button). The piece of the
    chosen button is in the accent colour, and a line goes from the button to it.
 4. **One sentence** says what the chosen button does ("A, the verse, repeats until you press another button.").
-5. **Change this piece** opens the editor: **Earlier / Later**, **Shorter / Longer**, the frame with two handles over the
-   notes, and **Remove A**. The piece then plays as a loop, and each change plays at once. Only now, the panel shows a dashed
-   button with a plus for each piece that the song does not have.
+5. **Change this piece** opens the editor: **Part of the song** (a list of all parts with their names and times; the parts in the
+   picture of the song do the same), **Earlier / Later**, **Shorter / Longer**, the frame with two handles over the notes,
+   **Restore A** (only after a change) and **Remove A**. Another part gives a letter the best bars of that part, and its fill goes
+   with it if the user did not move the fill; a fill gets the bar that leads into the part; an intro or ending gets the whole
+   part. The piece then plays as a loop, and each change plays at once. Only now, the panel shows a dashed button with a plus
+   for each piece that the song does not have. A caution line shows when a fill or the break is inside a letter (it repeats), or
+   when two letters have the same bars. There is no mark "probably wrong": the doubt of the network does not predict the errors
+   (13 marks on 108 Mains, 7 of them on correct ones, and 11 of 17 errors without a mark).
 6. **Instruments**: one switch each, with the icon and the colour of the instrument. Off works at once, in the middle of a
    bar; on, and a new sound, start on the next bar line. The line under the name shows how loud the instrument is now (not under reduced motion).
 7. **Sounds, volumes and key** (closed at first): for the instruments that are on, the part of the style, the sound of the
@@ -527,6 +532,7 @@ See `CLAUDE.md`.
 |---|---|---|
 | 2026-12-24 | The page behind Settings and the dialogs gets darker in 300 ms, and a theme change is one 300 ms fade | Owner report: both changes were instant and jarring. The scrim had no transition; the theme had none by rule (MOT-38) |
 | 2026-12-24 | "By Michael Lucena" under the version; **Repair SongToMIDI** is a group of its own, with one text | Owner request, and the owner's question what the button is for: its name alone did not say it, and one click closes the app |
+| 2026-12-25 | **Part of the song**, **Restore** and a caution line for overlaps in the editor (4.16); Mains without a fill inside | Owner: "What if the intros, mains and fills are wrong? What if a section overlaps with another?" Before, another part of the song needed many clicks on Later, and 25 % of the Mains had a drum fill inside |
 | 2026-12-25 | The style page plays the style with the chosen sounds; the recording is the second choice. The buttons A to D say which part of the song they are; the wedge "louder" is gone, because the order is now verse, pre-chorus, chorus, bridge | Owner: "Listening to the result plays the instrumental, not with the changes made with the sound". The sections were not accurate enough: a network now hears the parts of the song (EXPERTS, Sections) |
 | 2026-12-25 | All sounds of 16 keyboards from Yamaha's own lists; the 5 nearest sounds with **Listen**, then the complete list (4.16). SongToMIDI finds the kind of each sound from its name, and compares the song with a library of 179 kinds | Owner answer: use all sounds of the selected keyboard, choose the nearest one by itself, show the 5 nearest with Listen. The owner did not want to record the keyboard. Before, the app had about 125 sounds, for two models only |
 | 2026-12-24 | Each track gets the sound that is nearest to the recording (`sounds.py`), with no new control: the choice is the first sound in the list of the style page. No text says "chosen by listening" | Owner request: the style must sound as near to the song as possible. Before, all electric guitars had the jazz guitar in the MIDI file and the clean guitar on the keyboard, and all songs had the same drum kit. Measured in docs/EXPERTS.md; an answer that is not sure keeps the usual sound |

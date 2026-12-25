@@ -146,7 +146,7 @@ def test_the_sections_start_where_the_song_changes():
     first = int(np.argmin([abs(raw["beats"][x] - times[0]) for x in raw["lines"]]))
     borders = [a - first for a, *_ in raw["phrases"]]
     assert borders == [0, 4, 12, 20, 28, 36]
-    tags = [t for _, _, t, _ in raw["phrases"]]
+    tags = [p[2] for p in raw["phrases"]]
     assert tags[0] == "intro" and tags[-1] == "ending" and tags[1] == tags[3] != tags[2] == tags[4]
     by = {s["name"]: s for s in raw["sections"]}
     assert by["Intro 1"]["bar"] - first == 0 and by["Intro 1"]["bars"] == 4
@@ -384,11 +384,27 @@ def test_a_chosen_sound_stays_with_its_song(tmp_path, monkeypatch):
     b.save_prefs({"keyboard": "PSR-SX720"})
     before = b.yamaha()
     bass = next(t for t in before["tracks"] if t["name"] == "Bass")
+    assert before["names"] == list(S.NAMES) and before["soundNames"] == {}                   # the page needs the order of the buttons for "+"
     b.yamaha_choice_keep({"voices": {str(bass["id"]): bass["voices"][1]["id"]}, "keyboard": "PSR-SX720"})
     assert bass["voices"][1]["kind"] == bass["voices"][0]["kind"]
     again = backend(tmp_path, monkeypatch, raw)
     after = again.yamaha()
     assert after["keyboard"] == "PSR-SX720" and after["tracks"] == before["tracks"] and after["volumes"] == before["volumes"]
+
+
+def test_sections_that_overlap_are_all_complete_in_the_file():
+    """Each section is written on its own: the same bars can be in two sections."""
+    raw, _, _ = raw_of()
+    first = raw["phrases"][1][0]
+    choice = {"sections": [{"name": "Main A", "bar": first, "bars": 8}, {"name": "Main B", "bar": first, "bars": 4}, {"name": "Fill A", "bar": first + 3, "bars": 1},
+                           {"name": "Ending 1", "bar": first + 2, "bars": 4}]}
+    _, marks, tracks = read(Y.midi(raw, choice))
+    at = dict(marks)
+    bar = 4 * Y.PPQ
+    assert [at[n] // bar for n in ("Main A", "Main B", "Fill A", "Ending 1", "End of Section")] == [0, 8, 12, 13, 17]
+    notes = [(on, p) for on, _, p in tracks["Bass"][1]]
+    part = lambda a, n: sorted((on - a * bar, p) for on, p in notes if a * bar <= on < (a + n) * bar)  # noqa: E731
+    assert part(0, 4) == part(8, 4) and part(3, 1) == part(12, 1) and part(2, 4) == part(13, 4)
 
 
 def test_a_choice_that_does_not_fit_the_song_is_not_used():

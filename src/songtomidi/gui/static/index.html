@@ -292,6 +292,7 @@
     <!-- Change the piece: where it starts and how long it is -->
     <section class="editor" id="yam-editor" aria-label="Change this piece" hidden>
       <div class="editor-tools">
+        <label class="yam-from"><span>Part of the song</span><select class="select" id="yam-from"></select></label>
         <div class="pair" role="group" aria-label="Move">
           <button class="btn secondary" type="button" id="yam-earlier"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>Earlier</button>
           <button class="btn secondary" type="button" id="yam-later">Later<svg class="icon" aria-hidden="true"><use href="#i-next" /></svg></button>
@@ -300,8 +301,10 @@
           <button class="btn secondary" type="button" id="yam-shorter"><svg class="icon" aria-hidden="true"><use href="#i-minus" /></svg>Shorter</button>
           <button class="btn secondary" type="button" id="yam-longer"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>Longer</button>
         </div>
-        <button class="btn quiet" type="button" id="yam-remove"></button>
+        <button class="btn quiet" type="button" id="yam-restore" hidden>Restore</button>
+        <button class="btn quiet" type="button" id="yam-remove">Remove</button>
       </div>
+      <p class="group-note caution" id="yam-overlap" role="status" hidden><svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg><span id="yam-overlap-text"></span></p>
       <div class="yam-ruler num" id="yam-ruler" aria-hidden="true"></div>
       <div class="yam-plot" id="yam-plot" role="img">
         <canvas id="yam-notes"></canvas>

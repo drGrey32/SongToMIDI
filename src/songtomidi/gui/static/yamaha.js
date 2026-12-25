@@ -67,10 +67,23 @@ window.SongToMIDIYamaha = (function () {
     const find = (name) => sections.find((s) => s.name === name);
     const current = () => find(active);
     const choice = () => ({ sections, shift, beat, parts, keyboard: v.keyboard, voices: Object.fromEntries(v.tracks.map((t) => [t.id, soundOf(t).id])) });
-    /* What A to D are in the song: "Verse". Not known when the song was not separated, or when the user moved the piece. */
+    const found = (name) => v.sections.find((s) => s.name === name);            // where SongToMIDI put the piece
+    const known = () => !!v.roles && Object.keys(v.roles).length > 0;             // a song that was not separated has no names of parts
+    /* A part of the song: [first bar, bar after the last, letter, role, its best bars: first and how many, the bar of its fill] */
+    const partAt = (bar) => v.phrases.find((p) => bar >= p[0] && bar < p[1]);
+    function partName(p) {
+      const edge = { intro: "Intro", ending: "Ending" }[p[2]];
+      if (edge) return edge;
+      if (!known()) return "Part " + p[2];
+      return ROLES[p[3] === "verse" && v.roles["Main " + p[2]] === "lift" ? "lift" : p[3]] || "Part " + p[2];
+    }
+    /* What A to D are in the song: "Verse". */
     function role(name) {
-      const s = find(name), first = v.sections.find((x) => x.name === name), r = v.roles && ROLES[v.roles[name]];
-      return r && s && first && s.bar === first.bar ? r : "";
+      const s = find(name), first = found(name);
+      if (!s || !known()) return "";
+      if (first && s.bar === first.bar) return ROLES[v.roles[name]] || "";
+      const p = partAt(s.bar);
+      return p ? partName(p) : "";
     }
     const barsText = (k) => k + (k === 1 ? " bar" : " bars");
     const isFill = (name) => name.startsWith("Fill");
@@ -136,7 +149,7 @@ window.SongToMIDIYamaha = (function () {
         }
         const light = el("span", "key-light"), label = el("span", "key-name", face(name)), what = role(name);
         light.append(el("i"));
-        if (what) label.append(el("span", "key-role", what));
+        if (what) label.append(el("span", "key-role", what === "Interlude" && window.innerWidth < 480 ? "Solo" : what));
         b.append(light, label, el("canvas", "key-wave"));
         b.setAttribute("aria-pressed", String(name === active));
         b.setAttribute("aria-label", spoken(name) + (what ? ", " + what.toLowerCase() : "") + ", " + barsText(find(name).bars));
@@ -178,12 +191,16 @@ window.SongToMIDIYamaha = (function () {
     }
 
     function add(name) {
+      if (found(name)) { sections.push(Object.assign({}, found(name))); added(name); return; }           // it was removed
       const one = v.oneBar.includes(name), count = one ? 1 : Math.min(4, bars()), l = letter(name);
       const phrase = v.phrases.find((p) => p[2] === l) || (END.includes(name) && v.phrases[v.phrases.length - 1]) || (START.includes(name) && v.phrases[0]);
       const near = find("Main " + l) || current();
       let bar = phrase ? (MAINS.includes(name) || START.includes(name) ? phrase[0] : phrase[1] - count) : near ? near.bar : 0;
       bar = Math.max(0, Math.min(bars() - count, bar));
       sections.push({ name, bar, bars: count });
+      added(name);
+    }
+    function added(name) {
       sections.sort((a, b) => v.names.indexOf(a.name) - v.names.indexOf(b.name));
       active = name;
       changed();
@@ -195,18 +212,20 @@ window.SongToMIDIYamaha = (function () {
     function renderSong() {
       const box = $("yam-blocks"), end = v.seconds;
       box.replaceChildren();
-      for (const [a, b, tag] of v.phrases) {
+      for (const part of v.phrases) {
+        const [a, b, tag] = part;
         if (a >= bars()) continue;
         const name = tag === "intro" ? "Intro 1" : tag === "ending" ? "Ending 1" : "Main " + tag, there = !!find(name);
         const room = (box.clientWidth || 880) * ((timeOf(b) - timeOf(a)) / end);
-        const block = el("button", "yam-block", tag.length === 1 ? tag : room < 64 ? "" : tag === "intro" ? "Intro" : "Ending");
+        const word = editing ? partName(part) : tag.length === 1 ? tag : tag === "intro" ? "Intro" : "Ending";
+        const block = el("button", "yam-block", word.length === 1 || room > 16 + word.length * 9 ? word : "");
         block.type = "button";
         block.tabIndex = -1;                                  // the same as the buttons above, for the mouse
         block.style.left = (timeOf(a) / end) * 100 + "%";
         block.style.width = ((timeOf(b) - timeOf(a)) / end) * 100 + "%";
         block.toggleAttribute("data-on", name === active || (isFill(active) && letter(active) === tag));
-        block.disabled = !there;
-        block.addEventListener("click", () => press(name));
+        block.disabled = !there && !editing;
+        block.addEventListener("click", () => { if (editing) take(part); else press(name); });
         box.appendChild(block);
       }
       const s = current(), mark = $("yam-here");
@@ -286,7 +305,16 @@ window.SongToMIDIYamaha = (function () {
       $("yam-shorter").disabled = one || at < 1;
       $("yam-longer").disabled = one || at >= sizes.length - 1;
       $("yam-remove").disabled = sections.length < 2;
-      setText($("yam-remove"), "Remove " + (isFill(s.name) ? "this fill" : face(s.name)));
+      const word = isFill(s.name) ? "this fill" : face(s.name), first = found(s.name);
+      setText($("yam-remove"), "Remove " + word);
+      setText($("yam-restore"), "Restore " + word);
+      $("yam-restore").hidden = !first || (first.bar === s.bar && first.bars === s.bars);
+      const from0 = $("yam-from"), clock = (t) => Math.floor(Math.round(t) / 60) + ":" + String(Math.round(t) % 60).padStart(2, "0");
+      from0.replaceChildren(...v.phrases.filter((p) => p[0] < bars()).map((p, i) => new Option(partName(p) + ", " + clock(timeOf(p[0])), i)));
+      from0.value = Math.max(0, v.phrases.indexOf(partAt(isFill(s.name) ? Math.min(bars() - 1, s.bar + 1) : s.bar)));
+      const clash = overlap(s);
+      $("yam-overlap").hidden = !clash;
+      setText($("yam-overlap-text"), clash);
       const [from, to] = range(), t0 = timeOf(from), t1 = timeOf(to), top = $("yam-ruler");
       const place = (t) => ((t - t0) / (t1 - t0)) * 100 + "%";
       top.replaceChildren();
@@ -311,6 +339,51 @@ window.SongToMIDIYamaha = (function () {
       for (let b = s.bar; b < s.bar + s.bars; b++) chords.push(chordsIn(b).map((c) => c.name).join(" ") || "same chord");
       $("yam-plot").setAttribute("aria-label", spoken(s.name) + ", bars " + (s.bar + 1) + " to " + (s.bar + s.bars) + ". Chords: " + chords.join(", "));
     }
+
+    /* Two pieces with the same bars are no problem in the file. But a fill inside a piece that repeats comes back each time. */
+    function overlap(s) {
+      const inside = (q, m) => q.bar >= m.bar && q.bar < m.bar + m.bars, one = (q) => v.oneBar.includes(q.name);
+      const what = (q) => (isFill(q.name) ? "the fill to " + letter(q.name) : "the break");
+      if (one(s)) {
+        const m = sections.find((q) => MAINS.includes(q.name) && inside(s, q));
+        return m ? "This bar is also in " + face(m.name) + ". " + face(m.name) + " repeats, so you hear it each time. Move this bar, or make " + face(m.name) + " shorter." : "";
+      }
+      if (!MAINS.includes(s.name)) return "";
+      const f = sections.find((q) => one(q) && inside(q, s)), me = face(s.name);
+      if (f) return me + " includes " + what(f) + ". " + me + " repeats, so you hear it each time. Click Shorter, or choose another part.";
+      const twin = sections.find((q) => q !== s && MAINS.includes(q.name) && Math.min(q.bar + q.bars, s.bar + s.bars) - Math.max(q.bar, s.bar) >= Math.min(q.bars, s.bars) / 2);
+      return twin ? me + " and " + face(twin.name) + " have the same bars, so they sound the same." : "";
+    }
+    /* The fill of a letter goes with it to another part of the song, when the user did not move the fill */
+    function carryFill(name, to) {
+      const f = MAINS.includes(name) && find("Fill " + letter(name));
+      if (!f) return;
+      const auto = found(f.name), old = partAt(find(name).bar);
+      if ((auto && f.bar === auto.bar) || (old && f.bar === old[6])) f.bar = Math.max(0, Math.min(bars() - 1, to));
+    }
+    /* This piece plays another part of the song: a letter its best bars, a fill the bar that leads into the part, an intro or an
+       ending the whole part */
+    function take(p) {
+      const s = current(), all = p[1] - p[0], fill = p[6] === undefined ? Math.max(0, p[0] - 1) : p[6];
+      let bar = p[4] === undefined ? p[0] : p[4], count = p[5] || Math.min(8, all);
+      if (v.oneBar.includes(s.name)) { bar = fill; count = 1; }
+      else if (!MAINS.includes(s.name)) { count = all > 16 ? 8 : all; bar = p[1] - count; }
+      carryFill(s.name, fill);
+      put(s, bar, count);
+    }
+    function put(s, bar, count) {
+      s.bars = Math.max(1, Math.min(bars(), count));
+      s.bar = Math.max(0, Math.min(bars() - s.bars, bar));
+      changed();
+      if (hasSound()) begin(active);
+    }
+    $("yam-from").addEventListener("change", (e) => take(v.phrases[Number(e.target.value)]));
+    $("yam-restore").addEventListener("click", () => {
+      const s = current(), first = found(s.name), fill = MAINS.includes(s.name) && found("Fill " + letter(s.name));
+      if (fill) carryFill(s.name, fill.bar);
+      put(s, first.bar, first.bars);
+      $("yam-from").focus();                          // this button goes away
+    });
 
     function move(bar, count) {
       const s = current();
@@ -445,7 +518,12 @@ window.SongToMIDIYamaha = (function () {
         }
       }
     }
-    const sized = new ResizeObserver(() => draw());
+    let wide = 0;
+    const sized = new ResizeObserver(() => {
+      const now = $("yam-blocks").clientWidth;
+      if (v && now && now !== wide) { wide = now; renderSong(); }            // the names of the parts, where there is room
+      draw();
+    });
     for (const id of ["yam-song", "yam-plot", "panel"]) sized.observe($(id));
 
     // ---- The player: it does what the keyboard does -----------------------------------------------------------------------
@@ -793,7 +871,7 @@ window.SongToMIDIYamaha = (function () {
     /* The sound that an instrument has now: {id, name, group, kind} */
     function soundOf(t) {
       const id = sounds[t.id];
-      return (id && (t.voices.find((x) => x.id === id) || (v.names && v.names[id] && { id, name: v.names[id] }))) || t.voices[0];
+      return (id && (t.voices.find((x) => x.id === id) || (v.soundNames && v.soundNames[id] && { id, name: v.soundNames[id] }))) || t.voices[0];
     }
     function openPick(t) {
       stop();
@@ -847,7 +925,7 @@ window.SongToMIDIYamaha = (function () {
       label.append(input, text);
       input.addEventListener("change", () => {
         sounds[t.id] = x.id;
-        v.names = Object.assign({}, v.names, { [x.id]: x.name });
+        v.soundNames = Object.assign({}, v.soundNames, { [x.id]: x.name });
         changed();
       });
       row.append(label);

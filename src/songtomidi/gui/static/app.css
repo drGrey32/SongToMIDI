@@ -700,7 +700,7 @@ strong, b { font-weight: var(--weight-strong); }
 .key-light i { display: block; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left center; }
 .key-name { font-weight: var(--weight-strong); }
 .key-main .key-name { font-size: var(--type-title-2); line-height: var(--lh-title-2); letter-spacing: var(--track-title-2); }
-.key-role { display: block; font-size: var(--type-caption); line-height: var(--lh-caption); font-weight: var(--weight-text); letter-spacing: var(--track-caption); color: var(--text-2); overflow-wrap: anywhere; }
+.key-role { display: block; font-size: var(--type-caption); line-height: var(--lh-caption); font-weight: var(--weight-text); letter-spacing: var(--track-caption); color: var(--text-2); white-space: nowrap; }
 .key-wave { width: 100%; height: 32px; }
 .key-small { flex: none; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 48px; padding: var(--space-1) var(--space-2); }
 .key-small .key-light { grid-column: 1 / -1; }
@@ -751,6 +751,8 @@ strong, b { font-weight: var(--weight-strong); }
 .editor { margin-top: var(--space-3); scroll-margin-bottom: 96px; }
 .editor-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); }
 .pair { display: flex; }
+.yam-from { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.yam-from > span { color: var(--text-2); white-space: nowrap; }
 .pair .btn:first-child { border-radius: var(--radius-control) 0 0 var(--radius-control); }
 .pair .btn:last-child { margin-left: -1px; border-radius: 0 var(--radius-control) var(--radius-control) 0; }
 .pair .btn:focus-visible { z-index: 1; }
@@ -1097,6 +1099,8 @@ strong, b { font-weight: var(--weight-strong); }
   .key-small { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; }
   .key-small .key-wave { display: none; }
   .pair { flex: 1 1 auto; }
+  .yam-from { flex: 1 1 100%; }
+  .yam-from .select { flex: 1; min-width: 0; }
   .pair .btn { flex: 1; min-width: 0; padding: 0 var(--space-3); }
   .yam-track { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--space-2) 0; }
   .yam-track .lane-name { grid-column: 1 / -1; }

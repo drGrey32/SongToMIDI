@@ -32,7 +32,7 @@ CHANGE_WEIGHT = 0.1
 LONGEST = 32                   # bars in one phrase at most
 SAME = 0.75                    # phrases more alike than this are one family always
 RELATED = 0.10                 # and never put phrases together that are less alike than this
-FILL = 1.6                     # a bar whose drums differ this many times more than usual has a fill
+INSIDE = 0.3                   # what a drum fill, the ending or the break inside a Main costs: a Main repeats, so it comes back each time
 CLEAR = 0.02                   # how much a clear start of a phrase counts in the choice of the bars
 MAINS = ("Main A", "Main B", "Main C", "Main D")
 NAMES = ("Intro 1", "Intro 2", "Intro 3", "Main A", "Main B", "Main C", "Main D", "Fill A", "Fill B", "Fill C", "Fill D",
@@ -295,8 +295,20 @@ def oddness(rows: np.ndarray, groups: list[list[tuple[int, int]]]) -> np.ndarray
     return out
 
 
-def _window(a, odd, spans, chord_bars, new, whole) -> tuple[int, int]:
-    """The best bars of a family to repeat: (first bar, 4 or 8)."""
+def fills(odd: np.ndarray, drums: np.ndarray | None, cut) -> np.ndarray:
+    """How sure each bar is a drum fill, 0 to 1: its drums differ from the usual bar of its part (cut), and its second half has more hits
+    of the toms and the snare."""
+    if drums is None:
+        return np.clip((odd - 1.6) / 1.4, 0, 1)
+    late = (drums[:, drums.shape[1] // 2:][:, :, [1, 3]] > 0).sum((1, 2)).astype(float)
+    more = np.zeros(len(late))
+    for x, y, *_ in cut:
+        more[x:y] = late[x:y] - np.median(late[x:y])
+    return np.clip((odd - 1.0) / 1.2, 0, 1) * np.clip(more / 3, 0, 1)
+
+
+def _window(a, odd, spans, chord_bars, new, whole, bad) -> tuple[int, int]:
+    """The best bars of a family to repeat: (first bar, 4 or 8). bad: 0 to 1, bars that must not repeat (a fill, the ending)."""
     bars = np.concatenate([np.arange(x, y) for x, y in spans])
     typical = a[np.ix_(bars, bars)].mean(1)
     typical = dict(zip(bars.tolist(), typical.tolist()))
@@ -310,6 +322,7 @@ def _window(a, odd, spans, chord_bars, new, whole) -> tuple[int, int]:
                 v = float(np.mean([typical[i] for i in w]))
                 v -= 0.10 * max(0.0, min(float(odd[w[-1]]), 4.0) - 1.0)            # a fill would come back in each round
                 v -= 0.05 * float(np.mean(np.clip(odd[w[:-1]], 1, 4) - 1))
+                v -= INSIDE * float(min(2.0, bad[w].sum()))
                 v += CLEAR * float(new[at]) if at == x else 0.0                    # a clear start of a phrase
                 v -= 0.03 * (at - x) / 4                                           # the start of the phrase, not its middle
                 if length == 8:
@@ -366,8 +379,9 @@ def mains(a: np.ndarray, body: list[tuple[int, int, str]], loud: np.ndarray, kno
     return sorted(out, key=lambda g: (ORDER[g["role"]] if known else 0, level(g)))
 
 
-def fill(odd: np.ndarray, drums: np.ndarray | None, whole: np.ndarray, spans, body, taken) -> int | None:
-    """The bar with the clearest drum fill that leads into a Main. spans: the parts of the Main."""
+def fill(odd: np.ndarray, drums: np.ndarray | None, whole: np.ndarray, spans, taken, repeats) -> int | None:
+    """The bar with the clearest drum fill that leads into a Main. spans: the parts of the Main; taken: the bars of the other fills;
+    repeats: the bars of the Mains."""
     n = len(odd)
     hits = drums.sum((1, 2)) if drums is not None else np.ones(n)
     usual = max(float(np.median(hits[hits > 0])) if (hits > 0).any() else 0.0, 1e-6)
@@ -382,7 +396,7 @@ def fill(odd: np.ndarray, drums: np.ndarray | None, whole: np.ndarray, spans, bo
                 late = drums[f, drums.shape[1] // 2:]
                 v += min(1.5, 0.4 * float((late[:, 3] > 0).sum() + (late[:, 1] > 0).sum()))       # toms and snare in the second half
                 v -= 3.0 * max(0.0, 0.6 - float(hits[f]) / usual)                                # a silent bar is no fill
-            v -= 2.0 * (f in taken)
+            v -= 2.0 * (f in taken) + 1.5 * (f in repeats)
             if best is None or v > best[0]:
                 best = (v, f)
     return best[1] if best else None
@@ -390,7 +404,8 @@ def fill(odd: np.ndarray, drums: np.ndarray | None, whole: np.ndarray, spans, bo
 
 def choose(spec: np.ndarray, grid: Grid, parts=(), chords=None, fades: bool = False, heard: dict | None = None) -> dict:
     """The sections and the parts of a song. parts: the notes (score.PartIn); chords: one for each beat; heard: `hear`.
-    -> {"sections": [...], "phrases": [[first bar, bar after the last, letter, "intro" or "ending", role]], "roles": {Main: role}}"""
+    -> {"sections": [...], "phrases": [[first bar, bar after the last, letter, "intro" or "ending", role, the best bars of this part to
+    repeat: first bar, how many, the bar of its fill]], "roles": {Main: role}}"""
     lines = edges(grid)
     n = len(lines) - 1
     bars = look(np.concatenate(list(heard["tracks"]), 1), grid, HEARD_FPS) if heard else look(spec, grid)
@@ -418,30 +433,24 @@ def choose(spec: np.ndarray, grid: Grid, parts=(), chords=None, fades: bool = Fa
     if before:
         x, y = before[0][0], before[-1][1]
         out.append(Section("Intro 1", x if y - x <= EDGE_MAX else y - 8, min(y - x, 8) if y - x > EDGE_MAX else y - x))
+    x, y = _ending(cut, first, last, loud, fades)
+    bad = fills(odd, drums, cut)
+    bad[x:y] = 1.0
     letter: dict[tuple[int, int], str] = {}
     taken: set[int] = set()
-    for name, g in zip(MAINS, groups):
-        at, length = _window(a, odd, g["spans"], chord_bars, new, whole)
+    windows = [_window(a, odd, g["spans"], chord_bars, new, whole, bad) for g in groups]
+    repeats = {b for at, length in windows for b in range(at, at + length)}
+    for name, g, (at, length) in zip(MAINS, groups, windows):
         out.append(Section(name, at, length))
         letter.update({span: name[-1] for span in g["spans"]})
-        f = fill(odd, drums, whole, g["spans"], body, taken)
+        f = fill(odd, drums, whole, g["spans"], taken, repeats)
         if f is None:
             f = max((y - 1 for _, y in g["spans"]), key=lambda e: odd[e])
         taken.add(f)
         out.append(Section("Fill " + name[-1], f, 1))
-    stop = _break(drums, whole, [g["spans"] for g in groups], {s.bar for s in out if s.bars == 1})
+    stop = _break(drums, whole, [g["spans"] for g in groups], taken | repeats)
     if stop is not None:
         out.append(Section("Break", stop, 1))
-    after = [c for c in cut if c[2] == "ending"]
-    x, y = (after[0][0], after[-1][1]) if after else (max(first, last - 4), last)
-    if fades:                                                  # the last bars that are not almost silent
-        heard_bars = np.flatnonzero(loud[first:last] > 0.5 * float(np.median(loud[first:last]))) + first
-        y = int(heard_bars[-1]) + 1 if len(heard_bars) else y
-        x = max(first, min(x, y - 4), y - 8)
-    elif y - x > EDGE_MAX:
-        x = y - 8
-    elif y - x < 2:                                            # only the last chord: with the bars that lead to it
-        x = max(first, y - 4)
     out.append(Section("Ending 1", x, y - x))
     order = {k: i for i, k in enumerate(NAMES)}
     out.sort(key=lambda s: order[s.name])
@@ -451,9 +460,27 @@ def choose(spec: np.ndarray, grid: Grid, parts=(), chords=None, fades: bool = Fa
         if tag is None:                                        # a part with no Main of its own: the one with this name that is most alike
             same = [i for i, g in enumerate(groups) if g["role"] == role] or list(range(len(groups)))
             tag = MAINS[max(same, key=lambda i: np.mean([_match(a, (x, y), s) for s in groups[i]["spans"]]))][-1]
-        spans.append([int(x), int(y), tag, role])
+        # the best bars of this part to repeat, and the fill that leads into it: when the user puts this part on another button
+        at, length = _window(a, odd, [(x, y)], chord_bars, new, whole, bad)
+        own = fill(odd, drums, whole, [(x, y)], set(), set(range(at, at + length)))
+        spans.append([int(x), int(y), tag, role, int(at), int(length), int(own if own is not None else max(0, x - 1))])
     roles = {name: g["role"] for name, g in zip(MAINS, groups)} if heard else {}
     return {"sections": [s.as_dict() for s in out], "phrases": spans, "roles": roles}
+
+
+def _ending(cut, first: int, last: int, loud: np.ndarray, fades: bool) -> tuple[int, int]:
+    """The bars of the ending: (first bar, bar after the last)."""
+    after = [c for c in cut if c[2] == "ending"]
+    x, y = (after[0][0], after[-1][1]) if after else (max(first, last - 4), last)
+    if fades:                                                  # the last bars that are not almost silent
+        heard = np.flatnonzero(loud[first:last] > 0.5 * float(np.median(loud[first:last]))) + first
+        y = int(heard[-1]) + 1 if len(heard) else y
+        return max(first, min(x, y - 4), y - 8), y
+    if y - x > EDGE_MAX:
+        return y - 8, y
+    if y - x < 2:                                              # only the last chord: with the bars that lead to it
+        return max(first, y - 4), y
+    return x, y
 
 
 def _edges(cut: list[tuple[int, int, str]], singing) -> list[tuple[int, int, str]]:
