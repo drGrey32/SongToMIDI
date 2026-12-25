@@ -284,10 +284,10 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
 **The idea.** The page is the row of buttons on the keyboard, and it behaves like that row. The user learns what each button
 is for from what it does, not from a text. From the top:
 
-0. **Listen to** (two radio buttons): **Your style** (the notes of the file with an example of each chosen sound, at one tempo,
-   with the volumes and places of the file and a little room) or **The recording** (without the instruments that are off). On the same row,
-   **Chords** (two radio buttons): **From the song** (the default: the keyboard plays what the page plays, for each chord) or **From your left
-   hand** (the band follows the player). The last choice counts for the next song.
+0. **Play here** (two radio buttons): **The style** (the notes of the file with an example of each chosen sound, at one tempo,
+   with the volumes and places of the file and a little room) or **The original song** (without the instruments that are off). On the same row,
+   **Chords on the keyboard** (two radio buttons): **Automatic, from the song** (the default: the keyboard plays what the page plays, for each chord) or
+   **I play them** (the band follows the left hand of the player). The last choice counts for the next song.
 1. **The panel** (`.panel`): **Play / Stop**, and the buttons in three groups with one name each: the intro, "Repeats
    while you play" (A to D, each with its Fill under it, and Break), and the ending (the two outer groups have a name for screen readers only). A letter has the name of its part of the song
    under it (14 px): Verse, Pre-chorus, Chorus, Bridge, Interlude, Quiet part. It goes away when the user moves the piece. A
@@ -301,7 +301,7 @@ is for from what it does, not from a text. From the top:
    chosen button is in the accent colour, and a line goes from the button to it. The bars of the other buttons are strong (`--text-2`), and
    the rest of the song is faint (`--line`): the other verses and choruses, which have the same button.
 4. **One sentence** for an intro, a fill, a break or an ending says what the button does ("Intro plays one time. Then A starts."). For A to D, the name of
-   their group says it. With **From your left hand**, a sentence says what the hand does ("Play the chords of the song with your left hand.", or "Hold G" in the intro and the ending).
+   their group says it. With **I play them**, a sentence says what the hand does ("Play the chords of the song with your left hand.", or "Hold G" in the intro and the ending).
 5. **Change this piece** opens the editor: **Place in the song** (a list of all parts with their names and times; the parts in the
    picture of the song do the same), **Earlier / Later**, **Shorter / Longer**, the frame with two handles over the notes,
    **Restore A** (only after a change) and **Remove A**. Another part gives a letter that whole part, and its fill goes
@@ -311,7 +311,7 @@ is for from what it does, not from a text. From the top:
    when two letters have the same bars. There is no mark "probably wrong": the doubt of the network does not predict the errors
    (13 marks on 108 Mains, 7 of them on correct ones, and 11 of 17 errors without a mark).
 6. **Instruments**: one switch each, with the icon and the colour of the instrument. Off works at once, in the middle of a
-   bar; on, and a new sound, start on the next bar line. The line under the name shows how loud the instrument is now (not under reduced motion). In **The recording**, the guitars have one sound: the line
+   bar; on, and a new sound, start on the next bar line. The line under the name shows how loud the instrument is now (not under reduced motion). In **The original song**, the guitars have one sound: the line
    moves only for the ones that play at this moment. Two switches never have the same name ("Guitar, electric guitar 2").
 7. **Sounds, volumes and key** (closed at first): for the instruments that are on, the part of the style, the sound of the
    keyboard and the volume. The sound is a field that opens a drawer, "Sound for Guitar": "Your song" and the 5 nearest sounds
@@ -583,6 +583,7 @@ See `CLAUDE.md`.
 | Date | Decision | Reason |
 |---|---|---|
 | 2026-12-25 | Nothing is saved after a conversion. The result shows "Save as": 6 kinds of file, each with one line that says what it is for (4.18). Withdrawn: the style file that saves itself, "Files to keep" and the folder in Settings, the block "Play it on a Yamaha keyboard" | Owner: "Do not automatically save the file(s) after track conversion. Have options as to what file it should save as" |
+| 2026-12-25 | "Play here: The style, The original song" and "Chords on the keyboard: Automatic, from the song, I play them" (4.16). Withdrawn: "Listen to: Your style, The recording" and "Chords: From the song, From your left hand" | Owner question: "what are these for". The new labels say what each choice changes |
 | 2026-12-25 | "Save as" is on the right side of the result, the tracks on the left (4.18) | Owner: "put the save as options panel on the right side of the screen" |
 | 2026-12-25 | Texts that repeat are gone: what each step is for, the next step, the result under each finished step, the help under the sounds. A track has a comma in the window ("Vocals, lead") | Owner: "Do not add extra/unnecessary/redundant/obvious info/texts"; HighBar audit (`highbar-audits/`) |
 | 2026-12-25 | A to D have the whole verse, chorus and so on (up to 32 bars), and the intro and the ending are complete. The file for Yamaha's app has the whole song. Withdrawn: sections of 4 or 8 bars | Owner: "Make yamaha's app use all the bars, just like in SongToMIDI". A button now plays the chords of the song, so a half verse has the wrong chords for the second half |

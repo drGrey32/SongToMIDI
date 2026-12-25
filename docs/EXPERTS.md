@@ -198,8 +198,8 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the app did not know. On each keyboard, 1 to 7 kinds have no standard sound, for example the
   upright piano and the blues lead guitar: the next kind takes their place (`test_a_kind_without_a_standard_sound`). The
   user can choose the others: they go into the style file, and the file for Yamaha's app gets the nearest standard sound.
-- **The sound of the buttons:** "Your style" is what the file has: `yamaha.piece` plays each part of a piece with the final notes, velocities,
-  volume, place and tempo, and with an example of the chosen sound from the library. "The recording" is the instrument tracks of
+- **The sound of the buttons:** "The style" is what the file has: `yamaha.piece` plays each part of a piece with the final notes, velocities,
+  volume, place and tempo, and with an example of the chosen sound from the library. "The original song" is the instrument tracks of
   the song: the conversion keeps each one as Ogg Vorbis (exact to the sample, about 1 MB a minute for each track). The window
   gets the bars of a piece as WAV, one file for each instrument, and plays them together with Web Audio at 44.1 kHz. The next
   piece is started ahead of time, so the change is exactly on the bar line.
