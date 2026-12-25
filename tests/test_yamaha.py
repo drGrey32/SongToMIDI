@@ -604,31 +604,29 @@ CHANNEL = {part: channel for part, _, channel in Y.PARTS}
 
 
 def same_notes_on_the_keyboard(raw, choice):
-    """The keyboard plays each section exactly as SongToMIDI: with each chord (the chords of the song), and with the chords of the song when
-    the style follows the player."""
+    """When the player plays the chords of the song, the keyboard plays each section as SongToMIDI: all its notes, and no other ones. A note that
+    sounds longer than its chord is played again with the next chord."""
     c = Y.check(raw, choice)
     beat = 1.5 if raw["compound"] else 1.0
     wanted = {}
     for s in Y._levelled(raw, c)[0]:
         notes = [(CHANNEL[part], a, min(b, s["beats"]), int(p), round(v)) for part, x in s["notes"].items() for a, b, p, v in x]
         wanted[s["name"]] = (s, sorted(notes, key=lambda n: (n[0], round(n[1] * beat * F.PPQ), n[3], n[4])))
-    keyboard, hand = Keyboard(F.style(raw, choice)), Keyboard(F.style(raw, {**choice, "follow": True}))
-    assert set(keyboard.sections) == set(hand.sections) == {F.MARKERS[n] for n in wanted}
+    keyboard = Keyboard(F.style(raw, choice))
+    assert set(keyboard.sections) == {F.MARKERS[n] for n in wanted}
     tonic, minor = Y._tonic(raw, c["shift"])
     for name, (s, notes) in wanted.items():
         section = keyboard.sections[F.MARKERS[name]]
         assert section["end"] - section["start"] == s["beats"] * beat * F.PPQ
-        for chord in ((0, 0), (7, 19), (9, 8), (3, 17), (11, 33)):
-            got = sorted(keyboard.play(F.MARKERS[name], lambda t, chord=chord: chord), key=lambda n: (n[0], round(n[1] * F.PPQ), n[3], n[4]))
-            assert len(got) == len(notes)
-            for (ch, a, b, p, v), (ch2, a2, b2, p2, v2) in zip(got, notes):
-                assert (ch, p, v) == (ch2, p2, v2) and abs(a / beat - a2) < 0.001 and abs(b / beat - b2) < 0.05
         held = F._held(raw, s, c["shift"])
         chord = lambda t, held=held: (lambda r, m: (r, 8 if m else 0))(*held[min(int(t / beat + 1e-3), len(held) - 1)])
         if name.startswith(("Intro", "Ending")):
             chord = lambda t: (tonic, 8 if minor else 0)
-        got = {(ch, round(a / beat, 2), p) for ch, a, _, p, _ in hand.play(F.MARKERS[name], chord)}
-        assert {(ch, round(a, 2), p) for ch, a, _, p, _ in notes if 6 < p < 121} <= got
+        got = {(ch, round(a / beat, 2), p): v for ch, a, _, p, v in keyboard.play(F.MARKERS[name], chord)}
+        first = {(ch, round(a, 2), p): v for ch, a, _, p, v in notes if 6 < p < 121}
+        assert first.items() <= got.items()
+        for ch, a, p in got.keys() - first.keys():
+            assert held[int(a + 1e-3)] != held[int(a - 0.01)] and any(n[0] == ch and n[3] == p and n[1] < a < n[2] for n in notes)
 
 
 def test_the_keyboard_plays_what_the_window_plays():
@@ -639,13 +637,11 @@ def test_the_keyboard_plays_what_the_window_plays():
 
 def test_a_style_that_follows_the_left_hand():
     raw, _, _ = raw_of()
-    k = Keyboard(F.style(raw, {"follow": True}))
+    k = Keyboard(F.style(raw, {}))
     bass = lambda root, kind=0: {p % 12 for ch, _, _, p, _ in k.play("Main A", lambda t: (root, kind)) if ch == 10}
     chords = lambda root, kind=0: {p % 12 for ch, _, _, p, _ in k.play("Main A", lambda t: (root, kind)) if ch in (11, 12, 13, 14, 15)}
     assert bass(0) == {0} and bass(5) == {5} and bass(11, 10) == {11}              # one chord, also where the song changes its chord
     assert chords(0) == {0, 4, 7} and chords(9, 8) == {9, 0, 4} and chords(7, 19) == {7, 11, 2}
-    fixed = Keyboard(F.style(raw, {}))
-    assert {p % 12 for ch, _, _, p, _ in fixed.play("Main A", lambda t: (0, 0)) if ch == 10} == {0, 7, 9, 5}
 
 
 def test_a_note_that_sounds_longer_than_its_chord_is_played_again():
@@ -658,31 +654,28 @@ def test_a_note_that_sounds_longer_than_its_chord_is_played_again():
 def test_the_style_file_has_the_form_of_a_yamaha_style():
     """The rules that all 58 real style files keep, and the common faults that a style course names (EXPERTS, The style file)."""
     raw, _, _ = raw_of()
-    for follow in (False, True):
-        k = Keyboard(F.style(raw, {"follow": follow, "keyboard": "PSR-SX720"}))
-        q, marks = k.song.ticks_per_beat, [(t, m.text) for t, m in k.events if m.type == "marker"]
-        assert q == 1920 and marks[:3] == [(0, "SFF1"), (0, "SInt"), (4 * q, "Main A")]
-        assert [m for _, m in marks[2:]] == sorted((F.MARKERS[s["name"]] for s in raw["sections"]), key=[F.MARKERS[n] for n in F.ORDER].index)
-        assert all(k.sections[n]["end"] - k.sections[n]["start"] == 4 * q for n in k.sections if "Fill" in n)
-        for s in k.sections.values():                                              # a bar with no event stops some keyboards
-            for bar in range(s["start"], s["end"], 4 * q):
-                assert any(bar <= t < bar + 4 * q and m.type == "control_change" for t, m in k.events)
-        for channel, setup in k.setup.items():
-            assert {0, 7, 10, 32, 91, "program"} <= set(setup) and (setup[0] == 127) == (channel in (8, 9))
-        for rules in k.rules.values():
-            drums = [c for c in rules if c.to in (8, 9)]
-            assert drums and all((c.chords, c.rule, c.table) == (0x7FFFFFFFF, 1, 0) for c in drums)                      # also with no chord
-            for to in {c.to for c in rules}:                                       # each chord has one version of each part
-                assert all(sum(c.plays(kind) for c in rules if c.to == to) == 1 for kind in range(34))
+    k = Keyboard(F.style(raw, {"keyboard": "PSR-SX720"}))
+    q, marks = k.song.ticks_per_beat, [(t, m.text) for t, m in k.events if m.type == "marker"]
+    assert q == 1920 and marks[:3] == [(0, "SFF1"), (0, "SInt"), (4 * q, "Main A")]
+    assert [m for _, m in marks[2:]] == sorted((F.MARKERS[s["name"]] for s in raw["sections"]), key=[F.MARKERS[n] for n in F.ORDER].index)
+    assert all(k.sections[n]["end"] - k.sections[n]["start"] == 4 * q for n in k.sections if "Fill" in n)
+    for s in k.sections.values():                                              # a bar with no event stops some keyboards
+        for bar in range(s["start"], s["end"], 4 * q):
+            assert any(bar <= t < bar + 4 * q and m.type == "control_change" for t, m in k.events)
+    for channel, setup in k.setup.items():
+        assert {0, 7, 10, 32, 91, "program"} <= set(setup) and (setup[0] == 127) == (channel in (8, 9))
+    for rules in k.rules.values():
+        drums = [c for c in rules if c.to in (8, 9)]
+        assert drums and all((c.chords, c.rule, c.table) == (0x7FFFFFFFF, 1, 0) for c in drums)                      # also with no chord
+        for to in {c.to for c in rules}:                                       # each chord has one version of each part
+            assert all(sum(c.plays(kind) for c in rules if c.to == to) == 1 for kind in range(34))
     assert F.file_name("Für Elise - Beethoven") == "Fur Elise - Beethoven.sty"
     assert F.file_name("上を向いて歩こう") == "Song.sty" and len(F.file_name("x" * 200)) == 50
 
 
 def test_the_chord_sheet():
     raw, _, _ = raw_of()
-    sheet = Y.chord_sheet(raw, {"shift": 2})                                       # the style plays the chords of the song
-    assert not sheet["follow"] and all(p["hold"] == "" for p in sheet["phrases"]) and sheet["phrases"][0]["bars"][1][0] == "A"
-    sheet = Y.chord_sheet(raw, {"shift": 2, "follow": True})
+    sheet = Y.chord_sheet(raw, {"shift": 2})
     verse = next(p for p in sheet["phrases"] if p["section"] == "Main A")
     assert [b[0] for b in verse["bars"][:4]] == ["D", "A", "Bm", "G"] and sheet["key"] == "D major" and verse["hold"] == ""
     assert sheet["phrases"][0]["section"] == "Intro 1" and sheet["phrases"][-1]["section"] == "Ending 1"
@@ -690,7 +683,7 @@ def test_the_chord_sheet():
     for p in (sheet["phrases"][0], sheet["phrases"][-1]):
         assert p["hold"] == "D" and [c for bar in p["bars"] for c in bar if c] == ["D"] and len(p["bars"]) == 4
     minor = dict(raw, key={"fifths": 0, "mode": "minor", "name": "A minor"})
-    assert Y.chord_sheet(minor, {"follow": True})["phrases"][0]["hold"] == "Am"
+    assert Y.chord_sheet(minor, {})["phrases"][0]["hold"] == "Am"
 
 
 # ---- the style from the bars that were chosen ------------------------------------------------------------------------------------
@@ -846,11 +839,11 @@ def test_the_chord_sheet_says_hold_only_where_the_section_plays():
     raw, _, _ = raw_of()
     end = next(s for s in raw["sections"] if s["name"] == "Ending 1")
     short = [dict(s, bar=s["bar"] + 1, bars=2) if s["name"] == "Ending 1" else s for s in raw["sections"]]
-    last = Y.chord_sheet(raw, {"sections": short, "follow": True})["phrases"][-3:]
+    last = Y.chord_sheet(raw, {"sections": short})["phrases"][-3:]
     assert [(p["section"], p["hold"], p["bar"], len(p["bars"])) for p in last] == [
         ("", "", end["bar"] + 1, 1), ("Ending 1", "C", end["bar"] + 2, 2), ("", "", end["bar"] + 4, 1)]
     assert last[0]["bars"][0][0] == "F" and last[2]["bars"][0][0] == "C"
-    higher = Y.chord_sheet(dict(raw, lift=[0] * end["bar"] + [2] * 4), {"follow": True})["phrases"][-1]
+    higher = Y.chord_sheet(dict(raw, lift=[0] * end["bar"] + [2] * 4), {})["phrases"][-1]
     assert higher["hold"] == "D"                                             # the player is in the higher key now
 
 
@@ -948,16 +941,6 @@ def test_a_style_that_is_late_does_not_count_for_another_song(tmp_path, monkeypa
     monkeypatch.setattr(F, "style", slow)
     assert b.save({"kinds": ["style"], "folder": str(tmp_path / "out")})["files"] == []
     assert (tmp_path / "out" / "Song - Band.sty").exists() and b.saved == {}
-
-
-def test_the_last_choice_of_the_chords_counts_for_the_next_song(tmp_path, monkeypatch):
-    raw, _, _ = raw_of()
-    b = backend(tmp_path, monkeypatch, raw)
-    b.save_prefs({"keyboard": "PSR-SX720", "chords": "hand"})
-    save(b, tmp_path / "out", "style")
-    assert (tmp_path / "out" / "Song - Band.sty").read_bytes() == F.style(raw, {"keyboard": "PSR-SX720", "follow": True})
-    b.save_prefs({"chords": "song"})
-    assert b.yamaha()["choice"]["follow"] and not b.yamaha()["saved"]["old"]   # this file still follows the left hand
 
 
 def test_bad_requests_for_the_yamaha_file(tmp_path, monkeypatch):

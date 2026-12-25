@@ -51,8 +51,7 @@ def _stems(value) -> list[str]:
 
 
 PREF_VALUES = {"theme": ("system", "light", "dark"), "text": ("standard", "large"), "motion": ("system", "reduced", "off"),
-               "score": ("off", "on"), "split": ("on", "off"),
-               "chords": ("song", "hand")}              # what a keyboard style plays: the chords of the song, or of the left hand
+               "score": ("off", "on"), "split": ("on", "off")}
 YAMAHA_APP = "https://usa.yamaha.com/support/updates/midi-song-win.html"
 
 
@@ -794,22 +793,21 @@ class Backend:
             return ""
         from ..yamaha import volumes
 
-        c = self._plain(result.yamaha, result.choice)
-        if kind == "app":
-            c.pop("follow", None)                     # in Yamaha's app, the left hand always gives the chord
-        now = [c, {p: v["now"] for p, v in volumes(result.yamaha, result.choice).items()}]
+        now = [self._plain(result.yamaha, result.choice), {p: v["now"] for p, v in volumes(result.yamaha, result.choice).items()}]
         return hashlib.sha256(json.dumps(now, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
     def _files(self) -> list[dict]:
         """The kinds of file that this result can give: [{"kind", "name", "folder"}]. name: the file that the user saved, "" when there is none,
-        when it is gone, or when the user changed something after it. Versions before 0.21 did not keep what a file depends on ("state")."""
+        when it is gone, or when the user changed something after it. Versions before 0.21 did not keep what a file depends on ("state"),
+        and their style file does not follow the chords of the player: it is old."""
         result, out = self._result(), []
         for kind in result.kinds():
             old = self.saved.get(kind) or {}
             path = old.get("path") or ""
             try:
-                there = bool(path) and os.path.exists(path) and (
-                    kind not in saving.CHANGE or "state" not in old or old["state"] == self._state(kind, result))
+                there = bool(path) and os.path.exists(path)
+                if there and kind in saving.CHANGE:
+                    there = old["state"] == self._state(kind, result) if "state" in old else kind != "style"
             except (TypeError, ValueError, KeyError, AttributeError):         # a choice that is not usable
                 there = False
             out.append({"kind": kind, "name": os.path.basename(path) if there else "", "folder": os.path.dirname(path) if there else ""})
@@ -997,7 +995,7 @@ class Backend:
         return newer(raw, self.style) if self.style else self._first_style()
 
     def _first_style(self) -> dict:
-        return (self.saved.get("style") or {}).get("choice") or {"follow": self.prefs()["chords"] == "hand"}
+        return (self.saved.get("style") or {}).get("choice") or {}
 
     def _style_file(self) -> dict:
         """The style file that the user saved: {"name", "old": the user changed the style after it}."""
@@ -1009,7 +1007,7 @@ class Backend:
     def yamaha_choice_keep(self, choice) -> dict:
         """The user changed something on the style page: it is there again when the song is opened from the history."""
         if isinstance(choice, dict):
-            kept = ("sections", "shift", "beat", "parts", "chosen", "follow", "keyboard", "others")
+            kept = ("sections", "shift", "beat", "parts", "chosen", "keyboard", "others")
             self.style = {"whole": True, **{k: choice[k] for k in kept if k in choice}}      # whole: see yamaha.newer
             try:                                      # no change: the song has no style of its own (History._tidy)
                 raw, first = self._yamaha(), self._yamaha_choice(self._first_style())

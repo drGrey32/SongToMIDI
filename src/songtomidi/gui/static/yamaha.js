@@ -18,7 +18,6 @@ window.SongToMIDIYamaha = (function () {
     let sections = [], active = "", shift = 0, beat = 0, parts = {}, sounds = {};
     let saved = { name: "", old: false };                            // the style file that the user saved. old: the user changed the style after it
     let soundsOf = {}, removed = {};      // the sounds that the user chose for another keyboard, and the pieces that the user removed
-    let byHand = false;           // the style plays the chords of the user's left hand, not the ones of the song
     let editing = false, keepTimer = 0;
 
     // ---- The data -------------------------------------------------------------------------------------------------
@@ -39,7 +38,6 @@ window.SongToMIDIYamaha = (function () {
       sections = (kept.sections || got.sections).map((s) => Object.assign({}, s));
       shift = kept.shift || 0;
       beat = kept.beat || 0;
-      byHand = !!kept.follow;
       parts = {};
       sounds = {};
       soundsOf = kept.others || {};
@@ -75,7 +73,7 @@ window.SongToMIDIYamaha = (function () {
     const timeOf = (bar) => v.beats[lines()[Math.max(0, Math.min(bars(), bar))]];
     const find = (name) => sections.find((s) => s.name === name);
     const current = () => find(active);
-    const choice = () => ({ sections, shift, beat, parts, follow: byHand, keyboard: v.keyboard, chosen: sounds, others: soundsOf });       // chosen: only what the user chose
+    const choice = () => ({ sections, shift, beat, parts, keyboard: v.keyboard, chosen: sounds, others: soundsOf });       // chosen: only what the user chose
     const found = (name) => v.sections.find((s) => s.name === name);            // where SongToMIDI put the piece
     const known = () => Object.keys(v.roles).length > 0;                          // a song that was not separated has no names of parts
     /* A part of the song: [first bar, bar after the last, letter, role, its best bars: first and how many, the bar of its fill] */
@@ -263,12 +261,10 @@ window.SongToMIDIYamaha = (function () {
       return "Break is one bar with a short stop. Then the style goes on.";
     }
 
-    /* What the left hand does while the piece plays. A style that follows it: an intro and an ending need the chord of the key. */
+    /* The style follows the chords of the left hand. Only an intro and an ending have their own chords: they need the chord of the key. */
     function leftHand(name) {
-      if (!byHand) return "";
-      const key = v.keys.find((k) => k.shift === shift).name;
-      if (START.includes(name) || END.includes(name)) return "Hold " + key.replace(" major", "").replace(" minor", "m") + " with your left hand.";
-      return "Play the chords of the song with your left hand.";
+      if (!START.includes(name) && !END.includes(name)) return "";
+      return "Hold " + v.keys.find((k) => k.shift === shift).name.replace(" major", "").replace(" minor", "m") + " with your left hand.";
     }
 
     /* The line from the button to its piece in the song */
@@ -1055,9 +1051,8 @@ window.SongToMIDIYamaha = (function () {
       }
     }
 
-    // ---- Chords, key, first beat, keyboard --------------------------------------------------------------------------------------------
+    // ---- Key, first beat, keyboard ----------------------------------------------------------------------------------------------------
     function renderChoices() {
-      $(byHand ? "yam-chords-hand" : "yam-chords-song").checked = true;
       const key = $("yam-key");
       key.replaceChildren(...v.keys.map((k) => new Option(k.name + (k.shift ? (k.easy ? " (white keys)" : "") : " (song)"), k.shift)));
       key.value = shift;
@@ -1065,11 +1060,6 @@ window.SongToMIDIYamaha = (function () {
       first.replaceChildren(...Array.from({ length: v.meter }, (_, i) => new Option(i ? amount(i, "beat") + " later" : "As found", i)));
       first.value = beat;
     }
-    for (const [id, hand] of [["yam-chords-song", false], ["yam-chords-hand", true]]) $(id).addEventListener("change", () => {
-      byHand = hand;
-      api.savePrefs({ chords: hand ? "hand" : "song" }).catch(() => {});         // the next song starts with this choice
-      changed();
-    });
     $("yam-key").addEventListener("change", (e) => { shift = Number(e.target.value); changed(); });
     $("yam-beat").addEventListener("change", (e) => {
       stop();
@@ -1100,7 +1090,7 @@ window.SongToMIDIYamaha = (function () {
       else if (note.textContent === late) setText(note, "");
     }
     const way = $("to-keyboard");
-    const showWay = () => { stop(); setText($("yam-file"), saved.name); setText($("to-keyboard-note"), ""); setText($("to-keyboard-hold"), byHand ? "play the chords with your left hand" : "hold any chord with your left hand"); app.openModal(way, $("to-keyboard-h")); way.querySelector(".drawer-body").scrollTop = 0; };
+    const showWay = () => { stop(); setText($("yam-file"), saved.name); setText($("to-keyboard-note"), ""); app.openModal(way, $("to-keyboard-h")); way.querySelector(".drawer-body").scrollTop = 0; };
     $("yam-steps").addEventListener("click", showWay);
     app.closesWith(way, $("to-keyboard-close"), () => app.closeModal(way));          // the button that opened it gets the focus back
     $("yam-folder").addEventListener("click", () => app.showFolder("style", $("to-keyboard-note")));

@@ -2,13 +2,12 @@
 
 The file is a MIDI file of one track, and one more block (CASM) that says how the keyboard changes the notes for the chord that the player
 holds. The facts come from the Reference Manual of the PSR-SX720 (pages 20 to 32), and from the structure of 58 style files of Yamaha
-keyboards (EXPERTS, "The style file"). There are two kinds of file:
+keyboards (EXPERTS, "The style file").
 
-- **The chords of the song** (the usual one). "Root Fixed" with "Bypass": "the transposition table used does not do any note conversion"
-  (manual, page 30). Each button plays its notes as they are, also the chord changes, for each chord that the player holds.
-- **The chords of the player** (follow). The usual rule for a style is that a Main plays one chord, the one that the player holds. So each
-  bar is written over the chord C, and the keyboard moves it. When the player plays the chords of the song, the notes of the song come back.
-  Each part has two versions, one for major chords and one for minor chords, as the intros of Yamaha's styles have.
+The player gives the chords, as in each style: a Main, a fill or a break plays the chord that the player holds. So each bar is written over the
+chord C, and the keyboard moves it. When the player plays the chords of the song, the notes of the song come back. Each part has two versions, one
+for major chords and one for minor chords, as the intros of Yamaha's styles have. An intro and an ending have their own chords: the player holds
+one chord, the first chord of the key.
 
 SongToMIDI has no connection with Yamaha.
 """
@@ -99,20 +98,20 @@ def _over_c(notes: np.ndarray, held: list[tuple[int, bool]], minor: bool) -> np.
 
 
 def style(raw: dict, choice: dict) -> bytes:
-    """The style file. choice["follow"]: the parts follow the chords of the player."""
+    """The style file."""
     import mido
 
     c = check(raw, choice)
     if not c["sections"]:
         raise ValueError("no sections")
-    meter, compound, follow = raw["meter"], raw["compound"], c["follow"]
+    meter, compound = raw["meter"], raw["compound"]
     beat_ticks = PPQ * 3 // 2 if compound else PPQ
     sections, sounds, _, volume = _levelled(raw, c)
     sections.sort(key=lambda s: ORDER.index(s["name"]))
     root, minor = _tonic(raw, c["shift"])
     parts = [p for p in PARTS if p[0] in sounds]
     band = [p for p in parts if p[0] not in DRUM_PARTS]
-    second = {part: i for i, (part, _, _) in enumerate(band)} if follow else {}       # the channel of the version for minor chords
+    second = {part: i for i, (part, _, _) in enumerate(band)}       # the channel of the version for minor chords
 
     events = [(0, mido.MetaMessage("time_signature", numerator=meter * 3 if compound else meter, denominator=8 if compound else 4)),
               (0, mido.MetaMessage("set_tempo", tempo=int(round(60e6 / raw["tempo"])))),
@@ -134,7 +133,7 @@ def style(raw: dict, choice: dict) -> bytes:
     for s in sections:
         name, end = MARKERS[s["name"]], at + s["beats"] * beat_ticks
         events += [(at, mido.MetaMessage("marker", text=name)), (at, mido.MetaMessage("text", text=f"fn:{name}\0"))]
-        fixed = s["name"].startswith(("Intro", "Ending"))        # it has one chord for the player in each kind of file
+        fixed = s["name"].startswith(("Intro", "Ending"))        # it has its own chords
         held = _held(raw, s, c["shift"])
         # a bar with no event stops some keyboards: each bar sets the expression of its channels again
         events += [(at + bar, mido.Message("control_change", channel=channel, control=11, value=127))
@@ -145,7 +144,7 @@ def style(raw: dict, choice: dict) -> bytes:
             if x is None:
                 continue
             versions = [(to, x)]
-            if follow and part in second:
+            if part in second:
                 versions = [(to, x - [0, 0, _up(root), 0])] if fixed else [(to, _over_c(x, held, False)), (second[part], _over_c(x, held, True))]
             for channel, notes in versions:
                 for a, b, p, v in notes:
@@ -163,12 +162,9 @@ def style(raw: dict, choice: dict) -> bytes:
 
     names = [s["name"] for s in sections]
     drums = [_channel(to, part, to, DRUMS, MAJ7, FIXED) for part, _, to in parts if part in DRUM_PARTS]
-    if not follow:
-        blocks = [_part(names, drums + [_channel(to, part, to, ALL, MAJ7, FIXED) for part, _, to in band])]
-    else:
-        edges = [n for n in names if n.startswith(("Intro", "Ending"))]
-        repeats = [n for n in names if n not in edges]
-        both = [_channel(to, part, to, MAJOR, MAJ, TRANSPOSE) + _channel(second[part], part, to, MINOR, MIN, TRANSPOSE) for part, _, to in band]
-        one = [_channel(to, part, to, ALL, MIN if minor else MAJ, TRANSPOSE) for part, _, to in band]
-        blocks = [_part(n, drums + channels) for n, channels in ((repeats, both), (edges, one)) if n]
+    edges = [n for n in names if n.startswith(("Intro", "Ending"))]
+    repeats = [n for n in names if n not in edges]
+    both = [_channel(to, part, to, MAJOR, MAJ, TRANSPOSE) + _channel(second[part], part, to, MINOR, MIN, TRANSPOSE) for part, _, to in band]
+    one = [_channel(to, part, to, ALL, MIN if minor else MAJ, TRANSPOSE) for part, _, to in band]
+    blocks = [_part(n, drums + channels) for n, channels in ((repeats, both), (edges, one)) if n]
     return out.getvalue() + _chunk(b"CASM", b"".join(blocks))

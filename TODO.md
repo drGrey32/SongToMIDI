@@ -23,10 +23,10 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
 - [x] First test in MIDI Song to Style by the owner (2026-12-25, a file of an older version): the app did not know all instruments. Reason: sounds
       that only the keyboard knows. Corrected: standard sounds only, and a bar for the set-up before the first section.
 - [x] Second test by the owner (2026-12-25): the instruments are correct, but the app sounds "completely different". Reason: a Main in a style
-      from the app stays on one chord. SongToMIDI now writes the style file itself, with the chords of the song (0.20.0).
+      from the app stays on one chord. SongToMIDI now writes the style file itself (0.20.0); in 0.21, the owner chose that the player gives the chords.
 - [ ] Open the style file (`.sty`) on the PSR-SX720 from a USB flash drive. Look at:
-  - the keyboard opens it, and each button (Intro, A to D, fills, Ending) plays what the window plays, with a held chord;
-  - **Chords on the keyboard**, **I play them**: the band follows other chords correctly;
+  - the keyboard opens it, and each button (Intro, A to D, fills, Ending) plays what the window plays, with the chords of the song;
+  - the band follows other chords correctly;
   - the sounds and the volumes.
 - [ ] Open the new "(Yamaha)" file in MIDI Song to Style: it has the whole song, with each section at its place. Look at: the app takes the sections
       from the markers (also after "End of Section"), and it shows all bars.

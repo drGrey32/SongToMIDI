@@ -131,16 +131,15 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 - **The style file** (`stylefile.py`): a MIDI file of one track and the block CASM, which says how the keyboard changes the notes for the chord that
   the player holds. The format is SFF: Yamaha's specification of the PSR-SX720 names SFF and SFF GE. The first user of SongToMIDI put Yamaha's app next to the window: "completely
   different". The reason is a rule of the styles, not an error in the file. A Main plays one chord, the chord that the player holds (Reference Manual,
-  page 25), and Yamaha's app always uses this rule for a Main. The song has 2 to 5 chords in each Main: in 6 real songs, 70 % of the notes of the Mains
-  and fills get another pitch when one chord is held.
-  - **The chords of the song** (the usual file): "Root Fixed" with "Bypass", which does "not do any note conversion" (page 30). Yamaha's
-    own styles use exactly these settings for the noises of a guitar or a bass (31 channels in 58 style files, also in Mains).
-  - **The chords of the left hand** (`follow`): each bar is written over the chord C (`_over_c`), and "Root Trans" with "Bypass" moves it. Each part has a
-    version for major chords and one for minor chords, with the same chord lists as the intros in Yamaha's files. The intro and the ending keep their
-    own chords.
+  page 25). The song has 2 to 5 chords in each Main: in 6 real songs, 70 % of the notes of the Mains and fills get another pitch when only one chord is
+  held.
+  - **The player gives the chords** (owner, 2026-12-25: "I dont want automatic. I play however i want"): each bar is written over the chord C (`_over_c`),
+    and "Root Trans" with "Bypass" moves it. Each part has a version for major chords and one for minor chords, with the same chord lists as the intros in
+    Yamaha's files: a 7th, sus4 or augmented chord gets the major version, a diminished chord the minor one. The intro and the ending keep their own chords.
+  - **Withdrawn in 0.21**: a file with the chords of the song in each button ("Root Fixed" with "Bypass", which does "not do any note conversion", page 30),
+    for each chord that the player holds.
   - **Tested** with a simulated keyboard (`tests/keyboard.py`), written from the manual. It also reads the 51 real style files of this format. For 6 real
-    songs in 2 keys, it plays each section with exactly the notes of `yamaha.piece`, for each chord held; with "left hand", the chords of the
-    song give all notes of the song back. The form follows the real files: the set-up bar of 4 quarter notes, Main A first, the texts, the
+    songs in 2 keys, the chords of the song give all notes of `yamaha.piece` back. The form follows the real files: the set-up bar of 4 quarter notes, Main A first, the texts, the
     order of the messages. A public style course names the usual faults (www.jososoft.dk, Style Creation Course, part 12): for example, a bar
     with no event can stop a keyboard, so each bar has one. **Not tested: a real keyboard.**
 - **Yamaha file** (`yamaha.midi`), the second way: the whole song at one tempo, each bar from a bar line, and the sections at their places in the song.
@@ -159,7 +158,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 - **Whole parts** (`yamaha.whole`, 0.20): `sections.choose` finds the best 4 or 8 bars, and the button gets the whole part of the song around them:
   the phrase, and its neighbours with the same letter, up to 32 bars (the longest section of the Style Creator). So the chords of a button are the
   chords of the song to the end of the verse. In 6 real songs, the sections had 28 to 51 bars before, and 44 to 73 now; the song itself has 86 to 158,
-  because a style has one button for all verses. The style files have 17 to 35 KB (left hand: 28 to 57 KB). A part of more than 32 bars: another part with
+  because a style has one button for all verses. The style files have 28 to 57 KB. A part of more than 32 bars: another part with
   the same letter that is complete, or its first 32 bars. A short bar (2/4 in 4/4) plays its beats again, so that there is no silence. A song of an older
   version gets whole parts when it opens, but not where the user changed a section (`yamaha.newer`).
 - **Yamaha's own analysis** takes fewer bars than SongToMIDI: in the screenshots of its manual, 2 or 4 bars for each Main, 1 for each

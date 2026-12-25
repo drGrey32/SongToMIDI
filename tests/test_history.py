@@ -68,17 +68,19 @@ def test_the_files_of_an_older_version(tmp_path, monkeypatch, raw):
     show(b, finished(tmp_path, raw), Song("Dreams", "Band", "", 30.0, "https://youtu.be/1"))
     music, sid = tmp_path / "Music", b.entry
     (music / "Song - instrument tracks").mkdir(parents=True)
-    names = {"midi": "Song.mid", "mp3": "Song.mp3", "app": "Song (Yamaha).mid", "score": "Song.musicxml"}
+    names = {"midi": "Song.mid", "mp3": "Song.mp3", "app": "Song (Yamaha).mid", "score": "Song.musicxml", "style": "Song.sty"}
     for name in names.values():
         (music / name).write_bytes(b"old")
     info = b.history.info(sid)
     del info["saved"]
-    b.history._write(b.history._dir(sid), {**info, "files": [str(music / x) for x in ("Song.mid", "Song.mp3", "Song - instrument tracks")],
-                                          "yamaha_file": str(music / names["app"]), "score_saved": str(music / names["score"])})
+    files = [str(music / x) for x in ("Song.mid", "Song.mp3", "Song.sty", "Song - instrument tracks")]
+    b.history._write(b.history._dir(sid), {**info, "files": files, "yamaha_file": str(music / names["app"]),
+                                          "score_saved": str(music / names["score"])})
     snap = b.history_open(sid)
     assert {k: os.path.basename(x["path"]) for k, x in b.saved.items()} == {**names, "tracks": "Song - instrument tracks"}
     files = {f["kind"]: f["name"] for f in snap["final"]["files"]}
     assert files["midi"] == "Song.mid" and files["style"] == "" and files["app"] == names["app"]
+    assert b.yamaha()["saved"] == {"name": "Song.sty", "old": True}             # it does not follow the chords of the player
     assert sorted(p.name for p in music.iterdir()) == sorted([*names.values(), "Song - instrument tracks"])      # nothing new
 
 
@@ -91,9 +93,9 @@ def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, 
     b.snapshot([])
     assert len(b.history_list()["songs"]) == 1                                     # each conversion one time
     page = b.yamaha()
-    assert page["audio"] == ["bass", "drums"] and page["choice"] == {"follow": False}
+    assert page["audio"] == ["bass", "drums"] and page["choice"] == {}
     assert b.yamaha_sound("bass", 0.5, 1.5)[:4] == b"RIFF"
-    edit = {"sections": [{"name": "Main A", "bar": 6, "bars": 2}], "shift": 2, "beat": 0, "parts": {"0": "Rhy2"}, "chosen": {}, "follow": True}
+    edit = {"sections": [{"name": "Main A", "bar": 6, "bars": 2}], "shift": 2, "beat": 0, "parts": {"0": "Rhy2"}, "chosen": {}}
     b.yamaha_choice_keep({**edit, "nonsense": 1})
     out = tmp_path / "Music"
     name = save(b, out, "midi", "style")["style"]
@@ -158,7 +160,7 @@ def test_a_style_without_a_change_is_not_a_change(tmp_path, monkeypatch, raw):
     show(b, finished(tmp_path, raw), Song("A", "", "", 30.0, "https://youtu.be/1"))
     page = b.yamaha()
     parts = {str(t["id"]): t["part"] for t in page["tracks"]}
-    same = {"sections": page["sections"], "shift": 0, "beat": 0, "parts": parts, "chosen": {}, "follow": False, "keyboard": "", "others": {}}
+    same = {"sections": page["sections"], "shift": 0, "beat": 0, "parts": parts, "chosen": {}, "keyboard": "", "others": {}}
     save(b, tmp_path / "Music", "style", choice=same)
     assert b.history.info(b.entry)["style"] is None
     b.yamaha_choice_keep({**same, "shift": 1})

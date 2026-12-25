@@ -8,7 +8,6 @@ window.SongToMIDIPrintPage({
     // the names on the buttons of the keyboard style page: "A", "Intro", "Ending"
     const face = (section) => section.replace(/^Main /, "").replace(/ 1$/, "");
     document.getElementById("facts").textContent = [sheet.key, sheet.time + " time", sheet.tempo + " BPM"].join(", ");
-    document.getElementById("hold").textContent = sheet.follow ? "" : "Hold any chord with your left hand. The style plays these chords.";
     for (const phrase of sheet.phrases) {
       const box = make("section", "phrase", ""), grid = make("ol", "bars", "");
       grid.start = phrase.bar;

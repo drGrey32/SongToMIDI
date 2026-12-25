@@ -48,7 +48,7 @@
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
-  let keyboard = "", follow = false, hidden = [], chosen = null;        // the settings of the user
+  let keyboard = "", hidden = [], chosen = null;        // the settings of the user
   const kinds = () => chosen || (keyboard && keyboard !== "none" ? ["midi", "style"] : ["midi"]);
   let nextId = 1, firstUse = true, folder = "C:\\Users\\You\\Music\\SongToMIDI", run = null;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -296,7 +296,7 @@
 
   /* The files that the user saved: R.saved = { kind: { name, folder, state } } (saving.py, Backend.save) */
   const ENDS = { midi: ".mid", style: ".sty", app: " (Yamaha).mid", score: ".musicxml", mp3: ".mp3", tracks: " - instrument sounds" };
-  const stateOf = (kind) => (kind === "score" ? JSON.stringify(hidden) : kind === "style" || kind === "app" ? JSON.stringify([kept || { follow }, keyboard, yamahaTyped]) : "");
+  const stateOf = (kind) => (kind === "score" ? JSON.stringify(hidden) : kind === "style" || kind === "app" ? JSON.stringify([kept || {}, keyboard, yamahaTyped]) : "");
   function filesOf(R) {
     const shown = Object.keys(ENDS).filter((k) => (keyboard !== "none" || !["style", "app"].includes(k)) && (k !== "tracks" || R.model[5].length));
     return shown.map((kind) => { const f = R.saved[kind]; return f && f.state === stateOf(kind) ? { kind, name: f.name, folder: f.folder } : { kind, name: "", folder: "" }; });
@@ -318,7 +318,7 @@
     const sections = [{ name: "Intro 1", bar: 0, bars: 4 }];
     for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[4], bars: at(x)[5] }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
     sections.push({ name: "Ending 1", bar: count - 4, bars: 4 });
-    return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept || { follow },
+    return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept || {},
       audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), saved: styleFile() });
   }
 
@@ -465,7 +465,6 @@
     async savePrefs(p) {
       if (p && typeof p.folder === "string") folder = p.folder;
       if (p && typeof p.keyboard === "string") keyboard = p.keyboard;
-      if (p && p.chords) follow = p.chords === "hand";
       if (p && p.save) chosen = p.save;
       if (p && p.scoreHide) hidden = p.scoreHide;
       if (p && run && (p.score === "on" || p.score === "off")) run.score = p.score === "on";

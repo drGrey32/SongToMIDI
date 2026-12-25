@@ -77,8 +77,8 @@ change the window. These values override your own taste.
   song; `sections.choose` makes Intro, Main A to D (verse, "lift", chorus, bridge), fills that lead into their Main, and Ending. It finds the best
   bars; `yamaha.whole` gives each button the whole part of the song (32 bars at most; owner, 2026-12-25).
   Measure a change on songs with known parts before you keep it (EXPERTS, Sections). `chords.py`, `sections.py` and `yamaha.py` make
-  `RunState.yamaha`; the window process writes the file, so it needs no PyTorch: `stylefile.style` makes the style file (the chords of the song, or
-  `follow`: the chords of the left hand), and `yamaha.midi` the file for Yamaha's app, where a Main always stays on one chord. The texts and channels in
+  `RunState.yamaha`; the window process writes the file, so it needs no PyTorch: `stylefile.style` makes the style file (the band follows the
+  chords of the player; no automatic chords: owner, 2026-12-25), and `yamaha.midi` the file for Yamaha's app. The texts and channels in
   `yamaha.py` come from Yamaha's manual, page 32: do not change them. `balance.py` sets the volumes and velocities of the
   style (one controller 7 for each part, at the start); the user's corrections are `yamaha_volumes` in the settings. A chosen sound is
   for its own song only: never start another song with it. `yamaha.piece` is what the style page plays: the notes, volumes and

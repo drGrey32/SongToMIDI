@@ -230,7 +230,8 @@ tests["a file chosen late does not replace an opened song"] = async (p) => {
 
 tests["the notes of the tracks are there after the style page"] = async (p) => {
   await openStyle(p);
-  await p.check("#yam-chords-hand");
+  await p.click("summary:has-text('Sounds, volumes and key')");
+  await p.selectOption("#yam-key", "2");
   await p.waitForTimeout(400);                               // the style is kept with the song
   await openStyle(p);
   await p.click("#settings-btn");
@@ -349,30 +350,13 @@ tests["only the user's own choice of a sound is kept"] = async (p) => {
   assert.equal(await p.locator(".yam-sound >> nth=2").innerText(), "50sVintageAmp");
 };
 
-tests["the chords come from the song or from the left hand"] = async (p) => {
-  await setKeyboard(p, "PSR-SX720");
+tests["the page says which chord an intro and an ending need"] = async (p) => {
   await openStyle(p);
-  await patch(p, "save", "(c) => old(c)");
-  await p.click("#yam-save");
-  await p.waitForFunction(() => document.querySelector("#yam-note").textContent.startsWith("Saved in "));
-  assert.ok(await p.isChecked("#yam-chords-song"));
-  assert.equal(await text(p, "#yam-now"), "");
-  await p.check("#yam-chords-hand");
-  await p.waitForFunction(() => document.querySelector("#yam-note").textContent === "Changed after the last save.");
-  await p.click("#yam-save");
-  await p.waitForFunction(() => document.querySelector("#yam-note").textContent.startsWith("Saved in "));
-  assert.deepEqual(await p.evaluate(() => window.calls.save.map((a) => a[0].choice.follow)), [false, true]);
-  assert.match(await text(p, "#yam-now"), /Play the chords of the song with your left hand\.$/);
-  await p.click('[data-piece="Intro 1"]');
-  assert.match(await text(p, "#yam-now"), /Hold [A-G]\S* with your left hand\.$/);
-  await p.click("#yam-steps");
-  await p.waitForSelector("#to-keyboard[open]");
-  assert.match(await text(p, "#to-keyboard-hold"), /play the chords/);
-  await p.click("#to-keyboard-close");
-  await p.waitForTimeout(400);                                   // the choice stays with the song
-  await openPast(p, "Take It Easy");
-  await openStyle(p);
-  assert.ok(await p.isChecked("#yam-chords-hand"));
+  assert.equal(await text(p, "#yam-now"), "");                   // A: the band follows the chords of the player
+  for (const name of ["Intro 1", "Ending 1"]) {
+    await p.click(`[data-piece="${name}"]`);
+    assert.match(await text(p, "#yam-now"), /Hold [A-G]\S* with your left hand\.$/);
+  }
 };
 
 tests["the last keyboard of two quick changes counts, also from the Saved view"] = async (p) => {
@@ -603,7 +587,7 @@ tests["a style without letters, and the last step of a button"] = async (p) => {
   for (const x of ["A", "B", "C", "D"]) { await p.click(`[data-piece="Main ${x}"]`); await p.click("#yam-remove"); }
   await p.click("#yam-edit");
   await p.click('[data-piece="Intro 1"]');
-  assert.equal(await text(p, "#yam-now"), "Intro plays one time.");
+  assert.equal(await text(p, "#yam-now"), "Intro plays one time. Hold G with your left hand.");
   await p.click("#yam-edit");
   await p.click('[data-piece="Intro 1"]');
   await p.focus("#yam-shorter");

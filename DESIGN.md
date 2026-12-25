@@ -285,9 +285,8 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
 is for from what it does, not from a text. From the top:
 
 0. **Play here** (two radio buttons): **The style** (the notes of the file with an example of each chosen sound, at one tempo,
-   with the volumes and places of the file and a little room) or **The original song** (without the instruments that are off). On the same row,
-   **Chords on the keyboard** (two radio buttons): **Automatic, from the song** (the default: the keyboard plays what the page plays, for each chord) or
-   **I play them** (the band follows the left hand of the player). The last choice counts for the next song.
+   with the volumes and places of the file and a little room) or **The original song** (without the instruments that are off). The page plays the style
+   with the chords of the song. On the keyboard, the band follows the left hand of the player: there is no choice for this (owner, 2026-12-25).
 1. **The panel** (`.panel`): **Play / Stop**, and the buttons in three groups with one name each: the intro, "Repeats
    while you play" (A to D, each with its Fill under it, and Break), and the ending (the two outer groups have a name for screen readers only). A letter has the name of its part of the song
    under it (14 px): Verse, Pre-chorus, Chorus, Bridge, Interlude, Quiet part. It goes away when the user moves the piece. A
@@ -301,7 +300,7 @@ is for from what it does, not from a text. From the top:
    chosen button is in the accent colour, and a line goes from the button to it. The bars of the other buttons are strong (`--text-2`), and
    the rest of the song is faint (`--line`): the other verses and choruses, which have the same button.
 4. **One sentence** for an intro, a fill, a break or an ending says what the button does ("Intro plays one time. Then A starts."). For A to D, the name of
-   their group says it. With **I play them**, a sentence says what the hand does ("Play the chords of the song with your left hand.", or "Hold G" in the intro and the ending).
+   their group says it. The intro and the ending have their own chords, so their sentence also says which chord to hold ("Hold G with your left hand.").
 5. **Change this piece** opens the editor: **Place in the song** (a list of all parts with their names and times; the parts in the
    picture of the song do the same), **Earlier / Later**, **Shorter / Longer**, the frame with two handles over the notes,
    **Restore A** (only after a change) and **Remove A**. Another part gives a letter that whole part, and its fill goes
@@ -324,8 +323,8 @@ is for from what it does, not from a text. From the top:
 
 **Save style** is the one accent fill, in the action bar with **Print chords**. It saves the style file in the folder of the result (4.18). When the
 file is there, **Steps for the keyboard** opens a drawer with the three numbered steps to the keyboard. "Changed after the last save." shows
-after a change. The page with the chords says "Hold any chord with your
-left hand. The style plays these chords."; when the style follows the left hand, the intro and the ending show one chord, "Hold G.": these two sections have their own chords. When fewer than
+after a change. The page with the chords shows the
+chords of the song; the intro and the ending show one chord, "Hold G.": these two sections have their own chords. When fewer than
 85 % of the bar lines were heard clearly, a caution line says where to correct beat 1. No Yamaha logo; Settings says that SongToMIDI is
 not a Yamaha product.
 
@@ -583,7 +582,8 @@ See `CLAUDE.md`.
 | Date | Decision | Reason |
 |---|---|---|
 | 2026-12-25 | Nothing is saved after a conversion. The result shows "Save as": 6 kinds of file, each with one line that says what it is for (4.18). Withdrawn: the style file that saves itself, "Files to keep" and the folder in Settings, the block "Play it on a Yamaha keyboard" | Owner: "Do not automatically save the file(s) after track conversion. Have options as to what file it should save as" |
-| 2026-12-25 | "Play here: The style, The original song" and "Chords on the keyboard: Automatic, from the song, I play them" (4.16). Withdrawn: "Listen to: Your style, The recording" and "Chords: From the song, From your left hand" | Owner question: "what are these for". The new labels say what each choice changes |
+| 2026-12-25 | The band follows the left hand of the player, always. Withdrawn: the choice "Chords on the keyboard" and the style with automatic chords (4.16) | Owner: "I dont want automatic. I play however i want" |
+| 2026-12-25 | "Play here: The style, The original song" (4.16). Withdrawn: "Listen to: Your style, The recording" | Owner question: "what are these for" |
 | 2026-12-25 | "Save as" is on the right side of the result, the tracks on the left (4.18) | Owner: "put the save as options panel on the right side of the screen" |
 | 2026-12-25 | Texts that repeat are gone: what each step is for, the next step, the result under each finished step, the help under the sounds. A track has a comma in the window ("Vocals, lead") | Owner: "Do not add extra/unnecessary/redundant/obvious info/texts"; HighBar audit (`highbar-audits/`) |
 | 2026-12-25 | A to D have the whole verse, chorus and so on (up to 32 bars), and the intro and the ending are complete. The file for Yamaha's app has the whole song. Withdrawn: sections of 4 or 8 bars | Owner: "Make yamaha's app use all the bars, just like in SongToMIDI". A button now plays the chords of the song, so a half verse has the wrong chords for the second half |

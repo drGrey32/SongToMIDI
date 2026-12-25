@@ -486,7 +486,7 @@ def check(raw: dict, choice: dict) -> dict:
     trims = {str(k): float(np.clip(v, -TRIM_MAX, TRIM_MAX)) for k, v in (choice.get("trims") or {}).items()}
     return {"sections": [sections[n] for n in NAMES if n in sections], "parts": parts, "voices": sounds, "trims": trims,
             "shift": max(-5, min(6, shift)), "beat": int(choice.get("beat") or 0) % raw["meter"],
-            "keyboard": str(choice.get("keyboard") or ""), "follow": choice.get("follow") is True}
+            "keyboard": str(choice.get("keyboard") or "")}
 
 
 def _ascii(text: str) -> str:
@@ -911,8 +911,8 @@ def _time(raw: dict) -> str:
 
 
 def chord_sheet(raw: dict, choice: dict) -> dict:
-    """The whole song as bars with chords, and which section to play for each phrase. The intro and the ending of a style that follows the
-    player change their chords by themselves while the player holds one chord, the first chord of the key ("hold")."""
+    """The whole song as bars with chords, and which section to play for each phrase. The intro and the ending change their chords by
+    themselves while the player holds one chord, the first chord of the key ("hold")."""
     c = check(raw, choice)
     lines, lift = lines_of(raw, c["beat"]), raw.get("lift") or []
     roots, shift = spelling(raw, c["shift"]), c["shift"]
@@ -940,14 +940,14 @@ def chord_sheet(raw: dict, choice: dict) -> dict:
             if last <= first or not spans:
                 continue
             rows, hold = [cells(p, q) for p, q in spans], ""
-            if inside and c["follow"]:
+            if inside:
                 hold = _pretty(C.Chord((tonic + (lift[first] if first < len(lift) else 0)) % 12, int(minor)).name(roots, shift))
                 rows = [[hold if i == j == 0 else "" for j in range(len(row))] for i, row in enumerate(rows)]
             name = section["name"] if section and (inside or tag not in ("intro", "ending")) else ""
             phrases_.append({"section": name, "bar": first + 1, "bars": rows, "hold": hold})
     key = next(k["name"] for k in keys(raw) if k["shift"] == shift)
     return {"title": raw["title"], "artist": raw["artist"], "key": key, "time": _time(raw), "tempo": round(raw["tempo"]),
-            "meter": raw["meter"], "follow": c["follow"], "phrases": phrases_}
+            "meter": raw["meter"], "phrases": phrases_}
 
 
 EXAMPLE_S = 8.0                                                 # s: how long an example of a sound plays
