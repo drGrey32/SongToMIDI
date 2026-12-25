@@ -47,8 +47,14 @@ The owner (2026-12-25): connect the keyboard at any time, the app knows which on
 - **What is known.** The PSR-SX720 sends and takes files as MIDI messages through USB TO HOST (Owner's Manual, page 112); it has no storage mode. Yamaha's
   MIDI Song to Style sends a style in this way ("Save to Instrument"). The messages are not in Yamaha's lists. A person recorded the read messages of a Genos
   (https://sandsoftwaresound.net/hidden-arranger-smarts-file-system-sysex/): who it is, connect, the names of the drives, the contents of a folder.
-- [ ] The owner runs the test page (sent on 2026-12-25, not in the repository; it only reads) with the PSR-SX720. It shows the number of the model, the names of the
-      MIDI ports, the drives and the form of a file entry (size, date).
+- [x] First test with the PSR-SX720 of the owner (2026-12-25, on a Mac): it answers as the Genos does. Identity: `43 00 44 42 1F 02 00 00 01` (Genos:
+      `42 1C`). MIDI ports: "Digital Keyboard Port 1" (in and out) and "Port 2" (out). Drive 0 is "USER", with the folders SONG, STYLE, VOICE, REGIST,
+      MULTI PAD, SYSTEM, TEXT, PLAYLIST, CHORDLOOPER, MIDI and Expansion (read-only).
+- **An entry of a folder**, after the attributes (`10` folder, `01` read-only): 14 characters of date and time; the size as a count of bytes and then 7 bits
+  in each byte; the length of the name in 2 bytes; the name with one byte of high bits before each 7 bytes, and a zero at its end. The size is read
+  from folders only (4096 bytes), not yet from a file. Error `35`: there is no such folder. `42`: the end of the list.
+- [ ] Second test page (it reads the files, and records Yamaha's app through the IAC ports of the Mac).
+- The app must work on Windows and on the Mac. The window on the Mac has no Web MIDI, so the program itself must do the MIDI part.
 - [ ] Record one transfer, one replaced file and one deleted file from Yamaha's own app on the owner's PC. No public source has these messages, and none for the
       free space. **Never send an unknown number to a real keyboard: it can be "delete" or "format".**
 - [ ] Then: the connection (Windows first), the simulated keyboard for the tests, the contents, **Send to keyboard**, delete, copy to the PC.
