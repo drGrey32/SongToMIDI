@@ -136,7 +136,8 @@ class History:
         return run, info
 
     def midi(self, sid: str) -> bytes:
-        return (self._dir(sid) / "song.mid").read_bytes()
+        here = self._dir(sid)
+        return next(p for p in (here / "song.mid", self.folder / f"removed-{sid}" / "song.mid") if p.is_file()).read_bytes()
 
     # -- writing
     def add(self, run, song, job: dict) -> str:
@@ -181,16 +182,16 @@ class History:
         return sid
 
     def _tidy(self, new: str, song):
-        """Only KEEP songs, and each recording one time: the oldest and the older copy go."""
+        """Only KEEP songs, and each recording one time. An older copy that has changes for the keyboard style stays. Songs with a saved file
+        go first, then the ones that were not used for the longest time."""
         def same(old: dict) -> bool:
             return bool(song.url and _recording(old.get("url")) == _recording(song.url)) or bool(song.path and old.get("path") == song.path)
 
-        left = 0
-        for info in self.songs():
-            again = info["id"] != new and same(info["song"])
-            left += not again
-            if again or left > KEEP:
-                shutil.rmtree(self.folder / info["id"], ignore_errors=True)
+        old = [info for info in self.songs() if info["id"] != new]
+        go = [info for info in old if same(info["song"]) and not info.get("style")]
+        rest = sorted((info for info in old if info not in go), key=lambda info: bool(info.get("saved")))
+        for info in go + rest[KEEP - 1:]:
+            shutil.rmtree(self.folder / info["id"], ignore_errors=True)
         self.purge()
 
     @staticmethod

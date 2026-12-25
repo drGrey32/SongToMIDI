@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import time
 import types
 
 import pytest
@@ -67,26 +68,67 @@ class _Event(list):
         return True
 
 
+def _wait(ready, seconds=5.0):
+    end = time.monotonic() + seconds
+    while not ready() and time.monotonic() < end:
+        time.sleep(0.01)
+    time.sleep(0.02)
+    return ready()
+
+
 def test_the_native_window_is_placed_before_it_shows(tmp_path, monkeypatch):
     """_show() with a stand-in for pywebview: the size fits the screen, and the place is set before the window shows."""
     from songtomidi.settings import Settings
 
     backend = server.Backend("", settings=Settings(tmp_path / "s.json"))
     backend.settings.set("window_size", {"width": 1000, "height": 4000, "maximized": False})
-    calls, made = [], {}
+    calls, made, titles, asked, ended, closed, answers = [], {}, [], [], [], [], [True]
+
+    def ask(_script):
+        asked.append(1)
+        while not answers:
+            time.sleep(0.01)
+        return True
+
     events = types.SimpleNamespace(**{n: _Event() for n in ("closing", "shown", "before_show", "minimized", "restored",
                                                             "maximized")})
 
     def create_window(title, **kw):
         made.update(kw)
-        return types.SimpleNamespace(events=events, load_url=lambda u: calls.append("load"), destroy=lambda: None)
+        return types.SimpleNamespace(events=events, load_url=lambda u: calls.append("load"), destroy=lambda: None, set_title=titles.append,
+                                     evaluate_js=ask)
 
     def start(func, **_kw):
         for f in events.before_show:
             f()
         backend.hellos = 1
         func()
-        assert [f() for f in events.closing] == [None]
+        close = events.closing[0]
+        assert close() is None                                              # nothing runs: it closes
+        # a conversion runs: the page asks, and more clicks do not end the conversion before the user answers
+        backend.run = types.SimpleNamespace(alive=True, end=lambda: ended.append(1), read=lambda: (None, {}))
+        backend.close_ok = False
+        for _ in range(3):
+            assert close() is False
+            assert _wait(lambda: asked and answers)
+        assert ended == [] and len(asked) == 3
+        # the page does not answer: a click after some time closes the window
+        answers.clear()
+        monkeypatch.setattr(server, "NO_ANSWER_S", 0.05)
+        assert close() is False
+        assert _wait(lambda: len(asked) == 4)
+        time.sleep(0.1)
+        assert close() is None and _wait(lambda: ended)
+        answers.append(True)
+        backend.run = None
+        # a file is saved now: the window closes when it is complete
+        backend.close_ok, backend.close_window = False, lambda: closed.append(1)
+        with backend.save_lock:
+            assert close() is False
+            time.sleep(0.05)
+            assert not closed
+        assert _wait(lambda: closed)
+        backend.name_window("Ready: Dreams")
 
     monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace(
         create_window=create_window, start=start, screens=[types.SimpleNamespace(width=1440, height=900)]))
@@ -97,7 +139,7 @@ def test_the_native_window_is_placed_before_it_shows(tmp_path, monkeypatch):
     monkeypatch.setattr(place, "current", lambda w: {"width": 1100, "height": 700, "maximized": True})
     monkeypatch.delenv("SONGTOMIDI_BROWSER", raising=False)
     assert server._show(backend, "http://127.0.0.1/") == 0
-    assert calls == ["place", "check", "load"]
+    assert calls == ["place", "check", "load"] and titles == ["Ready: Dreams"]
     if sys.platform != "win32":
         assert made["width"] == 1000 and made["height"] <= 800
     assert Settings(tmp_path / "s.json").data["window_size"]["maximized"] is True

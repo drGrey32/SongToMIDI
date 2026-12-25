@@ -13,6 +13,18 @@
 }
 
 /* Fallback with matched metrics, so the layout does not jump when the face loads (TYPE-28). */
+/* The other European letters, for song names (ř, ł, ş) */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("fonts/AtkinsonHyperlegibleNext-latin-ext-wght.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-0107, U+010A-0113, U+0116-011B, U+011E-0123, U+0126-0127, U+012A-012B, U+012E-0130, U+0132-0133, U+0136-0137,
+    U+0139-013E, U+0141-0148, U+0150-0151, U+0154-0155, U+0158-015B, U+015E-0165, U+016A-016B, U+016E-017E, U+0192, U+0218-021B,
+    U+0237, U+02C7, U+02C9, U+02DD, U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+2113;
+}
+
 @font-face {
   font-family: "Atkinson fallback";
   src: local("Segoe UI"), local("Helvetica Neue"), local("Arial");

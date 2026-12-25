@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from test_yamaha import Done, backend, raw_of, save
 
-from songtomidi.history import KEEP, History, size_of
+from songtomidi.history import KEEP, History
 from songtomidi.search import Song
 
 
@@ -55,7 +55,7 @@ def test_a_song_whose_style_nobody_changed_opens_on_the_result(tmp_path, monkeyp
     name = save(b, tmp_path / "Music", "style")["style"]
     b.save_prefs({"keyboard": "Genos2"})
     snap = b.history_open(b.history_list()["songs"][0]["id"])
-    assert not snap["style"] and not any(f["name"] for f in snap["final"]["files"])            # the file is for the other keyboard
+    assert not any(f["name"] for f in snap["final"]["files"] if f["kind"] == "style")           # the file is for the other keyboard
     assert b.yamaha()["saved"] == {"name": name, "old": True}
     b.save_prefs({"keyboard": "PSR-SX720"})
     assert b.yamaha()["saved"] == {"name": name, "old": False}
@@ -86,7 +86,7 @@ def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, 
     show(b, finished(tmp_path, raw), Song("Dreams", "Band", "", 30.0, "https://youtu.be/1"))
     one = b.history_list()
     assert len(one["songs"]) == 1 and one["songs"][0]["song"]["title"] == "Dreams" and one["songs"][0]["open"]
-    assert one["bytes"] == one["songs"][0]["bytes"] > 10_000 and not one["songs"][0]["there"]        # nothing is saved by itself
+    assert one["songs"][0]["bytes"] > 10_000 and one["songs"][0]["unsaved"] and not one["songs"][0]["there"]        # nothing is saved by itself
     b.snapshot([])
     assert len(b.history_list()["songs"]) == 1                                     # each conversion one time
     page = b.yamaha()
@@ -100,9 +100,9 @@ def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, 
     again = backend(tmp_path, monkeypatch, raw)                                    # SongToMIDI starts again
     again.run = None
     row = again.history_list()["songs"][0]
-    assert not row["open"] and row["there"] and row["fileBytes"] == sum(size_of(out / f) for f in ("Dreams - Band.mid", name))
+    assert not row["open"] and row["there"] and not row["unsaved"] and row["made"]
     snap = again.history_open(row["id"])
-    assert snap["status"] == "finished" and snap["song"]["title"] == "Dreams" and snap["style"]
+    assert snap["status"] == "finished" and snap["song"]["title"] == "Dreams" and snap["title"] == "Ready: Dreams"
     assert [f["name"] for f in snap["final"]["files"] if f["name"]] == ["Dreams - Band.mid", name]
     assert snap["data"]["final:0"] == [0.0, 1.0, 40.0] and "env:drums" not in snap["data"] and "yamaha_raw" not in snap["data"]
     page = again.yamaha()
@@ -129,6 +129,44 @@ def test_only_the_last_songs_stay_and_each_recording_one_time(tmp_path, monkeypa
     assert all((tmp_path / "Music" / f"S{i}.mid").exists() for i in range(KEEP))   # the user's files are never deleted
 
 
+def test_an_unsaved_song_stays_longer_than_a_saved_one(tmp_path, monkeypatch, raw):
+    b = backend(tmp_path, monkeypatch, raw)
+    clock = iter(range(1, 1000))
+    monkeypatch.setattr("songtomidi.history.time.time", lambda: float(next(clock)))
+    for i in range(KEEP + 1):
+        show(b, finished(tmp_path, raw, f"S{i}"), Song(f"S{i}", "", "", 30.0, f"https://youtu.be/{i}"))
+        if i == 1:
+            save(b, tmp_path / "Music", "midi")
+    assert [s["song"]["title"] for s in b.history_list()["songs"]] == ["S3", "S2", "S0"]               # S1 is on the disk of the user
+
+
+def test_a_song_with_changes_of_the_style_stays_after_a_second_conversion(tmp_path, monkeypatch, raw):
+    b = backend(tmp_path, monkeypatch, raw)
+    for shift in (2, 0):
+        show(b, finished(tmp_path, raw), Song("A", "", "", 30.0, "https://youtu.be/1"))
+        if shift:
+            b.yamaha_choice_keep({"shift": shift})
+    songs = b.history_list()["songs"]
+    assert len(songs) == 2
+    b.history_open(songs[1]["id"])
+    assert b.yamaha()["choice"]["shift"] == 2
+
+
+def test_the_next_start_tells_about_a_song_that_is_not_saved(tmp_path, monkeypatch, raw):
+    b = backend(tmp_path, monkeypatch, raw)
+    show(b, finished(tmp_path, raw), Song("Dreams", "Band", "", 30.0, "https://youtu.be/1"))
+    b.end_previews()                                                               # the window closes
+    for told in (False, True):
+        again = backend(tmp_path, monkeypatch, raw)
+        again.run = None
+        now = again.hello()["unsaved"]
+        assert now == (None if told else {"id": b.entry, "title": "Dreams"})         # one time
+    show(b, finished(tmp_path, raw, "B"), Song("B", "", "", 30.0, "https://youtu.be/2"))
+    save(b, tmp_path / "Music", "midi")
+    again.run = None
+    assert again.hello()["unsaved"] is None
+
+
 def test_a_removed_song_can_come_back(tmp_path, monkeypatch, raw):
     from songtomidi.gui.server import ApiError
 
@@ -137,7 +175,8 @@ def test_a_removed_song_can_come_back(tmp_path, monkeypatch, raw):
     save(b, tmp_path / "Music", "midi")
     sid = b.history_list()["songs"][0]["id"]
     assert b.history_remove(sid)["songs"] == []
-    assert b.yamaha()["audio"] == ["bass", "drums"]                                # it still shows: its sound plays
+    assert b.yamaha()["audio"] == ["bass", "drums"]                                # it still shows: its sound plays, and it can be saved
+    assert save(b, tmp_path / "New", "midi")["midi"] == "A.mid"
     assert b.history_bring_back(sid)["songs"][0]["id"] == sid
     b.history_remove(sid)
     b.end_previews()                                                               # the window closes
@@ -210,8 +249,9 @@ def test_no_history_when_the_disk_refuses(tmp_path, monkeypatch, raw):
     (tmp_path / "cache").mkdir(exist_ok=True)
     (tmp_path / "cache" / "history").write_text("a file, not a folder")
     assert show(b, finished(tmp_path, raw), Song("A", "", "", 30.0, "u"))["status"] == "finished"      # the result still shows
-    assert b.entry == "" and b.history_list() == {"songs": [], "bytes": 0, "busy": False}
+    assert b.entry == "" and b.history_list() == {"songs": [], "busy": False}
     assert b.yamaha()["audio"] == ["bass", "drums"]
+    assert "cannot keep this song" in b.snapshot([])["final"]["note"]                 # the user must save it now
 
 
 def test_the_window_asks_for_the_history(tmp_path, monkeypatch, raw):

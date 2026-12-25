@@ -38,7 +38,7 @@ def test_the_view_says_what_runs_and_what_was_found():
     view, _ = worker.view_of(state, set())
     split = next(s for s in view["steps"] if s["key"] == "split")
     assert split["now"]["key"] == "listen" and view["stems"][0]["found"] == 12
-    state.finish("split", "Separated 6 tracks", "5 tracks")
+    state.finish("split", "Separated 6 tracks")
     split = next(s for s in worker.view_of(state, set())[0]["steps"] if s["key"] == "split")
     assert split["now"] == {}
 
@@ -330,3 +330,15 @@ def test_without_a_graphics_card_the_note_writer_does_half_the_work(monkeypatch)
     assert heard.pop("hidden") and "hidden" in heard2                       # dettato takes it out of the first one
     assert transcriber.run([0.0]) == ("maps 0.25", {})                      # another use of it stays as it is
     notes._quicker(types.SimpleNamespace(run=run))                          # another dettato: no error
+
+
+def test_no_time_left_when_a_step_takes_longer_than_its_estimate():
+    """"Less than 1 min left" must not stay for minutes: the window then shows what runs."""
+    state = RunState("Song")
+    step = state.start("combine", 5)
+    step = state.step("combine")
+    assert 0 < step.remaining() <= 5
+    step.started -= 6
+    assert step.remaining() is None and worker.view_of(state, set())[0]["remaining"] is None
+    step.left = (3.0, step.started)
+    assert step.remaining() is None

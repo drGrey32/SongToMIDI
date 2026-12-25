@@ -97,8 +97,7 @@ def build() -> str:
         return (STATIC / name).read_text(encoding="utf-8")
 
     html = text("index.html")
-    tokens = text("tokens.css").replace('url("fonts/AtkinsonHyperlegibleNext-latin-wght.woff2")',
-                            f'url("{data_uri(STATIC / "fonts" / "AtkinsonHyperlegibleNext-latin-wght.woff2", "font/woff2")}")')
+    tokens = re.sub(r'url\("(fonts/[^"]+)"\)', lambda m: f'url("{data_uri(STATIC / m[1], "font/woff2")}")', text("tokens.css"))
     data = {"VERSION": __version__, "SCORE": example_score(), "STYLE": example_yamaha(),
             "SOUNDS": {k: yamaha.all_sounds(k) for k in ("", "PSR-SX720")}}
     example = ("window.SONGTOMIDI_EXAMPLE_DATA = " + json.dumps(data, separators=(",", ":")) + ";\n"

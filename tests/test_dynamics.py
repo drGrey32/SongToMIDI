@@ -135,7 +135,7 @@ def test_a_second_strike_that_is_not_in_the_recording_goes_into_the_note_before_
     assert len(kept["guitar"]) == 12 and len(kept["vocals"]) == 13                 # a singer has no strikes
     assert kept["guitar"][2].tolist() == [2, 2.9, 60, 90]                          # the note goes on
     out = [line for _, _, line in rows if not line.kept]
-    assert len(out) == 1 and out[0].notes == 1 and "second strikes" in out[0].reason
+    assert len(out) == 1 and out[0].notes == 1 and "Second strikes" in out[0].reason
     assert len(plan(parts, clean_up=False, rise=rise)[0][1].notes) == 13
     assert len(plan(parts, rise=lambda *a: None)[0][1].notes) == 13                # not measured: nothing is removed
 

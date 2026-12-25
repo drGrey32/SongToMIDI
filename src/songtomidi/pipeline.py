@@ -507,8 +507,7 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
         if first_time and ("download" in text or "http" in text or (isinstance(e, OSError) and "url" in text)):
             log.error("could not download the separation model: %s", e)
             raise FriendlyError("SongToMIDI could not download the separation model (a one-time download).",
-                                "Check the internet connection, then try again. Or choose another quality in "
-                                "Settings.") from e
+                                "Check the internet connection, then try again. Or choose another quality.") from e
         raise
     if device != opts.device:
         state.add_note("The graphics card did not have enough free memory, so SongToMIDI separated the song on the processor.")
@@ -787,7 +786,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
     writer.free()
     if len(failed) == len(todo):
         raise FriendlyError("The note writer could not read the instrument tracks of this recording.",
-                            "Try again. If the problem stays, choose another quality in Settings, or try a different "
+                            "Try again. If the problem stays, choose another quality, or try a different "
                             "recording.")
     done = [k for k in todo if k not in failed]
     if done and device == opts.device:
@@ -1145,7 +1144,7 @@ def _save(state: RunState, opts: Options, pm, stems: dict[str, str], wav: str = 
                 raise FriendlyError("The disk is full, so the MIDI file could not be saved.",
                                     "Free up some space (a few GB) and try again.") from e
             raise FriendlyError("SongToMIDI could not save the MIDI file in any folder.",
-                                "Choose another folder in Settings, then try again.") from e
+                                "Choose another folder, then try again.") from e
         state.add_note(f"SongToMIDI could not save in {wanted} ({e.strerror or e}), so it saved the files in {out_dir}.")
     state.output_path = path
     base = os.path.splitext(path)[0]

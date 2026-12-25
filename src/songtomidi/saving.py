@@ -59,7 +59,7 @@ def file_name(kind: str, song: str) -> str:
     """song: the name of the MIDI file without ".mid"."""
     from . import stylefile
 
-    ends = {"midi": ".mid", "app": " (Yamaha).mid", "score": ".musicxml", "mp3": ".mp3", "tracks": " - instrument tracks"}
+    ends = {"midi": ".mid", "app": " (Yamaha).mid", "score": ".musicxml", "mp3": ".mp3", "tracks": " - instrument sounds"}
     return stylefile.file_name(song) if kind == "style" else song + ends[kind]
 
 

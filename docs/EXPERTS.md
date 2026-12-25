@@ -7,7 +7,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 | Step | What happens | Made with |
 |---|---|---|
 | Find | Searches YouTube Music (and YouTube and SoundCloud when nothing matches well), or reads the link or file | [ytmusicapi](https://github.com/sigma67/ytmusicapi), yt-dlp |
-| Download | Downloads the best audio stream and saves a 320 kbps MP3 of it | [yt-dlp](https://github.com/yt-dlp/yt-dlp), ffmpeg |
+| Download | Downloads the best audio stream | [yt-dlp](https://github.com/yt-dlp/yt-dlp), ffmpeg |
 | Separate | Splits the song into vocals, drums, bass, guitar, piano and other | [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) |
 | Notes | Writes down the notes of each instrument from its own track | [dettato](https://github.com/kobimusic/dettato) |
 | Split | Separates the Vocals track into lead and backing vocals; reads the two channels of the Guitar track | audio-separator |
@@ -16,7 +16,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 | Beats | Listens to the whole recording and finds the beats and the bar lines | [Beat This!](https://github.com/CPJKU/beat_this) (the small model comes with SongToMIDI), `beats.py` |
 | Score | Finds the time signature and the key; writes the score sheet and MusicXML | `score.py` |
 | Sections | Finds the chords, the parts of the song and the sections for a Yamaha keyboard | [All-In-One](https://github.com/mir-aidj/all-in-one) (comes with SongToMIDI), `chords.py`, `sections.py`, `yamaha.py` |
-| Save | Writes the files to the folder | |
+| Finish | Keeps the MIDI file, the recording and the sound of each instrument (Ogg Vorbis) in the cache folder. The window saves only the files that the user chooses, from there; the terminal version writes its files now | `pipeline._keep`, `saving.py` |
 
 | Separation setting | Model | Tracks |
 |---|---|---|
@@ -150,8 +150,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2"), the channels of a style (9 to 16), bank and program
   numbers, and the chords as XF events. One bar comes before the first marker: GM System On, XG System On, then the sounds, with more than
   50 ms after each (a Yamaha tone generator needs this time). The notes go to the places of the song's own rhythm (straight, triplets, or a swing
-  with its measured ratio). A note that is held into a section starts again with it. The window saves this file only when the user asks for it;
-  `Backend._save_style` writes the style file with the MIDI file when the keyboard is known.
+  with its measured ratio). A note that is held into a section starts again with it. `saving.py` writes both files when the user chooses them.
 - **What a style needs that a song does not have** (`yamaha._arrange`, `yamaha.assign`): the instruments that play in the chosen bars get the
   parts, not the ones with the most notes in the song; two instruments of one family that never play together share a part; a second
   bass fills the gaps of the first one. A fill has the pitched instruments of its Main: a player also presses the button of the Main that
@@ -205,7 +204,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   gets the bars of a piece as WAV, one file for each instrument, and plays them together with Web Audio at 44.1 kHz. The next
   piece is started ahead of time, so the change is exactly on the bar line.
 - **History** (`history.py`): the last 3 results in the cache folder, `history/<id>`: `info.json` (the song, the saved files,
-  the choices on the style page), `result.json.gz` (the window's data, the score, the style), `song.mid` and `sound/`.
+  the choices on the style page), `result.json.gz` (the window's data, the score, the style), `song.mid`, and `sound/` (the recording as it was
+  downloaded, and the sound of each instrument and part as Ogg Vorbis). The WAV files of **Instrument sounds** are made from these Ogg files;
+  the MP3 file is made from the recording. Both move by the same time as the notes. A file that the user opened is not copied.
 - **Volumes of the style** (`balance.py`): the loudness of each part is the energy of its notes, weighted as in ITU-R BS.1770,
   from a table for each kind of sound (the median of three free General MIDI sound sets). The balance is the balance of the
   separated tracks, at most one standard deviation from a usual pop and rock mix (Ward et al. 2017). All parts together are

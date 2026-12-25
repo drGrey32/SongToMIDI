@@ -47,6 +47,7 @@
   <symbol id="i-stop" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="1.5" /></symbol>
   <symbol id="i-settings" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.5" /><path d="M8.6 2.75h2.8l.45 2.05 1.45.85 2-.65 1.4 2.4-1.55 1.4v1.7l1.55 1.4-1.4 2.4-2-.65-1.45.85-.45 2.05H8.6l-.45-2.05-1.45-.85-2 .65-1.4-2.4 1.55-1.4V9.15L3.3 7.75l1.4-2.4 2 .65 1.45-.85z" /></symbol>
   <symbol id="i-alert" viewBox="0 0 20 20"><path d="M10 3.25 2.75 16h14.5z" /><path d="M10 8.25v3.5M10 13.9v.1" /></symbol>
+  <symbol id="i-error" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" /><path d="M10 6v5M10 13.7v.1" /></symbol>
   <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" /></symbol>
   <symbol id="i-note" viewBox="0 0 20 20"><path d="M8 14.5V4.5l8-1.75v10" /><circle cx="5.75" cy="14.5" r="2.25" /><circle cx="13.75" cy="12.75" r="2.25" /></symbol>
   <symbol id="i-print" viewBox="0 0 20 20"><path d="M5.75 7.25V3.25h8.5v4M5.75 13.75h-1.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5h11.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-1.5" /><path d="M5.75 11.25h8.5v5.5h-8.5z" /></symbol>
@@ -57,8 +58,6 @@
   <symbol id="i-edit" viewBox="0 0 20 20"><path d="m13 3.75 3.25 3.25L7 16.25l-3.75.5.5-3.75z" /><path d="m11 5.75 3.25 3.25" /></symbol>
   <symbol id="i-loop" viewBox="0 0 20 20"><path d="M3.75 9.5v-1a2.5 2.5 0 0 1 2.5-2.5H15m-2.5-2.75L15.25 6 12.5 8.75M16.25 10.5v1a2.5 2.5 0 0 1-2.5 2.5H5m2.5 2.75L4.75 14 7.5 11.25" /></symbol>
   <symbol id="i-history" viewBox="0 0 20 20"><path d="M3.75 10a6.25 6.25 0 1 0 2-4.6L3.5 7.5M3.25 3.75V7.5H7" /><path d="M10 6.75V10l2.25 1.5" /></symbol>
-  <symbol id="i-app" viewBox="0 0 20 20"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="1.5" /><path d="M2.75 7.5h14.5" /></symbol>
-  <symbol id="i-usb" viewBox="0 0 20 20"><rect x="5.25" y="8" width="9.5" height="9.25" rx="1.5" /><path d="M7 8V2.75h6V8M9 5.25v.5M11 5.25v.5" /></symbol>
   <symbol id="i-vocals" viewBox="0 0 20 20"><rect x="7.5" y="2.75" width="5" height="8.75" rx="2.5" /><path d="M4.75 9.5a5.25 5.25 0 0 0 10.5 0M10 14.75v2.5M7.25 17.25h5.5" /></symbol>
   <symbol id="i-drums" viewBox="0 0 20 20"><ellipse cx="10" cy="9" rx="6.5" ry="2.5" /><path d="M3.5 9v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V9M12 6.25l4-3.5M8 6.25l-4-3.5" /></symbol>
   <symbol id="i-bass" viewBox="0 0 20 20"><path d="M5 8a2 2 0 1 0 2-2.25C10.5 3 14 4.75 13.75 8.5 13.5 12.25 10.25 15 5.5 16.5" /><path d="M16.75 6.5v.1M16.75 10v.1" /></symbol>
@@ -73,7 +72,7 @@
     <ol>
       <li><button class="step" type="button" data-step="song"><span class="n" aria-hidden="true">1</span><span class="step-word">Song</span></button></li>
       <li><button class="step" type="button" data-step="quality"><span class="n" aria-hidden="true">2</span><span class="step-word">Quality</span></button></li>
-      <li><button class="step" type="button" data-step="making"><span class="n" aria-hidden="true">3</span><span class="step-word">Convert</span></button></li>
+      <li><button class="step" type="button" data-step="making"><span class="n" aria-hidden="true">3</span><span class="step-word" id="step-3">Convert</span></button></li>
       <li id="step-style" hidden><button class="step" type="button" data-step="yamaha"><span class="n" aria-hidden="true">4</span><span class="step-word">Keyboard style</span></button></li>
     </ol>
   </nav>
@@ -85,6 +84,7 @@
 </header>
 
 <main class="stage">
+  <p class="vh" id="said" role="status"></p>
 
   <!-- 1. Song -->
   <section class="view" id="view-song" data-view="song" aria-labelledby="song-h">
@@ -106,7 +106,7 @@
       <button class="btn secondary" type="button" id="open-file"><svg class="icon" aria-hidden="true"><use href="#i-file" /></svg>Open an audio file</button>
     </div>
     <div class="message" id="search-message" role="status" aria-live="polite"></div>
-    <ul class="results" id="results" role="listbox" aria-label="Songs found" hidden></ul>
+    <ul class="results" id="results" role="grid" aria-label="Songs found" hidden></ul>
     <div class="search-more" id="search-more" hidden></div>
   </section>
 
@@ -158,8 +158,7 @@
     <p class="action-result" id="now-note-wait" role="status"></p>
 
     <div class="problem" id="problem" role="alert" hidden>
-      <div class="problem-head"><svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg><h2 id="problem-title"></h2></div>
-      <p class="problem-text" id="problem-text"></p>
+      <div class="problem-head"><svg class="icon" aria-hidden="true"><use href="#i-error" /></svg><h2 id="problem-title"></h2></div>
       <p class="problem-hint" id="problem-hint"></p>
       <div class="buttons">
         <button class="btn primary" type="button" id="retry">Try again</button>
@@ -208,8 +207,8 @@
           <p class="field-help" id="folder-help" role="status"></p>
         </div>
         <div class="buttons" id="ways">
-          <button class="btn secondary" type="button" id="way-keyboard">Put it on the keyboard</button>
-          <button class="btn secondary" type="button" id="way-app">Open it in Yamaha’s app</button>
+          <button class="btn secondary" type="button" id="way-keyboard">Put style on keyboard</button>
+          <button class="btn secondary" type="button" id="way-app">Open file in Yamaha’s app</button>
         </div>
         <p class="action-result" id="save-note" role="status"></p>
       </section>
@@ -220,14 +219,13 @@
           <p class="tracks-music num" id="done-music"></p>
         </div>
         <div class="lanes" id="final-lanes"></div>
+        <details class="removed" id="removed" hidden>
+          <summary id="removed-summary"></summary>
+          <ul id="removed-list"></ul>
+        </details>
         <button class="btn quiet" type="button" id="to-score" hidden><svg class="icon" aria-hidden="true"><use href="#i-note" /></svg>Go to score sheet</button>
       </section>
     </div>
-
-    <details class="removed" id="removed" hidden>
-      <summary id="removed-summary"></summary>
-      <ul id="removed-list"></ul>
-    </details>
 
     <section class="score" id="score" aria-labelledby="score-h" hidden>
       <div class="score-head">
@@ -255,7 +253,7 @@
       <div class="art" id="yam-art"></div>
       <div class="song-head-text">
         <h1 id="yam-h" tabindex="-1"></h1>
-        <p class="artist">Click a button to hear what it plays on your keyboard.</p>
+        <p class="artist" id="yam-artist"></p>
       </div>
       <label class="yam-model"><span>Keyboard</span><select class="select" id="yam-keyboard"></select></label>
     </div>
@@ -277,7 +275,7 @@
     <section class="panel" id="panel" aria-label="Buttons of the keyboard">
       <button class="panel-play" type="button" id="yam-play"></button>
       <div class="panel-group" role="group" aria-labelledby="g-start">
-        <p class="panel-name" id="g-start">Start</p>
+        <p class="panel-name" id="g-start"><span class="vh">Start</span></p>
         <div class="panel-keys" id="keys-start"></div>
       </div>
       <div class="panel-group panel-repeat" role="group" aria-labelledby="g-repeat">
@@ -285,7 +283,7 @@
         <div class="panel-keys" id="keys-repeat"></div>
       </div>
       <div class="panel-group" role="group" aria-labelledby="g-end">
-        <p class="panel-name" id="g-end">End</p>
+        <p class="panel-name" id="g-end"><span class="vh">End</span></p>
         <div class="panel-keys" id="keys-end"></div>
       </div>
     </section>
@@ -308,7 +306,7 @@
     <!-- Change the piece: where it starts and how long it is -->
     <section class="editor" id="yam-editor" aria-label="Change this piece" hidden>
       <div class="editor-tools">
-        <label class="yam-from"><span>Part of the song</span><select class="select" id="yam-from"></select></label>
+        <label class="yam-from"><span>Place in the song</span><select class="select" id="yam-from"></select></label>
         <div class="pair" role="group" aria-label="Move">
           <button class="btn secondary" type="button" id="yam-earlier"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>Earlier</button>
           <button class="btn secondary" type="button" id="yam-later">Later<svg class="icon" aria-hidden="true"><use href="#i-next" /></svg></button>
@@ -352,7 +350,7 @@
     <div class="action-bar" id="yam-bar">
       <button class="btn primary" type="button" id="yam-save">Save style</button>
       <button class="btn secondary" type="button" id="yam-print"><svg class="icon" aria-hidden="true"><use href="#i-print" /></svg>Print chords</button>
-      <button class="btn quiet" type="button" id="yam-steps" hidden>Put it on the keyboard<svg class="icon" aria-hidden="true"><use href="#i-next" /></svg></button>
+      <button class="btn quiet" type="button" id="yam-steps" hidden>Put style on keyboard<svg class="icon" aria-hidden="true"><use href="#i-next" /></svg></button>
       <p class="action-note" id="yam-note" role="status"></p>
     </div>
   </section>
@@ -368,9 +366,9 @@
       <label class="switch-row">
         <span class="switch-text">
           <span class="switch-name">Split instruments into parts</span>
-          <span class="switch-desc" id="split-desc">Lead and backing vocals, left and right guitar, melody and chords</span>
+          <span class="switch-desc">Lead and backing vocals, left and right guitar, melody and chords</span>
         </span>
-        <input type="checkbox" role="switch" id="split-on" aria-describedby="split-desc">
+        <input type="checkbox" role="switch" id="split-on">
         <span class="switch" aria-hidden="true"></span>
       </label>
       <label class="switch-row">
@@ -413,6 +411,7 @@
         <div>
           <h3 class="pop-version" id="version">SongToMIDI</h3>
           <p class="pop-by">By Michael Lucena</p>
+          <p class="pop-by">Not a Yamaha product</p>
         </div>
         <button class="btn secondary" type="button" id="update-btn">Check for updates</button>
       </div>
@@ -420,7 +419,7 @@
     </section>
 
     <section class="set-group repair" id="repair-group" aria-label="Repair" hidden>
-      <p id="repair-desc">Only if SongToMIDI shows errors: this installs the broken parts again. SongToMIDI closes for some minutes. Your settings and files stay.</p>
+      <p id="repair-desc">Only after errors. The app closes for some minutes, and keeps your settings and files.</p>
       <button class="btn secondary" type="button" id="repair-btn" aria-describedby="repair-desc">Repair SongToMIDI</button>
     </section>
   </div>
@@ -434,11 +433,7 @@
   <div class="drawer-body">
     <ul id="pasts"></ul>
     <p class="action-result" id="history-note" role="status"></p>
-    <p class="past-empty" id="history-empty" hidden>The last 3 songs that you convert stay here.</p>
-    <dl class="past-total num" id="history-total">
-      <dt>Storage for the history</dt><dd id="history-bytes"></dd>
-      <dt class="past-files">Saved files</dt><dd class="past-files" id="history-files"></dd>
-    </dl>
+    <p class="past-limit">SongToMIDI keeps the last 3 songs.</p>
   </div>
 </dialog>
 
@@ -468,13 +463,13 @@
 
 <dialog class="drawer" id="to-keyboard" aria-labelledby="to-keyboard-h">
   <div class="drawer-head">
-    <h2 id="to-keyboard-h" tabindex="-1">Put it on the keyboard</h2>
+    <h2 id="to-keyboard-h" tabindex="-1">Put style on keyboard</h2>
     <button class="btn quiet" type="button" id="to-keyboard-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
   </div>
   <div class="drawer-body">
     <ol class="way">
       <li>
-        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-file" /></svg></span>
+        <span class="way-n" aria-hidden="true">1</span>
         <div>
           <h3>Copy the style file to a USB flash drive</h3>
           <p id="yam-file"></p>
@@ -482,49 +477,47 @@
         </div>
       </li>
       <li>
-        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-usb" /></svg></span>
+        <span class="way-n" aria-hidden="true">2</span>
         <div>
           <h3>Connect the drive to the keyboard</h3>
           <p>In the list of styles, choose the USB drive and select the style.</p>
         </div>
       </li>
       <li>
-        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg></span>
+        <span class="way-n" aria-hidden="true">3</span>
         <div>
           <h3>Play</h3>
           <p>Turn on <b>ACMP</b>, press <b>MAIN A</b> and <b>START/STOP</b>, and <span id="to-keyboard-hold"></span>.</p>
-          <p>Set <b>Style</b> and <b>Right 1</b> to the same volume.</p>
         </div>
       </li>
     </ol>
     <p class="action-result" id="to-keyboard-note" role="status"></p>
-    <p class="hint">SongToMIDI is not a Yamaha product.</p>
   </div>
 </dialog>
 
 <dialog class="drawer" id="to-app" aria-labelledby="to-app-h">
   <div class="drawer-head">
-    <h2 id="to-app-h" tabindex="-1">Open it in Yamaha’s app</h2>
+    <h2 id="to-app-h" tabindex="-1">Open file in Yamaha’s app</h2>
     <button class="btn quiet" type="button" id="to-app-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
   </div>
   <div class="drawer-body">
     <ol class="way">
       <li>
-        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-app" /></svg></span>
+        <span class="way-n" aria-hidden="true">1</span>
         <div>
           <h3>Start MIDI Song to Style</h3>
           <button class="btn secondary" type="button" id="app-get">Get the app</button>
         </div>
       </li>
       <li>
-        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg></span>
+        <span class="way-n" aria-hidden="true">2</span>
         <div>
           <h3>Click Setting and turn this on</h3>
           <p class="way-switch"><span class="switch" data-on aria-hidden="true"></span><b>Utilize Song Meta Events for assigning Sections/Parts</b></p>
         </div>
       </li>
       <li>
-        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-file" /></svg></span>
+        <span class="way-n" aria-hidden="true">3</span>
         <div>
           <h3>Open the file</h3>
           <p id="app-file"></p>
@@ -533,7 +526,6 @@
       </li>
     </ol>
     <p class="action-result" id="to-app-note" role="status"></p>
-    <p class="hint">SongToMIDI is not a Yamaha product.</p>
   </div>
 </dialog>
 

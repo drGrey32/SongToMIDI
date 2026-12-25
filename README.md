@@ -30,12 +30,11 @@ opens. From then on, use this icon.
 ## Use
 
 1. Type the song and the artist. Click the correct song.
-2. Click **Make MIDI file**.
-3. Wait. The window shows the time that is left.
-4. Click **Show in folder**. Open the MIDI file in your music program.
+2. Click **Convert song**, and wait. The window shows the time that is left.
+3. Choose the files that you want: a MIDI file, a keyboard style, a score sheet, the recording or the sound of each instrument.
+4. Click **Save file**. Open the file in your music program.
 
-**Yamaha keyboard:** choose your keyboard in **Settings**. Each song then also gets a style file. Open it on the keyboard from a USB
-flash drive.
+**Yamaha keyboard:** choose **Keyboard style** in the list of files. Open it on the keyboard from a USB flash drive.
 [How to do it](docs/GUIDE.md#yamaha-keyboard).
 
 **Your last 3 songs:** click **History** to open them again.

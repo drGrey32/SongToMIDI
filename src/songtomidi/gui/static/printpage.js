@@ -1,8 +1,8 @@
 /* What the two print pages (print.html, chords.html) do in the same way: they get their data from the SongToMIDI window's
-   server, say when they are ready, and open the print dialog. */
+   server and open the print dialog. */
 "use strict";
 
-window.SongToMIDIPrintPage = async function ({ from, button, ready, name, draw }) {
+window.SongToMIDIPrintPage = async function ({ from, button, name, draw }) {
   const $ = (id) => document.getElementById(id);
   let res, data;
   try {
@@ -21,7 +21,7 @@ window.SongToMIDIPrintPage = async function ({ from, button, ready, name, draw }
   $("artist").textContent = data.artist;
   await document.fonts.ready;
   draw(data);
-  $("status").textContent = ready;
+  $("status").textContent = "";
   $("print").disabled = false;
   $("print").addEventListener("click", () => window.print());
   setTimeout(() => window.print(), 300);

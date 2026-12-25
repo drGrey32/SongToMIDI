@@ -207,8 +207,7 @@ tests["the notes of the tracks are there after the style page"] = async (p) => {
   await openStyle(p);
   await p.check("#yam-chords-hand");
   await p.waitForTimeout(400);                               // the style is kept with the song
-  await openPast(p);                                         // opens on its style page: the result view did not show
-  await p.waitForSelector(VIEW("yamaha"));
+  await openStyle(p);
   await p.click("#settings-btn");
   await p.locator('input[name="theme"][value="dark"]').check();
   await p.click("#settings-close");
@@ -236,7 +235,7 @@ tests["two instruments in one part, and then not"] = async (p) => {
   await p.click("summary:has-text('Sounds, volumes and key')");
   const parts = p.locator("#yam-tracks select"), was = await parts.nth(2).inputValue();
   await parts.nth(2).selectOption(await parts.nth(1).inputValue());
-  assert.match(await text(p, "#yam-shared"), /are both in/);
+  assert.match(await text(p, "#yam-shared"), / has 2 instruments/);
   await parts.nth(2).selectOption(was);
   assert.equal(await p.$eval("#yam-shared", (x) => x.textContent), "");
 };
@@ -265,7 +264,7 @@ tests["a failed run stays behind"] = async (p) => {
   await p.clock.runFor(4000);
   assert.match(await text(p, "#now-note-wait"), /does not answer/);
   await p.clock.runFor(9000);
-  assert.equal(await text(p, "#problem-title"), "Download failed");
+  assert.match(await text(p, "#problem-title"), /^YouTube did not let/);
   assert.equal(await p.$eval("#now-note-wait", (x) => x.textContent), "");
   await p.click('.step[data-step="song"]');
   await p.clock.runFor(1000);
@@ -321,8 +320,7 @@ tests["only the user's own choice of a sound is kept"] = async (p) => {
   await p.waitForTimeout(400);                                   // the choice is there again when the song opens again
   await openPast(p, "Take It Easy");
   await p.waitForSelector(VIEW("done"));
-  await openPast(p);
-  await p.waitForSelector(VIEW("yamaha"));                       // it had a style: the style page opens at once
+  await openStyle(p);
   assert.equal(await p.locator(".yam-sound >> nth=2").innerText(), "50sVintageAmp");
 };
 
@@ -331,13 +329,13 @@ tests["the chords come from the song or from the left hand"] = async (p) => {
   await openStyle(p);
   await patch(p, "save", "(c) => old(c)");
   await p.click("#yam-save");
-  await p.waitForFunction(() => document.querySelector("#yam-note").textContent === "Saved.");
+  await p.waitForFunction(() => document.querySelector("#yam-note").textContent.startsWith("Saved in "));
   assert.ok(await p.isChecked("#yam-chords-song"));
-  assert.match(await text(p, "#yam-now"), /^A, .*Hold any chord with your left hand\.$/);
+  assert.match(await text(p, "#yam-now"), /^Hold any chord with your left hand\.$/);
   await p.check("#yam-chords-hand");
   await p.waitForFunction(() => document.querySelector("#yam-note").textContent === "Changed after the last save.");
   await p.click("#yam-save");
-  await p.waitForFunction(() => document.querySelector("#yam-note").textContent === "Saved.");
+  await p.waitForFunction(() => document.querySelector("#yam-note").textContent.startsWith("Saved in "));
   assert.deepEqual(await p.evaluate(() => window.calls.save.map((a) => a[0].choice.follow)), [false, true]);
   assert.match(await text(p, "#yam-now"), /Play the chords of the song with your left hand\.$/);
   await p.click('[data-piece="Intro 1"]');
@@ -348,8 +346,7 @@ tests["the chords come from the song or from the left hand"] = async (p) => {
   await p.click("#to-keyboard-close");
   await p.waitForTimeout(400);                                   // the choice stays with the song
   await openPast(p, "Take It Easy");
-  await openPast(p);
-  await p.waitForSelector(VIEW("yamaha"));
+  await openStyle(p);
   assert.ok(await p.isChecked("#yam-chords-hand"));
 };
 
@@ -377,8 +374,8 @@ tests["the files that the user chooses"] = async (p) => {
   assert.equal(await p.locator("#save-model").isHidden(), true);
   await p.check("#save-style");
   await p.selectOption("#save-keyboard", "PSR-SX720");
-  await p.waitForSelector("#save-keyboard", { state: "detached" });
-  assert.match(await fileRow(p, "style"), /PSR-SX720/);
+  await p.waitForFunction(() => /The accompaniment for the PSR-SX720/.test(document.querySelector("#save-style").closest(".save-row").textContent));
+  assert.equal(await p.locator("#save-keyboard").inputValue(), "PSR-SX720", "the list stays, for another choice");
   assert.equal(await text(p, "#save"), "Save files");
   await p.click("#save");
   await saved("style");
@@ -400,11 +397,11 @@ tests["the files that the user chooses"] = async (p) => {
   }
   await setKeyboard(p, "Genos2");                                // the style on the disk is for the other keyboard
   await p.waitForFunction(() => !document.querySelector("#save").hidden);
-  assert.match(await fileRow(p, "style"), /Genos2/);
+  assert.match(await fileRow(p, "style"), /The accompaniment for the Genos2/);
   assert.doesNotMatch(await fileRow(p, "style"), /Saved/);
   assert.match(await fileRow(p, "midi"), /Saved/);
-  await p.click("#change-folder");                               // another folder: no file is there
-  await p.waitForFunction(() => !/Saved/.test(document.querySelector("#save-list").textContent));
+  await p.click("#change-folder");                               // another folder: the files are still in the first one
+  await p.waitForFunction(() => /Saved in SongToMIDI/.test(document.querySelector("#save-midi").closest(".save-row").textContent));
   assert.equal(await text(p, "#save"), "Save files");
 };
 
@@ -413,7 +410,7 @@ tests["a style that changed after the last save"] = async (p) => {
   await openStyle(p);
   assert.equal(await p.locator("#yam-steps").isHidden(), true);
   await p.click("#yam-save");
-  await p.waitForFunction(() => document.querySelector("#yam-note").textContent === "Saved.");
+  await p.waitForFunction(() => document.querySelector("#yam-note").textContent.startsWith("Saved in "));
   await p.click("#yam-steps");
   await p.waitForSelector("#to-keyboard[open]");
   await p.click("#to-keyboard-close");
@@ -429,6 +426,54 @@ tests["a style that changed after the last save"] = async (p) => {
   await p.click("#to-yamaha");
   await p.waitForSelector(VIEW("yamaha"));
   assert.equal(await text(p, "#yam-note"), "");
+};
+
+tests["one of two files cannot be saved"] = async (p) => {
+  await openPast(p);
+  await patch(p, "save", "async (job) => Object.assign(await old(Object.assign({}, job, { kinds: ['midi'] })), { problem: 'SongToMIDI could not save the sheet music.' })");
+  await p.check("#save-score");
+  await p.click("#save");
+  await p.waitForFunction(() => /could not save the sheet music/.test((document.querySelector("#save-note[role=alert]") || {}).textContent));
+  assert.match(await fileRow(p, "midi"), /Saved/);
+  assert.equal(await text(p, "#save"), "Save file");
+  assert.equal(await p.locator("#save").isEnabled(), true);
+  assert.equal(await p.evaluate(() => document.activeElement.id), "save");
+};
+
+tests["a saved file that the user moved"] = async (p) => {
+  await openPast(p);
+  await p.click("#save");
+  await p.waitForSelector("#show-folder:not([hidden])");
+  await patch(p, "run", "(...a) => old(...a).then((s) => { s.final.files.forEach((f) => { f.name = f.folder = ''; }); return s; })");
+  await patch(p, "openFolder", "() => Promise.reject(Object.assign(new Error('The file is not in its folder any more. Save it again.'), { hint: '' }))");
+  await p.click("#show-folder");
+  await p.waitForSelector("#save:not([hidden])");
+  assert.doesNotMatch(await fileRow(p, "midi"), /Saved/);
+  assert.match(await text(p, "#save-note"), /Save it again/);
+};
+
+tests["the result of the song before is not a step of the next song"] = async (p) => {
+  await openPast(p);
+  assert.match(await text(p, "[data-step=making]"), /Save/);
+  await p.click("[data-step=song]");
+  await choose(p);
+  assert.equal(await p.locator("[data-step=making]").isDisabled(), true);
+  assert.match(await text(p, "[data-step=making]"), /Convert/);
+  await openPast(p);                                             // it is in the history
+  assert.equal(await p.evaluate(() => new Promise((r) => { setTimeout(() => r(document.activeElement.id), 300); })), "done-h");
+};
+
+tests["the steps to the keyboard name the file of this song"] = async (p) => {
+  await setKeyboard(p, "PSR-SX720");
+  for (const title of ["Take It Easy", "Africa"]) {
+    await openPast(p, title);
+    await p.click("#save");
+    await p.click("#way-keyboard");
+    await p.waitForSelector("#to-keyboard[open]");
+    assert.match(await text(p, "#yam-file"), new RegExp("^" + title + ".*\\.sty$"));
+    await p.click("#to-keyboard-close");
+    await closed(p, "#to-keyboard");
+  }
 };
 
 tests["a file that cannot be saved"] = async (p) => {

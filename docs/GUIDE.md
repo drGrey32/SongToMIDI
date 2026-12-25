@@ -11,11 +11,11 @@ The short version is in the [README](../README.md). This page tells everything.
    **Open an audio file**, or drag an audio file into the window.
 2. **Quality.** SongToMIDI selects the best quality that your computer can do in about 5 times the length of the song
    (20 minutes for a 4-minute song). It marks this choice **Recommended**. You can choose another one. Each choice
-   shows how long it takes for this song on your computer. Click **Make MIDI file**.
-3. **Wait.** The window shows what happens now, what comes next, the time that is left and the time when the file is
-   ready. You see each instrument appear in its own track, and then its notes. The first notes are a draft: SongToMIDI
-   checks them before it saves the file. To stop, click **Stop** (next to the song name).
-4. **Done.** Click **Show in folder** to see the MIDI file. Open it in a music program, for example BandLab,
+   shows how long it takes for this song on your computer. Click **Convert song**.
+3. **Wait.** The window shows what happens now, the time that is left and the time when the song is ready. You see each
+   instrument appear in its own track, and then its notes. The first notes are a draft: SongToMIDI checks them. To stop, click **Stop** (next to the song name).
+4. **Save.** Under **Save as**, choose the files that you want (see below), then click **Save file**. SongToMIDI saves nothing by itself.
+   Click **Show in folder** to see the file. Open the MIDI file in a music program, for example BandLab,
    GarageBand, MuseScore, Logic, Cubase or FL Studio. The line next to **Tracks** shows the tempo (BPM), the time
    signature and the key of the MIDI file. The music program reads them from the file. If a program does not, type them in.
    The file name is the song and then the artist, for example **Snowman - Sia.mid**. In BandLab, click **Go to start**
@@ -23,15 +23,30 @@ The short version is in the [README](../README.md). This page tells everything.
 
 On Windows, the window opens the next time with the size that you gave it.
 
+### Which file do you need?
+
+| File | What it is for |
+|---|---|
+| **MIDI file** (.mid) | The notes of all instruments, for a music program such as BandLab |
+| **Keyboard style** (.sty) | To play the song on a Yamaha keyboard with accompaniment styles (see [Yamaha keyboard](#yamaha-keyboard)) |
+| **MIDI file for Yamaha's app** ("(Yamaha).mid") | Only for the app MIDI Song to Style. Use it when your keyboard cannot open the style file |
+| **Score sheet** (.musicxml) | For a notation program such as MuseScore (free), Sibelius, Finale or Dorico |
+| **Recording** (.mp3) | The original song, in time with the MIDI file, to play the two together |
+| **Instrument sounds** (.wav) | A folder with one audio file for each instrument, to mix it or to mute it. A split track also gets one file for each part, for example `Vocals - lead.wav`. Melody and chords have no separate audio: they come from the same sound |
+
+- SongToMIDI remembers your choice for the next song.
+- **Change folder** chooses where the files go.
+- You can save another kind of file later: open the song in **History**.
+
 ### Two parts of one instrument
 
 When a song has two parts of one instrument, SongToMIDI makes a track for each part:
 
 | Tracks | When |
 |---|---|
-| **Vocals · lead** and **Vocals · backing** | The song has backing vocals. SongToMIDI separates the Vocals track again. |
-| **Guitar · left** and **Guitar · right** | The song has two guitars that play different notes, one on the left and one on the right. |
-| **Guitar · melody** and **Guitar · chords** (or Piano) | One guitar or piano plays chords and single notes. |
+| **Vocals, lead** and **Vocals, backing** | The song has backing vocals. SongToMIDI separates the Vocals track again. |
+| **Guitar, left** and **Guitar, right** | The song has two guitars that play different notes, one on the left and one on the right. |
+| **Guitar, melody** and **Guitar, chords** (or Piano) | One guitar or piano plays chords and single notes. |
 
 - When the two guitars play the same notes, they stay one track.
 - When one singer sings the lead twice (a double), or the song has an echo on the voice, the "backing" sound holds the
@@ -57,7 +72,7 @@ When a song has two parts of one instrument, SongToMIDI makes a track for each p
   start.
 - The track names in the MIDI file are short and have only letters, digits and spaces ("Guitar acoustic",
   "Vocals lead"), because some programs change other characters (BandLab shows each space as "_"). The window shows
-  the long names ("Guitar · acoustic guitar").
+  the long names ("Guitar, acoustic guitar").
 - The note velocities follow the real level of each instrument: a quiet verse is quieter than a loud chorus.
 - When the song fades out at the end, the MIDI file fades out too: each instrument track gets an expression curve
   (MIDI controller 11) that turns it down like the song, also the notes that are held. Most music programs play this
@@ -65,13 +80,9 @@ When a song has two parts of one instrument, SongToMIDI makes a track for each p
 
 **Settings** (the button at the top right) has all the settings in one place:
 
-- **Save MIDI files in**: the folder for the MIDI files. Click **Change folder** to choose another folder.
-- **Files to keep**: only the MIDI file, or also the song as MP3, or also one WAV file for each instrument and part.
-  With the last choice, a split track also gets one WAV file for each part, for example `Vocals - lead.wav` and
-  `Vocals - backing.wav`, next to `Vocals.wav`. Melody and chords have no separate audio: they come from the same sound.
-- **Show score sheet**: shows the notes as printed music (see below).
 - **Split instruments into parts**: makes two tracks from one instrument when the song has two parts (see above). It
   is on at the start.
+- **Show score sheet**: shows the notes as printed music (see below).
 - **Yamaha keyboard**: your model. The file for the keyboard then has the correct sounds (see below).
 - **Display**: **Large text**, light or dark **Colours**, and less **Motion**.
 - **Version**: the version of SongToMIDI and **Check for updates**.
@@ -86,9 +97,10 @@ is not a Yamaha product.
 
 **The short way**
 
-1. Tell SongToMIDI one time which keyboard you have: **Settings**, **Yamaha keyboard**. Each model gets its own sounds.
-2. From now on, each new song gets a style file at once, next to its MIDI file. A song in **History** gets it when you open the song.
-3. Click **Put it on the keyboard** and do what the window shows:
+1. When the song is converted, choose **Keyboard style** under **Save as**. The first time, choose your keyboard next to it: each model
+   gets its own sounds. SongToMIDI remembers both.
+2. Click **Save file**.
+3. Click **Put style on keyboard** and do what the window shows:
    - Copy the file to a USB flash drive, and connect the drive to the keyboard.
    - Open the list of styles on the keyboard, choose the USB drive, and select the style.
    - Turn on **ACMP**, press **MAIN A** and **START/STOP**, and hold any chord with your left hand.
@@ -106,7 +118,7 @@ You do not have to check or change anything. SongToMIDI chooses the bars, the in
 **Yamaha's app.** The free app [MIDI Song to Style](https://usa.yamaha.com/support/updates/midi-song-win.html) also makes a style from a MIDI
 file. Use it if your keyboard cannot open the style file from a USB flash drive. In its styles, **A** to **D** always stay on one chord, the one
 that you hold. So the app sounds different from SongToMIDI: in 6 test songs, 70 % of the notes in these buttons had another pitch. To make the file for
-the app, click **Put it on the keyboard**, **Use Yamaha's app**, **Save file for the app**. Then start the app and click **Setting** first:
+the app, choose **MIDI file for Yamaha's app** under **Save as**, click **Save file**, then **Open file in Yamaha's app**. In the app, click **Setting** first:
 **Utilize Song Meta Events for assigning Sections/Parts** must be on. Now open the file with "(Yamaha)" in its name. It has the whole song, and the app
 shows each section at its place in the song. If two sections have the same bar, for example a fill at the end of a verse, a copy comes after the song.
 
@@ -115,7 +127,7 @@ chorus and so on, up to 32 bars, and they repeat while you play. A fill has 1 ba
 picture of the song are on the buttons. The faint bars are the other verses and choruses: a part has only one button. For them, press the
 button of that part again.
 
-**To hear or change the style**, click **Open keyboard style** (**Make keyboard style** when you did not choose a keyboard yet).
+**To hear or change the style**, click **Listen and change**.
 A new page opens: step 4, **Keyboard style**.
 
 1. You see the buttons of your keyboard. Click a button to hear what it plays:
@@ -131,7 +143,7 @@ A new page opens: step 4, **Keyboard style**.
 2. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. You
    hear the change at once.
 3. Is a button wrong? Click it, then **Change this piece**. You hear each change at once:
-   - **Wrong part of the song:** choose the correct one in **Part of the song**, or click it in the picture of the song. The
+   - **Wrong part of the song:** choose the correct one in **Place in the song**, or click it in the picture of the song. The
      fill of the button goes with it.
    - **Wrong bars:** click **Earlier** or **Later**, or drag the green frame.
    - **Too long or too short:** click **Shorter** or **Longer**, or drag one end of the frame. A fill is always one bar.
@@ -154,7 +166,7 @@ A new page opens: step 4, **Keyboard style**.
 
 **Print chords** opens a page with the chords of the whole song, and with the button to press for each part of it. With **Chords**, **From your
 left hand**, you play these chords. In the intro and the ending, hold the one chord that the page shows: the style changes the
-chords by itself.
+chords itself.
 
 **Which sound does each instrument get?** SongToMIDI knows every sound of 16 Yamaha keyboards: about 2,000 for the PSR-SX720. It listens
 to the instrument in the song, compares it with 179 kinds of sound, and chooses the nearest sound of your keyboard. It also
@@ -178,11 +190,11 @@ and the pieces: listen, and correct what is wrong.
 Click **History** at the top to see your last 3 songs.
 
 - **Open** shows the song again, with your keyboard style and all your changes.
-- **Show files** opens the folder with its files. If you deleted them, **Save files again** makes the MIDI file again.
+- **Show files** opens the folder with its files.
 - **Remove** takes the song out of the history. Your files stay in the folder.
 
 The history shows how much storage each song uses: about 6 MB for each minute, plus the files in your folder. When you
-convert a new song, the song that you did not use for the longest time leaves the history.
+convert a new song, the song that you did not use for the longest time leaves the history. A song that you did not save yet is here too, and it stays longer than a saved one.
 
 ## The score sheet
 
@@ -190,10 +202,10 @@ SongToMIDI can also show the notes as printed music. To use it, click **Settings
 SongToMIDI remembers this choice. You can also turn it on after a song is done: the score sheet of that song shows at
 once.
 
-When the MIDI file is ready, the score sheet shows below the tracks. Click **Go to score sheet** to go to it.
+When the song is ready, the score sheet shows below the tracks. Click **Go to score sheet** to go to it.
 
-Under **Parts in the score**, choose the instruments that the score sheet shows. For example, clear **Drums** to get
-a score without the drum part. **Print score** and the MusicXML file have the same parts. SongToMIDI remembers this
+Above the score sheet, choose the instruments that it shows. For example, clear **Drums** to get
+a score without the drum part. **Print score** and the **Score sheet** file have the same parts while the score sheet shows. SongToMIDI remembers this
 choice for the next song.
 
 - Each instrument has its own staff, with the correct clef: treble clef, treble clef that sounds an octave lower
@@ -203,9 +215,8 @@ choice for the next song.
 - Notes have the correct spelling for the key (for example F♯ in G major, B♭ in F major). Notes across a bar line are
   tied. Triplets and the drum parts (hands up, feet down) are written in the usual way.
 
-Click **Print score** to print the score sheet or to save it as a PDF file. SongToMIDI also saves the score as a
-MusicXML file next to the MIDI file. MuseScore (free), Sibelius, Finale and Dorico can open this file, so you can
-change the score.
+Click **Print score** to print the score sheet or to save it as a PDF file. To change the score, save **Score sheet** (.musicxml) and open it in a
+notation program.
 
 The score is written down by a computer from a recording. Listen to the song and check the score before you play from
 it.
@@ -224,11 +235,11 @@ it.
 | It is very slow | Computers without a graphics card take 20 to 45 minutes for a song. After each song, SongToMIDI measures the speed of your computer, so it can select a better quality later. **Quick** is quicker, but it has no guitar track and no piano track. |
 | "There is not enough memory" | Close other programs, then try again. Or choose **Quick** in step 2, **Quality**. |
 | "This recording is … minutes long. It needs about … GB of memory" | A recording of an hour or more needs more memory than a song. Cut it into shorter parts with an audio program, for example Audacity, then open each part. |
-| The file cannot be saved in your folder | SongToMIDI saves it in the **SongToMIDI files** folder in your home folder instead, and tells you so. On Windows, the "Controlled folder access" protection can block a folder. |
+| The file cannot be saved in your folder | Click **Change folder** and choose another folder. On Windows, the "Controlled folder access" protection can block a folder. |
 | A song is not in the list | Click **Search more places** under the results: SongToMIDI also searches all of YouTube and SoundCloud. If there is still no result, the window shows other spellings to try. You can also paste a link to the song (from YouTube, SoundCloud, Bandcamp, Spotify, Apple Music or Deezer), or open an audio file. |
 | "SongToMIDI found no other copy" | YouTube did not let SongToMIDI download the song, and SongToMIDI found no other copy with the same title, artist and length. Wait some minutes and try again, choose another version of the song, or open an audio file. On a VPN, turn the VPN off. |
 | The window shows "SongToMIDI has not reported progress for more than a minute" | A long step can be silent for some time. Wait some minutes. If nothing changes, click **Stop**, then try again. |
-| SongToMIDI or the computer stopped during a conversion | Start SongToMIDI again. It tells you that the last conversion did not finish. Click **Make it again**. |
+| SongToMIDI or the computer stopped during a conversion | Start SongToMIDI again. It tells you that the last conversion did not finish. Click **Convert it again**. |
 | SongToMIDI is already open | When you start it a second time, the open window comes to the front. SongToMIDI does not open two copies. |
 | The style on the keyboard, or in Yamaha's app, stays on one chord | On the page **Keyboard style**, choose **Chords**, **From the song**, and save the style again. Yamaha's app cannot do this: open the style file (`.sty`) on the keyboard. |
 | The style plays only drums | Turn on **ACMP** on the keyboard, and hold a chord with your left hand. |

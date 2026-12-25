@@ -403,10 +403,9 @@ def folder_for_files(text: str) -> Path:
         probe.unlink()
         return p.resolve()
     except (OSError, ValueError) as e:                         # ValueError: a null character in the path
-        raise FolderError(f"SongToMIDI cannot save files in that folder ({getattr(e, 'strerror', None) or e}). "
-                          "Choose another folder.",
-                          "On Windows, “Controlled folder access” can block new programs from Documents, Music and "
-                          "Desktop. Choose another folder, or allow SongToMIDI in Windows Security.") from e
+        log.info("no files can go into %s: %s", text, e)
+        raise FolderError("SongToMIDI cannot save files in that folder.", "Choose another folder." + (
+            " Or allow SongToMIDI in Windows Security, “Controlled folder access”." if sys.platform == "win32" else "")) from e
 
 
 def free_bytes(path: Path) -> int | None:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import errno
 import hashlib
 import inspect
 import json
@@ -55,11 +56,14 @@ PREF_VALUES = {"theme": ("system", "light", "dark"), "text": ("standard", "large
 YAMAHA_APP = "https://usa.yamaha.com/support/updates/midi-song-win.html"
 
 
+OTHER = "other"
+
+
 def _keyboard(value) -> str:
-    """The Yamaha keyboard in Settings: "" (another model or not chosen yet), "none", or a model."""
+    """The Yamaha keyboard in Settings: "" (not chosen yet), "none", OTHER (a model that is not in the list), or a model."""
     from ..yamaha import KEYBOARDS, NO_KEYBOARD
 
-    return value if value in (*KEYBOARDS, NO_KEYBOARD) else ""
+    return value if value in (*KEYBOARDS, NO_KEYBOARD, OTHER) else ""
 
 
 def _saved(info: dict) -> dict[str, dict]:
@@ -208,6 +212,7 @@ class Backend:
         self.remembered = None                # the run that is in the history (each run one time)
         self.songs: dict[str, object] = {}
         self.lock = threading.RLock()
+        self.save_lock = threading.Lock()                 # files of the user are written now
         self.run = None                       # the conversion (worker.ProcessRun), or a song of the history (history.SavedRun)
         self.make_run = make_run             # for the tests; else worker.ProcessRun
         self.placeholder: dict | None = None  # what the window shows before the conversion process reports
@@ -236,6 +241,7 @@ class Backend:
         self.close_window = None              # set by the window: closes it
         self.raise_window = None              # set by the window: brings it to the front
         self.paint_window = None              # set by the window: the title bar in the colours of the page
+        self.name_window, self.window_title = None, ""      # set by the window: its name in the title bar and the taskbar
         self.hw = None
         self.hellos = 0                       # how many times a page asked /api/hello (the start watchdog reads it)
         self.page = ""                        # the newest page: an older page (another window) closes itself
@@ -435,7 +441,15 @@ class Backend:
             updated = {"ok": False, "message": str(updated.get("message") or "")[:300], "repair": bool(updated.get("repair"))}
         return {"prefs": self.prefs(), "run": run, "example": False, "native": self.native, "version": __version__,
                 "folder": self.output_dir(),
-                "update": self.updater.info(), "interrupted": interrupted, "updated": updated}
+                "update": self.updater.info(), "interrupted": interrupted, "updated": updated, "unsaved": None if run else self._unsaved()}
+
+    def _unsaved(self) -> dict | None:
+        """The last song, when SongToMIDI closed and none of its files was saved: the window says one time where it is."""
+        info = next(iter(self.history.songs()), None)
+        if info is None or _saved(info) or info.get("told"):
+            return None
+        self.history.update(info["id"], told=True)
+        return {"id": info["id"], "title": (info.get("song") or {}).get("title") or ""}
 
     def search(self, q: str, wide: bool = False, quick: bool = False) -> dict:
         """The quick search (YouTube Music), or with wide the search of all of YouTube and SoundCloud too. quick: only
@@ -572,6 +586,7 @@ class Backend:
     def options(self, sid: str) -> dict:
         from ..app import auto_quality, step_estimates
         from ..pipeline import LONG_SECONDS, length_problem
+        from ..notes import download_mb
         from ..separate import MODELS, needs_download, voices_model
         from ..settings import models_folder
 
@@ -580,7 +595,7 @@ class Backend:
         self.settings.reload()               # the speeds the last conversion measured
         secs = song.seconds or 210
         models_dir = models_folder()
-        qualities = []
+        qualities, writer = [], download_mb()
         for m in MODELS:
             est = step_estimates(m, hw.device, self.settings, secs, local=bool(song.path))
             one = step_estimates(m, hw.device, self.settings, secs, local=bool(song.path), split=False)
@@ -589,7 +604,7 @@ class Backend:
             qualities.append({"key": m.key, "label": m.label, "blurb": m.blurb,
                               "seconds": round(sum(v for k, v in est.items() if k != "find")),
                               "seconds_one": round(sum(v for k, v in one.items() if k != "find")),
-                              "download_mb": m.download_mb if needs_download(m, models_dir) else 0,
+                              "download_mb": writer + (m.download_mb if needs_download(m, models_dir) else 0),
                               "voices_mb": voices.download_mb if voices and needs_download(voices, models_dir) else 0})
         length, problem = "", length_problem(song.seconds or 0)
         if problem:
@@ -709,13 +724,30 @@ class Backend:
         final = view.get("final")
         if final is not None:
             final = {**final, "score": bool(final.get("score") and self.want_score), "files": self._files() if status == "finished" else []}
+            if status == "finished" and not self.entry:
+                final["note"] = f"{final.get('note') or ''} SongToMIDI cannot keep this song. Save the files before you convert another one.".strip()
             final.pop("path", None)
         out = {k: v for k, v in data.items()
                if k not in have and k not in ("score_raw", "yamaha_raw", "kept") and (k != "score" or (final and final["score"]))}
-        return {"status": status, "steps": steps, "remaining": view.get("remaining"), "stems": view.get("stems") or [],
+        title = self._window_title(status, view.get("remaining"))
+        return {"status": status, "title": title, "steps": steps, "remaining": view.get("remaining"), "stems": view.get("stems") or [],
                 "tracks": view.get("tracks") or [],
                 "song": self.song_json(self.sid, self.song), "job": self.job, "song_seconds": view.get("song_seconds"),
                 "final": final, "error": error, "silent": silent, "slow": slow, "data": out}
+
+    def _window_title(self, status: str, left: float | None) -> str:
+        """The name of the window: the taskbar shows how far a conversion is, also when the window is minimized."""
+        song = self.song.title if self.song else ""
+        now = f"{max(1, round(left / 60))} min left" if left else "Converting"
+        state = {"finished": "Ready", "failed": "Not converted", "running": now}.get(status)
+        title = f"{state}: {song}" if state else "SongToMIDI"
+        if self.name_window and title != self.window_title:
+            self.window_title = title
+            try:
+                self.name_window(title)
+            except Exception as e:  # noqa: BLE001
+                log.info("could not name the window: %s", e)
+        return title
 
     def _hidden(self) -> list[str]:
         """The parts left out of the score sheet: only while the user sees the sheet and its parts."""
@@ -769,9 +801,13 @@ class Backend:
 
     def save(self, body: dict) -> dict:
         """Save the kinds of file that the user chose in the folder. The same file again: it is written over, in the same folder."""
+        folder = self.check_folder(body["folder"] if isinstance(body.get("folder"), str) and body["folder"] else self.output_dir())["folder"]
+        with self.save_lock:
+            return self._save(body, folder)
+
+    def _save(self, body: dict, folder: str) -> dict:
         from ..audio import unique_path
 
-        folder = self.check_folder(body["folder"] if isinstance(body.get("folder"), str) and body["folder"] else self.output_dir())["folder"]
         if self.run is None or not ((self.run.read()[0] or {}).get("final") or {}).get("path"):
             raise ApiError("There is no result yet.", status=404)
         if isinstance(body.get("choice"), dict):
@@ -791,11 +827,12 @@ class Backend:
                 log.info("saved %s", path)
             except OSError as e:
                 log.warning("could not save %s: %s", path, e)
-                problem = f"SongToMIDI could not save “{os.path.basename(path)}” ({e.strerror or e})."
+                problem = f"SongToMIDI could not save “{os.path.basename(path)}”. " + (
+                    "The disk is full. Make space on it, then save again." if e.errno == errno.ENOSPC else "Choose another folder, then save again.")
                 break
             except RuntimeError as e:                              # ffmpeg
                 log.warning("could not make %s: %s", path, e)
-                problem = f"SongToMIDI could not make “{os.path.basename(path)}”."
+                problem = f"SongToMIDI could not make “{os.path.basename(path)}”. Try again."
                 break
             except (TypeError, ValueError, KeyError, AttributeError) as e:
                 log.warning("the choice for the style is not usable: %s", e)
@@ -836,17 +873,16 @@ class Backend:
             self.entry = self.history.add(run, self.song, self.job)
 
     def history_list(self) -> dict:
-        from ..history import size_of
         from ..search import Song
 
         songs = []
         for info in self.history.songs():
             fields = {k: v for k, v in (info.get("song") or {}).items() if k in Song.__dataclass_fields__}
             files = [x["path"] for x in _saved(info).values()]
-            songs.append({"id": info["id"], "used": info.get("used"), "bytes": self.history.bytes(info["id"]),
+            songs.append({"id": info["id"], "made": info.get("made"), "unsaved": not files, "bytes": self.history.bytes(info["id"]),
                           "song": self.song_json("", Song(**fields)), "open": info["id"] == self.entry,
-                          "there": any(os.path.exists(f) for f in files), "fileBytes": sum(size_of(f) for f in files)})
-        return {"songs": songs, "bytes": sum(s["bytes"] for s in songs), "busy": self.running}
+                          "there": any(os.path.exists(f) for f in files)})
+        return {"songs": songs, "busy": self.running}
 
     def _entry(self, sid) -> dict:
         try:
@@ -876,7 +912,7 @@ class Backend:
             self.want_score, self.result_seen = self.prefs()["score"] == "on", True
             self.saved, self.last_saved, self.style, self.yamaha_choice = _saved(info), "", None, {}
             self.job = info.get("job") or {}
-        return {**self.snapshot([]), "style": bool(info.get("style"))}
+        return self.snapshot([])
 
     def history_files(self, sid) -> dict:
         """Show the saved files of a song in their folder."""
@@ -921,7 +957,7 @@ class Backend:
         style = self._style(raw)
         chosen = style.get("chosen")
         kept = set(chosen.values()) if isinstance(chosen, dict) else set()
-        keyboard = self.prefs()["keyboard"]
+        keyboard = self._model()
         names = {v["id"]: v["name"] for drums in (False, True) for _, rows in groups(keyboard, drums) for v in rows if v["id"] in kept}
         return {**view(raw, keyboard, self._trims()), "audio": sorted(self._sounds(raw)), "soundNames": names,
                 "choice": style, "saved": self._style_file()}
@@ -959,10 +995,15 @@ class Backend:
                 self.history.update(self.entry, style=self.style)
         return {"saved": self._style_file()}
 
+    def _model(self) -> str:
+        """The keyboard whose sounds the style gets. "": the sounds that all models have."""
+        keyboard = self.prefs()["keyboard"]
+        return "" if keyboard == OTHER else keyboard
+
     def _trims(self) -> dict:
         """The volumes that the user corrected for the keyboard in Settings: {sound: dB} (yamaha.trim)."""
         saved = self.settings.data.get("yamaha_volumes")
-        own = saved.get(self.prefs()["keyboard"] or "other") if isinstance(saved, dict) else None
+        own = saved.get(self._model() or OTHER) if isinstance(saved, dict) else None
         return {k: float(v) for k, v in own.items() if isinstance(k, str) and isinstance(v, (int, float))
                 and not isinstance(v, bool) and abs(v) < 100} if isinstance(own, dict) else {}
 
@@ -975,7 +1016,7 @@ class Backend:
         return {"ok": True}
 
     def _yamaha_choice(self, choice) -> dict:
-        return {**(choice if isinstance(choice, dict) else {}), "keyboard": self.prefs()["keyboard"], "trims": self._trims()}
+        return {**(choice if isinstance(choice, dict) else {}), "keyboard": self._model(), "trims": self._trims()}
 
     def yamaha_volumes(self, body) -> dict:
         """The volume of each part for this choice. body["set"] = {"part", "value"}: the user corrected the volume of a part;
@@ -993,7 +1034,7 @@ class Backend:
                     own[part["key"]] = round(trim(part["auto"], min(127, max(1, int(value)))), 2)
                 with self.lock:
                     saved = self.settings.data.get("yamaha_volumes")
-                    self.settings.set("yamaha_volumes", {**(saved if isinstance(saved, dict) else {}), choice["keyboard"] or "other": own})
+                    self.settings.set("yamaha_volumes", {**(saved if isinstance(saved, dict) else {}), choice["keyboard"] or OTHER: own})
                 try:
                     self.settings.save()
                 except OSError as e:
@@ -1024,7 +1065,7 @@ class Backend:
         """Every sound of the keyboard in Settings."""
         from ..yamaha import all_sounds
 
-        return all_sounds(self.prefs()["keyboard"])
+        return all_sounds(self._model())
 
     def yamaha_example(self, track: str, kind: str) -> bytes:
         """The notes of a track with a kind of sound; kind "": as they are in the song."""
@@ -1210,7 +1251,8 @@ class Backend:
         """Close SongToMIDI (the user agreed to stop the conversion, or an update starts)."""
         self.close_ok = True
         self.end_run()
-        self.quit_requested = True
+        with self.save_lock:                  # a file that is saved now is complete before the window goes
+            self.quit_requested = True
         if self.close_window is not None:
             threading.Thread(target=self.close_window, daemon=True).start()
         return {"ok": True}
@@ -1253,7 +1295,7 @@ class Backend:
                     "region": "YouTube does not show this video in your country.",
                     "gone": "This video is no longer on YouTube.",
                     "blocked": "YouTube refused the request. Try again in a few minutes."}.get(
-                        kind, "Try again, or select the song to make the MIDI file.")
+                        kind, "Try again, or select the song to convert it.")
             raise ApiError("SongToMIDI cannot play this song.", hint, status=502) from e
 
     def end_run(self):
@@ -1849,6 +1891,7 @@ def _splash(theme: str) -> str:
             + style + "</style></head><body><p>Starting SongToMIDI…</p></body></html>")
 
 
+NO_ANSWER_S = 2           # a page that does not answer the close button for this time: the next click closes the window
 WATCHDOG_SECONDS = 30     # no page in the native window after this time: the window opens in a browser instead
 
 
@@ -1898,20 +1941,26 @@ def _show(backend: Backend, url: str) -> int:
             if getattr(window.events, "before_show", None) is not None:
                 window.events.before_show += before_show
             backend.paint_window = lambda theme: place.paint_title_bar(window, theme)
-            asked = {"at": 0.0}
+            backend.name_window = window.set_title
+            asked = {"at": 0.0, "answer": True}
 
             def on_closing():
-                # A conversion runs: ask in the page first (the page calls /api/quit when the user agrees). A second
-                # click on the close button within 5 s, or a page that does not answer, closes the window.
+                # A file is saved now: the window closes when it is complete. A conversion runs: ask in the page first (the page
+                # calls /api/quit when the user agrees). Only a page that does not answer lets a later click close the window.
+                if backend.save_lock.locked() and not backend.close_ok:
+                    threading.Thread(target=backend.quit, daemon=True).start()
+                    return False
                 if backend.running and not backend.close_ok:
                     now = time.monotonic()
-                    if asked["at"] and now - asked["at"] < 5:
-                        log.info("closed with a second click during a conversion")
+                    if not asked["answer"]:
+                        if now - asked["at"] < NO_ANSWER_S:
+                            return False
+                        log.info("closed during a conversion: the page does not answer")
                         backend.close_ok = True
                         threading.Thread(target=backend.end_run, daemon=True).start()
                         keep_size()
                         return None
-                    asked["at"] = now
+                    asked.update(at=now, answer=False)
 
                     def ask():
                         try:
@@ -1920,6 +1969,7 @@ def _show(backend: Backend, url: str) -> int:
                         except Exception:
                             log.exception("could not ask about closing")
                             answer = False
+                        asked["answer"] = True
                         if not answer:                    # no page to ask in: close
                             backend.quit()
                     threading.Thread(target=ask, daemon=True).start()

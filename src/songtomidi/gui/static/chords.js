@@ -2,7 +2,7 @@
 "use strict";
 
 window.SongToMIDIPrintPage({
-  from: "/api/chord-sheet", button: "Print chords", ready: "The chords are ready.", name: "Chords",
+  from: "/api/chord-sheet", button: "Print chords", name: "Chords",
   draw(sheet) {
     const make = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
     // the names on the buttons of the keyboard style page: "A", "Intro", "Ending"
@@ -20,7 +20,7 @@ window.SongToMIDIPrintPage({
         grid.append(cell);
       });
       box.append(make("h2", "", face(phrase.section) || "Bars " + phrase.bar + "–" + (phrase.bar + phrase.bars.length - 1)));
-      if (phrase.hold) box.append(make("p", "hold", "Hold " + phrase.hold + ". The style changes the chords."));
+      if (phrase.hold) box.append(make("p", "hold", "Hold " + phrase.hold + "."));
       box.append(grid);
       document.getElementById("chords").append(box);
     }

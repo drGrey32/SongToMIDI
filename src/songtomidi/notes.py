@@ -107,6 +107,18 @@ def weights_missing() -> bool:
         return True
 
 
+def download_mb() -> int:
+    """How much the note writer must download before the first song. For the window: it looks only if the files are there."""
+    if os.environ.get("DETTATO_WEIGHTS"):
+        return 0
+    try:
+        from huggingface_hub import try_to_load_from_cache
+    except ImportError:                       # a broken installation: the hardware check says so
+        return 0
+    here = all(isinstance(try_to_load_from_cache(repo, name, revision=PINS[repo][0]), str) for repo in _REPOS.values() for name in WEIGHT_FILES)
+    return 0 if here else DOWNLOAD_MB
+
+
 def prepare_weights(on_file: Callable[[int, int], None]):
     """Make sure that the note writer's files are on this computer, before the long steps start. A file that is
     missing is downloaded now. After this, loading the note writer uses the files on this computer and does not ask

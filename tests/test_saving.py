@@ -80,7 +80,7 @@ def test_each_kind_of_file(result, raw):
     b, folder, state = result
     got = save(b, folder, "midi", "style", "app", "score", "mp3", "tracks")
     assert got == {"midi": "Song - Band.mid", "style": "Song - Band.sty", "app": "Song - Band (Yamaha).mid", "score": "Song - Band.musicxml",
-                   "mp3": "Song - Band.mp3", "tracks": "Song - Band - instrument tracks"}
+                   "mp3": "Song - Band.mp3", "tracks": "Song - Band - instrument sounds"}
     assert sorted(p.name for p in folder.iterdir()) == sorted(got.values())
     note = next(m for m in mido.MidiFile(folder / got["midi"]).tracks[-1] if m.type == "note_on")
     assert note.note == 40 and (folder / got["style"]).read_bytes() == stylefile.style(raw, {"keyboard": "PSR-SX720"})
@@ -138,7 +138,7 @@ def test_problems_with_a_file(result, monkeypatch):
         write(kind, path, what)
     monkeypatch.setattr(saving, "write", full)
     r = b.save({"kinds": ["midi", "score", "mp3"], "folder": str(folder)})
-    assert r["problem"] == "SongToMIDI could not save “Song - Band.musicxml” (No space left on device)."
+    assert r["problem"] == "SongToMIDI could not save “Song - Band.musicxml”. The disk is full. Make space on it, then save again."
     assert [f["kind"] for f in r["files"] if f["name"]] == ["midi"]                     # what was saved before it stays
     monkeypatch.setattr(saving, "write", write)
     monkeypatch.setattr("songtomidi.audio.to_mp3", lambda *a: (_ for _ in ()).throw(RuntimeError("ffmpeg")))
@@ -175,6 +175,16 @@ def test_the_sound_of_each_instrument(tmp_path):
     y, _ = sf.read(use["bass", ""], always_2d=True)
     assert rate == RATE and x.shape == y.shape and np.corrcoef(x[:, 0], y[:, 0])[0, 1] > 0.99       # exact in time
     assert P._sounds(tmp_path, {("drums", ""): str(tmp_path / "gone.wav")}) == {}
+
+
+def test_a_keyboard_that_is_not_in_the_list(tmp_path, monkeypatch, raw):
+    b = backend(tmp_path, monkeypatch, raw)
+    b.save_prefs({"keyboard": "other"})
+    assert b.prefs()["keyboard"] == "other" and b.prefs()["save"] == ["midi", "style"]             # the user chose it: SongToMIDI does not ask again
+    assert b.yamaha()["keyboard"] == "" and b.yamaha_sounds()["notes"]                             # the sounds that all models have
+    b.yamaha_volumes({"set": {"part": "Bass", "value": 40}})
+    b.save_prefs({"keyboard": "PSR-SX720"})
+    assert b.yamaha()["volumes"]["Bass"]["now"] == b.yamaha()["volumes"]["Bass"]["auto"]
 
 
 def test_the_choice_of_the_files_stays(tmp_path, monkeypatch, raw):

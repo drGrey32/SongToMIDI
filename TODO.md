@@ -19,7 +19,7 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
 - [ ] Only if the owner wants it: a recording of all sounds of a keyboard (45 minutes, one time). SongToMIDI can then compare the
       song with the real sounds. In a test with free sound sets as the keyboard, the exact sound out of 48 was in the first 3 for
       89 % of the parts, and for 44 % after the separation. The owner did not want to record (2026-12-24).
-- [x] Save the style file with the MIDI file, with no question, when the keyboard is known (0.19.0).
+- [x] Save only the files that the user chooses, the style file too (0.21.0).
 - [x] First test in MIDI Song to Style by the owner (2026-12-25, a file of an older version): the app did not know all instruments. Reason: sounds
       that only the keyboard knows. Corrected: standard sounds only, and a bar for the set-up before the first section.
 - [x] Second test by the owner (2026-12-25): the instruments are correct, but the app sounds "completely different". Reason: a Main in a style

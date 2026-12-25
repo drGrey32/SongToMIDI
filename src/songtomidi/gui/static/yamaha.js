@@ -13,10 +13,11 @@ window.SongToMIDIYamaha = (function () {
   const ROLES = { verse: "Verse", lift: "Pre-chorus", chorus: "Chorus", bridge: "Bridge", solo: "Interlude", break: "Quiet part" };
 
   function start(app) {
-    const { $, el, icon, api, state, colour, clock, words, setText, setProblem, trackName, swatch, listenButton, paintListen } = app;
+    const { $, el, icon, api, state, colour, clock, words, setText, setProblem, amount, trackName, swatch, listenButton, paintListen } = app;
     let v = null;                 // /api/yamaha: the song as bars, pieces, chords and tracks
     let sections = [], active = "", shift = 0, beat = 0, parts = {}, sounds = {};
     let saved = { name: "", old: false };                            // the style file that the user saved. old: the user changed the style after it
+    let soundsOf = {}, removed = {};      // the sounds that the user chose for another keyboard, and the pieces that the user removed
     let byHand = false;           // the style plays the chords of the user's left hand, not the ones of the song
     let editing = false, keepTimer = 0;
 
@@ -41,6 +42,8 @@ window.SongToMIDIYamaha = (function () {
       byHand = "follow" in kept ? kept.follow : got.follow;
       parts = {};
       sounds = {};
+      soundsOf = {};
+      removed = {};
       for (const t of got.tracks) {
         parts[t.id] = kept.parts && t.id in kept.parts ? kept.parts[t.id] : t.part;
         if (kept.chosen && kept.chosen[t.id] && (kept.keyboard === undefined || kept.keyboard === got.keyboard)) sounds[t.id] = kept.chosen[t.id];
@@ -58,7 +61,6 @@ window.SongToMIDIYamaha = (function () {
         await load();
         if (state.song === song) {
           state.styleOpen = true;
-          keep();
           render();
           app.show("yamaha");
         }
@@ -92,7 +94,7 @@ window.SongToMIDIYamaha = (function () {
       const p = partAt(s.bar);
       return p ? partName(p) : "";
     }
-    const barsText = (k) => k + (k === 1 ? " bar" : " bars");
+    const barsText = (k) => amount(k, "bar");
     const isFill = (name) => name.startsWith("Fill");
     const letter = (name) => name.slice(-1);
     /* What is on the button: "A", "Intro", "Fill". A number only when there are two of a kind. */
@@ -125,10 +127,10 @@ window.SongToMIDIYamaha = (function () {
     function render() {
       if (!sections.some((s) => s.name === active)) active = (sections[0] || {}).name || "";
       app.artNode($("yam-art"), state.song);
-      setText($("yam-h"), v.title || "Keyboard style");
+      setText($("yam-h"), state.song.title);
+      setText($("yam-artist"), state.song.artist);
       const kb = $("yam-keyboard");
-      app.keyboardOptions(kb, v.keyboards);
-      kb.value = v.keyboard;
+      app.keyboardOptions(kb);
       renderPanel();
       renderSong();
       renderEditor();
@@ -207,7 +209,7 @@ window.SongToMIDIYamaha = (function () {
       return s;
     }
     function add(name) {
-      let s = found(name);                             // it was removed: its first place again
+      let s = removed[name] || found(name);            // it was removed: its place again
       if (!s) {
         const l = letter(name), count = v.oneBar.includes(name) ? 1 : 4, near = find("Main " + l) || current();
         const phrase = v.phrases.find((p) => p[2] === l) || (END.includes(name) && v.phrases[v.phrases.length - 1]) || (START.includes(name) && v.phrases[0]);
@@ -248,18 +250,17 @@ window.SongToMIDIYamaha = (function () {
       if (!s) { setText($("yam-now"), ""); return; }
       mark.style.left = (timeOf(s.bar) / end) * 100 + "%";
       mark.style.width = ((timeOf(s.bar + s.bars) - timeOf(s.bar)) / end) * 100 + "%";
-      setText($("yam-now"), editing ? face(active) + ": " + barsText(s.bars) + ", from " + clock(Math.max(0, timeOf(s.bar))) + " of the song" : purpose(active) + " " + leftHand(active));
+      setText($("yam-now"), editing ? face(active) + ": " + barsText(s.bars) : [purpose(active), leftHand(active)].filter(Boolean).join(" "));
     }
     /* What the button does on the keyboard, in one sentence */
     function purpose(name) {
       const then = after(name);
+      if (MAINS.includes(name)) return "";                       // its group says it: "Repeats while you play"
       if (START.includes(name) && then) return face(name) + " plays one time. Then " + face(then) + " starts.";
       if (START.includes(name)) return face(name) + " plays one time.";
       if (END.includes(name)) return face(name) + " plays one time. Then the style stops.";
       if (isFill(name)) return "This fill is one bar that leads to " + letter(name) + ".";
-      if (name === "Break") return "Break is one bar with a short stop. Then the style goes on.";
-      const what = role(name);
-      return face(name) + (what ? ", the " + what.toLowerCase() + "," : "") + " repeats until you press another button.";
+      return "Break is one bar with a short stop. Then the style goes on.";
     }
 
     /* What the left hand does while the piece plays. A style that follows it: an intro and an ending need the chord of the key. */
@@ -412,7 +413,7 @@ window.SongToMIDIYamaha = (function () {
     $("yam-remove").addEventListener("click", () => {
       stop();
       const at = sections.findIndex((s) => s.name === active);
-      sections.splice(at, 1);
+      removed[active] = sections.splice(at, 1)[0];
       active = (sections[at] || sections[at - 1]).name;
       changed();
       if (tiles.get(active)) tiles.get(active).focus();
@@ -898,7 +899,7 @@ window.SongToMIDIYamaha = (function () {
       if (focus && focus.startsWith("yam-") && $(focus)) $(focus).focus();
       // Two tracks in one part: say what the keyboard does with them
       const shared = v.parts.map(([id, name]) => [name, v.tracks.filter((t) => parts[t.id] === id).map((t) => trackName(t.label))]).filter((x) => x[1].length > 1);
-      setText($("yam-shared"), shared.map(([name, list]) => list.slice(0, -1).join(", ") + " and " + list[list.length - 1] + " are both in " + name + ". The keyboard plays them with one sound: " + list[0] + ".").join(" "));
+      setText($("yam-shared"), shared.map(([name, list]) => name + " has " + list.length + " instruments. All play with the sound of " + list[0] + ".").join(" "));
     }
 
     // ---- The sound of one instrument: the 5 nearest ones, each with an example, then all sounds of the keyboard --------------------
@@ -942,15 +943,15 @@ window.SongToMIDIYamaha = (function () {
       if (v.audio.includes(t.stem)) row.append(example(t, "", "your song"));
       return row;
     }
-    function pickRow(t, x) {
+    function pickRow(t, x, where) {                     // where: say also in which group of the keyboard the sound is
       const row = el("div", "pick"), label = el("label", "opt"), input = el("input"), text = el("span", "pick-text");
       input.type = "radio";
       input.name = "yam-pick";
       input.value = x.id;
       input.checked = soundOf(t).id === x.id;
       const what = v.words[x.kind];                    // what the name means: "clean guitar with chorus"
-      const group = x.group + (what && !x.group.toLowerCase().includes(what) ? ": " + what : "");
-      text.append(el("span", "pick-name", x.name), el("span", "pick-group", group));
+      const group = (where ? [x.group, what && !x.group.toLowerCase().includes(what) ? what : ""] : [what || x.group]).filter(Boolean).join(": ");
+      text.append(el("span", "pick-name", x.name), el("span", "pick-group", group.charAt(0).toUpperCase() + group.slice(1)));
       label.append(input, text);
       input.addEventListener("change", () => {
         sounds[t.id] = x.id;
@@ -987,7 +988,7 @@ window.SongToMIDIYamaha = (function () {
       });
       const near = new Set(t.voices.map((x) => x.id)), shown = asked.length ? hits.slice(0, MOST) : hits;
       $("yam-all").replaceChildren(...shown.map((x) => {
-        const row = pickRow(t, x);
+        const row = pickRow(t, x, asked.length > 0);
         if (near.has(x.id)) row.querySelector("input").checked = false;        // it is in the first list already
         return row;
       }));
@@ -1061,7 +1062,7 @@ window.SongToMIDIYamaha = (function () {
       key.replaceChildren(...v.keys.map((k) => new Option(k.name + (k.shift ? (k.easy ? " (white keys)" : "") : " (song)"), k.shift)));
       key.value = shift;
       const first = $("yam-beat");
-      first.replaceChildren(...Array.from({ length: v.meter }, (_, i) => new Option(i ? i + (i === 1 ? " beat" : " beats") + " later" : "As found", i)));
+      first.replaceChildren(...Array.from({ length: v.meter }, (_, i) => new Option(i ? amount(i, "beat") + " later" : "As found", i)));
       first.value = beat;
     }
     for (const [id, hand] of [["yam-chords-song", false], ["yam-chords-hand", true]]) $(id).addEventListener("change", () => {
@@ -1084,8 +1085,9 @@ window.SongToMIDIYamaha = (function () {
         await load();                                                 // the first choice of a keyboard: the page did not need the style yet
         const got = await api.yamaha();
         if (mine !== keyboardAsked || state.song !== song) return;    // another keyboard or another song was chosen after this one
-        for (const k of ["keyboard", "tracks", "volumes", "soundNames"]) v[k] = got[k];
-        sounds = {};
+        if (got.keyboard !== v.keyboard) { soundsOf[v.keyboard] = sounds; sounds = soundsOf[got.keyboard] || {}; }
+        for (const k of ["keyboard", "tracks", "volumes"]) v[k] = got[k];
+        Object.assign(v.soundNames, got.soundNames);
         if (state.styleOpen) repaint();
       } catch (e) { setProblem($(state.view === "done" ? "save-note" : "yam-note"), words(e)); }
     }
@@ -1093,13 +1095,12 @@ window.SongToMIDIYamaha = (function () {
     // ---- Save, print, and the way to the keyboard -----------------------------------------------------------------------------
     function renderSaved() {
       $("yam-steps").hidden = !saved.name;
-      setText($("yam-file"), saved.name);
       const note = $("yam-note"), late = "Changed after the last save.";
       if (saved.name && saved.old) setText(note, late);
       else if (note.textContent === late) setText(note, "");
     }
     const way = $("to-keyboard");
-    const showWay = () => { stop(); setText($("to-keyboard-note"), ""); setText($("to-keyboard-hold"), byHand ? "play the chords with your left hand" : "hold any chord with your left hand"); app.openModal(way, $("to-keyboard-h")); way.querySelector(".drawer-body").scrollTop = 0; };
+    const showWay = () => { stop(); setText($("yam-file"), saved.name); setText($("to-keyboard-note"), ""); setText($("to-keyboard-hold"), byHand ? "play the chords with your left hand" : "hold any chord with your left hand"); app.openModal(way, $("to-keyboard-h")); way.querySelector(".drawer-body").scrollTop = 0; };
     $("yam-steps").addEventListener("click", showWay);
     app.closesWith(way, $("to-keyboard-close"), () => app.closeModal(way));          // the button that opened it gets the focus back
     $("yam-folder").addEventListener("click", () => app.showFolder("style", $("to-keyboard-note")));
@@ -1111,7 +1112,7 @@ window.SongToMIDIYamaha = (function () {
       await volumesBusy;                     // a volume that the user typed just before the click
       const style = v, problem = await app.saveFiles(["style"], choice());
       if (v !== style) return;               // the window shows another song now
-      if (problem) setProblem($("yam-note"), problem); else setText($("yam-note"), "Saved.");
+      if (problem) setProblem($("yam-note"), problem); else setText($("yam-note"), "Saved in " + state.choice.folder + ".");
       b.disabled = false;
       b.focus();
     });

@@ -165,7 +165,7 @@ def test_one_singer_sung_twice_is_one_vocals_part():
                                Part("voice", 53, backing[np.argsort(backing[:, 0])], group="backing")]}, split=True)
     lines = [line for _, _, line in planned]
     assert [(line.name, line.kept, line.notes) for line in lines] == [("Vocals", True, 200), ("Vocals · backing", False, 190)]
-    assert lines[1].into == "Vocals" and "the lead voice again" in lines[1].reason
+    assert lines[1].into == "Vocals" and "The lead voice again" in lines[1].reason
 
 
 def test_backing_vocals_keep_their_own_notes_but_not_the_lead_notes():
@@ -180,7 +180,7 @@ def test_backing_vocals_keep_their_own_notes_but_not_the_lead_notes():
                    split=True, level=lambda stem, group, on, pitch: loud[group])
     lines = [(line.name, line.kept, line.notes) for _, _, line in planned]
     assert lines[:2] == [("Vocals · lead", True, 200), ("Vocals · backing", True, 80)]
-    assert lines[2][1:] == (False, 20) and "lead voice heard in the backing part" in planned[2][2].reason
+    assert lines[2][1:] == (False, 20) and "heard in the backing part" in planned[2][2].reason
     louder_backing = {"lead": 1.0, "backing": 4.0}            # where the backing singer is louder, the note stays
     planned = plan({"vocals": [Part("voice", 52, lead, group="lead"), Part("voice", 53, backing, group="backing")]},
                    split=True, level=lambda stem, group, on, pitch: louder_backing[group])
@@ -256,7 +256,7 @@ def test_ghost_notes_are_left_out_but_real_short_notes_stay():
     sure_alone = np.array([[40.0, 40.04, 64, 90]])                # alone and short, but sure
     planned = plan({"piano": [Part("piano", 0, np.concatenate([part, ghost, short_near, sure_alone]))]})
     lines = [(line.notes, line.kept) for _, _, line in planned]
-    assert lines == [(32, True), (1, False)] and "ghost" in planned[1][2].reason
+    assert lines == [(32, True), (1, False)] and "Ghost" in planned[1][2].reason
     drums = np.concatenate([notes(30, pitch=38), [[30.0, 30.04, 38, 10]]])
     assert plan({"drums": [Part("Drums", 0, drums, is_drum=True)]})[0][2].notes == 31   # drum ghost notes are music
 

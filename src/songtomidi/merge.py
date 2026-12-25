@@ -168,10 +168,10 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
                     # Every separator puts the drums in the Drums track. When that track was too quiet to use, the
                     # song has no drums, and these "hits" are consonants of the voice or strums of a guitar.
                     line.kept, line.reason = False, (
-                        "drum sounds that leaked in; the Drums track has the real ones" if has_drum_stem else
-                        "sharp sounds (consonants, strums) heard as drum hits; this song has no drum part")
+                        "Drums that leaked into this track" if has_drum_stem else
+                        "Sharp sounds, for example consonants: this song has no drum part")
                 elif not p.is_drum and stem == "drums":
-                    line.kept, line.reason = False, "ringing drums heard as notes"
+                    line.kept, line.reason = False, "The sound of drums, heard as notes"
             if stem in FAMILIES:
                 rows = [r for g in _groups(rows) for r in _fold_strangers(stem, g)]
             rows = _join_sides(stem, rows)
@@ -184,7 +184,7 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
             rows = _drop_ghosts(rows, removed)
             for p, line in rows:
                 if line.kept and len(p.notes) < MIN_NOTES:
-                    line.kept, line.reason = False, f"only {len(p.notes)} notes: a leak, not a real part"
+                    line.kept, line.reason = False, "Too few notes for a part"
             if split and stem in SPLIT_STEMS:
                 rows = _split_chords(stem, rows)
         by_stem[stem] = rows
@@ -193,7 +193,7 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
     for stem, rows in by_stem.items():
         for p, line in rows:
             if len(p.notes) == 0 and line.kept:
-                line.kept, line.reason = False, "no notes"
+                line.kept, line.reason = False, "No notes"
         kept_here = [p for p, line in rows if line.kept]
         for p, line in rows:
             line.name = line.name or track_name(stem, p, alone=line.kept and len(kept_here) == 1)
@@ -230,8 +230,7 @@ def _drop_strikes(stem: str, rows, rise, removed):
             false[k] = True
             notes[before, 1] = max(notes[before, 1], off)
         if false.any():
-            removed.append((line, notes[false], "second strikes that are not in the recording: an earlier note still "
-                                                "sounds, and its pitch does not get louder there"))
+            removed.append((line, notes[false], "Second strikes that are not in the recording"))      # an earlier note still sounds
             p = replace(p, notes=notes[~false])
         out.append((p, line))
     return out
@@ -263,8 +262,7 @@ def _one_key(rows, removed):
                     np.median(notes[shaker, 3]) < LOUDER * np.median(notes[hats, 3])):
                 again[shaker] = True
         if again.any():
-            removed.append((line, notes[again], "drum hits that were written two times: one hit with two kinds of snare or hi-hat, or a "
-                                                "hi-hat that was also heard as a shaker"))
+            removed.append((line, notes[again], "Drum hits that were written two times"))
             p = replace(p, notes=notes[~again])
         out.append((p, line))
     return out
@@ -296,7 +294,7 @@ def _drop_ghosts(rows, removed):
         alone[order] = (gap_before > GHOST_ALONE) & (gap_after > GHOST_ALONE)
         ghost = alone & (notes[:, 1] - notes[:, 0] < GHOST_S) & (notes[:, 3] < GHOST_SURE * np.median(notes[:, 3]))
         if ghost.any():
-            removed.append((line, notes[ghost], "ghost notes: very short, unsure and with no other notes near them"))
+            removed.append((line, notes[ghost], "Ghost notes: very short, with no other notes near them"))
             p = replace(p, notes=notes[~ghost])
         out.append((p, line))
     return out
@@ -328,7 +326,7 @@ def _drop_leaks(by_stem: dict, level, removed) -> dict:
         p, line = by_stem[stem][i]
         notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
         names = " and ".join(sorted(sources))
-        why = f"notes of the {names} track heard in this track: the same notes are at least 4 times louder there"
+        why = f"Notes that leaked in from the {names} track"
         removed.append((line, notes[drop], why))
         by_stem[stem][i] = (replace(p, notes=notes[~drop]), line)
         if len(notes) - drop.sum() < MIN_NOTES:                 # what is left is no part: the whole track is this leak
@@ -381,8 +379,7 @@ def _join_sides(stem: str, rows):
         notes, _added = fold(a if len(a) >= len(b) else b, b if len(a) >= len(b) else a)
         host, other = (ll, rl) if len(a) >= len(b) else (rl, ll)
         other.kept, other.into = False, stem_title(stem)
-        other.reason = (f"the same guitar in both channels: {shared:.0%} of the notes are in both" if shared >= SAME_PART
-                        else "only a few notes in this channel: the same guitar heard on the other side")
+        other.reason = "The same guitar in both channels" if shared >= SAME_PART else "The same guitar, heard on the other side"
         for i, (p, line) in enumerate(rows):
             if line is host:
                 rows[i] = (replace(p, notes=notes, group=""), line)
@@ -434,8 +431,7 @@ def _join_voices(stem: str, rows, level, removed):
     if share >= SAME_PART:
         notes, _added = fold(a, b[~echo])
         bl.kept, bl.into = False, stem_title(stem)
-        bl.reason = (f"the lead voice again: {share:.0%} of these notes are also in the lead part "
-                     "(the lead sung twice, or its echo)")
+        bl.reason = "The lead voice again, or its echo"
         for i, (p, line) in enumerate(rows):
             if line is ll:
                 rows[i] = (replace(p, notes=notes, group=""), line)
@@ -449,8 +445,7 @@ def _join_voices(stem: str, rows, level, removed):
         there = level(stem, "lead", on, pitch) if level is not None else None
         drop[k] = here is None or there is None or here <= there
     if drop.any():
-        removed.append((bl, b[drop], "the lead voice heard in the backing part: the lead sings these notes too, "
-                                     "and they are not louder here"))
+        removed.append((bl, b[drop], "The lead voice, heard in the backing part"))
         i = next(k for k, r in enumerate(rows) if r[1] is bl)
         rows[i] = (replace(bp, notes=b[~drop]), bl)
     return rows
@@ -565,9 +560,7 @@ def _fold_strangers(stem: str, rows: list[tuple[Part, MergeLine]]) -> list[tuple
         notes, added = fold(notes, extra)
         line.kept, line.into = False, stem_title(stem)
         line.name = track_name(stem, p)
-        line.reason = (f"named “{p.name}”, but this track only holds {stem_title(stem).lower()}: "
-                       f"{added:,} notes added to it" + (f", {len(extra) - added:,} it already had" if added < len(extra) else "")
-                       + (f", {leaks:,} left out: they sound together with the bass or are too high for it" if leaks else ""))
+        line.reason = f"{added:,} notes added" + (f", {leaks:,} left out" if leaks else "")
     rows[host_i] = (replace(host_part, notes=notes), host_line)
     return rows
 

@@ -89,7 +89,7 @@ def view_of(state, have: set) -> tuple[dict, dict]:
             final = {"path": state.output_path,
                      "tracks": tracks,
                      "removed": [{"name": ln.name, "notes": ln.notes, "moved": bool(ln.into),
-                                  "reason": (f"Added to the {ln.into} track: " if ln.into else "") + ln.reason}
+                                  "reason": (f"Added to the {ln.into} track. " if ln.into else "") + ln.reason}
                                  for ln in lines if not ln.kept and ln.notes],
                      "note": state.save_note,
                      "music": _music(state),
@@ -128,7 +128,7 @@ def _music(state) -> str:
     words = []
     if state.midi_tempo:
         bpm, changes = state.midi_tempo
-        words.append(f"{bpm:.0f} BPM" + (" at the start (the tempo changes in the song)" if changes else ""))
+        words.append(f"{bpm:.1f}".removesuffix(".0") + " BPM" + (" at the start (the tempo changes in the song)" if changes else ""))
     words.append(f"{sc['time'][0]}/{sc['time'][1]} time")
     words.append(sc["key"]["name"])
     return ", ".join(words)

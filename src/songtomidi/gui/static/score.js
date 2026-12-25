@@ -67,8 +67,8 @@
 
   function layout(view, width) {
     const staves = staffList(view);
-    const nameW = Math.min(110, 16 + 7.5 * Math.max(...view.parts.map((p) => p.name.length)));
-    const abbrW = Math.min(60, 16 + 7.5 * Math.max(...view.parts.map((p) => p.abbr.length)));
+    const nameW = Math.min(120, 24 + 7.5 * Math.max(...view.parts.map((p) => p.name.length)));
+    const abbrW = Math.min(68, 24 + 7.5 * Math.max(...view.parts.map((p) => p.abbr.length)));
     const keyW = Math.abs(view.key.fifths) * 10;
     const systems = [];
     let b = 0;
@@ -165,6 +165,7 @@
           if (st.clef !== "percussion") s.addKeySignature(keySpec);
           if (sys.first) s.addTimeSignature(timeSpec);
           if (sys.first && i === 0) s.setTempo({ duration: "q", dots: view.beat === "q." ? 1 : 0, bpm: view.tempo }, -6);
+          s.getModifiers().filter((m) => m.setFont && /tempo/i.test(m.getCategory())).forEach((m) => m.setFont(NAME_FONT, 14, "normal"));
         }
         if (sys.last && bi === sys.bars.length - 1) s.setEndBarType(VF.Barline.type.END);
         return s;
@@ -245,7 +246,7 @@
     ctx.save();
     if (!sys.first) {                                // the number of the first bar of the line, above it
       ctx.setFont(NAME_FONT, 12, "normal");
-      ctx.fillText(String(sys.bars[0] + 1), sys.indent + 2, firstStaves[0].getYForLine(0) - 14);
+      ctx.fillText(String(sys.bars[0] + 1), sys.indent + 2, firstStaves[0].getYForLine(0) - 22);
     }
     ctx.setFont(NAME_FONT, 13, "normal");
     staves.forEach((st, i) => {
@@ -255,7 +256,7 @@
       const label = sys.first ? st.part.name : st.part.abbr;
       const mid = (top.getYForLine(0) + bottom.getYForLine(4)) / 2 + 4;
       const tw = ctx.measureText(label).width;
-      const right = sys.indent - (st.count > 1 ? 30 : staves.length > 1 ? 14 : 6);
+      const right = sys.indent - (st.count > 1 ? 36 : staves.length > 1 ? 20 : 8);
       ctx.fillText(label, Math.max(2, right - tw), mid);
     });
     ctx.restore();

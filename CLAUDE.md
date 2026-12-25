@@ -17,7 +17,7 @@ change the window. These values override your own taste.
 - Type: Atkinson Hyperlegible Next, weights 400, 500 and 600. Sizes 14, 16, 18, 22, 28 and 40 px
   (`--type-*` tokens); body and controls 18 px. Display, Text size, Large makes all sizes 112.5 %.
 - Space: 4, 8, 12, 16, 24, 32, 64 px. Controls 48 px high, rows 72 px.
-- Layout: one column of 880 px with one left edge; from 1200 px the Making and Saved views take the full width, to
+- Layout: one column of 880 px with one left edge; from 1100 px the Making view and the result take the full width, to
   1600 px (DESIGN.md 7). The lanes share the free height. Test at 768 × 380 up to 2560 × 1440 with no sideways scroll.
 - Window: `gui/place.py` sets the size and the place inside the free part of the screen, at each display scale, before
   the window shows (DESIGN.md 4.7). Never give pywebview a fixed size: it multiplies it by the display scale.
@@ -29,22 +29,24 @@ change the window. These values override your own taste.
 - Signature: when the first separated sound arrives, the song lane opens into one lane per instrument, 400 ms, 40 ms
   between lanes. Play it in full once per session and at most 10 times; then 150 ms or less.
 - Tracks: the lanes show the waveform, then the notes as blocks. "Show score sheet" (a switch in Settings, off by
-  default) adds an engraved score to the Done view and a MusicXML file, with the parts that the user chooses
+  default) adds an engraved score to the result, with the parts that the user chooses
   (DESIGN.md 4.15). "Split instruments into parts" (Settings, on by default) makes "Vocals · lead" / "Vocals · backing",
   "Guitar · left" / "Guitar · right" and "Guitar · melody" / "Guitar · chords" (`merge.plan`, `pipeline._split_parts`).
 - Waiting: `live.py` sends each partial result once (`RunState.bits`): the sound of each instrument from the separation
   model (`separate._hear`) and the first draft of the notes (`notes.NoteWriter._watch`). `Step.now` says what runs. The
   window draws only results that arrived (DESIGN.md 5); no loop and no decoration to fill the time.
-- Keyboard style: when the keyboard is known, `Backend._save_style` saves the style file (`.sty`) with the MIDI file, with no question. The page
+- Saving (`saving.py`, `Backend.save`, DESIGN.md 4.18): SongToMIDI saves nothing by itself. The result has "Save as": 6 kinds of file, each with one line that
+  says what it is for (owner, 2026-12-25). A result that is not saved stays in the history.
+- Keyboard style: the style file (`.sty`) is one of these files, and it is checked before the first save when the keyboard is known. The page
   must play what the keyboard plays: test each change with the simulated keyboard (`tests/keyboard.py`). The user
   must not have to check or correct anything (owner, 2026-12-25). The page (step 4, `static/yamaha.js`, DESIGN.md 4.16) is for changes only:
   the buttons of a Yamaha keyboard, which play as the keyboard does. Simple first: the editor, the sounds and the volumes are behind a click. All
-  positions are whole bars. No Yamaha logo; the drawer after the first save says that SongToMIDI is not a Yamaha product.
-- History (`history.py`, DESIGN.md 4.17): the last 3 results in the cache folder (JSON and Ogg Vorbis). It never deletes a file
+  positions are whole bars. No Yamaha logo; Settings says that SongToMIDI is not a Yamaha product.
+- History (`history.py`, DESIGN.md 4.17): the last 3 results in the cache folder (JSON, MIDI, the recording and Ogg Vorbis). It never deletes a file
   that the user saved.
 - MIDI file: bar 1 at 0 s and the song's tempo first (BandLab reads only the first tempo); see `score.apply_to_midi`.
 - Words: ASD-STE100. Active voice, no "we", no contractions, no "!". Name buttons with a verb and an object
-  ("Make MIDI file", "Show in folder"). Show only what the user needs for the next step.
+  ("Convert song", "Show in folder"). Show only what the user needs for the next step.
 
 ## Architecture
 

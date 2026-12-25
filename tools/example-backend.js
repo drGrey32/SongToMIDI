@@ -265,10 +265,10 @@
         }
       });
       if (stemKeys.length) {
-        final.removed.push({ name: "Vocals · Drums", notes: 51, reason: "drum sounds that leaked in; the Drums track has the real ones" });
-        final.removed.push({ name: "Other · synth lead", notes: 5, reason: "only 5 notes: a leak, not a real part" });
-        final.removed.push({ name: "Guitar", notes: 14, reason: "notes of the Vocals track heard in this track: the same notes are at least 4 times louder there" });
-        final.removed.push({ name: "Bass", notes: 3, reason: "ghost notes: very short, unsure and with no other notes near them" });
+        final.removed.push({ name: "Vocals · Drums", notes: 51, reason: "Drums that leaked into this track" });
+        final.removed.push({ name: "Other · synth lead", notes: 5, reason: "Too few notes for a part" });
+        final.removed.push({ name: "Guitar", notes: 14, reason: "Notes that leaked in from the Vocals track" });
+        final.removed.push({ name: "Bass", notes: 3, reason: "Ghost notes: very short, with no other notes near them" });
         for (const x of final.removed) x.moved = false;
       }
       tracks = final.tracks;
@@ -283,7 +283,7 @@
 
     const status = R.status || (R.stopAt ? "stopping" : "running");
     return {
-      status,
+      status, title: status === "finished" || status === "running" ? { finished: "Ready", running: "Converting" }[status] + ": " + R.song.title : "SongToMIDI",
       steps: steps.map(({ _start, _len, ...s }) => ({ ...s, fraction: Math.round(s.fraction * 10000) / 10000 })),
       remaining, stems, tracks, final,
       song: R.song, job: { quality: R.model[0] }, song_seconds: secs, silent: false, slow: false,
@@ -295,7 +295,7 @@
   /* The Yamaha screen: 96 BPM, 4 bars of G D Em C, phrases of 8 bars. */
 
   /* The files that the user saved: R.saved = { kind: { name, folder, state } } (saving.py, Backend.save) */
-  const ENDS = { midi: ".mid", style: ".sty", app: " (Yamaha).mid", score: ".musicxml", mp3: ".mp3", tracks: " - instrument tracks" };
+  const ENDS = { midi: ".mid", style: ".sty", app: " (Yamaha).mid", score: ".musicxml", mp3: ".mp3", tracks: " - instrument sounds" };
   const stateOf = (kind) => (kind === "score" ? JSON.stringify(hidden) : kind === "style" || kind === "app" ? JSON.stringify([kept || { follow }, keyboard, yamahaTyped]) : "");
   function filesOf(R) {
     const shown = Object.keys(ENDS).filter((k) => (keyboard !== "none" || !["style", "app"].includes(k)) && (k !== "tracks" || R.model[5].length));
@@ -342,8 +342,8 @@
     pasts.sort((a, b) => b.used - a.used).splice(3);
   }
   function pastList() {
-    const list = pasts.slice().sort((a, b) => b.used - a.used).map((p) => ({ id: p.id, song: p.run.song, used: p.used, bytes: Math.round(p.run.song.seconds * 92e3), open: p.run === run, there: Object.keys(p.run.saved).length > 0, fileBytes: Object.keys(p.run.saved).length * 31e3 }));
-    return { songs: list, bytes: list.reduce((a, x) => a + x.bytes, 0), busy: false };
+    const list = pasts.slice().sort((a, b) => b.used - a.used).map((p) => ({ id: p.id, song: p.run.song, made: p.used, bytes: Math.round(p.run.song.seconds * 92e3), open: p.run === run, there: Object.keys(p.run.saved).length > 0, unsaved: !Object.keys(p.run.saved).length }));
+    return { songs: list, busy: false };
   }
 
   /* A WAV file (mono, 16 bits) of the samples that sound(seconds) gives, from -1 to 1. */
@@ -447,7 +447,7 @@
       await wait(120);
       const p = pasts.find((x) => x.id === id);
       run = p.run; kept = p.choice; run.score = prefs().score === "on"; p.used = Date.now() / 1000;
-      return Object.assign(snapshot([]), { style: !!p.choice });
+      return snapshot([]);
     },
     async historyFiles() { return { note: "Example only: in the app, this opens the folder with the files." }; },
     async historyRemove(id) { const at = pasts.findIndex((x) => x.id === id); removed = pasts.splice(at, 1)[0]; return pastList(); },
