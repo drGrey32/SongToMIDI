@@ -154,12 +154,11 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   machine, brushes), a table of known sounds helps too (`sounds.npz`). `tools/sound_match.py` makes both files, and
   `tools/sound_library.py` makes the library. The MIDI file also gets the place of each instrument between left and right.
 - **Two guitars in one track** nearly never play alone. When a guitar plays alone for less than 10 s, SongToMIDI hears it together with the
-  other guitars of its track, and the name from the note writer ("acoustic" or "electric") and the table of known sounds count. Measured with
-  20 s of 45 real songs (66 guitars, true instruments written down by people): acoustic or electric is correct for 80 % (0.18.0: 46 %,
-  because each guitar that did not play alone became an acoustic guitar), clean or distorted for 29 of 31. The note writer also calls
-  many clean electric guitars "acoustic". When such a guitar sounds less than 15 % acoustic in the table of known sounds, it is
-  electric (`NOT_ACOUSTIC`): the part alone when it plays alone for 10 s, or else together with the other guitars. On 18 other songs
-  (25 guitars) acoustic or electric is correct for 88 %, without this rule 80 %.
+  other guitars of its track, and the name from the note writer ("acoustic" or "electric") and the table of known sounds count. The note
+  writer also calls many clean electric guitars "acoustic". When such a guitar sounds less than 15 % acoustic in the table, it is electric
+  (`NOT_ACOUSTIC`). Measured with 20 s of real songs, true instruments written down by people: acoustic or electric is correct for 59 of
+  66 guitars in 45 songs (0.18.0: 46 %, because each guitar that did not play alone became an acoustic guitar), and for 22 of 25 in 18
+  songs that were not used to make the rule. Clean or distorted is correct for 43 of 47.
 - **Copies in the Other track** (`yamaha._copies`): the separation leaves a soft copy of a loud guitar or piano in the Other track, and the note
   writer gives it a new name. In 20 s of 20 real songs, only 37 % of the 38 parts there with a clear true instrument had a name of the correct group. A part
   gets no place in the style when 45 % of its notes are also in the Guitar or Piano track, and that track is at least 3 dB louder. The
@@ -328,7 +327,7 @@ python -m venv .venv && .venv/bin/python -m pip install -e ".[test]"
 The window is in `src/songtomidi/gui/`: a small local web server (`server.py`) and the page (`static/`). The design
 rules are in `DESIGN.md` (the [HighBar](https://github.com/drGrey32/HighBar) standard).
 `python tools/build_test_page.py` builds `dist/SongToMIDI-window-test.html`, the window with example data, to test it in
-a browser. `node tools/page_test.cjs` does this with 30 tests (it needs Playwright).
+a browser. `node tools/page_test.cjs` does this with 32 tests (it needs Playwright).
 
 The lint rules are in `pyproject.toml` and `eslint.config.mjs`. Both commands must find nothing:
 
