@@ -96,7 +96,7 @@ def test_the_native_window_is_placed_before_it_shows(tmp_path, monkeypatch):
     monkeypatch.setattr(place, "keep_on_screen", lambda w: calls.append("check"))
     monkeypatch.setattr(place, "current", lambda w: {"width": 1100, "height": 700, "maximized": True})
     monkeypatch.delenv("SONGTOMIDI_BROWSER", raising=False)
-    assert server._show(backend, None, "http://127.0.0.1/") == 0
+    assert server._show(backend, "http://127.0.0.1/") == 0
     assert calls == ["place", "check", "load"]
     if sys.platform != "win32":
         assert made["width"] == 1000 and made["height"] <= 800

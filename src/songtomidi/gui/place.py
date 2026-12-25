@@ -95,7 +95,7 @@ def paint_title_bar(window, theme: str):
         for name, value in ((20, int(dark)), (35, _colorref(PAGE[dark])), (36, _colorref(TEXT[dark]))):
             v = ctypes.c_int(value)
             set_attribute(int(window.native.Handle.ToInt64()), name, ctypes.byref(v), 4)
-    except Exception:  # noqa: BLE001  (only the look of the title bar)
+    except Exception:  # only the look of the title bar
         log.info("could not colour the title bar", exc_info=True)
 
 
@@ -141,7 +141,7 @@ def keep_on_screen(window):
         if new != old:
             log.info("window moved into the screen: %s -> %s", old, new)
             user32.SetWindowPos(hwnd, None, *new, 0x0014)       # no change of the order, no focus
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.info("could not check the place of the window", exc_info=True)
 
 
@@ -192,7 +192,7 @@ def place(window, saved: dict | None = None):
             form.WindowState = Forms.FormWindowState.Maximized
         log.info("window %s x %s at %s, %s in %s x %s, scale %s%s", at["width"], at["height"], at["x"], at["y"],
                  free.Width, free.Height, _scale(form), ", maximized" if at["maximized"] else "")
-    except Exception:  # noqa: BLE001  (the window opens with the size of create_window)
+    except Exception:  # the window opens with the size of create_window
         log.exception("could not place the window")
 
 
@@ -208,6 +208,6 @@ def current(window) -> dict | None:
         box = form.Bounds if form.WindowState == Forms.FormWindowState.Normal else form.RestoreBounds
         scale = _scale(form)
         return {"width": round(box.Width / scale), "height": round(box.Height / scale), "maximized": maximized}
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.info("could not read the size of the window", exc_info=True)
         return None

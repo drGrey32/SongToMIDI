@@ -59,7 +59,7 @@ def test_mislabeled_parts_fold_into_the_tracks_instrument():
     harp_line = next(line for line in lines if line.name == "Bass · harp")
     assert harp_line.into == "Bass" and "30 notes added" in harp_line.reason and "10 left out" in harp_line.reason
     pm = build_midi(planned)
-    assert [i.name for i in pm.instruments][0] == "Bass" and pm.instruments[0].program == 33
+    assert pm.instruments[0].name == "Bass" and pm.instruments[0].program == 33
 
 
 def test_track_with_no_right_name_gets_the_tracks_instrument():
@@ -195,7 +195,7 @@ def test_left_and_right_guitar_are_two_parts_only_when_they_play_different_notes
     planned = plan({"guitar": [Part("acoustic guitar", 25, one, group="left"),
                                Part("acoustic guitar", 25, quieter, group="right")]}, split=True)
     lines = [line for _, _, line in planned]
-    assert [(line.name, line.kept, line.notes) for line in lines][0] == ("Guitar", True, 200)
+    assert (lines[0].name, lines[0].kept, lines[0].notes) == ("Guitar", True, 200)
     assert lines[1].into == "Guitar" and "both channels" in lines[1].reason
     chords, solo = _chords(60), _melody(150, start=0.25, step=0.4, pitch=70)
     leak = chords[::5].copy()
@@ -271,3 +271,14 @@ def test_midi_track_names_are_short_and_plain():
     assert daw_name("Guitar · guitar (nylon)") == "Guitar nylon"
     assert daw_name("Café · ·") == "Cafe"
     assert daw_name("·") == "Track"
+
+
+def test_a_part_that_is_only_a_leak_goes_out_whole():
+    """48 of 50 Piano notes are the guitar: the 2 that stay are no part."""
+    guitar = np.array([[0.5 * i, 0.5 * i + 0.4, 50 + i % 12, 90.0] for i in range(48)])
+    piano = np.concatenate([guitar, [[30.1, 30.6, 80, 60], [31.2, 31.7, 83, 60]]])
+    level = lambda stem, _group, _on, pitch: 1.0 if stem == "guitar" or pitch >= 80 else 0.05
+    planned = plan({"guitar": [Part("acoustic guitar", 25, guitar)], "piano": [Part("piano", 0, piano)]}, level=level)
+    lines = {line.name: line for _, _, line in planned}
+    assert lines["Guitar"].kept and not lines["Piano"].kept and "Guitar track" in lines["Piano"].reason
+    assert len(planned) == 2                                                # the notes are not counted two times

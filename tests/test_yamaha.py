@@ -1,9 +1,12 @@
 """The beat grid from the recording (beats.py), the chords, the sections, and the file for Yamaha's app (yamaha.py)."""
 import io
+from itertools import pairwise
 
 import mido
 import numpy as np
 import pytest
+import soundfile as sf
+from stand_ins import FakeSearcher
 
 from songtomidi import beats as B
 from songtomidi import chords as C
@@ -28,7 +31,7 @@ def song(bpm=120.0, start=0.5, jitter=0.008, seed=3, short_bar=None):
     size = [2 if b == short_bar else 4 for b in range(len(names))]
     lines = np.concatenate([[0], np.cumsum(size)])
     times = start + q * np.arange(lines[-1] + 1)
-    at = lambda b: start + q * b  # noqa: E731
+    at = lambda b: start + q * b
     drums, bass, keys, voice = [], [], [], []
 
     def add(rows, b, n, pitch, vel=90):
@@ -232,7 +235,7 @@ def test_each_section_starts_on_a_bar_line_and_each_note_is_at_its_exact_place()
     bar = 4 * Y.PPQ
     assert all(t % bar == 0 for _, t in marks)
     by = {s["name"]: s["bars"] for s in raw["sections"]}
-    for (name, a), (_, b) in zip(marks, marks[1:]):
+    for (name, a), (_, b) in pairwise(marks):
         assert b - a == by[name] * bar
     for name, (_, notes) in tracks.items():
         for on, off, _ in notes:
@@ -316,7 +319,6 @@ def test_every_keyboard_has_a_sound_for_every_instrument():
 
 
 def test_an_example_of_a_sound(tmp_path):
-    import soundfile as sf
 
     raw, _, _ = raw_of()
     piano = next(t for t in raw["tracks"] if t["name"] == "Piano")
@@ -333,7 +335,6 @@ def test_an_example_of_a_sound(tmp_path):
 
 def test_the_style_plays_with_the_chosen_sounds(tmp_path):
     """What the page plays is what the file has: the same length, notes, balance and place, with an example of the chosen sound."""
-    import soundfile as sf
 
     from songtomidi import balance
 
@@ -362,7 +363,8 @@ def test_the_style_plays_with_the_chosen_sounds(tmp_path):
     c = Y.check(raw, choice)
     sections, _, auto, _ = Y._levelled(raw, c)
     notes = next(s for s in sections if s["name"] == "Main A")["notes"]
-    want = [balance.loudness("bass", notes["Bass"], 1.0, 0.5) + 40 * np.log10(auto["Bass"]), balance.loudness("piano", notes[piano["part"]], 1.0, 0.5) + 40 * np.log10(auto[piano["part"]])]
+    want = [balance.loudness("bass", notes["Bass"], 1.0, 0.5) + 40 * np.log10(auto["Bass"]),
+            balance.loudness("piano", notes[piano["part"]], 1.0, 0.5) + 40 * np.log10(auto[piano["part"]])]
     got = [balance.measure(play("Bass")[:, 0], 32000), balance.measure(x[:, 0], 32000)]
     assert got[0] - got[1] == pytest.approx(want[0] - want[1], abs=1.0)
     assert np.abs(play("Rhy2", "Fill A")).max() > 0.05 and bass["part"] == "Bass"
@@ -396,14 +398,15 @@ def test_sections_that_overlap_are_all_complete_in_the_file():
     """Each section is written on its own: the same bars can be in two sections."""
     raw, _, _ = raw_of()
     first = raw["phrases"][1][0]
-    choice = {"sections": [{"name": "Main A", "bar": first, "bars": 8}, {"name": "Main B", "bar": first, "bars": 4}, {"name": "Fill A", "bar": first + 3, "bars": 1},
+    choice = {"sections": [{"name": "Main A", "bar": first, "bars": 8}, {"name": "Main B", "bar": first, "bars": 4},
+                           {"name": "Fill A", "bar": first + 3, "bars": 1},
                            {"name": "Ending 1", "bar": first + 2, "bars": 4}]}
     _, marks, tracks = read(Y.midi(raw, choice))
     at = dict(marks)
     bar = 4 * Y.PPQ
     assert [at[n] // bar for n in ("Main A", "Main B", "Fill A", "Ending 1", "End of Section")] == [0, 8, 12, 13, 17]
     notes = [(on, p) for on, _, p in tracks["Bass"][1]]
-    part = lambda a, n: sorted((on - a * bar, p) for on, p in notes if a * bar <= on < (a + n) * bar)  # noqa: E731
+    part = lambda a, n: sorted((on - a * bar, p) for on, p in notes if a * bar <= on < (a + n) * bar)
     assert part(0, 4) == part(8, 4) and part(3, 1) == part(12, 1) and part(2, 4) == part(13, 4)
 
 
@@ -459,7 +462,6 @@ def test_the_chord_sheet():
 
 
 def test_the_sound_of_a_section_is_exact(tmp_path):
-    import soundfile as sf
 
     x = np.zeros((44100 * 3, 2), np.float32)
     x[44100 + 500] = 0.9
@@ -491,7 +493,7 @@ def backend(tmp_path, monkeypatch, raw):
     from songtomidi.search import Song
 
     monkeypatch.setattr(settings, "cache_dir", lambda: tmp_path / "cache")
-    b = server.Backend(str(tmp_path / "log.txt"), settings=settings.Settings(tmp_path / "s.json"), searcher=object(),
+    b = server.Backend(str(tmp_path / "log.txt"), settings=settings.Settings(tmp_path / "s.json"), searcher=FakeSearcher(),
                        defer_hardware=True)
     b.run, b.song, b.sid = Done(tmp_path, raw), Song("Song", "Band", "", 30.0, ""), "x"
     return b
@@ -546,7 +548,6 @@ def test_the_page_has_the_same_keyboards_as_the_program():
 def test_the_beat_network_hears_a_simple_beat(tmp_path):
     pytest.importorskip("torch")
     pytest.importorskip("librosa")
-    import soundfile as sf
 
     rate, bpm = 22050, 100
     t = np.arange(rate * 24) / rate
@@ -557,7 +558,45 @@ def test_the_beat_network_hears_a_simple_beat(tmp_path):
         x[at:at + len(n)] += (0.8 if k % 4 == 0 else 0.5) * np.sin(2 * np.pi * (60 if k % 2 == 0 else 200) * n) * np.exp(-20 * n)
         x[at:at + len(n)] += (0.3 if k % 2 else 0.05) * np.random.default_rng(k).normal(0, 1, len(n)) * np.exp(-30 * n)
     sf.write(tmp_path / "beat.wav", x * 0.8, rate)
-    spec, heard = B.listen(str(tmp_path / "beat.wav"))
+    spec, heard = B.listen(str(tmp_path / "beat.wav"), "cpu", lambda i, n: None)
     assert len(spec) == len(heard) == 24 * 50 + 1
     g = B.count(heard)
     assert abs(60 / float(np.median(np.diff(g.times))) - bpm) < 2 or abs(60 / float(np.median(np.diff(g.times))) - 2 * bpm) < 4
+
+
+def test_a_short_bar_inside_a_section_keeps_the_other_bars_in_time():
+    """A 2/4 bar in a 4/4 song: each bar of the song starts on a bar line of the style."""
+    raw, *_ = raw_of(short_bar=6)
+    short = next(i for i, (a, b) in enumerate(pairwise(raw["lines"])) if b - a == 2)
+    choice = {"sections": [{"name": "Ending 1", "bar": short - 1, "bars": 4}]}
+    c = Y.check(raw, choice)
+    (section,), _, _ = Y._arrange(raw, c)
+    assert section["beats"] == 16 and abs(section["seconds"] - 16 * Y._beat_s(raw)) < 1e-9
+    drums = section["notes"]["Rhy2"]
+    kicks = sorted({round(x, 2) for x, _, p, _ in drums if p == 36})
+    assert {0.0, 4.0, 8.0, 12.0} <= set(kicks) and not [x for x in drums[:, 0] if 6 - 1e-6 <= x < 8 - 1e-6]      # and a rest after 2 beats
+    marks = read(Y.midi(raw, choice))[1]
+    assert marks == [("Ending 1", 0), ("End of Section", 16 * Y.PPQ)]
+    page = sf.read(io.BytesIO(Y.piece(raw, choice, "Ending 1", "Rhy2")))[0]
+    assert abs(len(page) / 32000 - section["seconds"]) < 0.01
+
+
+def test_a_song_that_starts_before_its_first_bar_line(tmp_path):
+    """The first note is on beat 3, and the file has no silence before it: bar 1 starts before 0 s."""
+    rate = 8000
+    x = np.zeros((rate * 6, 1), np.float32)
+    x[0] = 0.9                                                                    # the first sample of the recording
+    sf.write(tmp_path / "bass.wav", x, rate)
+    got, r = sf.read(io.BytesIO(Y.sound(str(tmp_path / "bass.wav"), -0.5, 1.5)), always_2d=True)
+    assert r == rate and len(got) == 2 * rate and int(np.argmax(np.abs(got[:, 0]))) == rate // 2
+    raw = {"tracks": [{"id": 1, "notes": [[0.0, 0.4, 40, 90], [0.6, 0.9, 40, 90]], "stem": "bass"}], "beats": [-0.5, 1.5, 3.5], "lines": [0, 1, 2]}
+    assert len(sf.read(io.BytesIO(Y.example(raw, 1, "", str(tmp_path / "bass.wav"))))[0]) == 8 * rate
+    from songtomidi import balance
+
+    sf.write(tmp_path / "loud.wav", 0.3 * np.sin(np.arange(rate * 6) * 0.5), rate)
+    first, second = balance.heard({"bass": str(tmp_path / "loud.wav")}, [-0.5, 1.5, 3.5])["bass"]
+    assert abs(second - first - 10 * np.log10(2 / 1.5)) < 0.3                       # bar 1 has sound for 1.5 s of 2 s
+
+
+def test_a_fiddle_is_no_bell():
+    assert [Y.family(p) for p in (108, 109, 110, 111, 112)] == ["bells", "wind", "strings", "wind", "bells"]

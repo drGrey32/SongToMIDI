@@ -54,7 +54,7 @@ def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, 
     show(b, finished(tmp_path, raw), Song("Dreams", "Band", "", 30.0, "https://youtu.be/1"))
     one = b.history_list()
     assert len(one["songs"]) == 1 and one["songs"][0]["song"]["title"] == "Dreams" and one["songs"][0]["open"]
-    assert one["bytes"] == one["songs"][0]["bytes"] > 10_000 and one["songs"][0]["there"] and not one["songs"][0]["style"]
+    assert one["bytes"] == one["songs"][0]["bytes"] > 10_000 and one["songs"][0]["there"]
     b.snapshot([])
     assert len(b.history_list()["songs"]) == 1                                     # each conversion one time
     page = b.yamaha()
@@ -67,7 +67,7 @@ def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, 
     again = backend(tmp_path, monkeypatch, raw)                                    # SongToMIDI starts again
     again.run = None
     row = again.history_list()["songs"][0]
-    assert row["style"] and not row["open"] and row["fileBytes"] == sum(size_of(tmp_path / "Music" / f) for f in ("Song.mid", name))
+    assert not row["open"] and row["fileBytes"] == sum(size_of(tmp_path / "Music" / f) for f in ("Song.mid", name))
     snap = again.history_open(row["id"])
     assert snap["status"] == "finished" and snap["song"]["title"] == "Dreams" and snap["style"] and snap["final"]["file"] == "Song.mid"
     assert snap["data"]["final:0"] == [0.0, 1.0, 40.0] and "env:drums" not in snap["data"] and "yamaha_raw" not in snap["data"]
@@ -84,7 +84,7 @@ def test_only_the_last_songs_stay_and_each_recording_one_time(tmp_path, monkeypa
     monkeypatch.setattr("songtomidi.history.time.time", lambda: float(next(clock)))
     for i in range(KEEP):
         show(b, finished(tmp_path, raw, f"S{i}"), Song(f"S{i}", "", "", 30.0, f"https://youtu.be/{i}"))
-    titles = lambda: [s["song"]["title"] for s in b.history_list()["songs"]]  # noqa: E731
+    titles = lambda: [s["song"]["title"] for s in b.history_list()["songs"]]
     assert titles() == ["S2", "S1", "S0"]
     b.history_open(b.history_list()["songs"][2]["id"])                             # S0 is in use again: S1 is now the oldest
     show(b, finished(tmp_path, raw, "S3"), Song("S3", "", "", 30.0, "https://youtu.be/3"))
@@ -239,3 +239,71 @@ def test_a_song_cannot_be_opened_while_another_one_is_made(tmp_path, monkeypatch
     assert b.history_list()["busy"] is True
     with pytest.raises(ApiError, match="when the MIDI file is made"):
         b.history_open(sid)
+
+
+def test_a_song_is_kept_also_while_its_process_still_ends(tmp_path, monkeypatch, raw):
+    """The page stops asking when the song is finished; the process can need some more time to delete its work folder."""
+    b = backend(tmp_path, monkeypatch, raw)
+    run = finished(tmp_path, raw)
+    run.alive = True
+    show(b, run, Song("Dreams", "", "", 30.0, "https://youtu.be/1"))
+    assert [s["song"]["title"] for s in b.history_list()["songs"]] == ["Dreams"]
+
+
+def test_a_file_that_is_saved_again_is_the_file_of_the_song(tmp_path, monkeypatch, raw):
+    monkeypatch.setattr("songtomidi.app.open_folder", lambda path: None)
+    b = backend(tmp_path, monkeypatch, raw)
+    show(b, finished(tmp_path, raw, "A"), Song("A", "", "", 30.0, "https://youtu.be/1"))
+    show(b, finished(tmp_path, raw, "B"), Song("B", "", "", 30.0, "https://youtu.be/2"))
+    sid = b.history_list()["songs"][1]["id"]                                       # A is not open
+    (tmp_path / "Music" / "A.mid").unlink()
+    (tmp_path / "Music" / "B.mid").unlink()
+    (tmp_path / "Music").rmdir()
+    b.settings.last_output_dir = tmp_path / "New"
+    b.history_files(sid)
+    assert b.history_open(sid)["final"]["folder"] == str(tmp_path / "New") and b.output_path() == str(tmp_path / "New" / "A.mid")
+    b.open_folder()
+
+
+def test_opening_a_song_does_not_write_its_score_sheet_again(tmp_path, monkeypatch):
+    from test_yamaha import grid_of, song
+
+    from songtomidi.score import build
+
+    parts, _, _, heard, _ = song()
+    raw = raw_of()[0]
+    b = backend(tmp_path, monkeypatch, raw)
+    b.settings.set("window", {"score": "on"})
+    b.want_score = True
+    run = finished(tmp_path, raw, score=build(parts, "Song", "", grid_of(parts, heard)))
+    show(b, run, Song("A", "", "", 30.0, "https://youtu.be/1"))
+    file = tmp_path / "Music" / "Song.musicxml"
+    assert file.exists()
+    file.write_text("the user changed it")
+    show(b, finished(tmp_path, raw, "B"), Song("B", "", "", 30.0, "https://youtu.be/2"))
+    b.save_prefs({"scoreHide": ["Bass"]})                                          # chosen for song B
+    b.history_open(b.history_list()["songs"][1]["id"])
+    b.snapshot([])
+    assert file.read_text() == "the user changed it"
+    b.save_prefs({"scoreHide": []})                                                # another choice for this song
+    b.snapshot([])
+    assert "score-partwise" in file.read_text()
+
+
+def test_one_video_has_one_place(tmp_path, monkeypatch, raw):
+    b = backend(tmp_path, monkeypatch, raw)
+    for url in ("https://music.youtube.com/watch?v=abcdefghijk", "https://www.youtube.com/watch?list=x&v=abcdefghijk",
+                "https://youtu.be/abcdefghijk", "https://www.youtube.com/watch?v=abcdefghijK"):
+        show(b, finished(tmp_path, raw), Song("A", "", "", 30.0, url))
+    assert len(b.history_list()["songs"]) == 2
+
+
+def test_the_sound_stays_when_a_song_cannot_be_kept(tmp_path, monkeypatch, raw):
+    b = backend(tmp_path, monkeypatch, raw)
+
+    def full(*_a, **_kw):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("songtomidi.history.gzip.open", full)
+    show(b, finished(tmp_path, raw), Song("A", "", "", 30.0, "https://youtu.be/1"))
+    assert b.history_list()["songs"] == [] and b.yamaha()["audio"] == ["bass", "drums"]

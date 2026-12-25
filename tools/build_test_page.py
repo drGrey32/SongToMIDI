@@ -8,13 +8,19 @@ and tools/example-backend.js in place of the local server. Nothing in it downloa
 from __future__ import annotations
 
 import base64
+import json
 import re
 import sys
 from pathlib import Path
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "src" / "songtomidi" / "gui" / "static"
+sys.path.insert(0, str(ROOT / "src"))
 
+from songtomidi import __version__, yamaha  # noqa: E402
+from songtomidi import score as sc  # noqa: E402
 
 SEARCH = ('<meta name="claude:search" content="A working copy of the SongToMIDI desktop window with example data. '
           'Type a song name, choose settings, make a MIDI file and watch the instrument tracks appear, to test the '
@@ -25,13 +31,6 @@ SEARCH = ('<meta name="claude:search" content="A working copy of the SongToMIDI 
 def example_score() -> dict:
     """A short original arrangement in G major (96 BPM, 4/4), played with a little human timing, written as a score by
     the same code as the app (src/songtomidi/score.py). The test page shows it for every song."""
-    import json
-
-    import numpy as np
-
-    sys.path.insert(0, str(ROOT / "src"))
-    from songtomidi import score as sc
-
     rng = np.random.default_rng(7)
     q, t0 = 60 / 96, 0.8
 
@@ -64,26 +63,18 @@ def example_score() -> dict:
         if rep % 2 == 0:
             voc += [[at(base + s), at(base + s + n) - 0.03, p, 85] for s, n, p in melody]
         else:
-            voc += [[at(base + s), at(base + s + n) - 0.03, p + (1 if p == 65 else 0), 85] for s, n, p in melody[:8]]
+            voc += [[at(base + s), at(base + s + n) - 0.03, p, 85] for s, n, p in melody[:8]]
             voc += [[at(base + 8), at(base + 12) - 0.03, 67, 85], [at(base + 12), at(base + 16) - 0.03, 66, 85]]
         drums.append([at(base + 15), at(base + 15) + 0.2, 49, 110])
     parts = [sc.PartIn("Vocals", "vocals", False, np.array(voc), 52), sc.PartIn("Guitar", "guitar", False, np.array(gtr), 25),
              sc.PartIn("Piano", "piano", False, np.array(pno), 0), sc.PartIn("Bass", "bass", False, np.array(bass), 33),
              sc.PartIn("Drums", "drums", True, np.array(drums))]
-    view = sc.to_view(sc.build(parts, "Example", ""))
-    return json.loads(json.dumps(view))
+    return sc.to_view(sc.build(parts, "Example", ""))
 
 
 def example_yamaha() -> dict:
     """The Yamaha screen of the test page: the same data as the app sends (src/songtomidi/yamaha.py) for two keyboards. The
     example backend sets the beats and the bars for the length of each song."""
-    import json
-
-    import numpy as np
-
-    sys.path.insert(0, str(ROOT / "src"))
-    from songtomidi import yamaha
-
     names = [("Vocals · lead", "vocals", 52, ""), ("Vocals · backing", "vocals", 53, ""), ("Drums", "drums", 0, "Rhy2"),
              ("Bass", "bass", 33, "Bass"), ("Guitar · melody", "guitar", 27, "Phr1"), ("Guitar · chords", "guitar", 25, "Chd1"),
              ("Other", "other", 48, "Pad")]
@@ -93,14 +84,7 @@ def example_yamaha() -> dict:
                        "notes": np.zeros((9, 4)).tolist()} for i, (n, s, p, part) in enumerate(names)]}
     volumes = {"Rhy2": 74, "Bass": 69, "Chd1": 78, "Phr1": 71, "Pad": 58}           # example values
     volumes = {p: {"auto": n, "now": n, "key": p} for p, n in volumes.items()}
-    return json.loads(json.dumps({k: {**yamaha.view(raw, k), "volumes": volumes} for k in ("", "PSR-SX720")}))
-
-
-def example_sounds() -> dict:
-    """Every sound of the two keyboards, as the app sends them."""
-    from songtomidi import yamaha
-
-    return {k: yamaha.all_sounds(k) for k in ("", "PSR-SX720")}
+    return {k: {**yamaha.view(raw, k, {}), "volumes": volumes} for k in ("", "PSR-SX720")}
 
 
 def data_uri(path: Path, mime: str) -> str:
@@ -108,35 +92,27 @@ def data_uri(path: Path, mime: str) -> str:
 
 
 def build() -> str:
-    html = (STATIC / "index.html").read_text(encoding="utf-8")
-    tokens = (STATIC / "tokens.css").read_text(encoding="utf-8")
-    tokens = tokens.replace('url("fonts/AtkinsonHyperlegibleNext-latin-wght.woff2")',
+    def text(name: str) -> str:
+        return (STATIC / name).read_text(encoding="utf-8")
+
+    html = text("index.html")
+    tokens = text("tokens.css").replace('url("fonts/AtkinsonHyperlegibleNext-latin-wght.woff2")',
                             f'url("{data_uri(STATIC / "fonts" / "AtkinsonHyperlegibleNext-latin-wght.woff2", "font/woff2")}")')
-    css = (STATIC / "app.css").read_text(encoding="utf-8")
-    app = (STATIC / "app.js").read_text(encoding="utf-8")
-    example = (ROOT / "tools" / "example-backend.js").read_text(encoding="utf-8")
-    import json
-
-    example = ("window.SONGTOMIDI_EXAMPLE_SCORE = " + json.dumps(example_score(), separators=(",", ":")) + ";\n"
-               + "window.SONGTOMIDI_EXAMPLE_SOUNDS = " + json.dumps(example_sounds(), separators=(",", ":")) + ";\n"
-               + "window.SONGTOMIDI_EXAMPLE_YAMAHA = " + json.dumps(example_yamaha(), separators=(",", ":")) + ";\n"
-               + example)
-    vexflow = (STATIC / "vexflow" / "vexflow.js").read_text(encoding="utf-8")
-    score_js = (STATIC / "score.js").read_text(encoding="utf-8")
-
+    data = {"VERSION": __version__, "SCORE": example_score(), "STYLE": example_yamaha(),
+            "SOUNDS": {k: yamaha.all_sounds(k) for k in ("", "PSR-SX720")}}
+    example = ("window.SONGTOMIDI_EXAMPLE_DATA = " + json.dumps(data, separators=(",", ":")) + ";\n"
+               + (ROOT / "tools" / "example-backend.js").read_text(encoding="utf-8"))
     html = html.replace('<link rel="icon" href="icon.svg" type="image/svg+xml">',
                         f'<link rel="icon" href="{data_uri(STATIC / "icon.svg", "image/svg+xml")}" type="image/svg+xml">')
     html = re.sub(r'<link rel="preload"[^>]*>\n', "", html)
     html = html.replace('<link rel="stylesheet" href="tokens.css">', f"<style>\n{tokens}\n</style>")
-    html = html.replace('<link rel="stylesheet" href="app.css">', f"<style>\n{css}\n</style>")
-    html = html.replace('<script src="vexflow/vexflow.js"></script>', f"<script>\n{vexflow}\n</script>")
-    html = html.replace('<script src="score.js"></script>', f"<script>\n{score_js}\n</script>")
-    html = html.replace('<script src="yamaha.js"></script>',
-                        f'<script>\n{(STATIC / "yamaha.js").read_text(encoding="utf-8")}\n</script>')
-    html = html.replace('<script src="app.js"></script>', f"<script>\n{example}\n</script>\n<script>\n{app}\n</script>")
+    html = html.replace('<link rel="stylesheet" href="app.css">', f"<style>\n{text('app.css')}\n</style>")
+    for name in ("vexflow/vexflow.js", "score.js", "yamaha.js", "app.js"):
+        before = f"<script>\n{example}\n</script>\n" if name == "app.js" else ""
+        html = html.replace(f'<script src="{name}"></script>', f"{before}<script>\n{text(name)}\n</script>")
     html = html.replace("<title>SongToMIDI</title>", "<title>SongToMIDI window: navigation test</title>\n" + SEARCH)
-    for left in ('href="tokens.css"', 'href="app.css"', 'src="app.js"', 'src="score.js"', 'src="yamaha.js"', 'src="vexflow/vexflow.js"'):
-        assert left not in html, left
+    left = re.findall(r'<(?:script src|link rel="stylesheet")[^>]*>', html)
+    assert not left, left
     return html
 
 

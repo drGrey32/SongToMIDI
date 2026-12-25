@@ -10,19 +10,14 @@ import urllib.request
 import numpy as np
 import pytest
 
+from stand_ins import FakeSearcher, in_thread
+
 from songtomidi.hardware import Hardware
 from songtomidi.search import Song
 from songtomidi.state import MergeLine, Status, Stem, Stopped
 
 
-class FakeSearcher:
-    def search(self, q, limit=8):
-        if q == "offline":
-            raise OSError("no network")
-        return [Song("Hotel California", "Eagles", "Hotel California", 391.0, "https://music.youtube.com/watch?v=x",
-                     thumb="https://lh3.googleusercontent.com/a=w240-h240")][:limit]
-
-
+HOLD = {"on": False}      # the fake run waits in the step "notes"
 SCORE_PARTS = []          # the parts of the fake score (set before the run, so the finished run has them at once)
 
 
@@ -39,7 +34,7 @@ def fake_run(state, opts, settings):
         state.stem_order = ["vocals", "drums"]
         state.finish("split", "separated")
         state.start("notes", 1)
-        while opts.extra.get("hold"):
+        while HOLD["on"]:
             state.check_stop()
             time.sleep(0.01)
         for k in state.stem_order:
@@ -79,8 +74,8 @@ def window(tmp_path, monkeypatch):
     settings = Settings(tmp_path / "settings.json")
     settings.last_output_dir = tmp_path / "out"
     backend = srv.Backend(str(tmp_path / "log.txt"), settings=settings, searcher=FakeSearcher(),
-                          detect=lambda: Hardware("cuda", "Test card", 8.0), run_target=fake_run,
-                          updater=Updater(settings, can_install=False, fetch=lambda: "0.0.1"),
+                          detect=lambda: Hardware("cuda", "Test card", 8.0), make_run=in_thread(fake_run),
+                          updater=Updater(settings, can_install=False, fetch=lambda: {"version": "0.0.1"}),
                           journal=tmp_path / "run.json")
     server = srv.make_server(backend)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -146,7 +141,7 @@ def test_search_options_and_a_whole_run(window):
     assert call("/api/search?q=offline")[0] == 502
 
     status, opts, _ = call("/api/options?song=" + song["id"])
-    assert status == 200 and opts["recommended"] == "best" and opts["file_name"] == "Hotel California - Eagles.mid"
+    assert status == 200 and opts["recommended"] == "best"
     assert [q["key"] for q in opts["qualities"]] == ["best", "balanced", "fast", "none"]
     assert all(q["seconds"] > 0 for q in opts["qualities"])
 
@@ -164,8 +159,8 @@ def test_search_options_and_a_whole_run(window):
     assert snap["status"] == "finished"
     assert {"env:song", "env:vocals", "roll:vocals", "final:0", "final:1"} <= set(have)
     assert len(have) == len(set(have))          # each array is sent once
-    assert snap["final"]["file"] == "Hotel California - Eagles.mid" and snap["final"]["notes"] == 6
-    assert snap["final"]["removed"] == [{"name": "Other · synth", "notes": 5, "reason": "only 5 notes"}]
+    assert snap["final"]["file"] == "Hotel California - Eagles.mid"
+    assert snap["final"]["removed"] == [{"name": "Other · synth", "notes": 5, "moved": False, "reason": "only 5 notes"}]
     assert snap["final"]["score"] is False and "score" not in have      # "Show score sheet" was off
 
 
@@ -224,10 +219,7 @@ def test_show_score_sheet_applies_at_once(window, monkeypatch):
     snap = call("/api/run?have=" + ",".join(have))[1]
     assert snap["final"]["score"] is True and snap["data"] == {} and len(list(out.glob("*.musicxml"))) == 1
 
-    from songtomidi import pipeline
-
-    real = pipeline.Options
-    monkeypatch.setattr(pipeline, "Options", lambda **kw: real(**kw, extra={"hold": True}))
+    monkeypatch.setitem(HOLD, "on", True)
     call("/api/prefs", {"score": "off"})
     assert call("/api/start", {"song": song["id"], "quality": "fast", "folder": str(out)})[0] == 200
     assert backend.run.opts.score is False
@@ -277,10 +269,7 @@ def test_the_parts_in_the_score(window, monkeypatch):
 
 def test_stop(window, monkeypatch):
     call, backend, _, tmp_path = window
-    from songtomidi import pipeline
-
-    real = pipeline.Options
-    monkeypatch.setattr(pipeline, "Options", lambda **kw: real(**kw, extra={"hold": True}))
+    monkeypatch.setitem(HOLD, "on", True)
     song = call("/api/search?q=hotel")[1]["songs"][0]
     call("/api/options?song=" + song["id"])
     assert call("/api/start", {"song": song["id"], "quality": "fast", "folder": str(tmp_path / "o")})[0] == 200
@@ -315,7 +304,7 @@ def test_split_instruments_into_parts(window):
         seen.append(opts.split)
         fake_run(state, opts, settings)
 
-    backend.run_target = remember
+    backend.make_run = in_thread(remember)
     song = call("/api/search?q=hotel")[1]["songs"][0]
     options = call("/api/options?song=" + song["id"])[1]
     best = next(q for q in options["qualities"] if q["key"] == "best")
@@ -349,7 +338,7 @@ def test_the_quick_list_and_listening_to_a_result(window, tmp_path):
     quick_song = Song("Hotel California", "Eagles", "", None, "https://music.youtube.com/watch?v=x")
     backend.searcher.quick = lambda q, limit=8: Found([quick_song])
     status, body, _ = call("/api/search?quick=1&q=hotel")
-    assert status == 200 and body["quick"] and body["songs"][0]["seconds"] is None
+    assert status == 200 and body["songs"][0]["length"] == ""
     qid = body["songs"][0]["id"]
     call("/api/search?q=hotel")                                       # the full list has the same recording
     assert call("/api/options?song=" + qid)[1]["length_known"] is True

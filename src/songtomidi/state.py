@@ -8,16 +8,21 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 
 import numpy as np
+
+
+# A problem that has no words of its own: the technical text is in the log file only
+UNEXPECTED = ("SongToMIDI had an unexpected problem.",
+              "Try again. If the problem stays, open the log file and give it to the person who helps you.")
 
 
 class Stopped(Exception):
     """The user asked to stop the run (raised from a progress callback or between steps)."""
 
 
-class Status(str, Enum):
+class Status(StrEnum):
     WAITING = "waiting"
     ACTIVE = "active"
     DONE = "done"
@@ -167,16 +172,20 @@ class RunState:
         self.save_note: str = ""              # for the Done view: another copy of the song was used, or another folder
         self.error: str | None = None
         self.error_hint: str = ""
+        self.error_code: str = ""             # "downloader": a newer yt-dlp can help
         self.finished = False
         self.stop_requested = False
         self.stopped = False
         self.started = time.monotonic()
-        self.notes_total = 0
         self.bits: dict[str, object] = {}     # results of a step that still runs, each sent once (live.py)
 
     def add_bit(self, kind: str, value):
         with self.lock:
             self.bits[f"{kind}:{len(self.bits)}"] = value
+
+    def add_note(self, text: str):
+        """One more sentence for the note on the Done view."""
+        self.save_note = f"{self.save_note} {text}".strip()
 
     def check_stop(self):
         """Called from progress callbacks and between steps: ends the run when the user asked to stop."""
@@ -207,12 +216,12 @@ class RunState:
             s.status, s.summary = Status.SKIPPED, summary
             self.history.append((s.title, summary, 0.0))
 
-    def fail(self, message: str, hint: str = ""):
+    def fail(self, message: str, hint: str = "", code: str = ""):
         with self.lock:
             for s in self.steps:
                 if s.status == Status.ACTIVE:
                     s.status, s.ended = Status.FAILED, time.monotonic()
-            self.error, self.error_hint = message, hint
+            self.error, self.error_hint, self.error_code = message, hint, code
 
     def active(self) -> Step | None:
         return next((s for s in self.steps if s.status in (Status.ACTIVE, Status.FAILED)), None)

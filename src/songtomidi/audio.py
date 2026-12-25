@@ -75,12 +75,9 @@ def _run(args: list[str], timeout: float = FFMPEG_TIMEOUT):
         raise RuntimeError("ffmpeg: " + run.stderr.decode(errors="replace").strip()[-800:])
 
 
-def to_mp3(src: str, dst: str, tags: dict[str, str] | None = None):
+def to_mp3(src: str, dst: str, tags: dict[str, str]):
     """The highest-quality MP3 there is: 320 kbps constant bit rate, 44.1 kHz."""
-    meta = []
-    for k, v in (tags or {}).items():
-        if v:
-            meta += ["-metadata", f"{k}={v}"]
+    meta = [x for k, v in tags.items() if v for x in ("-metadata", f"{k}={v}")]
     _run(["-i", src, "-vn", "-map_metadata", "-1", *meta, "-codec:a", "libmp3lame", "-b:a", "320k", "-ar", "44100", dst])
 
 
@@ -102,11 +99,10 @@ def shifted(src: str, dst: str, seconds: float):
     _run(["-i", src, *move, "-vn", "-map_metadata", "0", *codec, dst])
 
 
-def to_wav(src: str, dst: str, max_seconds: float | None = None):
-    """Lossless 44.1 kHz stereo for the separation model (made from the original download, not from the MP3). With
-    max_seconds, only that much is written: a very long recording does not fill the disk before its length is known."""
-    limit = ["-t", f"{max_seconds:.0f}"] if max_seconds else []
-    _run(["-i", src, "-vn", *limit, "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", dst])
+def to_wav(src: str, dst: str, max_seconds: float):
+    """Lossless 44.1 kHz stereo for the separation model (made from the original download, not from the MP3). At most
+    max_seconds are written: a very long recording does not fill the disk before its length is known."""
+    _run(["-i", src, "-vn", "-t", f"{max_seconds:.0f}", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", dst])
 
 
 def wav_seconds(path: str) -> float:
@@ -185,7 +181,7 @@ class PitchLevels:
             return None
         try:
             rate = f.samplerate
-            n = 8192 if pitch < 48 else 4096       # low notes need finer frequency steps (C3 and below)
+            n = 8192 if pitch < 48 else 4096       # the notes below C3 need finer frequency steps
             n = int(n * rate / 44100) or 1024
             start = max(0, int((onset + 0.01) * rate))
             if start >= f.frames:
@@ -265,21 +261,30 @@ def rms(x: np.ndarray) -> float:
     return float(np.sqrt(np.mean(x.astype(np.float64) ** 2))) if len(x) else 0.0
 
 
+PIECE_S = 0.05          # the level of a track is measured in pieces of 50 ms
+
+
+def piece_rms(x: np.ndarray, step: int) -> np.ndarray:
+    """The RMS level of each whole piece of `step` samples."""
+    n = len(x) // step
+    return np.sqrt(np.mean(np.asarray(x[: n * step], np.float64).reshape(n, step) ** 2, axis=1))
+
+
 NAME_BYTES = 180     # file systems allow 255 bytes per name; room is kept for " (2)", " - instrument tracks", ".musicxml"
 RESERVED = {"con", "prn", "aux", "nul", "conin$", "conout$", *(f"com{i}" for i in "0123456789¹²³"),
             *(f"lpt{i}" for i in "0123456789¹²³")}
 
 
-def nice_name(text: str, max_bytes: int = NAME_BYTES) -> str:
+def nice_name(text: str) -> str:
     """A file name that works on Windows, macOS and Linux: no forbidden characters, not a name that Windows keeps for
-    itself ("CON", "AUX", ...), and at most max_bytes bytes in UTF-8 (a title in Japanese takes 3 bytes a letter)."""
+    itself ("CON", "AUX", ...), and at most NAME_BYTES bytes in UTF-8 (a title in Japanese takes 3 bytes a letter)."""
     import unicodedata
 
     bad = '<>:"/\\|?*'
     # No control characters, and no invisible format characters (U+202E turns "dim.exe" into "exe.mid" on screen)
     cleaned = "".join("_" if c in bad or ord(c) < 32 or ord(c) == 127 else c for c in text or ""
                       if unicodedata.category(c) != "Cf").strip(" .")
-    while len(cleaned.encode("utf-8")) > max_bytes:
+    while len(cleaned.encode("utf-8")) > NAME_BYTES:
         cleaned = cleaned[:-1]
     cleaned = cleaned.rstrip(" .")
     if cleaned.split(".")[0].strip().lower() in RESERVED:
@@ -295,11 +300,12 @@ def safe_file_name(name: str) -> str:
     return nice_name(root) + ext
 
 
-def unique_path(path: str) -> str:
-    """path, or "name (2).mid", "name (3).mid", ... when it exists already."""
+def unique_path(path: str, folder: bool = False) -> str:
+    """path, or "name (2).mid", "name (3).mid", ... when it exists already. folder: a dot in the name is not the start
+    of an extension."""
     if not os.path.exists(path):
         return path
-    root, ext = os.path.splitext(path)
+    root, ext = (path, "") if folder else os.path.splitext(path)
     n = 2
     while os.path.exists(f"{root} ({n}){ext}"):
         n += 1

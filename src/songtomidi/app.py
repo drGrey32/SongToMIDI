@@ -1,6 +1,7 @@
 """The questions before the run (song, quality, what to keep, where to save) and the live screen during it."""
 from __future__ import annotations
 
+import html
 import logging
 import os
 import subprocess
@@ -16,12 +17,24 @@ from rich.text import Text
 
 from . import screen
 from .hardware import Hardware
-from .search import (Searcher, Song, clock, looks_like_file, looks_like_missing_file, looks_like_url, make_completer,
-                     song_from_file, song_from_url)
-from .pipeline import DRUMS_WORK, models_folder
+from .pipeline import COMBINE_RATE, DRUMS_WORK
+from .search import (
+    Searcher,
+    Song,
+    SongError,
+    clock,
+    is_network_error,
+    looks_like_file,
+    looks_like_missing_file,
+    looks_like_url,
+    make_completer,
+    song_from_file,
+    song_from_url,
+)
 from .separate import MODELS, first_download_mb, first_use_seconds, model, voices_model
-from .settings import Settings
+from .settings import Settings, models_folder
 from .state import RunState
+from .system import FolderError, folder_for_files, keep_awake
 
 log = logging.getLogger("songtomidi")
 console = Console(highlight=False)
@@ -57,11 +70,8 @@ class Quit(Exception):
 def menu(question: str, options: list[tuple[str, str]], default: str | None = None) -> str:
     """Arrow keys (or the number keys) and Enter. options: [(value, label)]. Labels may hold prompt_toolkit HTML."""
     from prompt_toolkit.formatted_text import HTML
+    from prompt_toolkit.shortcuts import choice
 
-    try:
-        from prompt_toolkit.shortcuts import choice
-    except ImportError:          # older prompt_toolkit: numbered list
-        return _numbered_menu(question, options, default)
     try:
         return choice(message=HTML(f"<question>{question}</question>"),
                       options=[(v, HTML(lab)) for v, lab in options],
@@ -72,30 +82,39 @@ def menu(question: str, options: list[tuple[str, str]], default: str | None = No
         raise Quit from None
 
 
-def _numbered_menu(question, options, default):
-    import html
-    import re
-
-    console.print(f"[bold bright_cyan]{question}[/]")
-    for i, (_, lab) in enumerate(options, 1):
-        console.print(f"  [bold]{i}[/]. {escape(html.unescape(re.sub(r'<[^>]+>', '', lab)))}")
-    d = next((i for i, (v, _) in enumerate(options, 1) if v == default), 1)
-    while True:
-        try:
-            raw = input(f"Type a number and press Enter [{d}]: ").strip()
-        except (KeyboardInterrupt, EOFError):
-            raise Quit from None
-        if not raw:
-            return options[d - 1][0]
-        if raw.isdigit() and 1 <= int(raw) <= len(options):
-            return options[int(raw) - 1][0]
-
-
-def esc(s: str) -> str:
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
 # ---- 1. which song ---------------------------------------------------------------------------------------------------
+
+def find_songs(text: str, searcher: Searcher) -> list[Song]:
+    """The song of a link or of an audio file, or the songs that fit the words. [] and a message for the user: none."""
+    try:
+        if looks_like_file(text):
+            return [song_from_file(text)]
+        if looks_like_missing_file(text):
+            console.print(f"[yellow]SongToMIDI cannot find the file {escape(text)}. Check the name, or drag the file into this "
+                          "window.[/]")
+            return []
+        if looks_like_url(text):
+            with console.status("Reading the link…"):
+                return [song_from_url(text, searcher)]
+        with console.status(f"Searching for “{escape(text)}”…"):
+            found = searcher.search(text, limit=6)
+    except SongError as e:
+        console.print(f"[yellow]{escape(str(e))}[/]")
+        return []
+    except Exception as e:  # noqa: BLE001
+        log.warning("search failed: %s", e)
+        console.print("[yellow]" + ("SongToMIDI cannot reach the internet. Check the internet connection, then try again."
+                                    if is_network_error(e) else
+                                    "SongToMIDI could not read that link. Type the song name and the artist instead."
+                                    if looks_like_url(text) else "YouTube Music did not answer. Try again in a minute.") + "[/]")
+        return []
+    if not found:
+        tips = searcher.suggestions(text)
+        console.print(f"[yellow]SongToMIDI found no song for “{escape(text)}”. Check the spelling, or type fewer "
+                      "words." + (f" Try: {escape(', '.join(tips))}." if tips else "")
+                      + " You can also paste a link to the song, or drag in an audio file.[/]")
+    return found
+
 
 def ask_song(searcher: Searcher) -> Song:
     from prompt_toolkit import PromptSession
@@ -115,31 +134,13 @@ def ask_song(searcher: Searcher) -> Song:
             continue
         if text in chosen:
             return chosen[text]
-        try:
-            if looks_like_file(text):
-                return song_from_file(text)
-            if looks_like_missing_file(text):
-                console.print("[yellow]SongToMIDI cannot find that file. Check the name, or drag the file into this window.[/]")
-                continue
-            if looks_like_url(text):
-                with console.status("Reading the link…"):
-                    return song_from_url(text, searcher)
-            with console.status(f"Searching for “{escape(text)}”…"):
-                results = searcher.search(text, limit=6)
-        except ValueError as e:
-            console.print(f"[yellow]{escape(str(e))}[/]")
-            continue
-        except Exception as e:  # noqa: BLE001
-            log.warning("search failed: %s", e)
-            console.print("[yellow]SongToMIDI cannot reach YouTube Music. Check the internet connection, then try again.[/]")
-            continue
+        results = find_songs(text, searcher)
         if not results:
-            tips = searcher.suggestions(text) if hasattr(searcher, "suggestions") else []
-            console.print(f"[yellow]SongToMIDI found no song for “{escape(text)}”. Check the spelling, or type fewer "
-                          "words." + (f" Try: {escape(', '.join(tips))}." if tips else "")
-                          + " You can also paste a link to the song, or drag in an audio file.[/]")
             continue
-        options = [(str(i), f"<b>{esc(s.title)}</b> — {esc(s.artist)}  <style fg='#8a8a8a'>{esc(s.album)} {s.length}</style>")
+        if looks_like_url(text) or results[0].path:
+            return results[0]
+        options = [(str(i), f"<b>{html.escape(s.title)}</b> — {html.escape(s.artist)}  <style fg='#8a8a8a'>{html.escape(s.album)} "
+                            f"{s.length}</style>")
                    for i, s in enumerate(results)]
         options.append(("again", "<i>None of these: search again</i>"))
         pick = menu("Which one is it?", options)
@@ -152,7 +153,7 @@ def song_card(song: Song) -> Panel:
     t.append(f"{song.title}\n", style="bold bright_white")
     if song.artist:
         t.append(f"{song.artist}\n", style="bright_cyan")
-    details = " · ".join(p for p in (song.album, song.length, "file on this computer" if song.path else "YouTube Music") if p)
+    details = " · ".join(p for p in (song.album, song.length, "file on this computer" if song.path else song.source) if p)
     t.append(details, style="grey62")
     return Panel(t, title="[bold]🎵 Your song[/]", title_align="left", border_style="bright_cyan", padding=(0, 2),
                  expand=False)
@@ -172,7 +173,7 @@ def ask_quality(hw: Hardware, settings: Settings, seconds: float | None, split: 
         rec_tag = "  <style fg='#00d75f'><b>← recommended</b></style>" if m.key == rec else ""
         first_note = f" First use downloads {mb} MB." if mb else ""
         label = (f"<b>{m.label:<15}</b> <style fg='#ffd700'>{stars}</style>  <style fg='#5fd7ff'>{eta}</style>{rec_tag}\n"
-                 f"     <style fg='#a8a8a8'>{esc(m.blurb)}{first_note}</style>")
+                 f"     <style fg='#a8a8a8'>{html.escape(m.blurb)}{first_note}</style>")
         options.append((m.key, label))
     console.print(Text(f"  Your computer: {hw.friendly}.", style="grey70"))
     if hw.note:
@@ -186,7 +187,8 @@ def ask_keep() -> str:
     return menu("Which files do you want to keep?", [
         ("midi", "<b>Just the MIDI file</b>"),
         ("mp3", "<b>The MIDI file and the song's MP3</b>  <style fg='#a8a8a8'>(320 kbps)</style>"),
-        ("all", "<b>MIDI, MP3, and each instrument's audio</b>  <style fg='#a8a8a8'>(a folder of WAV files, one for each instrument and part)</style>"),
+        ("all", "<b>MIDI, MP3, and each instrument's audio</b>  "
+                "<style fg='#a8a8a8'>(a folder of WAV files, one for each instrument and part)</style>"),
     ], default="midi")
 
 
@@ -198,7 +200,7 @@ def ask_folder(settings: Settings, file_name: str) -> Path:
     default = str(settings.last_output_dir)
     session = PromptSession(completer=PathCompleter(only_directories=True, expanduser=True),
                             complete_while_typing=True, style=_pt_style())
-    toolbar = HTML(f"  The file will be called <b>{esc(file_name)}</b>.  <b>Enter</b> keeps this folder, "
+    toolbar = HTML(f"  The file will be called <b>{html.escape(file_name)}</b>.  <b>Enter</b> keeps this folder, "
                    "or type another one (<b>Tab</b> fills in folder names). SongToMIDI makes the folder if it is not there.")
     while True:
         try:
@@ -206,17 +208,10 @@ def ask_folder(settings: Settings, file_name: str) -> Path:
                                  bottom_toolbar=toolbar).strip()
         except (KeyboardInterrupt, EOFError):
             raise Quit from None
-        raw = raw.strip("'\"") or default
-        p = Path(os.path.expandvars(os.path.expanduser(raw)))
-        if p.exists() and not p.is_dir():
-            console.print("[yellow]That is a file, not a folder. Type the name of a folder.[/]")
-            continue
         try:
-            p.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
-            console.print(f"[yellow]SongToMIDI cannot use that folder ({e.strerror}). Choose another folder.[/]")
-            continue
-        return p.resolve()
+            return folder_for_files(os.path.abspath(os.path.expandvars(os.path.expanduser(raw.strip("'\"") or default))))
+        except FolderError as e:
+            console.print(f"[yellow]{escape(f'{e} {e.hint}')}[/]")
 
 
 # ---- the run ---------------------------------------------------------------------------------------------------------
@@ -227,7 +222,10 @@ def step_estimates(m, device: str, settings: Settings, secs: float, local: bool,
     downloads is False). split: "Split instruments into parts" (the Vocals track is separated again and gets notes
     twice)."""
     sep, runs = 0.0, sum(DRUMS_WORK if k == "drums" else 1 for k in m.stems) or 1
-    first = (lambda x: first_use_seconds(x, models_folder())) if downloads else (lambda x: 0.0)
+
+    def first(x) -> float:
+        return first_use_seconds(x, models_folder()) if downloads else 0.0
+
     if m.filename:
         sep = settings.estimate("split", f"split:{m.key}:{device}", secs) + first(m)
         voices = voices_model(m) if split else None
@@ -235,7 +233,8 @@ def step_estimates(m, device: str, settings: Settings, secs: float, local: bool,
             sep += settings.estimate("split", f"voices:{m.key}:{device}", secs) + first(voices)
             runs += 1
     return {"find": 1, "download": 5 if local else 15, "split": sep,
-            "notes": settings.estimate("notes", f"notes:{device}", secs, runs), "combine": 3 + 0.03 * secs, "save": 1}
+            "notes": settings.estimate("notes", f"notes:{device}", secs, runs), "combine": settings.estimate("combine", COMBINE_RATE,
+                                                                                                             secs), "save": 1}
 
 
 # The automatic quality: the best separation that finishes a song in at most this many times its length on this
@@ -273,12 +272,18 @@ def run_with_screen(opts, settings: Settings, log_path: str) -> RunState:
         s.estimate = estimates.get(s.key)
 
     worker = threading.Thread(target=pipeline.run, args=(state, opts, settings), daemon=True)
-    with Live(screen.render(state, console.width), console=console, refresh_per_second=10, transient=True,
-              redirect_stdout=True, redirect_stderr=True) as live:
-        worker.start()
-        while worker.is_alive():
-            live.update(screen.render(state, console.width))
-            time.sleep(0.1)
+    try:
+        with keep_awake(), Live(screen.render(state, console.width), console=console, refresh_per_second=10, transient=True,
+                                redirect_stdout=True, redirect_stderr=True) as live:
+            worker.start()
+            while worker.is_alive():
+                live.update(screen.render(state, console.width))
+                time.sleep(0.1)
+    except KeyboardInterrupt:
+        console.print("Stopping…")
+        state.stop_requested = True
+        worker.join(15)                      # it removes its work folder
+        raise
     if state.finished:
         console.print(screen.final_panel(state, min(console.width, 130)))
     else:

@@ -29,7 +29,7 @@
   --surface-1: oklch(0.962 0.004 85);     /* lanes, the action bar, rest fill of quiet controls */
   --surface-2: oklch(0.938 0.006 85);     /* hover fill */
   --surface-3: oklch(0.910 0.007 85);     /* pressed fill, selected row */
-  --float: oklch(0.995 0.001 85);         /* popover and dialog body */
+  --float: oklch(0.995 0.001 85);         /* drawer and dialog body */
   --line: oklch(0.885 0.008 85);          /* dividers, 1.2:1 or more */
   --line-strong: oklch(0.600 0.008 85);   /* control borders, 3:1 or more */
   --text: oklch(0.225 0.004 85);          /* main text */
@@ -56,7 +56,7 @@
   --other: oklch(0.560 0.030 85);
   --song: oklch(0.470 0.008 85);
 
-  /* Floating layers only (popover, dialog). One light from above (SURF-29). */
+  /* Floating layers only (drawer, dialog). One light from above (SURF-29). */
   --shadow-float: 0 0 0 1px oklch(0.225 0.004 85 / 0.06), 0 2px 4px oklch(0.225 0.004 85 / 0.06),
     0 8px 16px oklch(0.225 0.004 85 / 0.07);
   --shadow-bar: 0 -1px 0 oklch(0.225 0.004 85 / 0.08), 0 -4px 8px oklch(0.225 0.004 85 / 0.04);
@@ -69,7 +69,6 @@
   --track-caption: 0.01em;
   --type-label: 1rem;         /* 16 px: descriptions, secondary lines */
   --lh-label: 1.5rem;
-  --track-label: 0em;
   --type-body: 1.125rem;      /* 18 px: body text and every control */
   --lh-body: 1.75rem;
   --track-body: 0em;
@@ -94,7 +93,6 @@
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
-  --space-7: 48px;
   --space-8: 64px;
 
   /* ---- Size ---- */
@@ -115,7 +113,7 @@
   --radius-mark: 4px;
   --radius-control: 10px;
   --radius-float: 18px;
-  --radius-round: 999px;      /* radio dots and the step markers only */
+  --radius-round: 999px;      /* the switches only */
 
   /* ---- Motion bundles by intent (MOT-46). Durations change with the motion setting below. ---- */
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
@@ -127,8 +125,6 @@
   --dur-state: 150ms;         /* state-change: colour of a control, a selection */
   --dur-hover-out: 120ms;     /* hover: fade out; the hover colour comes in at once */
   --dur-press-out: 120ms;     /* press: return from 0.97 */
-  --dur-popup-enter: 160ms;   /* popup-enter: a popup, from 0.96 at its trigger */
-  --dur-popup-exit: 110ms;    /* popup-exit */
   --dur-modal-enter: 220ms;   /* modal-enter: the stop dialog and the Settings drawer */
   --dur-modal-exit: 160ms;
   --dur-scrim-enter: 300ms;   /* the page gets darker behind the Settings drawer or a dialog */
@@ -190,11 +186,11 @@
 /* Text size setting: "Large" makes every rem size 12.5 % bigger. */
 :root[data-text="large"] { font-size: 112.5%; }
 
-/* Motion setting "Reduced" (and "System" when the system asks for less motion): no travel, fades of 150 ms or less. */
+/* Motion setting "Reduced", and "System" when the system asks for less motion (index.html and app.js set the attribute): no travel,
+   fades of 150 ms or less. */
 :root[data-motion-effective="reduced"] {
   --dur-view-enter: 150ms;
   --dur-view-exit: 100ms;
-  --dur-popup-enter: 100ms;
   --dur-modal-enter: 150ms;
   --dur-scrim-enter: 150ms;
   --dur-scrim-exit: 150ms;
@@ -206,30 +202,11 @@
   --scale-press: 1;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root[data-motion="system"] {
-    --dur-view-enter: 150ms;
-    --dur-view-exit: 100ms;
-    --dur-popup-enter: 100ms;
-    --dur-modal-enter: 150ms;
-    --dur-scrim-enter: 150ms;
-    --dur-scrim-exit: 150ms;
-    --dur-theme: 150ms;
-    --dur-signature: 150ms;
-    --stagger-signature: 0ms;
-    --shift-view: 0px;
-    --scale-popup: 1;
-    --scale-press: 1;
-  }
-}
-
 /* Motion setting "Off": every change is instant. Progress fills still move (they show time). */
 :root[data-motion-effective="off"] {
   --dur-state: 0ms;
   --dur-hover-out: 0ms;
   --dur-press-out: 0ms;
-  --dur-popup-enter: 0ms;
-  --dur-popup-exit: 0ms;
   --dur-modal-enter: 0ms;
   --dur-modal-exit: 0ms;
   --dur-scrim-enter: 0ms;

@@ -15,14 +15,18 @@ import ipaddress
 import socket
 from urllib.parse import urljoin, urlsplit
 
-MAX_PAGE = 2 * 1024 * 1024        # a music page is at most a few hundred KB: read no more than 2 MB
+MAX_PAGE = 4 * 1024 * 1024        # a music page is at most a few hundred KB: read no more than 4 MB
 MAX_REDIRECTS = 5
 KNOWN_HOSTS = ("youtube.com", "youtu.be", "googlevideo.com", "soundcloud.com", "sndcdn.com", "spotify.com",
                "spotify.link", "spoti.fi", "apple.com", "apple.co", "deezer.com", "deezer.page.link")
 _FAKE_IP = ipaddress.ip_network("198.18.0.0/15")
 
 
-class Blocked(ValueError):
+class SongError(ValueError):
+    """A link or a file that SongToMIDI cannot use. The text is for the user."""
+
+
+class Blocked(SongError):
     """The address is not a public internet host (or not http/https)."""
 
 
@@ -70,8 +74,8 @@ def check_url(url: str, resolve=socket.getaddrinfo) -> str:
 
 
 class Page:
-    def __init__(self, url: str, status: int, content: bytes, encoding: str | None):
-        self.url, self.status_code, self.content = url, status, content
+    def __init__(self, url: str, content: bytes, encoding: str | None):
+        self.url, self.content = url, content
         try:
             self.text = content.decode(encoding or "utf-8", "replace")
         except LookupError:                                 # a character set name that Python does not know
@@ -83,8 +87,8 @@ class Page:
         return json.loads(self.content)
 
 
-def get_page(url: str, headers: dict, timeout, limit: int = MAX_PAGE, session=None, resolve=socket.getaddrinfo) -> Page:
-    """GET a page from a public host: every redirect checked, at most limit bytes read. Raises Blocked, or
+def get_page(url: str, headers: dict, timeout, session=None, resolve=socket.getaddrinfo) -> Page:
+    """GET a page from a public host: every redirect checked, at most MAX_PAGE bytes read. Raises Blocked, or
     requests.HTTPError for an error status."""
     import requests
 
@@ -100,9 +104,9 @@ def get_page(url: str, headers: dict, timeout, limit: int = MAX_PAGE, session=No
             data = bytearray()
             for chunk in r.iter_content(64 * 1024):
                 data += chunk
-                if len(data) > limit:
+                if len(data) > MAX_PAGE:
                     raise Blocked("That page is too large to be a music page.")
-            return Page(url, r.status_code, bytes(data), r.encoding)
+            return Page(url, bytes(data), r.encoding)
         finally:
             r.close()
     raise Blocked("That link has too many redirects.")

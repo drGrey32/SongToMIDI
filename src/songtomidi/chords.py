@@ -96,7 +96,7 @@ def find(parts, beats: np.ndarray, numbers: np.ndarray, meter: int) -> list[Chor
     path = [int(np.argmax(total))]
     for i in range(n - 1, 0, -1):
         path.append(int(came[i, path[-1]]))
-    path = path[::-1]
+    path.reverse()
     out: list[Chord | None] = []
     a = 0
     while a < n:

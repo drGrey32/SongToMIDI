@@ -1,4 +1,5 @@
 """The screen draws every step and the final/error panels without errors, at several widths."""
+import contextlib
 import time
 
 import numpy as np
@@ -86,3 +87,45 @@ def test_bars_heights():
     t = screen.bars(np.array([0, 0.5, 1.0]), 3, rows=2)
     lines = t.plain.split("\n")
     assert len(lines) == 2 and lines[1][2] == "█" and lines[0][0] == " "
+
+
+def test_the_time_left_in_words():
+    assert [screen.about(s) for s in (0.2, 59, 60, 3569, 3590, 7180, 7300)] \
+        == ["about 1 s", "about 59 s", "about 1 min", "about 59 min", "about 1 h 0 min", "about 2 h 0 min", "about 2 h 2 min"]
+
+
+def test_the_terminal_shows_the_notes_of_the_run():
+    st = make_state()
+    st.output_path = "/home/me/song.mid"
+    st.add_note("SongToMIDI could not save in /x, so it saved the files in /home/me.")
+    st.add_note("The MP3 file could not be made.")
+    out = " ".join(draw(screen.final_panel(st, 100)).replace("│", " ").split())
+    assert "could not save in /x" in out and "MP3 file could not be made" in out
+
+
+def test_ctrl_c_ends_the_run_and_its_work_folder(monkeypatch):
+    from songtomidi import app, pipeline
+    from songtomidi.pipeline import Options
+    from songtomidi.search import Song
+    from songtomidi.settings import Settings
+
+    cleaned = []
+
+    def run(state, opts, settings):
+        while not state.stop_requested:
+            time.sleep(0.01)
+        cleaned.append(1)
+
+    def ctrl_c(_state, _width):
+        if seen:
+            raise KeyboardInterrupt
+        seen.append(1)
+        return ""
+
+    seen = []
+    monkeypatch.setattr(pipeline, "run", run)
+    monkeypatch.setattr(screen, "render", ctrl_c)
+    monkeypatch.setattr(app, "keep_awake", contextlib.nullcontext)
+    with pytest.raises(KeyboardInterrupt):
+        app.run_with_screen(Options(song=Song("T"), quality="none", out_dir="x", file_name="t.mid"), Settings("s.json"), "log")
+    assert cleaned == [1]

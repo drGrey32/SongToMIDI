@@ -12,7 +12,7 @@ import os
 import re
 import types
 from dataclasses import dataclass
-from typing import Callable
+from collections.abc import Callable
 
 import tqdm as _tqdm_module
 
@@ -121,7 +121,6 @@ def first_use_seconds(m: SplitModel | _Voices, models_dir: str) -> float:
 class _Hub:
     """Where the swapped-in tqdm bars report to. `callback(kind, done, total)`; kind is "download" or "work"."""
     callback: Callable[[str, float, float | None], None] | None = None
-    bars_started = 0
     item = None             # what the bar's loop works on now: the start of the piece, for a Roformer (see _hear)
 
 
@@ -131,7 +130,6 @@ class _ReportingTqdm(_tqdm_module.tqdm):
         kwargs.pop("ncols", None)
         kwargs["mininterval"] = 0
         super().__init__(*args, **kwargs)
-        _Hub.bars_started += 1
         self._kind = "download" if (self.unit or "").endswith("B") else "work"
         self._report()
 
@@ -186,7 +184,7 @@ def _patch_tqdm():
         if old is None:
             continue
         new = types.SimpleNamespace(tqdm=_ReportingTqdm) if how == "tqdm-module" else _ReportingTqdm
-        setattr(mod, "tqdm", new)
+        mod.tqdm = new
         undo.append((mod, old))
 
     def restore():
@@ -210,7 +208,7 @@ def _hear(sep, on_sound):
                 model = getattr(instance, "model_run", None)
                 names = [str(x).lower() for x in settings.training.instruments]
                 rate = float(getattr(instance, "sample_rate", 0) or 44100)
-                _pass_on(type(model), undo, on_sound, lambda _m: (names, rate), lambda item: float(item))
+                _pass_on(type(model), undo, on_sound, lambda _m: (names, rate), float)
             else:                                                       # Demucs
                 from audio_separator.separator.uvr_lib_v5.demucs import apply
 
@@ -320,15 +318,13 @@ def _same_each_time():
     torch.manual_seed(0)
 
 
-def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
-             on_progress: Callable[[str, float, float | None], None], device: str = "", on_sound=None) -> dict[str, str]:
-    """Split `wav` into stems. Returns {stem key: wav path}. on_progress(kind, done, total) as in _Hub; on_sound gets
-    the sound of the instruments piece by piece (_hear)."""
+def _run(filename: str, wav: str, out_dir: str, models_dir: str, on_progress, device: str, on_sound=None) -> dict[str, str]:
+    """Run one model of audio-separator on a WAV file. -> {what the file holds: wav path}."""
     from audio_separator.separator import Separator
 
     os.makedirs(out_dir, exist_ok=True)
     restore = _patch_tqdm()
-    _Hub.callback, _Hub.bars_started = on_progress, 0
+    _Hub.callback = on_progress
     try:
         with _processor_only(device):
             # Setting up prints an onnxruntime warning about CUDA DLLs to the terminal. The models used here run on
@@ -337,8 +333,8 @@ def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
                 sep = Separator(log_level=logging.ERROR, model_file_dir=models_dir, output_dir=out_dir,
                                 output_format="WAV", use_soundfile=True)
             _no_telemetry()
-            require_checksum(sep, choice.filename)
-            sep.load_model(model_filename=choice.filename)
+            require_checksum(sep, filename)
+            sep.load_model(model_filename=filename)
             _same_each_time()
             with _hear(sep, on_sound):
                 files = sep.separate(wav)
@@ -347,14 +343,17 @@ def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
         _Hub.callback = None
         restore()
         _free_memory()          # the note writer needs the graphics memory next (4–6 GB cards)
-    stems: dict[str, str] = {}
-    for f in files:
-        path = f if os.path.isabs(f) else os.path.join(out_dir, f)
-        key = stem_key(path)
-        if key in ("instrumental", "instrum", "no vocals"):   # an everything-but-vocals mix: not a single instrument
-            continue
-        stems[key] = path
-    return stems
+    paths = [f if os.path.isabs(f) else os.path.join(out_dir, f) for f in files]
+    return {stem_key(path): path for path in paths}
+
+
+def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
+             on_progress: Callable[[str, float, float | None], None], device: str = "", on_sound=None) -> dict[str, str]:
+    """Split `wav` into stems. Returns {stem key: wav path}. on_progress(kind, done, total) as in _Hub; on_sound gets
+    the sound of the instruments piece by piece (_hear)."""
+    found = _run(choice.filename, wav, out_dir, models_dir, on_progress, device, on_sound)
+    # "instrumental": everything but the vocals, not a single instrument
+    return {k: path for k, path in found.items() if k not in ("instrumental", "instrum", "no vocals")}
 
 
 def require_checksum(sep, filename: str):
@@ -377,35 +376,12 @@ def _no_telemetry():
 
 
 def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str,
-                 on_progress: Callable[[str, float, float | None], None], device: str = "") -> tuple[str, str]:
+                 on_progress: Callable[[str, float, float | None], None], device: str) -> tuple[str, str]:
     """Split the Vocals track into the lead voice and the backing voices. -> (lead wav, backing wav).
 
     A karaoke model takes the lead voice out of a mix and leaves the rest: given only the Vocals track, the rest is the
     backing vocals."""
-    from audio_separator.separator import Separator
-
-    os.makedirs(out_dir, exist_ok=True)
-    restore = _patch_tqdm()
-    _Hub.callback, _Hub.bars_started = on_progress, 0
-    try:
-        with _processor_only(device):
-            with open(os.devnull, "w") as null, contextlib.redirect_stdout(null), contextlib.redirect_stderr(null):
-                sep = Separator(log_level=logging.ERROR, model_file_dir=models_dir, output_dir=out_dir,
-                                output_format="WAV", use_soundfile=True)
-            _no_telemetry()
-            require_checksum(sep, choice.voices)
-            sep.load_model(model_filename=choice.voices)
-            _same_each_time()
-            files = sep.separate(vocals)
-            del sep
-    finally:
-        _Hub.callback = None
-        restore()
-        _free_memory()
-    found = {}
-    for f in files:
-        path = f if os.path.isabs(f) else os.path.join(out_dir, f)
-        found[stem_key(path)] = path
+    found = _run(choice.voices, vocals, out_dir, models_dir, on_progress, device)
     lead = found.get("vocals")
     backing = found.get("instrumental") or found.get("karaoke") or found.get("other")
     if not lead or not backing:

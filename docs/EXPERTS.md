@@ -29,7 +29,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   notes move later by less than one bar (the saved MP3 and WAV files move with them). A steady song gets one tempo
   (the slope of a straight line through the beats); a song that changes speed gets a tempo map from the beats,
   smoothed over 9 beats. A steady song that slows down only in its last 16 beats (by 3 % or more) gets one tempo,
-  then the beats of the ending; faster last beats are a mistake of the beat tracker, so the song keeps one tempo. Past the last beat found, the beats go on at the median step of the last 4 beats. The file also has
+  then the beats of the ending; faster last beats are a mistake of the beat tracker, so the song keeps one tempo. Past the last beat found, the beats go on at the median step of the last 8 beats. The file also has
   the time signature and the key.
 - **Velocities** (`dynamics.py`): the note writer's velocity is its confidence, not the loudness. Each pitched note
   gets the level of its track (RMS in 50 ms pieces, the loudest piece in the first 120 ms of the note) next to the
@@ -143,6 +143,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 - **Silence skip:** the note writer gets only the parts of a track with sound: 50 ms pieces more than 45 dB under the
   track's 95th percentile are silence; 0.5 s stays before and after each part with sound, silences under 3 s stay,
   and 1 s of silence joins the parts. The note times are moved back. Nothing is skipped when this saves under 15 %.
+- **Long recordings:** the note writer needs about 10 MB of memory for each second of sound. A track with more than 8
+  minutes of sound goes to it in pieces of 8 minutes at most, each cut at a quiet moment. SongToMIDI accepts 2 hours, and it
+  refuses a recording that needs more memory than the computer has (3 GB, and 0.26 GB for each minute).
 - Models download one time on first use (up to 1.6 GB for Best quality with the vocal split) to the user cache
   folder. Time estimates improve after each run.
 - The conversion runs in its own process. **Stop** asks the process to stop and ends it after 4 s. A crash of the
@@ -180,10 +183,10 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   a `cookies.txt` file (Netscape format), and put it in the settings folder. SongToMIDI then downloads the 256 kbps
   formats. Keep this file private: it gives access to your account. SongToMIDI makes the file readable for you only,
   and gives yt-dlp a private copy for each run (yt-dlp writes the file back when it ends).
-- `installer.py` (standard library only) installs, updates and repairs. It moves an install in the old place (the
-  `.venv` in the download folder) to the program folder, and skips the package install when the dependencies did
-  not change. `python installer.py where` shows the folders. `SONGTOMIDI_HOME` changes the program folder: give a
-  full path to a new or empty folder, or to a SongToMIDI program folder.
+- `installer.py` (standard library only) installs, updates and repairs. It skips the package install when the dependencies
+  did not change, and it puts the old program files back when a copy fails. `python installer.py where` shows the folders.
+  `SONGTOMIDI_HOME` changes the program folder: give a full path to a new or empty folder, or to a SongToMIDI program
+  folder. An update from the window goes to the folder where that copy runs, also without the variable.
 - The installer picks the PyTorch build for the computer. NVIDIA: it reads the card, its generation and the driver's
   CUDA version (nvidia-smi, else Windows or `/proc`), reads the CUDA builds for this Python from the PyTorch server,
   and tries up to 3 of them (the newest PyTorch that the driver runs, cu126, then one the driver runs without minor
@@ -249,4 +252,11 @@ python -m venv .venv && .venv/bin/python -m pip install -e ".[test]"
 The window is in `src/songtomidi/gui/`: a small local web server (`server.py`) and the page (`static/`). The design
 rules are in `DESIGN.md` (the [HighBar](https://github.com/drGrey32/HighBar) standard).
 `python tools/build_test_page.py` builds `dist/SongToMIDI-window-test.html`, the window with example data, to test it in
-a browser.
+a browser. `node tools/page_test.cjs` does this with 25 tests (it needs Playwright).
+
+The lint rules are in `pyproject.toml` and `eslint.config.mjs`. Both commands must find nothing:
+
+```bash
+ruff check .
+npx eslint .
+```

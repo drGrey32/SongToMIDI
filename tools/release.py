@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from songtomidi import sign as S  # noqa: E402
+from songtomidi.update import parse_version, version_in  # noqa: E402
 
 
 def git(*args: str) -> bytes:
@@ -70,6 +71,10 @@ def keys_at(tag: str) -> list[str]:
     return re.findall(r'"([A-Za-z0-9+/=]{44})"', m.group(1)) if m else []
 
 
+def version_at(commit: str) -> str:
+    return version_in(git("show", f"{commit}:src/songtomidi/__init__.py").decode("utf-8"))
+
+
 def tag_files(tag: str) -> dict[str, str]:
     """{path: SHA-256} of every file that GitHub puts in the archive of the tag."""
     data = git("archive", "--format=tar", "--prefix=r/", tag)
@@ -89,16 +94,13 @@ def sign(key_file: Path, tag: str | None) -> int:
         return 2
     seed = S.unb64(key_file.expanduser().read_text(encoding="ascii"))
     public = S.b64(S.public_key(seed))
-    init = (ROOT / "src" / "songtomidi" / "__init__.py").read_text(encoding="utf-8")
-    version = re.search(r'__version__\s*=\s*"([^"]+)"', init).group(1)
-    tag = tag or f"v{version}"
+    tag = tag or "v" + version_in((ROOT / "src" / "songtomidi" / "__init__.py").read_text(encoding="utf-8"))
     try:
         git("rev-parse", "--verify", f"{tag}^{{commit}}")
     except subprocess.CalledProcessError:
         print(f"There is no tag {tag}. Make it first: git tag {tag}")
         return 2
-    at_tag = git("show", f"{tag}:src/songtomidi/__init__.py").decode("utf-8")
-    tagged = re.search(r'__version__\s*=\s*"([^"]+)"', at_tag).group(1)
+    tagged = version_at(tag)
     if f"v{tagged}" != tag:
         print(f"The tag {tag} has version {tagged}. The tag and the version must be the same.")
         return 2
@@ -121,23 +123,24 @@ def sign(key_file: Path, tag: str | None) -> int:
     return 0
 
 
-def _version(text: str) -> tuple[int, ...]:
-    return tuple(int(x) for x in re.findall(r"\d+", text)[:4])
+NOTHING_TO_SIGN = 3        # not 1: Python gives 1 for each error, and an error must stop the GitHub workflow
 
 
-def pending(version_at: str, release_at: str) -> int:
-    """Print the version of `version_at` when it is newer than the signed version in release/ of `release_at`.
-    -> 0 when it needs a signature, 1 when not (for the GitHub workflow)."""
-    at = git("show", f"{version_at}:src/songtomidi/__init__.py").decode("utf-8")
-    version = re.search(r'__version__\s*=\s*"([^"]+)"', at).group(1)
+def pending(commit: str, release_at: str) -> int:
+    """Print the version of `commit` when it is newer than the signed version in release/ of `release_at`.
+    -> 0 when it needs a signature, NOTHING_TO_SIGN when not (for the GitHub workflow)."""
+    version = version_at(commit)
+    if not parse_version(version):
+        print(f"There is no version in src/songtomidi/__init__.py of {commit}.", file=sys.stderr)
+        return 1
     try:
         signed = json.loads(git("show", f"{release_at}:release/latest.json"))["version"]
     except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
         signed = "0"
-    if _version(version) > _version(str(signed)):
+    if parse_version(version) > parse_version(str(signed)):
         print(version)
         return 0
-    return 1
+    return NOTHING_TO_SIGN
 
 
 def main(argv=None) -> int:
@@ -149,11 +152,11 @@ def main(argv=None) -> int:
     s.add_argument("--key", required=True, type=Path, help="the private key file")
     s.add_argument("--tag", help="the tag (default: v<the version in __init__.py>)")
     p = sub.add_parser("pending", help="print the version that needs a signature (for the GitHub workflow)")
-    p.add_argument("version_at", help="the commit with the version")
+    p.add_argument("commit", help="the commit with the version")
     p.add_argument("release_at", nargs="?", default="HEAD", help="the commit with release/ (default HEAD)")
     a = ap.parse_args(argv)
     if a.cmd == "pending":
-        return pending(a.version_at, a.release_at)
+        return pending(a.commit, a.release_at)
     return keygen(a.out) if a.cmd == "keygen" else sign(a.key, a.tag)
 
 

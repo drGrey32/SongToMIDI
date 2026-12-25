@@ -13,15 +13,15 @@ Everything here counts in bars of the beat grid (beats.py), so a section starts 
 """
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
+from itertools import pairwise
 
 import numpy as np
 
-from .allin1_names import LABELS
+from .allin1_names import LABELS, TRACKS
+from .audio import read_mono
 from .beats import FPS, Grid
-
-log = logging.getLogger("songtomidi")
+from .hardware import on_device
 
 SLOTS = 4                      # places in a beat
 BANDS = 32                     # frequency bands of the picture of a bar
@@ -38,7 +38,6 @@ MAINS = ("Main A", "Main B", "Main C", "Main D")
 NAMES = ("Intro 1", "Intro 2", "Intro 3", "Main A", "Main B", "Main C", "Main D", "Fill A", "Fill B", "Fill C", "Fill D",
          "Break", "Ending 1", "Ending 2", "Ending 3")
 ONE_BAR = ("Fill A", "Fill B", "Fill C", "Fill D", "Break")
-MAX_BARS = 32                  # in one section
 SINGS = 30                     # velocity of a vocal note: 20 dB under the loud parts of the track (dynamics.py)
 EDGE_MAX = 16                  # a longer intro or ending: only the 8 bars next to the song, or the last 8 bars
 
@@ -65,14 +64,6 @@ class Section:
         return {"name": self.name, "bar": int(self.bar), "bars": int(self.bars)}
 
 
-def edges(grid: Grid) -> np.ndarray:
-    """The beat number of each bar line. The last one ends the last whole bar."""
-    b = grid.bars
-    if len(grid.times) - 1 - b[-1] >= grid.meter:              # the last bar is whole, but no bar line follows it
-        b = np.append(b, b[-1] + grid.meter)
-    return b
-
-
 # ---- 1. the picture of each bar -------------------------------------------------------------------------------------
 
 def look(spec: np.ndarray, grid: Grid, fps: float = FPS) -> np.ndarray:
@@ -80,9 +71,9 @@ def look(spec: np.ndarray, grid: Grid, fps: float = FPS) -> np.ndarray:
     s = np.asarray(spec, np.float64)
     s = s.reshape(len(s), BANDS, -1).mean(2) if s.shape[1] == 128 else s
     total = np.concatenate([np.zeros((1, s.shape[1])), np.cumsum(s, 0)])
-    lines, out = edges(grid), []
+    lines, out = grid.bars, []
     index = np.arange(len(grid.times))
-    for a, b in zip(lines[:-1], lines[1:]):
+    for a, b in pairwise(lines):
         t = np.interp(np.linspace(a, b, grid.meter * SLOTS + 1), index, grid.times)
         f = np.clip(np.round(t * fps).astype(int), 0, len(s))
         x, y = f[:-1], np.maximum(f[1:], f[:-1] + 1)
@@ -103,58 +94,41 @@ def alike(bars: np.ndarray) -> np.ndarray:
 
 # ---- 2. the parts of the song: what the network hears ------------------------------------------------------------------
 
-def hear(files: dict[str, str], device: str = "cpu", on_piece=None) -> dict | None:
+def hear(files: dict[str, str], device: str, on_piece) -> dict | None:
     """What the network hears in the separated instruments {track: path}: {"new": how sure a new part starts at each hundredth of a
     second, "label": the parts (allin1.LABELS), "tracks": the spectrograms of bass, drums and the other instruments, "voice": how loud the
     vocals are}. None: the song is not separated."""
-    import soundfile as sf
-
     from . import allin1
 
-    if not files.get("drums") or not files.get("vocals"):
+    if "drums" not in files or "vocals" not in files:
         return None
-    rows, voice, length = [], None, 0
-    for track in allin1.TRACKS:
-        paths = [p for k, p in files.items() if (k if k in allin1.TRACKS else "other") == track and p]
+    rows, voice = [], None
+    for track in TRACKS:
         x, rate = np.zeros(0, np.float32), allin1.RATE
-        for path in paths:
-            y, rate = sf.read(path, dtype="float32", always_2d=True)
-            y = y.mean(1)
+        for path in (p for k, p in files.items() if (k if k in TRACKS else "other") == track):
+            y, rate = read_mono(path)
             if len(y) > len(x):
                 x = np.pad(x, (0, len(y) - len(x)))
             x[:len(y)] += y
-        length = max(length, len(x))
         if track == "vocals":
             hop = max(1, rate // 10)
             voice = np.sqrt(np.add.reduceat(np.square(x), np.arange(0, len(x), hop)) / hop) if len(x) else np.zeros(1)
         rows.append(allin1.spectrogram(x, rate))
     n = max(len(r) for r in rows)
     spec = np.array([np.pad(r, ((0, n - len(r)), (0, 0))) for r in rows])
-    try:
-        new, label = allin1.listen(spec, device, on_piece)
-    except RuntimeError as e:
-        if device == "cpu":
-            raise
-        log.warning("the parts are found on the processor: %s", e)
-        new, label = allin1.listen(spec, "cpu", on_piece)
+    new, label = on_device(lambda d: allin1.listen(spec, d, on_piece), device, "the parts of the song")
     return {"new": new, "label": label, "tracks": spec[:3], "voice": voice}
-
-
-def bar_times(grid: Grid) -> np.ndarray:
-    """The time of each bar line, with the end of the last bar."""
-    step = float(np.median(np.diff(grid.times)))
-    return np.append(grid.times, grid.times[-1] + step * np.arange(1, 2 * grid.meter + 1))[edges(grid)]
 
 
 def _in_bars(heard: dict, grid: Grid) -> tuple[np.ndarray, np.ndarray]:
     """(how sure a new part starts at each bar line, how likely each of ROLES is in each bar)."""
-    t, beat = bar_times(grid), float(np.median(np.diff(grid.times)))
-    at = lambda s: int(np.clip(round(s * HEARD_FPS), 0, len(heard["new"]) - 1))  # noqa: E731
-    most = lambda s, far: float(heard["new"][at(s - far): at(s + far) + 1].max())  # noqa: E731
+    t, beat = grid.times[grid.bars], float(np.median(np.diff(grid.times)))
+    at = lambda s: int(np.clip(round(s * HEARD_FPS), 0, len(heard["new"]) - 1))
+    most = lambda s, far: float(heard["new"][at(s - far): at(s + far) + 1].max())
     # a part can start with an upbeat, or on beat 3 of a wrong bar: it counts half
     new = np.array([max(most(x, 0.35 * beat), 0.5 * most(x, grid.meter / 2 * beat)) for x in t])
     mix = np.array([[label in labels for label in LABELS] for labels in ROLES.values()], float)
-    share = np.array([heard["label"][at(a): max(at(a) + 1, at(b))].mean(0) for a, b in zip(t[:-1], t[1:])])
+    share = np.array([heard["label"][at(a): max(at(a) + 1, at(b))].mean(0) for a, b in pairwise(t)])
     return new, share @ mix.T
 
 
@@ -185,9 +159,9 @@ def parts_of(new: np.ndarray, share: np.ndarray, first: int, last: int) -> list[
 
 # ---- without separated instruments: phrases that sound alike -------------------------------------------------------------
 
-def change(a: np.ndarray, k: int = 4) -> np.ndarray:
-    """How much the sound changes at each bar line, from the k bars before to the k bars after it (Foote 2000)."""
-    n = len(a)
+def change(a: np.ndarray) -> np.ndarray:
+    """How much the sound changes at each bar line, from the 4 bars before to the 4 bars after it (Foote 2000)."""
+    n, k = len(a), 4
     side = np.concatenate([-np.ones(k), np.ones(k)])
     t = (np.arange(-k, k) + 0.5) / k
     w = np.outer(side, side) * np.exp(-2 * (t[:, None] ** 2 + t[None] ** 2))
@@ -215,7 +189,7 @@ def phrases(a: np.ndarray) -> list[tuple[int, int]]:
     def block(i, j):
         return (s[j, j] - s[i, j] - s[j, i] + s[i, i]) / (j - i)
 
-    unit = max(max(block(i, i + 8) for i in range(n - 7)), 1e-6)
+    unit = max(1e-6, *(block(i, i + 8) for i in range(n - 7)))
     new = change(a)
     best, came = np.full(n + 1, -1e18), np.zeros(n + 1, int)
     best[0] = 0
@@ -227,8 +201,8 @@ def phrases(a: np.ndarray) -> list[tuple[int, int]]:
     cut = [n]
     while cut[-1] > 0:
         cut.append(int(came[cut[-1]]))
-    cut = cut[::-1]
-    return list(zip(cut[:-1], cut[1:]))
+    cut.reverse()
+    return list(pairwise(cut))
 
 
 # ---- 3. the Mains ------------------------------------------------------------------------------------------------------
@@ -270,7 +244,7 @@ def drums_of(parts, grid: Grid) -> np.ndarray | None:
     x = np.concatenate(notes)
     if len(x) < 32:
         return None
-    lines = edges(grid)
+    lines = grid.bars
     u = np.interp(x[:, 0], grid.times, np.arange(len(grid.times)), left=-1, right=-1)
     bar = np.searchsorted(lines, u + 0.06, "right") - 1
     ok = (u >= 0) & (bar >= 0) & (bar < len(lines) - 1)
@@ -354,8 +328,8 @@ def mains(a: np.ndarray, body: list[tuple[int, int, str]], loud: np.ndarray, kno
         spans = [(x, y) for x, y, r in body if r == role]
         for g in families(a, spans, 1 if known else len(MAINS), ALIKE if known else SAME):
             groups.append({"role": role, "spans": sorted(spans[i] for i in g)})
-    size = lambda g: sum(y - x for x, y in g["spans"])  # noqa: E731
-    near = lambda g, h: float(np.mean([_match(a, x, y) for x in g["spans"] for y in h["spans"]]))  # noqa: E731
+    size = lambda g: sum(y - x for x, y in g["spans"])
+    near = lambda g, h: float(np.mean([_match(a, x, y) for x in g["spans"] for y in h["spans"]]))
     out: list[dict] = []
     for role in ("verse", "chorus"):
         mine = [g for g in groups if g["role"] == role]
@@ -366,7 +340,7 @@ def mains(a: np.ndarray, body: list[tuple[int, int, str]], loud: np.ndarray, kno
         if not rest:
             break
         # long parts that sound new, and first a role that the style does not have yet
-        value = lambda g: size(g) * (1.1 - max([near(g, h) for h in out], default=0.0)) * AGAIN ** sum(h["role"] == g["role"] for h in out)  # noqa: E731
+        value = lambda g: size(g) * (1.1 - max([near(g, h) for h in out], default=0.0)) * AGAIN ** sum(h["role"] == g["role"] for h in out)
         out.append(max(rest, key=value))
     # a verse that always goes to the chorus, next to another verse: the lift
     verses, chorus = [g for g in out if g["role"] == "verse"], {x for x, _, r in body if r == "chorus"}
@@ -375,7 +349,7 @@ def mains(a: np.ndarray, body: list[tuple[int, int, str]], loud: np.ndarray, kno
         if 0 < len(lift) < len(verses):
             for g in lift:
                 g["role"] = "lift"
-    level = lambda g: float(np.mean(np.concatenate([loud[x:y] for x, y in g["spans"]])))  # noqa: E731
+    level = lambda g: float(np.mean(np.concatenate([loud[x:y] for x, y in g["spans"]])))
     return sorted(out, key=lambda g: (ORDER[g["role"]] if known else 0, level(g)))
 
 
@@ -406,7 +380,7 @@ def choose(spec: np.ndarray, grid: Grid, parts=(), chords=None, fades: bool = Fa
     """The sections and the parts of a song. parts: the notes (score.PartIn); chords: one for each beat; heard: `hear`.
     -> {"sections": [...], "phrases": [[first bar, bar after the last, letter, "intro" or "ending", role, the best bars of this part to
     repeat: first bar, how many, the bar of its fill]], "roles": {Main: role}}"""
-    lines = edges(grid)
+    lines = grid.bars
     n = len(lines) - 1
     bars = look(np.concatenate(list(heard["tracks"]), 1), grid, HEARD_FPS) if heard else look(spec, grid)
     a = alike(bars)
@@ -432,7 +406,8 @@ def choose(spec: np.ndarray, grid: Grid, parts=(), chords=None, fades: bool = Fa
     before = [c for c in cut if c[2] == "intro"]
     if before:
         x, y = before[0][0], before[-1][1]
-        out.append(Section("Intro 1", x if y - x <= EDGE_MAX else y - 8, min(y - x, 8) if y - x > EDGE_MAX else y - x))
+        x = x if y - x <= EDGE_MAX else y - 8
+        out.append(Section("Intro 1", x, y - x))
     x, y = _ending(cut, first, last, loud, fades)
     bad = fills(odd, drums, cut)
     bad[x:y] = 1.0
@@ -442,7 +417,7 @@ def choose(spec: np.ndarray, grid: Grid, parts=(), chords=None, fades: bool = Fa
     repeats = {b for at, length in windows for b in range(at, at + length)}
     for name, g, (at, length) in zip(MAINS, groups, windows):
         out.append(Section(name, at, length))
-        letter.update({span: name[-1] for span in g["spans"]})
+        letter.update(dict.fromkeys(g["spans"], name[-1]))
         f = fill(odd, drums, whole, g["spans"], taken, repeats)
         if f is None:
             f = max((y - 1 for _, y in g["spans"]), key=lambda e: odd[e])
@@ -508,34 +483,31 @@ def _edges(cut: list[tuple[int, int, str]], singing) -> list[tuple[int, int, str
         if role != "ending" and y - stop >= 2 and stop - x >= 4:
             cut[-1:] = [(x, stop, role), (stop, y, "ending")]
     # an intro or an ending in the middle is a part without a name: like a solo
-    body = [i for i, c in enumerate(cut) if c[2] not in ("intro", "ending")]
-    if body:
-        for i, (x, y, role) in enumerate(cut):
-            if (role == "intro" and i > body[0]) or (role == "ending" and i < body[-1]):
-                cut[i] = (x, y, "solo")
-    return cut
+    start = next((i for i, c in enumerate(cut) if c[2] != "intro"), len(cut))
+    end = len(cut) - next((i for i, c in enumerate(reversed(cut)) if c[2] != "ending"), len(cut))
+    return [(x, y, "solo") if start <= i < end and role in ("intro", "ending") else (x, y, role) for i, (x, y, role) in enumerate(cut)]
 
 
 def _voice(level: np.ndarray, grid: Grid) -> np.ndarray:
     """In which bars the singer sings: the vocals are less than 20 dB under their loud parts (level: 10 values for each second)."""
-    t, x = bar_times(grid), np.asarray(level, np.float64)
+    t, x = grid.times[grid.bars], np.asarray(level, np.float64)
     loud = float(np.percentile(x, 95)) if len(x) else 0.0
     if loud < 0.003:
         return np.zeros(len(t) - 1, bool)
     f = np.clip(np.round(t * 10).astype(int), 0, len(x))
-    return np.array([len(x[p:q]) > 0 and float((x[p:q] > 0.1 * loud).mean()) >= 0.4 for p, q in zip(f[:-1], f[1:])])
+    return np.array([len(x[p:q]) > 0 and float((x[p:q] > 0.1 * loud).mean()) >= 0.4 for p, q in pairwise(f)])
 
 
 def _music(parts, grid: Grid, n: int) -> tuple[int, int]:
     """The first bar with music in at least half of its beats, and the bar after the one with the last note."""
-    lines = edges(grid)
+    lines = grid.bars
     on = [np.asarray(p.notes, np.float64)[:, 0] for p in parts if len(p.notes)]
     if not on:
         return 0, n
     u = np.interp(np.concatenate(on), grid.times, np.arange(len(grid.times))) + 0.12
     filled = np.zeros(len(grid.times) + 1, bool)
     filled[np.floor(u).astype(int)] = True
-    share = [filled[a:b].mean() for a, b in zip(lines[:-1], lines[1:])]
+    share = [filled[a:b].mean() for a, b in pairwise(lines)]
     some = [i for i, v in enumerate(share) if v > 0]
     if not some:
         return 0, n
@@ -553,7 +525,7 @@ def _singing(parts, grid: Grid, n: int) -> np.ndarray | None:
     v = np.concatenate(v)
     if v.shape[1] > 3:                       # quiet notes in the Vocals track are other instruments that leaked in
         v = v[v[:, 3] >= SINGS]
-    lines, out = edges(grid), np.zeros(n, bool)
+    lines, out = grid.bars, np.zeros(n, bool)
     u = np.interp(v[:, 0], grid.times, np.arange(len(grid.times)))
     b = np.searchsorted(lines, u + 0.12, "right") - 1
     out[b[(b >= 0) & (b < n)]] = True

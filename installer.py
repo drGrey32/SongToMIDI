@@ -7,8 +7,8 @@ Where everything goes:
   Program   Windows  %LOCALAPPDATA%\\Programs\\SongToMIDI
             macOS    ~/Library/Application Support/SongToMIDI/App   (and SongToMIDI.app in ~/Applications)
             Linux    ~/.local/share/SongToMIDI/app
-            The program folder holds the program files, its own Python parts (.venv: PyTorch and the rest) and,
-            when the computer has no suitable Python, a private Python (.tools).
+            The program folder holds the program files, its own Python parts (.venv: PyTorch and the rest) and a
+            private Python (.tools), if install.ps1 or install.sh could get one.
   Settings, separation models, log files: the SongToMIDI folder in the user's settings and cache folders. They do
             not change on an update, so nothing is downloaded twice.
 
@@ -16,7 +16,6 @@ What it does:
   - A new version replaces only the program files. The Python parts are installed again only when the new version
     needs other parts (install.json keeps a fingerprint of the parts list). PyTorch is never downloaded again
     unless it does not work.
-  - A copy that an older installer made inside the downloaded folder is moved here, with no new download.
   - It waits until SongToMIDI is closed. Two installers never run at the same time.
   - Every step that can fail says what to do, and the program files change only after the new parts work.
 """
@@ -44,7 +43,7 @@ SOURCE = Path(__file__).resolve().parent
 WIN, MAC = sys.platform == "win32", sys.platform == "darwin"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TESTED = "tested-versions.txt"     # the versions of the parts that SongToMIDI was tested with
-CODE_ITEMS = ("src", "start.pyw", "pyproject.toml", TESTED, "README.md", "LICENSE", "installer.py", "install.ps1",
+CODE_ITEMS = ("src", "start.pyw", "pyproject.toml", TESTED, "README.md", "installer.py", "install.ps1",
               "install.sh", "uninstall.ps1", "uninstall.sh", "SongToMIDI.bat", "SongToMIDI.command")
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info", ".DS_Store")
 QUICK_AGAIN = 5 * 60     # seconds: a second start of the downloaded folder in this time repairs the installed copy
@@ -100,15 +99,18 @@ _LOG = None
 
 
 def open_log() -> Path | None:
-    """install.log in the SongToMIDI log folder: every step, every problem and its details, for help."""
+    """install.log in the SongToMIDI log folder: every step, every problem and its details, for help. When another
+    installer runs, its log stays, and this one adds to it."""
     global _LOG
     path = cache_home() / "logs" / "install.log"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        old = path.with_name("install-previous.log")
-        if path.exists():
-            os.replace(path, old)
-        _LOG = open(path, "w", encoding="utf-8", errors="replace")  # noqa: SIM115
+        lock = FileLock(cache_home() / "install.lock")
+        alone = lock.acquire()
+        lock.release()
+        if alone and path.exists():
+            os.replace(path, path.with_name("install-previous.log"))
+        _LOG = open(path, "a", encoding="utf-8", errors="replace")  # noqa: SIM115  (open for the life of the process)
         log(f"installer {version_of(SOURCE)} from {SOURCE}, Python {sys.version.split()[0]} {sys.executable}, "
             f"{sys.platform} {platform_text()}")
         return path
@@ -119,17 +121,24 @@ def open_log() -> Path | None:
 
 def platform_text() -> str:
     try:
-        import platform
-
         return f"{platform.platform()} {platform.machine()}"
     except Exception:  # noqa: BLE001
         return ""
 
 
+def private(text: str) -> str:
+    """text for the log: the home folder as "~" (songtomidi.system.private does the same). The user can send the log."""
+    home = str(Path.home())
+    for form in (home.replace("\\", "\\\\"), home, home.replace("\\", "/")):       # as repr() writes it, plain, with /
+        if len(home) > 3:
+            text = re.sub(re.escape(form) + r"(?![\w.-])", "~", text, flags=re.I if WIN else 0)
+    return text
+
+
 def log(text: str):
     if _LOG is not None:
         try:
-            _LOG.write(time.strftime("%H:%M:%S ") + text + "\n")
+            _LOG.write(time.strftime("%H:%M:%S ") + private(text) + "\n")
             _LOG.flush()
         except (OSError, ValueError):
             pass
@@ -265,7 +274,7 @@ class FileLock:
     def __init__(self, path: Path):
         self.path, self._f = Path(path), None
 
-    def acquire(self) -> bool:
+    def acquire(self) -> bool:              # as in system.py, which the installer cannot use: it has no app yet
         self.path.parent.mkdir(parents=True, exist_ok=True)
         f = open(self.path, "a+b")  # noqa: SIM115
         try:
@@ -322,28 +331,14 @@ def pid_alive(pid: int) -> bool:
 
 
 def app_is_open() -> bool:
-    """True when SongToMIDI runs now (its lock is held, or an older version's window answers)."""
+    """True when SongToMIDI runs now: it holds its lock."""
     lock = FileLock(cache_home() / "instance.lock")
-    if not lock.acquire():
-        return True
+    free = lock.acquire()
     lock.release()
-    info = read_json(cache_home() / "window.json")
-    url = str(info.get("url") or "")
-    # The window of SongToMIDI is on this computer only. Never send the token to another address.
-    local = re.match(r"http://(127\.0\.0\.1|localhost|\[::1\]):\d+(/|$)", url)
-    if local and info.get("token"):
-        try:
-            req = urllib.request.Request(url.split("/?")[0].rstrip("/") + "/api/ping", data=b"{}", method="POST",
-                                         headers={"X-SongToMIDI": info["token"], "Content-Type": "application/json"})
-            # No proxy: the token must not leave this computer.
-            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=2) as r:
-                return r.status == 200
-        except Exception:  # noqa: BLE001
-            return False
-    return False
+    return not free
 
 
-def wait_until_closed(pid: int, minutes: float = 15):
+def wait_until_closed(pid: int):
     if pid:
         end = time.monotonic() + 120
         if pid_alive(pid):
@@ -353,7 +348,7 @@ def wait_until_closed(pid: int, minutes: float = 15):
     if not app_is_open():
         return
     say("SongToMIDI is open. Close its window: the installer then goes on by itself.", "warn")
-    end = time.monotonic() + minutes * 60
+    end = time.monotonic() + 15 * 60
     while app_is_open():
         if time.monotonic() > end:
             raise Failed("SongToMIDI is still open.", "Close SongToMIDI, then start the installer again.")
@@ -371,7 +366,7 @@ def run(cmd: list, quiet: bool = False, **kw) -> subprocess.CompletedProcess:
         kw.setdefault("errors", "replace")
     args = [str(c) for c in cmd]
     try:
-        r = subprocess.run(args, check=False, **kw)  # noqa: S603
+        r = subprocess.run(args, check=False, **kw)
     except subprocess.TimeoutExpired:
         log(f"timeout: {args}")
         return subprocess.CompletedProcess(args, -1, "", f"{Path(args[0]).name} did not answer in time")
@@ -393,27 +388,36 @@ def last_line(text: str | None, prefix: str = "") -> str:
     return ""
 
 
-def retry(fn, tries: int = 20, wait: float = 0.5):
-    """Windows: a virus scanner or the search indexer can hold a file for a moment."""
-    for i in range(tries):
+def retry(fn):
+    """fn(), tried for 10 s. Windows: a virus scanner or the search indexer can hold a file for a moment."""
+    for _ in range(19):
         try:
             return fn()
         except PermissionError:
-            if i == tries - 1:
-                raise
-            time.sleep(wait)
+            time.sleep(0.5)
+    return fn()
 
 
 def remove(path: Path):
+    """Delete a file or a folder. An OSError when something in it cannot be deleted, also after some seconds."""
     if path.is_dir() and not path.is_symlink():
-        def on_error(func, p, exc):
+        errors = []
+
+        def on_error(func, p, _why):          # a file that is read-only: once more
             try:
                 os.chmod(p, 0o700)
                 func(p)
-            except OSError:
+            except FileNotFoundError:
                 pass
-        retry(lambda: shutil.rmtree(path, onexc=on_error) if sys.version_info >= (3, 12)
-              else shutil.rmtree(path, onerror=lambda f, p, e: on_error(f, p, e)))
+            except OSError as e:
+                errors.append(e)
+
+        def tree():
+            errors.clear()
+            shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": on_error})
+            if errors:
+                raise errors[0]
+        retry(tree)
     elif path.exists() or path.is_symlink():
         retry(path.unlink)
 
@@ -429,11 +433,8 @@ def free_gb(path: Path) -> float:
 
 def copy_code(source: Path, home: Path):
     """Replace the program files in home with those of source, all or nothing. .venv and .tools stay."""
-    stage, old = home / f".new-{os.getpid()}", home / f".old-{os.getpid()}"
-    for p in (stage, old):
-        if p.exists():
-            remove(p)
-    stage.mkdir(parents=True)
+    home.mkdir(parents=True, exist_ok=True)
+    stage, old = (Path(tempfile.mkdtemp(prefix=prefix, dir=home)) for prefix in (".new-", ".old-"))
     items = []
     for name in CODE_ITEMS:
         src = source / name
@@ -451,8 +452,7 @@ def copy_code(source: Path, home: Path):
                 q = os.path.join(root, n)
                 if not os.path.islink(q):
                     os.chmod(q, os.stat(q).st_mode & ~0o022)
-    old.mkdir()
-    moved = []
+    moved, back = [], True
     try:
         for name in items:
             if (home / name).exists():
@@ -465,54 +465,25 @@ def copy_code(source: Path, home: Path):
                 if (home / name).exists():
                     remove(home / name)
                 if (old / name).exists():
-                    os.replace(old / name, home / name)
-            except OSError:
-                pass
+                    retry(lambda n=name: os.replace(old / n, home / n))
+            except OSError as e:
+                back = False               # the only good copy is in `old` now: it stays there
+                log(f"could not put {name} back from {old}: {e}")
         raise
     finally:
-        for p in (stage, old):
+        # also the folders of an installer that was ended in the middle
+        for p in [*home.glob(".new-*"), *(home.glob(".old-*") if back else ())]:
             try:
                 remove(p)
-            except OSError:
-                pass
+            except OSError as e:
+                log(f"could not remove {p}: {e}")
     if not WIN:
         for name in ("install.sh", "uninstall.sh", "SongToMIDI.command"):
             if (home / name).exists():
                 os.chmod(home / name, 0o755)
 
 
-# ---- an installation made by an older installer (inside the downloaded folder) -----------------------------------
-
-def legacy_folders(source: Path) -> list[Path]:
-    """Folders where an older installer put SongToMIDI: this folder, and the folder the old icons start."""
-    found = [source]
-    try:
-        if WIN:
-            script = ("$s = New-Object -ComObject WScript.Shell; foreach ($d in @([Environment]::GetFolderPath('Desktop'),"
-                      " [Environment]::GetFolderPath('Programs'))) { $p = Join-Path $d 'SongToMIDI.lnk';"
-                      " if (Test-Path $p) { $s.CreateShortcut($p).Arguments } }")
-            out = run([POWERSHELL, "-NoProfile", "-Command", script], quiet=True, timeout=30).stdout or ""
-            for line in out.splitlines():
-                line = line.strip().strip('"')
-                if line.lower().endswith("start.pyw"):
-                    found.append(Path(line).parent)
-        elif MAC:
-            scpt = Path.home() / "Applications" / "SongToMIDI.app" / "Contents" / "Resources" / "Scripts" / "main.scpt"
-            if scpt.exists() and shutil.which("osadecompile"):
-                out = run(["osadecompile", scpt], quiet=True, timeout=30).stdout or ""
-                m = re.search(r'quoted form of "([^"]+)"', out)
-                if m:
-                    found.append(Path(m.group(1)))
-        else:
-            desktop = Path.home() / ".local" / "share" / "applications" / "songtomidi.desktop"
-            if desktop.exists():
-                m = re.search(r'^Exec=.*?"([^"]+)/start\.pyw"', desktop.read_text(encoding="utf-8"), re.M)
-                if m:
-                    found.append(Path(m.group(1)))
-    except Exception as e:  # noqa: BLE001
-        say(f"(The old icons could not be read: {e})", "plain")
-    return [p for p in dict.fromkeys(f.resolve() for f in found) if (p / ".venv" / "installed.ok").is_file()]
-
+# ---- the Python parts ---------------------------------------------------------------------------------------------
 
 def _venv_works(home: Path) -> bool:
     py = venv_python(home)
@@ -522,55 +493,6 @@ def _venv_works(home: Path) -> bool:
             quiet=True, timeout=120)
     return r.returncode == 0
 
-
-def migrate(old_root: Path, home: Path) -> bool:
-    """Move the Python parts of an older installation into home. Nothing is downloaded. False when it is not
-    possible (then the parts are installed new)."""
-    old_venv, old_tools = old_root / ".venv", old_root / ".tools"
-    cfg = old_venv / "pyvenv.cfg"
-    if not cfg.is_file() or (home / ".venv").exists():
-        return False
-    base = ""
-    for line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
-        if line.strip().lower().startswith("home"):
-            base = line.split("=", 1)[1].strip()
-    private = bool(base) and old_tools.is_dir() and str(Path(base).resolve()).startswith(str(old_tools.resolve()))
-    if private and (home / ".tools").exists():
-        return False
-    say(f"Moving the parts that are installed already from {old_root} (no new download)...")
-    new_tools = home / ".tools"
-    try:
-        home.mkdir(parents=True, exist_ok=True)
-        if private:
-            retry(lambda: shutil.move(str(old_tools), str(new_tools)))
-        try:
-            retry(lambda: shutil.move(str(old_venv), str(home / ".venv")))
-        except OSError:
-            if private and new_tools.exists() and not old_tools.exists():
-                shutil.move(str(new_tools), str(old_tools))          # put it back: the old copy still works
-            raise
-        if private:
-            old_s, new_s = str(old_tools.resolve()), str(new_tools.resolve())
-            new_cfg = home / ".venv" / "pyvenv.cfg"
-            new_cfg.write_text(new_cfg.read_text(encoding="utf-8").replace(old_s, new_s), encoding="utf-8")
-            if not WIN:
-                for link in (home / ".venv" / "bin").iterdir():
-                    if link.is_symlink() and os.readlink(link).startswith(old_s):
-                        target = os.readlink(link).replace(old_s, new_s)
-                        link.unlink()
-                        link.symlink_to(target)
-        (home / ".venv" / "installed.ok").unlink(missing_ok=True)
-    except OSError as e:
-        say(f"The parts could not be moved ({e}). They are installed new.", "warn")
-        return False
-    if not _venv_works(home):
-        say("The moved parts do not work here. They are installed new.", "warn")
-        remove(home / ".venv")
-        return False
-    return True
-
-
-# ---- the Python parts ---------------------------------------------------------------------------------------------
 
 def torch_state(py: Path, fix: bool = True) -> tuple[bool, str]:
     """(PyTorch loads, its CUDA version or ""). On Windows, PyTorch does not load without the Microsoft Visual C++
@@ -605,7 +527,7 @@ def online(timeout: float = 10) -> bool:
     """True when the package server answers (any answer: an error page still means there is a connection)."""
     for url in ("https://pypi.org/simple/pip/", "https://files.pythonhosted.org/"):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=timeout):  # noqa: S310
+            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=timeout):
                 return True
         except urllib.error.HTTPError:
             return True
@@ -618,12 +540,12 @@ def online(timeout: float = 10) -> bool:
     return False
 
 
-def wait_for_internet(minutes: float = 3):
+def wait_for_internet():
     """Before a download: wait a short time for the connection to come back, then stop with a clear message."""
     if online():
         return
     say("There is no internet connection. Waiting for it...", "warn")
-    end = time.monotonic() + minutes * 60
+    end = time.monotonic() + 3 * 60
     while time.monotonic() < end:
         time.sleep(10)
         if online():
@@ -647,14 +569,15 @@ DRIVER_CUDA = (((452, 39), (450, 80), 110), ((522, 6), (520, 61), 118), ((527, 4
                ((551, 61), (550, 54), 124), ((555, 85), (555, 42), 125), ((560, 76), (560, 28), 126),
                ((572, 16), (570, 26), 128), ((576, 2), (575, 51), 129), ((580, 88), (580, 65), 130))
 # The card generation (compute capability) from the card name, when the driver does not tell it.
-CARD_GENERATION = ((r"RTX\s*PRO\s*\d+\s*Blackwell|RTX\s*50\d\d|\bB[12]00\b|GB10|Thor", 12.0),
-                   (r"RTX\s*40\d\d|RTX\s*\d+\s*Ada|\bL4\b|\bL40", 8.9),
-                   (r"RTX\s*30\d\d|RTX\s*A\d{3,4}|\bA\d{1,2}\b|\bA40\b|\bA[2-6]000\b", 8.6),
-                   (r"\bA100\b|\bA30\b", 8.0),
+# The first line that fits counts: the workstation cards ("Quadro RTX 5000", "RTX 5000 Ada") before the RTX 50 series.
+CARD_GENERATION = ((r"RTX\s*\d+\s*(SFF\s*)?Ada|RTX\s*40[5-9]\d|\bL4\b|\bL40", 8.9),
                    (r"RTX\s*20\d\d|GTX\s*16\d\d|TITAN\s*RTX|Quadro\s*RTX|\bT\d{3,4}\b|\bT4\b|MX\s*[45]50", 7.5),
+                   (r"RTX\s*PRO\s*\d+\s*Blackwell|RTX\s*50\d\d|\bB[12]00\b|GB10|Thor", 12.0),
+                   (r"\bA100\b|\bA30\b", 8.0),
+                   (r"RTX\s*30\d\d|RTX\s*A\d{3,4}|\bA\d{1,2}\b|\bA[2-6]000\b", 8.6),
                    (r"TITAN\s*V\b|V100", 7.0),
-                   (r"GTX\s*10\d\d|TITAN\s*Xp?\b|Quadro\s*P|\bP\d{3,4}\b|MX\s*[1-3][1-5]0|\bP100\b", 6.1),
                    (r"GTX\s*9\d\d|GTX\s*7[45]0|Quadro\s*M|\bM\d{3,4}\b|\bMX\s*1[13]0\b", 5.2),
+                   (r"GTX\s*10\d\d|TITAN\s*Xp?\b|Quadro\s*P|\bP\d{3,4}\b|MX\s*[1-3][1-5]0", 6.1),
                    (r"GTX\s*[4-7]\d\d|GT\s*\d{3}\b|Quadro\s*K|\bK\d{2,4}\b", 3.5))
 
 # Runs in the program's Python: does this PyTorch calculate on the graphics card? The same kinds of steps as the
@@ -819,7 +742,7 @@ def torch_builds(py_tag: str) -> dict[str, tuple[int, ...]]:
     py = "cp" + py_tag.replace(".", "")
     plat = "win_amd64" if WIN else "aarch64" if platform.machine().lower() in ("aarch64", "arm64") else "x86_64"
     try:
-        with urllib.request.urlopen(TORCH_INDEX + "torch/", timeout=60) as r:  # noqa: S310
+        with urllib.request.urlopen(TORCH_INDEX + "torch/", timeout=60) as r:
             page = r.read().decode("utf-8", "replace")
     except Exception as e:  # noqa: BLE001
         log(f"the PyTorch list could not be read: {e}")
@@ -1077,7 +1000,11 @@ def ensure_compiler(py: Path):
             say("SongToMIDI needs Apple's Command Line Tools. A window opens now: click Install, then Agree.")
             run(["xcode-select", "--install"], quiet=True)
             say("Waiting for the Command Line Tools (this can take 10 minutes or more)...")
+            end = time.monotonic() + 60 * 60
             while run(["xcode-select", "-p"], quiet=True).returncode != 0:
+                if time.monotonic() > end:
+                    raise Failed("Apple's Command Line Tools are not installed.",
+                                 "Start the installer again, then click Install in Apple's window.")
                 time.sleep(15)
             say("The Command Line Tools are installed.", "ok")
         return
@@ -1125,9 +1052,22 @@ def own_parts(source: Path) -> set[str]:
     return names
 
 
+# For names of parts and (after "--") names of modules: the parts with the version that pip has for them, "" for none
+INSTALLED = """import importlib.metadata as m, sys
+def version(name):
+    try:
+        return m.version(name)
+    except m.PackageNotFoundError:
+        return ""
+k, of = sys.argv.index("--"), m.packages_distributions()
+names = sys.argv[1:k] + sorted({x for n in sys.argv[k + 1:] for x in of.get(n, [])})
+print("dists=" + " ".join(n + "==" + version(n) for n in dict.fromkeys(names)))"""
+
+
 def repair_parts(py: Path, missing: list[str], source: Path | None = None) -> bool:
     """Repair the parts that the self-test names: install a part that is missing (a new version of one part can stop
-    bringing another), and install a part again when it is there but does not load. True when it did something.
+    bringing another), and install the same version again when pip has the part but it does not load: files are damaged, or
+    another program deleted them. True when it did something.
     Only the parts that SongToMIDI names are installed: a name from an error message can be any name."""
     absent, broken = [], []
     for text in missing:
@@ -1137,28 +1077,25 @@ def repair_parts(py: Path, missing: list[str], source: Path | None = None) -> bo
             absent.append(PACKAGE_OF.get(name) or PACKAGE_OF.get(name.split(".")[0]) or name.split(".")[0])
         else:
             broken.append(text.split(":")[0].split(".")[0].strip())
-    if broken:
-        code = ("import importlib.metadata as m, sys; d = m.packages_distributions(); "
-                "print('dists=' + ' '.join(sorted({x for n in sys.argv[1:] for x in d.get(n, [])})))")
-        dists = last_line(run([py, "-c", code, *broken], quiet=True, timeout=120).stdout, "dists=").split()
-        broken = [d for d in dists if d.lower() != "torch"]     # PyTorch has its own step
-    absent, broken = list(dict.fromkeys(absent)), list(dict.fromkeys(broken))
+    if not absent and not broken:
+        return False
+    found = last_line(run([py, "-c", INSTALLED, *absent, "--", *broken], quiet=True, timeout=120).stdout, "dists=").split()
+    parts = dict(x.split("==", 1) for x in found if not x.lower().startswith("torch=="))       # PyTorch has its own step
     allowed = own_parts(source or SOURCE)
-    other = [n for n in absent + broken if part_name(n) not in allowed]
+    other = [n for n in parts if part_name(n) not in allowed]
     if other:
         log("not installed (not a part of SongToMIDI): " + " ".join(other))
         say("These names are not parts of SongToMIDI, so the installer does not install them: " + ", ".join(other),
             "plain")
-    absent = [n for n in absent if part_name(n) in allowed]
-    broken = [n for n in broken if part_name(n) in allowed]
-    if not absent and not broken:
+    absent = [n for n, version in parts.items() if n not in other and not version]
+    again = [n if "+" in version else f"{n}=={version}" for n, version in parts.items() if n not in other and version]
+    if not absent and not again:
         return False
-    say("Repairing some parts: " + ", ".join(absent + broken) + "...", "warn")
-    done = False
-    if absent:
-        done = pip(py, "install", *absent, tries=2) == 0 or done
-    if broken:
-        done = pip(py, "install", "--force-reinstall", "--no-deps", *broken, tries=2) == 0 or done
+    say("Repairing some parts: " + ", ".join(n for n in parts if n not in other) + "...", "warn")
+    done = bool(absent) and pip(py, "install", *absent, tries=2) == 0
+    if again:
+        # The second way: pip cannot take the old files away when its own list of them is damaged
+        done = any(pip(py, "install", how, "--no-deps", *again) == 0 for how in ("--force-reinstall", "--ignore-installed")) or done
     return done
 
 
@@ -1199,10 +1136,10 @@ def vc_runtime():
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def download_file(url: str, dest: Path, timeout: float = 60):
-    """Download url to dest. A connection that stops for timeout seconds is an error, not a hang."""
+def download_file(url: str, dest: Path):
+    """Download url to dest. A connection that stops for 60 seconds is an error, not a hang."""
     tmp = dest.with_name(dest.name + ".part")
-    with urllib.request.urlopen(url, timeout=timeout) as r, open(tmp, "wb") as f:  # noqa: S310
+    with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as f:
         shutil.copyfileobj(r, f, 1024 * 1024)
     os.replace(tmp, dest)
 
@@ -1290,10 +1227,6 @@ def install_parts(home: Path, source: Path, repair: bool, force_gpu: bool = Fals
                          "Check the internet connection, then start the installer again.")
     if pip(py, "install", "--quiet", "pywebview>=5", tries=2) != 0:
         say("The window part did not install. SongToMIDI opens in your web browser instead.", "warn")
-    # An older installer installed the program itself into .venv; the program now runs from the program folder.
-    if run([py, "-m", "pip", "show", "songtomidi"], quiet=True).returncode == 0:
-        pip(py, "uninstall", "-y", "songtomidi", quiet=True)
-
     say("Checking that everything works...")
     result = self_test(py, source)
     if not result.get("ok") and WIN and re.search(r"DLL|vcruntime|msvcp", " ".join(result.get("missing", [])), re.I):
@@ -1496,6 +1429,11 @@ def install(args) -> int:
             # Started again soon after a quick start: SongToMIDI did not open. Check and repair everything.
             say("Checking and repairing SongToMIDI...")
             args.repair = True
+        if not same_folder and version_of(home) == installed and parse_version(version) < parse_version(installed):
+            # An older download never replaces the installed version: the installer repairs that version.
+            say(f"This download ({version}) is older than the installed SongToMIDI ({installed}). The installer "
+                "repairs the installed version.", "plain")
+            source, version, same_folder, args.repair = home.resolve(), installed, True, True
         try:
             quick.unlink(missing_ok=True)
         except OSError:
@@ -1513,12 +1451,6 @@ def install(args) -> int:
             if folder is not None:
                 make_private(folder)
 
-        moved_from = None
-        if not venv_python(home).exists():
-            for old in legacy_folders(source):
-                if old != home.resolve() and migrate(old, home):
-                    moved_from = old
-                    break
         parts = install_parts(home, source, args.repair, getattr(args, "gpu", False))
         if not same_folder:
             say("Copying the program files...")
@@ -1527,9 +1459,6 @@ def install(args) -> int:
         write_json(home / "install.json", record)
         only_update = bool(installed) and not args.repair
         icons = shortcuts(home, version, update=only_update)
-        if moved_from is not None and moved_from != source:
-            say(f"The old SongToMIDI folder is not needed any more: {moved_from}", "plain")
-            say("You can delete it.", "plain")
         if args.update:
             write_json(cache_home() / "update-result.json",
                        {"ok": True, "version": version, "repair": args.repair, "gpu_asked": bool(getattr(args, "gpu", False)),
@@ -1614,7 +1543,8 @@ def main(argv=None) -> int:
     if args.command == "where":
         return where()
     log_path = open_log()
-    for attempt in (1, 2):
+    again = False
+    while True:
         try:
             return install(args)
         except Failed as e:
@@ -1632,15 +1562,15 @@ def main(argv=None) -> int:
             # A problem that the installer does not know. All steps can be done again, so it tries once more by
             # itself: most such problems (a file that is held for a moment, a short network loss) do not repeat.
             log(traceback.format_exc())
-            if attempt == 1:
+            if not again:
                 say(f"An unexpected problem occurred ({type(e).__name__}). The installer tries again by itself...",
                     "warn")
                 time.sleep(3)
+                again = True
                 continue
             say(f"The installer had an unexpected problem: {type(e).__name__}: {e}", "bad")
             say("Start the installer again. If that does not help, ask for help and give the file below.", "warn")
             return _failed(args, f"{type(e).__name__}: {e}", log_path)
-    return 1
 
 
 def _failed(args, message: str, log_path: Path | None) -> int:

@@ -11,6 +11,7 @@ words; "data": the larger arrays, each once). If the window process ends, the co
 """
 from __future__ import annotations
 
+import contextlib
 import importlib
 import logging
 import multiprocessing as mp
@@ -31,7 +32,7 @@ DEFAULT_TARGET = "songtomidi.pipeline:run"
 
 # ---- what the window shows, from a RunState ------------------------------------------------------------------------
 
-def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
+def view_of(state, have: set) -> tuple[dict, dict]:
     """(view, new data) of a RunState. `have` holds the data keys sent already; new keys are added to it.
 
     final["score"] tells that a score sheet exists. The data always holds it ("score"), so that "Show score sheet" can
@@ -50,8 +51,8 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
     with state.lock:
         steps, remaining, after = [], None, 0.0
         for s in state.steps:
-            steps.append({"key": s.key, "title": s.title, "doing": s.doing, "explain": s.explain,
-                          "status": s.status.value, "summary": s.summary, "phase": s.phase, "detail": s.detail,
+            steps.append({"key": s.key, "title": s.title, "doing": s.doing,
+                          "status": s.status.value, "phase": s.phase, "detail": s.detail,
                           "fraction": round(s.fraction(), 4), "elapsed": round(s.elapsed, 1),
                           "estimate": s.estimate, "now": s.now, "fact": s.fact})
             if s.status == Status.ACTIVE:
@@ -76,8 +77,7 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
                 if part.status == Status.DONE:
                     add(f"roll:{part.key}", part.roll)
             stems.append({"key": k, "title": stem_title(k), "status": stem.status.value, "notes": stem.notes,
-                          "presence": stem.presence, "skipped_reason": stem.skipped_reason,
-                          "fraction": round(stem.fraction(), 4), "found": stem.found,
+                          "skipped_reason": stem.skipped_reason, "found": stem.found,
                           "parts": [{"name": p.key.partition("/")[2], "status": p.status.value, "notes": p.notes,
                                      "found": p.found} for p in stem.parts]})
         tracks = [{"name": t[0], "notes": t[1], "stem": t[3]} for t in state.final_tracks]
@@ -88,9 +88,8 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
             lines = state.merge_lines
             final = {"file": os.path.basename(state.output_path), "folder": os.path.dirname(state.output_path),
                      "path": state.output_path,
-                     "notes": sum(t[1] for t in state.final_tracks),
                      "tracks": tracks,
-                     "removed": [{"name": ln.name, "notes": ln.notes,
+                     "removed": [{"name": ln.name, "notes": ln.notes, "moved": bool(ln.into),
                                   "reason": (f"Added to the {ln.into} track: " if ln.into else "") + ln.reason}
                                  for ln in lines if not ln.kept and ln.notes],
                      "extras": [{"name": os.path.basename(x), "kind": "folder" if os.path.isdir(x) else "file"}
@@ -106,7 +105,7 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
 
                     data["score"] = to_view(state.score)
                     have.add("score")
-                except Exception:  # noqa: BLE001  (the MIDI file is saved; only the sheet is missing)
+                except Exception:  # the MIDI file is saved; only the sheet is missing
                     log.exception("could not prepare the score sheet for the window")
                     final["score"] = False
             if final["score"] and "score_raw" not in have:
@@ -115,12 +114,9 @@ def view_of(state, opts_score: bool, have: set) -> tuple[dict, dict]:
             if final["yamaha"] and "yamaha_raw" not in have:
                 data["yamaha_raw"] = state.yamaha       # for the window process: the Yamaha screen and its file
                 have.add("yamaha_raw")
-        save = state.step("save")
-        end = save.ended if state.finished else None
         view = {"steps": steps, "remaining": remaining, "stems": stems, "tracks": tracks, "song_seconds": state.song_seconds,
-                "elapsed": round((end or time.monotonic()) - state.started, 1), "final": final,
-                "finished": state.finished, "stopped": state.stopped, "stop_requested": state.stop_requested,
-                "error": state.error, "error_hint": state.error_hint}
+                "final": final, "finished": state.finished, "stopped": state.stopped, "stop_requested": state.stop_requested,
+                "error": state.error, "error_hint": state.error_hint, "error_code": state.error_code}
     return view, data
 
 
@@ -149,62 +145,23 @@ def _plain(values):
     return np.round(v, 3).tolist()
 
 
+def needs_output():
+    """pythonw has no console: some libraries write to stdout and stderr, so give them a place."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115  (open for the life of the process)
+
+
 def _import(target: str):
     mod, _, fn = target.partition(":")
     return getattr(importlib.import_module(mod), fn)
-
-
-# ---- a conversion in a thread (the terminal, and the tests) ---------------------------------------------------------
-
-class ThreadRun:
-    """The same interface as ProcessRun, for a conversion in a thread of this process."""
-
-    def __init__(self, opts, settings, estimates: dict, label: str, target=None):
-        from .state import RunState
-
-        self.state = RunState(label)
-        for s in self.state.steps:
-            s.estimate = estimates.get(s.key)
-        self.opts = opts
-        self._have: set = set()
-        self.data: dict = {}
-        self.last_report = time.monotonic()
-        self.exitcode = None
-        fn = target if callable(target) else _import(target or DEFAULT_TARGET)
-        self.thread = threading.Thread(target=fn, args=(self.state, opts, settings), daemon=True, name="conversion")
-        self.thread.start()
-
-    @property
-    def alive(self) -> bool:
-        return self.thread.is_alive()
-
-    def read(self) -> tuple[dict, dict]:
-        view, new = view_of(self.state, self.opts.score, self._have)
-        self.data.update({k: _plain(v) for k, v in new.items()})
-        self.last_report = time.monotonic()
-        return view, self.data
-
-    def stop(self):
-        self.state.stop_requested = True
-
-    def set_score(self, on: bool):
-        self.opts.score = bool(on)
-
-    def set_split(self, on: bool):
-        self.opts.split = bool(on)
-
-    def end(self, wait: float = 0):
-        self.state.stop_requested = True
-        self.thread.join(wait)
 
 
 # ---- a conversion in a process of its own --------------------------------------------------------------------------
 
 def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates: dict, label: str):
     """The conversion process."""
-    for name in ("stdout", "stderr"):            # pythonw: no console, and some libraries write to it
-        if getattr(sys, name) is None:
-            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115
+    needs_output()
     if hasattr(os, "setpgid"):
         try:
             os.setpgid(0, 0)       # a group of its own: a forced stop also ends the programs it started (ffmpeg)
@@ -214,7 +171,7 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
         os.environ["CUDA_VISIBLE_DEVICES"] = ""   # a graphics card this PyTorch cannot use must stay unseen
     from .cli import _quiet_libraries, _system_certificates
     from .settings import Settings, cache_dir
-    from .state import RunState
+    from .state import UNEXPECTED, RunState
     from .system import catch_crashes, keep_awake, setup_logging
 
     if log_path:
@@ -231,17 +188,13 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
     have: set = set()
     done = threading.Event()
 
-    def send(kind, payload):
-        with send_lock:
-            conn.send((kind, payload))
-
     def report():
         # One report at a time, from the read to the end of the send. Else the progress thread can take the data of
         # the finished song (view_of marks it as sent), and the process ends before that thread sends it: the Done
         # view then has no note blocks.
         with send_lock:
-            view, new = view_of(state, opts.score, have)
-            conn.send(("view", (view, {k: _plain(v) for k, v in new.items()})))
+            view, new = view_of(state, have)
+            conn.send((view, {k: _plain(v) for k, v in new.items()}))
 
     def listen():
         while True:
@@ -263,7 +216,7 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
                 report()
             except (EOFError, OSError, BrokenPipeError):
                 os._exit(3)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("could not report the progress")
 
     threading.Thread(target=listen, daemon=True, name="listen").start()
@@ -272,7 +225,7 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
     try:
         with keep_awake():
             _import(target)(state, opts, Settings(Path(settings_path)))
-    except BaseException as e:  # noqa: BLE001
+    except BaseException as e:
         log.exception("the conversion process failed")
         code = 1
         if not state.error and not state.stopped and not isinstance(e, (KeyboardInterrupt, SystemExit)):
@@ -281,13 +234,10 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
 
                 state.fail(*_explain(e))
             except Exception:  # noqa: BLE001
-                state.fail("SongToMIDI had an unexpected problem.",
-                           "Try again. If the problem stays, open the log file and give it to the person who helps "
-                           "you.")
+                state.fail(*UNEXPECTED)
     done.set()
     try:
         report()
-        send("end", None)
     except Exception:  # noqa: BLE001
         code = code or 2
     for h in logging.getLogger().handlers:
@@ -339,10 +289,10 @@ class ProcessRun:
                                 args=(child_conn, target or DEFAULT_TARGET, opts, settings_path, log_path, estimates,
                                       label))
         self._lock = threading.Lock()
+        self._all_read = threading.Event()        # no more report can come: the last one is in view and data
         self.view: dict | None = None
         self.data: dict = {}
-        self.ended_cleanly = False
-        self.started = self.last_report = time.monotonic()
+        self.last_report = time.monotonic()
         self.stop_sent: float | None = None
         self.proc.start()
         child_conn.close()
@@ -352,19 +302,17 @@ class ProcessRun:
     def _receive(self):
         while True:
             try:
-                kind, payload = self.conn.recv()
+                view, new = self.conn.recv()
             except (EOFError, OSError):
                 break
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("a report from the conversion process could not be read")
                 continue
             with self._lock:
                 self.last_report = time.monotonic()
-                if kind == "view":
-                    self.view, new = payload
-                    self.data.update(new)
-                elif kind == "end":
-                    self.ended_cleanly = True
+                self.view = view
+                self.data.update(new)
+        self._all_read.set()
         self.proc.join(10)
         if self.proc.is_alive():
             kill_tree(self.proc)
@@ -373,16 +321,22 @@ class ProcessRun:
         self._clean_up()
 
     def _clean_up(self):
-        """A process that was ended by force could not remove its work folder."""
+        """A process that was ended by force could not remove its work folder, and the file that it wrote at that moment."""
         from .settings import cache_dir
         from .system import WORK_PREFIX
 
-        for p in cache_dir().glob(f"{WORK_PREFIX}{self.pid}-*"):
-            shutil.rmtree(p, ignore_errors=True)
+        for p in (*cache_dir().glob(f"{WORK_PREFIX}{self.pid}-*"), *Path(self.opts.out_dir).glob(f"*.{self.pid}.part")):
+            if p.is_dir():
+                shutil.rmtree(p, ignore_errors=True)
+            else:
+                with contextlib.suppress(OSError):
+                    p.unlink()
 
     @property
     def alive(self) -> bool:
-        return self.proc.is_alive()
+        """False when the process has ended and its last report is read. That report is large: the process can end while
+        this process still reads it, and then a finished song must not look like a crash."""
+        return self.proc.is_alive() or not self._all_read.is_set()
 
     @property
     def exitcode(self):
@@ -390,35 +344,29 @@ class ProcessRun:
 
     def read(self) -> tuple[dict | None, dict]:
         with self._lock:
-            return self.view, self.data
+            return self.view, dict(self.data)         # a copy: the next report can add to it at any moment
 
     def set_score(self, on: bool):
-        """ "Show score sheet" changed in the run: the save step of the conversion saves the MusicXML file or not."""
-        if not self.alive:
-            return
-        try:
-            self.conn.send(("score", bool(on)))
-        except Exception:  # noqa: BLE001  (the window process saves the file after the run when it is needed)
-            pass
+        """ "Show score sheet" changed in the run: the save step of the conversion saves the MusicXML file or not. (The
+        window process saves the file after the run when it is needed.)"""
+        self._tell(("score", bool(on)))
 
     def set_split(self, on: bool):
         """ "Split instruments into parts" changed in the run: the steps that did not start yet follow it."""
-        if not self.alive:
-            return
-        try:
-            self.conn.send(("split", bool(on)))
-        except Exception:  # noqa: BLE001
-            pass
+        self._tell(("split", bool(on)))
+
+    def _tell(self, message):
+        """Send message to the conversion process, when it still runs."""
+        if self.alive:
+            with contextlib.suppress(OSError, ValueError):         # it ended at this moment
+                self.conn.send(message)
 
     def stop(self):
         """Ask the conversion to stop; end the process by force when it does not stop in a few seconds."""
         if self.stop_sent is not None or not self.alive:
             return
         self.stop_sent = time.monotonic()
-        try:
-            self.conn.send("stop")
-        except Exception:  # noqa: BLE001
-            pass
+        self._tell("stop")
 
         def force():
             self.proc.join(STOP_GRACE)
@@ -433,22 +381,22 @@ class ProcessRun:
         if self.alive:
             kill_tree(self.proc)
             self.proc.join(wait)
+            self._all_read.wait(1)
         self._clean_up()
 
 
 # ---- what this computer can do, found in a process of its own -------------------------------------------------------
 
 def _detect_child(conn):
-    for name in ("stdout", "stderr"):
-        if getattr(sys, name) is None:
-            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115
+    needs_output()
     try:
         from .hardware import detect
 
-        conn.send(("ok", detect()))
+        answer = ("ok", detect())
     except BaseException as e:  # noqa: BLE001
-        conn.send(("error", f"{type(e).__name__}: {e}"))
-    conn.close()
+        answer = ("error", f"{type(e).__name__}: {e}")
+    with contextlib.suppress(OSError):             # the window was closed before the answer
+        conn.send(answer)
     os._exit(0)
 
 

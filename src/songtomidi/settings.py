@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
 import threading
 import time
 from pathlib import Path
 
 from platformdirs import user_cache_dir, user_config_dir, user_music_dir
+
+from .system import write_whole
 
 APP = "SongToMIDI"
 _SAVE_LOCK = threading.Lock()       # the window saves display settings while a run saves its speeds
@@ -22,14 +23,14 @@ DEFAULT_RATES = {
     "split:best:cuda": 0.20, "split:best:mps": 0.9, "split:best:cpu": 3.5,
     "split:balanced:cuda": 0.06, "split:balanced:mps": 0.35, "split:balanced:cpu": 1.2,
     "split:fast:cuda": 0.04, "split:fast:mps": 0.25, "split:fast:cpu": 0.8,
-    "notes:cuda": 0.08, "notes:mps": 0.35, "notes:cpu": 4.0,
+    "notes:cuda": 0.08, "notes:mps": 0.35, "notes:cpu": 4.0, "combine:cpu": 0.12,
     # the Vocals track split into lead and backing vocals (Roformer for Best, a VR model for the others)
     "voices:best:cuda": 0.20, "voices:best:mps": 0.9, "voices:best:cpu": 3.5,
     "voices:balanced:cuda": 0.05, "voices:balanced:mps": 0.3, "voices:balanced:cpu": 1.0,
     "voices:fast:cuda": 0.05, "voices:fast:mps": 0.3, "voices:fast:cpu": 1.0,
 }
 # Fixed seconds on top (loading a model, reading files)
-DEFAULT_OVERHEAD = {"split": 8.0, "notes": 10.0}
+DEFAULT_OVERHEAD = {"split": 8.0, "notes": 10.0, "combine": 0.0}
 
 
 def _real(p: Path) -> Path:
@@ -53,6 +54,11 @@ def config_dir() -> Path:
 
 def cache_dir() -> Path:
     return _real(Path(user_cache_dir(APP, appauthor=False)))
+
+
+def models_folder() -> str:
+    """Where audio-separator keeps the separation models."""
+    return str(cache_dir() / "separation-models")
 
 
 def default_output_dir() -> Path:
@@ -112,8 +118,9 @@ class Settings:
         return {}
 
     def set(self, key: str, value):
-        self.data[key] = value
-        self._changed.add(key)
+        with _SAVE_LOCK:              # not in the middle of a save(): it would lose this value
+            self.data[key] = value
+            self._changed.add(key)
 
     def reload(self):
         """Take what another process saved, but keep the changes of this copy that are not saved yet."""
@@ -136,21 +143,8 @@ class Settings:
                 if k in self.data:
                     disk[k] = self.data[k]
             self.data = disk
-            text = json.dumps(disk, indent=2)
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(prefix="settings-", suffix=".tmp", dir=self.path.parent)
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(text)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp, self.path)
-            except BaseException:
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
-                raise
+            write_whole(self.path, json.dumps(disk, indent=2), private=True)
             self._changed.clear()
             self._base = self._copy(disk)
 
@@ -187,5 +181,5 @@ class Settings:
         self.set("rates", rates)
 
     def estimate(self, kind: str, key: str, audio_seconds: float, count: int = 1) -> float:
-        """Expected seconds for `count` runs of `kind` ("split" / "notes") on audio this long."""
-        return DEFAULT_OVERHEAD.get(kind, 5.0) + self.rate(key) * audio_seconds * count
+        """Expected seconds for `count` runs of `kind` (DEFAULT_OVERHEAD) on audio this long."""
+        return DEFAULT_OVERHEAD[kind] + self.rate(key) * audio_seconds * count

@@ -1,6 +1,7 @@
 """The volumes of a style (balance.py): the same loudness for each song and each section, and room for the right hand."""
 import copy
 import json
+from itertools import pairwise
 
 import numpy as np
 import pytest
@@ -42,7 +43,7 @@ def measured(raw, choice=None):
                 on, v = open_.pop(e.note)
                 notes.append((on, now, e.note, v))
         notes = np.array(notes, float)
-        for (name, a), (_, b) in zip(marks, marks[1:]):
+        for (name, a), (_, b) in pairwise(marks):
             x = notes[(notes[:, 0] >= a) & (notes[:, 0] < b)]
             if len(x):
                 out[name][part] = BA.loudness(kind, x, (b - a) * s, s) + 40 * np.log10(volume[0] / 100)
@@ -53,8 +54,8 @@ def total(parts):
     return BA._sum_db(parts.values())
 
 
-MIXES = [dict(drums=-20, bass=-20, piano=-20), dict(drums=-45, bass=-42, piano=-50), dict(drums=-12, bass=-35, piano=-30),
-         dict(drums=-30, bass=-14, piano=-33)]
+MIXES = [{"drums": -20, "bass": -20, "piano": -20}, {"drums": -45, "bass": -42, "piano": -50},
+         {"drums": -12, "bass": -35, "piano": -30}, {"drums": -30, "bass": -14, "piano": -33}]
 
 
 @pytest.mark.parametrize("mix", MIXES)
@@ -83,14 +84,14 @@ def test_a_song_that_was_not_measured_gets_the_usual_balance(raw):
     t = BA.targets({"Rhy2": None, "Bass": None, "Chd1": None, "Pad": None})
     assert BA._sum_db(t.values()) == pytest.approx(BA.LEAD - BA.UNDER_LEAD)
     assert t["Rhy2"] - t["Bass"] == pytest.approx(BA.USUAL["drums"][0] - BA.USUAL["bass"][0])
-    assert BA.targets({}) == {} and BA.level([], {}, {}) == {}
+    assert BA.targets({}) == {} and BA.level([], {}, {}, 1.0) == {}
 
 
 def test_the_velocities_stay_in_the_middle_and_keep_the_accents():
     v = np.array([20.0, 40, 40, 40, 120])
-    out = BA.velocities(v, 40, 40)
+    out = BA.velocities(v, 40, 40, BA.ACCENTS)
     assert out[1] == BA.NOMINAL and out[0] < out[1] < out[4] and out.min() >= BA.VELOCITY[0] and out.max() <= BA.VELOCITY[1]
-    quiet, loud = BA.velocities(np.array([40.0]), 40, 80), BA.velocities(np.array([80.0]), 80, 80)
+    quiet, loud = BA.velocities(np.array([40.0]), 40, 80, BA.ACCENTS), BA.velocities(np.array([80.0]), 80, 80, BA.ACCENTS)
     assert 78 < quiet[0] < loud[0] == BA.NOMINAL                                   # a soft verse stays a little softer
 
 
@@ -168,7 +169,7 @@ def test_the_test_song_measures_a_keyboard(tmp_path):
     spec = importlib.util.spec_from_file_location("keyboard_volumes", Path(__file__).parents[1] / "tools" / "keyboard_volumes.py")
     kv = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(kv)
-    rows, rng, rate = kv.events(), np.random.default_rng(4), 16000
+    rows, rng, rate = kv.events("PSR-SX720"), np.random.default_rng(4), 16000
     assert rows[-1]["at"] < 220                                                    # a WAV file under 30 MB
     sounds = {k: float(rng.uniform(-8, 8)) for k in {e["key"] for e in rows}}
     x = rng.normal(0, 1e-5, int((rows[-1]["at"] + 6) * rate))                      # it starts 2.345 s late, with a little noise
@@ -178,14 +179,14 @@ def test_the_test_song_measures_a_keyboard(tmp_path):
         a = int((e["at"] + 2.345) * rate)
         x[a: a + n] += 10 ** (want / 20) * np.sqrt(2 / 0.3) * np.sin(2 * np.pi * 997 * np.arange(n) / rate)
     sf.write(tmp_path / "r.wav", x, rate, subtype="FLOAT")
-    got, middle = kv.read(str(tmp_path / "r.wav")), np.median(list(sounds.values()))
+    got, middle = kv.read(str(tmp_path / "r.wav"), "PSR-SX720"), np.median(list(sounds.values()))
     assert set(got) == set(sounds) and max(abs(got[k] - v + middle) for k, v in sounds.items()) < 0.3
 
     import io
 
     import mido
 
-    mid = mido.MidiFile(file=io.BytesIO(kv.make()))
+    mid = mido.MidiFile(file=io.BytesIO(kv.make("PSR-SX720")))
     now, bank, played = 0, {}, []
     for m in mid.tracks[0]:
         now += m.time

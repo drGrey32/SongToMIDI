@@ -50,7 +50,6 @@ class Net(nn.Module):
         self.freq = nn.Parameter(torch.zeros(1, WIDTH, BANDS // PATCH, 1))
         self.blocks = nn.ModuleList(Block() for _ in range(BLOCKS))
         self.norm = nn.LayerNorm(WIDTH, eps=1e-6)
-        self.head_norm, self.head = nn.LayerNorm(WIDTH), nn.Linear(WIDTH, 527)
         self.register_buffer("mel", _mel(), persistent=False)
         self.register_buffer("window", torch.hann_window(FFT), persistent=False)
 
@@ -70,14 +69,12 @@ class Net(nn.Module):
             h = block(h)
         return self.norm(h).mean(1)
 
-    def kinds(self, h):
-        """The 527 kinds of AudioSet, 0 to 1 (for tests)."""
-        return torch.sigmoid(self.head(self.head_norm(h)))
-
 
 def load() -> Net:
     from safetensors.torch import load_file
 
     net = Net()
-    net.load_state_dict({k: v.float() for k, v in load_file(str(Path(__file__).with_name("ced-tiny.safetensors"))).items()})
+    weights = load_file(str(Path(__file__).with_name("ced-tiny.safetensors")))
+    # the last layer ("head") gives the names of the 527 kinds of sound: not used here
+    net.load_state_dict({k: v.float() for k, v in weights.items() if not k.startswith("head")})
     return net.eval()

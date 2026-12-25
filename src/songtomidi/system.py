@@ -62,7 +62,7 @@ def pid_alive(pid: int | None) -> bool:
     return True
 
 
-def end_process(pid: int, wait: float = 5.0) -> bool:
+def end_process(pid: int) -> bool:
     """Ends a process (first politely, then by force). True when it is gone."""
     import signal
 
@@ -72,7 +72,7 @@ def end_process(pid: int, wait: float = 5.0) -> bool:
         os.kill(pid, signal.SIGTERM)          # on Windows this is TerminateProcess
     except OSError:
         pass
-    deadline = time.monotonic() + wait
+    deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         if not pid_alive(pid):
             return True
@@ -142,15 +142,11 @@ class InstanceLock:
             pass
         f.close()
 
-    @property
-    def held(self) -> bool:
-        return self._f is not None
-
 
 # ---- keep the computer awake during a conversion -----------------------------------------------------------------
 
 @contextlib.contextmanager
-def keep_awake(reason: str = "SongToMIDI is converting a song"):
+def keep_awake():
     """Stops the computer from going to sleep while the block runs. The screen can still turn off.
 
     A conversion on the processor can take an hour; a laptop that goes to sleep after 15 minutes would stop it."""
@@ -167,7 +163,7 @@ def keep_awake(reason: str = "SongToMIDI is converting a song"):
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif shutil.which("systemd-inhibit"):
             helper = subprocess.Popen(
-                ["systemd-inhibit", "--what=sleep:idle", "--who=SongToMIDI", f"--why={reason}", "--mode=block",
+                ["systemd-inhibit", "--what=sleep:idle", "--who=SongToMIDI", "--why=SongToMIDI is converting a song", "--mode=block",
                  "sh", "-c", f"while kill -0 {os.getpid()} 2>/dev/null; do sleep 10; done"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as e:  # noqa: BLE001  (no way to stop sleep: the conversion still runs)
@@ -213,7 +209,7 @@ def _home_pattern() -> re.Pattern | None:
     forms = set()
     for home in (os.path.expanduser("~"), str(Path.home())):
         if home and len(home) > 3:
-            forms |= {home, os.path.realpath(home), home.replace("\\", "/")}
+            forms |= {home, os.path.realpath(home), home.replace("\\", "/"), home.replace("\\", "\\\\")}     # the last: in a repr()
     if not forms:
         return None
     alts = "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True))
@@ -233,11 +229,12 @@ class PrivateFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         return private(super().format(record))
 
-def rotate_logs(path: Path, keep: int = LOG_KEEP):
+
+def rotate_logs(path: Path):
     """songtomidi.log -> songtomidi.1.log -> ... so the log of a run that crashed is still there after the next start."""
     path = Path(path)
     stem, suffix = path.stem, path.suffix
-    for i in range(keep, 0, -1):
+    for i in range(LOG_KEEP, 0, -1):
         older = path.with_name(f"{stem}.{i}{suffix}")
         newer = path if i == 1 else path.with_name(f"{stem}.{i - 1}{suffix}")
         try:
@@ -278,7 +275,8 @@ def catch_crashes(crash_path: Path):
 
     def hook(kind, value, tb):
         if issubclass(kind, KeyboardInterrupt):
-            return sys.__excepthook__(kind, value, tb)
+            sys.__excepthook__(kind, value, tb)
+            return
         log.critical("an error that nothing caught", exc_info=(kind, value, tb))
 
     def thread_hook(args):
@@ -313,12 +311,12 @@ def work_folder_owner(name: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def clear_leftovers(cache: Path, models: Path | None = None, max_age: float = 86400):
+def clear_leftovers(cache: Path, models: Path):
     """Removes work folders and half-downloaded model files of processes that do not run any more, and dropped files,
     update downloads and preview files older than a day. Call it only while the instance lock is held."""
     now = time.time()
 
-    def old(p: Path, age: float = max_age) -> bool:
+    def old(p: Path, age: float = 86400) -> bool:
         try:
             return now - p.stat().st_mtime > age
         except OSError:
@@ -332,12 +330,11 @@ def clear_leftovers(cache: Path, models: Path | None = None, max_age: float = 86
         # another program later. No conversion runs for 2 days.
         if old(p) if owner is None else (not pid_alive(owner) or old(p, 2 * 86400)):
             shutil.rmtree(p, ignore_errors=True)
-    if models is not None and Path(models).is_dir():
-        for p in Path(models).glob("*.partial"):
-            m = re.search(r"\.(\d+)\.partial$", p.name)
-            if (m and not pid_alive(int(m.group(1)))) or old(p):
-                with contextlib.suppress(OSError):
-                    p.unlink()
+    for p in Path(models).glob("*.partial"):
+        m = re.search(r"\.(\d+)\.partial$", p.name)
+        if (m and not pid_alive(int(m.group(1)))) or old(p):
+            with contextlib.suppress(OSError):
+                p.unlink()
     for sub in ("dropped", "update", "preview", "sections"):
         for p in (Path(cache) / sub).glob("*"):
             if old(p):
@@ -348,6 +345,69 @@ def clear_leftovers(cache: Path, models: Path | None = None, max_age: float = 86
                         p.unlink()
 
 
+# ---- files -----------------------------------------------------------------------------------------------------------
+
+def replace_file(src, dst):
+    """os.replace that waits a moment when Windows reports the file as in use (a virus scanner, a cloud folder or the
+    search index can hold a new file for a short time)."""
+    for i in range(5):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            time.sleep(0.1 * (i + 1))
+    os.replace(src, dst)
+
+
+def write_whole(dst, content, private: bool = False):
+    """Write a file beside dst, then put it in place in one step: a crash or a full disk never leaves half a file under
+    the real name. content: text, bytes, or a function that writes the file whose name it gets. private: no other user
+    of this computer can read the file."""
+    tmp = f"{dst}.{os.getpid()}.part"
+    try:
+        if callable(content):
+            content(tmp)
+        else:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600 if private else 0o666)
+            with os.fdopen(fd, "wb") as f:
+                f.write(content.encode("utf-8") if isinstance(content, str) else content)
+                f.flush()
+                os.fsync(f.fileno())
+        replace_file(tmp, dst)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+class FolderError(Exception):
+    """A folder that SongToMIDI cannot save in. The text and the hint are for the user."""
+
+    def __init__(self, message: str, hint: str = ""):
+        super().__init__(message)
+        self.hint = hint
+
+
+def folder_for_files(text: str) -> Path:
+    """The folder that the user typed or chose: it is made when it is not there, and SongToMIDI can save files in it."""
+    p = Path(os.path.expandvars(os.path.expanduser((text or "").strip().strip("'\""))))
+    if not p.is_absolute():
+        raise FolderError("Type the full path of a folder, for example " + str(Path.home() / "Music") + ".")
+    try:
+        if p.exists() and not p.is_dir():
+            raise FolderError("That path is a file. Type the path of a folder.")
+        p.mkdir(parents=True, exist_ok=True)
+        probe = p / f".songtomidi-{os.getpid()}-{time.monotonic_ns()}.tmp"
+        probe.write_bytes(b"")
+        probe.unlink()
+        return p.resolve()
+    except (OSError, ValueError) as e:                         # ValueError: a null character in the path
+        raise FolderError(f"SongToMIDI cannot save files in that folder ({getattr(e, 'strerror', None) or e}). "
+                          "Choose another folder.",
+                          "On Windows, “Controlled folder access” can block new programs from Documents, Music and "
+                          "Desktop. Choose another folder, or allow SongToMIDI in Windows Security.") from e
+
+
 def free_bytes(path: Path) -> int | None:
     """Free space on the disk that holds path (or its nearest folder that exists)."""
     p = Path(path)
@@ -356,6 +416,23 @@ def free_bytes(path: Path) -> int | None:
     try:
         return shutil.disk_usage(p).free
     except OSError:
+        return None
+
+
+def memory_gb() -> float | None:
+    """The memory of this computer."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+                    (name, ctypes.c_ulonglong) for name in ("total", "free", "total_page", "free_page", "total_virtual", "free_virtual", "x")]
+
+            status = Status(length=ctypes.sizeof(Status))
+            return status.total / 1024 ** 3 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else None
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024 ** 3
+    except (OSError, ValueError, AttributeError):
         return None
 
 

@@ -39,12 +39,14 @@ jobs:
         id: pending
         working-directory: repo
         run: |
-          if version=$(python3 tools/release.py pending HEAD HEAD); then
-            echo "SongToMIDI $version needs a signature."
-            echo "version=$version" >> "$GITHUB_OUTPUT"
-          else
-            echo "No new version: nothing to sign."
-          fi
+          code=0
+          version=$(python3 tools/release.py pending HEAD HEAD) || code=$?
+          case "$code" in
+            0) echo "SongToMIDI $version needs a signature."
+               echo "version=$version" >> "$GITHUB_OUTPUT" ;;
+            3) echo "No new version: nothing to sign." ;;
+            *) exit "$code" ;;                       # an error is not "nothing to sign"
+          esac
 
   sign:
     name: Sign version ${{ needs.check.outputs.version }}

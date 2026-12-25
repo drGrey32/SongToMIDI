@@ -9,10 +9,12 @@ from __future__ import annotations
 import functools
 import logging
 import os
-from typing import Callable
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 
+from .audio import PIECE_S, piece_rms, read_mono
 from .state import Stopped
 
 log = logging.getLogger("songtomidi")
@@ -105,7 +107,7 @@ def weights_missing() -> bool:
         return True
 
 
-def prepare_weights(on_file: Callable[[int, int], None] | None = None):
+def prepare_weights(on_file: Callable[[int, int], None]):
     """Make sure that the note writer's files are on this computer, before the long steps start. A file that is
     missing is downloaded now. After this, loading the note writer uses the files on this computer and does not ask
     the internet again (no wait and no failure on a slow or blocked network)."""
@@ -162,7 +164,6 @@ def out_of_memory(e: BaseException) -> bool:
 # singing in the intro and the solo, no piano in the verses), so only the parts with sound go to the note writer, with
 # 1 s of silence between them. The note times are then moved back to their place in the song.
 
-PIECE_S = 0.05          # the loudness is measured in pieces of 50 ms
 QUIET_DB = 45.0         # a piece this much below the track's loud parts (its 95th percentile) counts as silence
 PAD_S = 0.5             # sound kept before and after each part with sound (soft starts and long endings)
 GAP_S = 3.0             # silence shorter than this stays in, so the note writer keeps its context
@@ -173,10 +174,9 @@ MIN_SAVING = 0.15       # skip nothing when this would save less than 15 % of th
 def sound_spans(x: np.ndarray, rate: int) -> list[tuple[int, int]] | None:
     """[(first sample, end sample)] of the parts of x with sound, or None when skipping the rest saves too little."""
     step = max(1, int(PIECE_S * rate))
-    n = len(x) // step
-    if n < 4:
+    level = piece_rms(x, step)
+    if len(level) < 4:
         return None
-    level = np.sqrt(np.mean(x[:n * step].astype(np.float64).reshape(n, step) ** 2, axis=1))
     loud = float(np.percentile(level, 95))
     if loud <= 0:
         return None
@@ -240,6 +240,40 @@ def in_song(at: float, where) -> float:
     return where[-1][0] + where[-1][2] if where else at
 
 
+# The note writer keeps about 10 MB for each second of a track: 5 GB for 8 minutes, and 35 GB for an hour. So a longer track
+# goes to it in pieces, cut where it is quiet.
+LONG_PIECE_S = 8 * 60
+CUT_S = 10.0            # the cut is at the quietest place this close to the middle between two pieces
+
+
+def long_pieces(x: np.ndarray, rate: int) -> list[tuple[int, int]]:
+    """[(first sample, end sample)] of the pieces of x: one for a track of LONG_PIECE_S or less."""
+    n = int(np.ceil(len(x) / (LONG_PIECE_S * rate)))
+    cuts = [0]
+    for i in range(1, n):
+        near, step = int(CUT_S * rate), max(1, int(PIECE_S * rate))
+        a = len(x) * i // n - near
+        cuts.append(a + step * int(np.argmin(piece_rms(x[a: a + 2 * near], step))) + step // 2)
+    return list(zip(cuts, [*cuts[1:], len(x)]))
+
+
+@dataclass
+class Piece:
+    """What the note writer listens to now: piece i of n of the (compact) track, from start on, length seconds long."""
+    i: int = 0
+    n: int = 1
+    start: float = 0.0
+    length: float = 0.0
+    where: list | None = None        # the places in the full track (compact); None: nothing is skipped
+
+    def in_song(self, notes: np.ndarray) -> np.ndarray:
+        """Notes (onset s, offset s, ...) of the piece, at their times in the full track."""
+        notes = np.array(notes, np.float64)
+        if len(notes):
+            notes[:, :2] += self.start
+        return notes if self.where is None else restore(notes, self.where)
+
+
 class NoteWriter:
     measures = False       # True: on_draft() is called, so the progress is measured
     on_draft = None        # optional (notes (N, 3), how far 0..1, where in the track s): the first draft, piece by piece
@@ -257,7 +291,7 @@ class NoteWriter:
                 log.info("dettato has no %s.%s; that stage will not be shown", part, method)
                 continue
             setattr(obj, method, self._announce(idx, fn))
-        self._where, self._length = None, 0.0
+        self._piece = Piece()
         self._want = "all"
         self._only_what_counts()
         self._watch(getattr(self.model, "transcriber", None))
@@ -265,8 +299,12 @@ class NoteWriter:
     def _announce(self, idx: int, fn):
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
+            # A long track goes through all stages piece by piece: "listening" goes on until the last piece
+            if idx and self._piece.i < self._piece.n - 1:
+                return fn(*args, **kwargs)
             try:
-                self.on_stage(idx)
+                if idx or not self._piece.i:
+                    self.on_stage(idx)
             except Stopped:
                 raise
             except Exception:  # noqa: BLE001
@@ -299,10 +337,11 @@ class NoteWriter:
             starts, pad = [], 0
             try:
                 _w, _fw, _t, starts, pad, _g = transcriber._layout(len(audio), hop_frac)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.info("no draft of the notes", exc_info=True)
             rate = 16000.0
-            stretch = self._length * rate / len(audio) if self._length and len(audio) else 1.0     # its tuning
+            piece = self._piece
+            stretch = piece.length * rate / len(audio) if piece.length and len(audio) else 1.0     # its tuning
             count = 0
             for ss, probs, taps in original(audio, hop_frac, *args, **kwargs):
                 yield ss, probs, taps
@@ -312,14 +351,12 @@ class NoteWriter:
                 try:
                     found = [self._draft(transcriber, probs, k, (s0 - pad) / rate, stretch, len(audio) / rate)
                              for k, s0 in enumerate(ss) if starts.index(s0) % 2 == 0]
-                    notes = np.concatenate(found) if found else np.zeros((0, 3))
-                    if self._where is not None:
-                        notes = restore(notes, self._where)
-                    at = min(self._length or 1e9, max(0.0, ((ss[-1] - pad) / rate + DRAFT_TO_S) * stretch))
-                    self.on_draft(notes, min(1.0, count / len(starts)), in_song(at, self._where))
+                    notes = piece.in_song(np.concatenate(found) if found else np.zeros((0, 3)))
+                    at = min(piece.length or 1e9, max(0.0, ((ss[-1] - pad) / rate + DRAFT_TO_S) * stretch))
+                    self.on_draft(notes, (piece.i + min(1.0, count / len(starts))) / piece.n, in_song(piece.start + at, piece.where))
                 except Stopped:
                     raise
-                except Exception:  # noqa: BLE001  (the draft is for the window only)
+                except Exception:  # the draft is for the window only
                     starts = []
                     log.info("no draft of the notes", exc_info=True)
         transcriber.windows = windows
@@ -335,31 +372,34 @@ class NoteWriter:
 
     def transcribe(self, path: str, fade=None, want: str = "all"):
         """-> dettato.Transcription (tracks with notes as (N, 4) arrays: onset s, offset s, pitch, velocity). The
-        silent parts of the track are not sent to the note writer (sound_spans). fade: the song's fade-out
-        (dynamics.Fade), turned up again so that the note writer hears its notes. want: "notes" (no drum hits),
-        "drums" (only drum hits) or "all"."""
-        self._where, self._length, self._want = None, 0.0, want
+        silent parts of the track are not sent to the note writer (sound_spans), and a long track is sent in pieces
+        (long_pieces). fade: the song's fade-out (dynamics.Fade), turned up again so that the note writer hears its notes.
+        want: "notes" (no drum hits), "drums" (only drum hits) or "all"."""
+        self._want, self._piece = want, Piece()
         try:
-            import soundfile as sf
-
-            x, rate = sf.read(path, dtype="float32", always_2d=True)
-            x = x.mean(1)
+            x, rate = read_mono(path)
             if fade is not None:
-                x = fade.lift(x, int(rate))
+                x = fade.lift(x, rate)
         except Exception:  # noqa: BLE001  (a file that soundfile cannot read: the note writer reads it itself)
             return self.model.transcribe(path)
-        spans = sound_spans(x, int(rate))
-        if spans is None:
-            self._length = len(x) / rate
-            return self.model.transcribe(x, int(rate))
-        y, where = compact(x, int(rate), spans)
-        self._where, self._length = where, len(y) / rate
-        log.info("note writer: %s has sound in %.0f of %.0f s; the rest is skipped", os.path.basename(path),
-                 len(y) / rate, len(x) / rate)
-        result = self.model.transcribe(y, int(rate))
-        for t in result.tracks:
-            t.notes = restore(t.notes, where)
-        result.seconds = len(x) / rate
+        seconds = len(x) / rate
+        spans, where = sound_spans(x, rate), None
+        if spans is not None:
+            x, where = compact(x, rate, spans)
+            log.info("note writer: %s has sound in %.0f of %.0f s; the rest is skipped", os.path.basename(path), len(x) / rate, seconds)
+        result, tracks = None, {}
+        pieces = long_pieces(x, rate)
+        for i, (a, b) in enumerate(pieces):
+            self._piece = Piece(i, len(pieces), a / rate, (b - a) / rate, where)
+            result = self.model.transcribe(x[a:b], rate)
+            for t in result.tracks:
+                t.notes = self._piece.in_song(t.notes)
+                key = (t.name, t.program, t.is_drum)
+                if key in tracks:
+                    tracks[key].notes = np.concatenate([tracks[key].notes, t.notes])
+                else:
+                    tracks[key] = t
+        result.tracks, result.seconds = list(tracks.values()), seconds
         return result
 
     def free(self):

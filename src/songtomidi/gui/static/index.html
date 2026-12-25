@@ -62,7 +62,6 @@
   <symbol id="i-drums" viewBox="0 0 20 20"><ellipse cx="10" cy="9" rx="6.5" ry="2.5" /><path d="M3.5 9v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V9M12 6.25l4-3.5M8 6.25l-4-3.5" /></symbol>
   <symbol id="i-bass" viewBox="0 0 20 20"><path d="M5 8a2 2 0 1 0 2-2.25C10.5 3 14 4.75 13.75 8.5 13.5 12.25 10.25 15 5.5 16.5" /><path d="M16.75 6.5v.1M16.75 10v.1" /></symbol>
   <symbol id="i-guitar" viewBox="0 0 20 20"><path d="m11.75 8.25 4.5-4.5m-1.5-1 2.5 2.5M11.9 8.1c-1-1-2.6-.9-3.4.15-.5.7-1.2.9-2 .95-2.2.15-3.8 1.95-3.5 4 .3 2.15 2.1 3.8 4.2 3.85 2 .05 3.65-1.5 3.75-3.5.05-.8.35-1.5.95-2 1-.8 1-2.45 0-3.45z" /><path d="M7.5 12.5v.1" /></symbol>
-  <symbol id="i-piano" viewBox="0 0 20 20"><rect x="2.75" y="5" width="14.5" height="10" rx="1.5" /><path d="M7.5 9.75V15M12.5 9.75V15M6.25 5v4.75h2.5V5M11.25 5v4.75h2.5V5" /></symbol>
   <symbol id="i-other" viewBox="0 0 20 20"><path d="M3.75 8.5v3M7 5.5v9M10.25 7.5v5M13.5 4v12M16.75 8v4" /></symbol>
   <symbol id="i-busy" viewBox="0 0 20 20"><path d="M10 3a7 7 0 1 1-7 7" /></symbol>
 </svg>
@@ -84,7 +83,7 @@
   </div>
 </header>
 
-<main class="stage" id="stage">
+<main class="stage">
 
   <!-- 1. Song -->
   <section class="view" id="view-song" data-view="song" aria-labelledby="song-h">
@@ -111,7 +110,7 @@
   </section>
 
   <!-- 2. Quality -->
-  <section class="view" id="view-quality" data-view="quality" aria-labelledby="set-title" hidden>
+  <section class="view" data-view="quality" aria-labelledby="set-title" hidden>
     <div class="song-head">
       <div class="art" id="set-art"></div>
       <div class="song-head-text">
@@ -180,7 +179,7 @@
   </section>
 
   <!-- 3b. Saved -->
-  <section class="view wide" id="view-done" data-view="done" aria-labelledby="done-h" hidden>
+  <section class="view wide" data-view="done" aria-labelledby="done-h" hidden>
     <div class="done-top">
       <div class="done-file">
         <div class="song-head">
@@ -230,23 +229,23 @@
         <div class="parts-list" id="score-parts-list"></div>
       </fieldset>
       <p class="action-result" id="score-note" role="status"></p>
-      <div class="sheet" id="sheet">
+      <div class="sheet">
         <div class="sheet-head">
           <p class="sheet-title" id="sheet-title"></p>
           <p class="sheet-artist" id="sheet-artist"></p>
         </div>
-        <div class="sheet-systems" id="sheet-systems" role="img"></div>
+        <div id="sheet-systems" role="img"></div>
       </div>
     </section>
   </section>
 
   <!-- 4. The keyboard style -->
-  <section class="view wide" id="view-yamaha" data-view="yamaha" aria-labelledby="yam-h" hidden>
+  <section class="view wide" data-view="yamaha" aria-labelledby="yam-h" hidden>
     <div class="song-head">
       <div class="art" id="yam-art"></div>
       <div class="song-head-text">
         <h1 id="yam-h" tabindex="-1"></h1>
-        <p class="artist" id="yam-hint">Click a button to hear what it plays on your keyboard.</p>
+        <p class="artist">Click a button to hear what it plays on your keyboard.</p>
       </div>
       <label class="yam-model"><span>Keyboard</span><select class="select" id="yam-keyboard"></select></label>
     </div>
@@ -317,7 +316,7 @@
       <h2 id="yam-parts-h">Instruments</h2>
       <div class="insts" id="yam-insts"></div>
       <p class="action-result" id="yam-shared" role="status"></p>
-      <details class="removed" id="yam-more">
+      <details class="removed">
         <summary>Sounds, volumes and key</summary>
         <div class="yam-columns">
           <div class="yam-parts">
@@ -326,7 +325,7 @@
             <p class="hint">Each sound is the one of your keyboard that is nearest to the song. You do not have to change it.</p>
             <p class="hint">If a part is too loud or too soft on your keyboard, type the correct volume from its mixer here. SongToMIDI remembers it for this sound.</p>
           </div>
-          <div class="yam-choices">
+          <div>
             <label class="yam-choice"><span>Key</span><select class="select" id="yam-key"></select></label>
             <label class="yam-choice"><span>Beat 1</span><select class="select" id="yam-beat"></select></label>
           </div>
@@ -362,7 +361,7 @@
           <input class="text-field" id="folder-input" type="text" spellcheck="false" autocomplete="off">
           <button class="btn secondary" type="button" id="folder-use">Use this folder</button>
         </div>
-        <p class="field-help">This window cannot open a folder picker. Type or paste the full path of the folder.</p>
+        <p class="field-help" id="folder-help" role="status">This window cannot open a folder picker. Type or paste the full path of the folder.</p>
       </div>
     </section>
 
@@ -440,7 +439,7 @@
     <button class="btn quiet" type="button" id="history-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
   </div>
   <div class="drawer-body">
-    <ul class="pasts" id="pasts"></ul>
+    <ul id="pasts"></ul>
     <p class="action-result" id="history-note" role="status"></p>
     <p class="past-empty" id="history-empty" hidden>Your last 3 songs are here when their MIDI files are made.</p>
     <dl class="past-total num" id="history-total">
@@ -515,7 +514,7 @@
 
 <dialog class="dialog" id="stop-dialog" aria-labelledby="stop-h">
   <h2 id="stop-h">Stop this conversion</h2>
-  <p id="stop-text">The work done so far is lost.</p>
+  <p>The work done so far is lost.</p>
   <div class="buttons end">
     <button class="btn secondary" type="button" id="stop-cancel">Keep converting</button>
     <button class="btn danger" type="button" id="stop-confirm">Stop and discard</button>

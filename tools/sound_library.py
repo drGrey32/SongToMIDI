@@ -2,7 +2,7 @@
 
     python tools/sound_library.py <folder with FluidR3_GM.sf2 as "fluid.sf2" and MuseScore_General as "muse.sf3">
 
-SongToMIDI plays the notes of a song with these sounds, compares each one with the recording (library.py), and lets the user hear an
+SongToMIDI plays the notes of a song with these sounds, compares each one with the recording (sounds.py), and lets the user hear an
 example. KINDS says what each kind is. An effect (chorus, wah, an amplifier) makes the kinds that the sound sets do not have.
 It needs tinysoundfont and scipy.
 """
@@ -98,7 +98,7 @@ def effect(x: np.ndarray, name: str) -> np.ndarray:
 
     t = np.arange(len(x)) / SR
     level = np.abs(x).max(initial=1e-9)
-    lfo = lambda hz, shift=0.0: np.sin(2 * np.pi * (hz * t + shift))  # noqa: E731
+    lfo = lambda hz, shift=0.0: np.sin(2 * np.pi * (hz * t + shift))
     if name.startswith("drive"):                                 # an amplifier: 1 a little warm, 3 crunch, 8 heavy
         gain = 10 ** ((float(name[5:]) * 5.2 - 4) / 20)
         y = resample_poly(np.tanh(resample_poly(x / level + 0.8 * filtered(x / level, "high", 400, 1), 2, 1) * gain + 0.12) - np.tanh(0.12), 1, 2)[: len(x)]
@@ -158,8 +158,8 @@ def made(name: str, pitch: int) -> np.ndarray:
     """The sounds that no sound set has: simple synthesizers."""
     n = int((HOLD + GAP) * SR)
     t, f = np.arange(n) / SR, 440 * 2 ** ((pitch - 69) / 12)
-    saw = lambda hz, shift=0.0: sum(np.sin(2 * np.pi * k * (hz * t + shift)) / k for k in range(1, max(2, int(9000 / hz)))) * 0.55  # noqa: E731
-    square = lambda hz: sum(np.sin(2 * np.pi * k * hz * t) / k for k in range(1, max(2, int(9000 / hz)), 2)) * 0.9  # noqa: E731
+    saw = lambda hz, shift=0.0: sum(np.sin(2 * np.pi * k * (hz * t + shift)) / k for k in range(1, max(2, int(9000 / hz)))) * 0.55
+    square = lambda hz: sum(np.sin(2 * np.pi * k * hz * t) / k for k in range(1, max(2, int(9000 / hz)), 2)) * 0.9
     gate = np.where(t < HOLD, 1.0, np.exp(-(t - HOLD) / 0.03)) * np.minimum(1, t / 0.003)
     if name == "sawbass":
         x = filtered(saw(f), "low", 900)

@@ -41,8 +41,7 @@ if ($arm -and [Environment]::OSVersion.Version.Build -lt 22000) {
 if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot "installer.py")) -or -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot "pyproject.toml"))) {
     Fail "Some files of SongToMIDI are missing." "Right-click the ZIP file, click 'Extract All...', and use the extracted folder."
 }
-# Files from a downloaded ZIP carry a "from the internet" mark that can block them. The program files only: not a
-# Python folder that an older installer made here.
+# Files from a downloaded ZIP carry a "from the internet" mark that can block them.
 try {
     Get-ChildItem -LiteralPath $PSScriptRoot -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
     $srcDir = Join-Path $PSScriptRoot "src"

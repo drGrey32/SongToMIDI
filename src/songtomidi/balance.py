@@ -18,11 +18,9 @@ player does not have to correct the mixer of the keyboard.
 """
 from __future__ import annotations
 
-import logging
+from itertools import pairwise
 
 import numpy as np
-
-log = logging.getLogger("songtomidi")
 
 PITCHES = (24, 36, 48, 60, 72, 84, 96)
 LENGTHS = (0.12, 0.25, 0.5, 1.0, 2.0)
@@ -96,7 +94,7 @@ def energy(kind: str, pitch, seconds, velocity) -> np.ndarray:
     return base + 40 * np.log10(np.maximum(velocity, 1) / 100)
 
 
-def loudness(kind: str, notes, seconds: float, beat_s: float = 1.0) -> float:
+def loudness(kind: str, notes, seconds: float, beat_s: float) -> float:
     """How loud notes (start, end, pitch, velocity) are together over this time: dB, volume 100. beat_s: the length of one
     unit of start and end in seconds."""
     x = np.asarray(notes, np.float64).reshape(-1, 4)
@@ -135,10 +133,10 @@ def heard(paths: dict[str, str], times) -> dict[str, list[float]]:
     for stem, path in paths.items():
         with sf.SoundFile(path) as f:
             row, known = [], {}
-            for a, b in zip(times, times[1:]):
-                first, n = max(0, int(round(a * f.samplerate))), max(1, int(round((b - a) * f.samplerate)))
-                f.seek(min(first, f.frames))
-                x = f.read(n, dtype="float32", always_2d=True)
+            for a, b in pairwise(times):
+                first, n = int(round(a * f.samplerate)), max(1, int(round((b - a) * f.samplerate)))
+                f.seek(min(max(0, first), f.frames))
+                x = f.read(max(0, min(n, n + first)), dtype="float32", always_2d=True)       # bar 1 can start before 0 s
                 size = 1 << int(np.ceil(np.log2(n)))
                 w = known.setdefault(size, None)
                 if w is None:
@@ -151,10 +149,10 @@ def heard(paths: dict[str, str], times) -> dict[str, list[float]]:
 
 # ---- the volumes and velocities of a style --------------------------------------------------------------------------------
 
-def velocities(v: np.ndarray, middle: float, everywhere: float, accents: float = ACCENTS) -> np.ndarray:
+def velocities(v: np.ndarray, middle: float, everywhere: float, accents: float) -> np.ndarray:
     """The velocities of a part in one section: near NOMINAL, with a part of the accents and of the change of this section.
     middle, everywhere: the middle velocity of the part in this section and in all sections."""
-    db = lambda x: 40 * np.log10(np.maximum(x, 1))  # noqa: E731
+    db = lambda x: 40 * np.log10(np.maximum(x, 1))
     out = accents * (db(v) - db(middle)) + np.clip(ACCENTS * (db(middle) - db(everywhere)), -2, 1)
     return np.clip(NOMINAL * 10 ** (out / 40), *VELOCITY)
 
@@ -186,11 +184,11 @@ def targets(shares: dict[str, float | None]) -> dict[str, float]:
     return {p: v + move for p, v in out.items()}
 
 
-def level(sections: list[dict], kinds: dict[str, str], shares: dict[str, float | None], beat_s: float = 1.0) -> dict[str, int]:
+def level(sections: list[dict], kinds: dict[str, str], shares: dict[str, float | None], beat_s: float) -> dict[str, int]:
     """Sets the velocities in `sections` and gives the volume (controller 7) of each part.
     sections: [{"name", "seconds", "notes": {part: array of (start, end, pitch, velocity)}}], start and end in beats of beat_s;
     the arrays are changed. kinds: the kind of sound of each part (a name in SOUNDS or "kit")."""
-    plays = lambda s, p: len(s["notes"].get(p, ())) > 0  # noqa: E731
+    plays = lambda s, p: len(s["notes"].get(p, ())) > 0
     parts = [p for p in kinds if any(plays(s, p) for s in sections)]
     if not parts:
         return {}

@@ -24,7 +24,6 @@ STEM_STYLE = {"vocals": "magenta", "drums": "red1", "bass": "dodger_blue1", "gui
 STEM_ICON = {"vocals": "🎤", "drums": "🥁", "bass": "🔉", "guitar": "🎸", "piano": "🎹", "other": "✨", "song": "🎵"}
 BLOCKS = " ▁▂▃▄▅▆▇█"
 SPIN = "◐◓◑◒"
-ACCENT = "bold bright_cyan"
 DIM = "grey50"
 TEXT = "grey85"
 
@@ -45,12 +44,10 @@ def about(seconds: float | None) -> str:
     if seconds is None:
         return ""
     s = max(1, int(round(seconds)))
+    m = round(s / 60)
     if s < 60:
         return f"about {s} s"
-    if s < 3600:
-        m = round(s / 60)
-        return f"about {m} min"
-    return f"about {s // 3600} h {round(s % 3600 / 60)} min"
+    return f"about {m} min" if m < 60 else f"about {m // 60} h {m % 60} min"
 
 
 def took(seconds: float) -> str:
@@ -76,7 +73,7 @@ def fit(values: np.ndarray | None, width: int) -> np.ndarray:
 
 
 def bars(values: np.ndarray | None, width: int, rows: int = 1, style: str = "white", upto: float | None = None,
-         rest_style: str = "grey30", floor: bool = True) -> Text:
+         rest_style: str = "grey30") -> Text:
     """A bar chart made of block characters, `rows` lines tall. Columns past `upto` (0..1) are drawn in rest_style."""
     v = fit(values, width)
     lines = []
@@ -86,7 +83,7 @@ def bars(values: np.ndarray | None, width: int, rows: int = 1, style: str = "whi
         for i, x in enumerate(v):
             level = x * rows * 8 - (rows - 1 - r) * 8
             idx = int(max(0, min(8, round(level))))
-            if idx == 0 and floor and r == rows - 1:
+            if idx == 0 and r == rows - 1:
                 ch = "▁" if x > 0.01 else "·"
             else:
                 ch = BLOCKS[idx]
@@ -111,9 +108,9 @@ def stretch(values: np.ndarray | None) -> np.ndarray | None:
     return np.where(v > 0.01, out, 0.0)
 
 
-def meter(fraction: float, cells: int = 5) -> Text:
-    n = int(round(max(0.0, min(1.0, fraction)) * cells))
-    return Text("■" * n, style="bright_white") + Text("□" * (cells - n), style=DIM)
+def meter(fraction: float) -> Text:
+    n = int(round(max(0.0, min(1.0, fraction)) * 5))
+    return Text("■" * n, style="bright_white") + Text("□" * (5 - n), style=DIM)
 
 
 def presence_word(p: float | None) -> str:
@@ -128,7 +125,7 @@ def presence_word(p: float | None) -> str:
     return "almost none"
 
 
-def progress_row(frac: float, width: int, right: str = "", style: str = "bright_cyan") -> Table:
+def progress_row(frac: float, width: int, right: str, style: str = "bright_cyan") -> Table:
     g = Table.grid(padding=(0, 1))
     g.add_column(width=width)
     g.add_column(justify="right", style="bold")
@@ -138,13 +135,13 @@ def progress_row(frac: float, width: int, right: str = "", style: str = "bright_
     return g
 
 
-def flow(labels: list[str], current: int, done_all: bool = False) -> Text:
+def flow(labels: list[str], current: int) -> Text:
     """'☁ YouTube ─▶ ⬇ best audio ─▶ 💿 MP3' with finished parts green, the current one highlighted, later ones dim."""
     t = Text()
     for i, lab in enumerate(labels):
         if i:
             t.append(" ─▶ ", style="green" if i <= current else DIM)
-        if done_all or i < current:
+        if i < current:
             t.append("✓ " + lab, style="green")
         elif i == current:
             t.append(f"{spinner()} {lab}", style="bold black on bright_cyan")
@@ -197,8 +194,8 @@ def overall(state: RunState, width: int) -> Table:
 
 def _now_download(state: RunState, s: Step, width: int) -> list:
     out = []
-    labels = ["☁  YouTube Music", "⬇  best audio", "💿 MP3 320 kbps", "🔊 ready to separate"]
-    out.append(flow(labels, s.sub + 1 if s.sub else (1 if s.progress is not None else 0)))
+    labels = ["🎵 the song", "⬇  best audio", "🔊 ready to separate"]
+    out.append(flow(labels, s.sub or (1 if s.progress is not None else 0)))
     out.append(Text(""))
     out.append(progress_row(s.fraction(), min(50, width - 30), s.detail))
     if state.song_envelope is not None:
@@ -284,7 +281,7 @@ def _now_notes(state: RunState, s: Step, width: int) -> list:
     return out
 
 
-def _now_combine(state: RunState, s: Step, width: int) -> list:
+def _now_combine(state: RunState, s: Step) -> list:
     out = []
     for line in state.merge_lines:
         if line.kept:
@@ -320,7 +317,7 @@ def now_panel(state: RunState, width: int) -> Panel:
         elif s.key == "notes":
             body += _now_notes(state, s, inner)
         elif s.key == "combine":
-            body += _now_combine(state, s, inner)
+            body += _now_combine(state, s)
         else:
             body += [Text(f"{spinner()} {s.phase}", style="bold bright_white")]
     return Panel(Group(*body), title=title, title_align="left", border_style="bright_cyan", padding=(0, 1))
@@ -397,6 +394,8 @@ def final_panel(state: RunState, width: int) -> Panel:
     t.append(f"  {state.output_path}\n", style="bold bright_cyan")
     for extra in state.extras:
         t.append(f"  {extra}\n", style="bright_cyan")
+    if state.save_note:
+        t.append(f"  {state.save_note}\n", style="yellow")
     body.append(t)
     body.append(Text(f"{len(state.final_tracks)} tracks · {sum(n for _, n, _, _ in state.final_tracks):,} notes · "
                      f"{clock(state.song_seconds)} long · finished in {took(time.monotonic() - state.started)}",

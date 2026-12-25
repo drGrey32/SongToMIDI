@@ -91,7 +91,7 @@ The ratios are WCAG 2.2 contrast and APCA Lc on the named surface, computed by `
 | `--surface-1` | Lanes, action bar | oklch(0.962 0.004 85) | oklch(0.225 0.004 85) | – | One tone step over the page |
 | `--surface-2` | Hover fill | oklch(0.938 0.006 85) | oklch(0.262 0.006 85) | – | Next ramp step (COL-05) |
 | `--surface-3` | Pressed fill | oklch(0.910 0.007 85) | oklch(0.300 0.007 85) | – | Step after hover |
-| `--float` | Popover, dialog | oklch(0.995 0.001 85) | oklch(0.250 0.005 85) | – | In front by tone and ring |
+| `--float` | Drawer, dialog | oklch(0.995 0.001 85) | oklch(0.250 0.005 85) | – | In front by tone and ring |
 | `--line` | Dividers | oklch(0.885 0.008 85) | oklch(0.330 0.008 85) | ≥ 1.2:1 | COL-35 |
 | `--line-strong` | Control borders | oklch(0.600 0.008 85) | oklch(0.560 0.008 85) | ≥ 3:1 | WCAG 1.4.11 |
 | `--text` | Main text | oklch(0.225 0.004 85) | oklch(0.930 0.004 85) | 16.38:1 Lc 101 / 15.17:1 Lc 92 | Body at 18 px |
@@ -131,17 +131,16 @@ Body 18 px: the audience includes older adults (TYPE-12).
 
 ### 4.4 Space, size, shape
 
-Space scale (4 px base): 4, 8, 12, 16, 24, 32, 48, 64. Inside a group 8–12, between groups 32–48 (SPACE-03).
+Space scale (4 px base): 4, 8, 12, 16, 24, 32, 64. Inside a group 8–12, between groups 24–32 (SPACE-03).
 Controls 48 px high, the search field 56 px, result rows 72 px. The lanes share the height that the window has left: 40 to 72 px each, with 4 px
 between them (28 px at least in a window lower than 640 px); a lane that is alone is up to 280 px high. Radius: 4 marks (lanes, swatches, the
 progress bar), 10 controls and rows, 18 floating layers (18 − 8 px padding = 10 for the rows inside, SURF-21), and a
-full round only for radio dots and switches (SURF-20).
+full round only for switches (SURF-20).
 
 ### 4.5 Icons
 
 One set drawn for the app on a 20 px grid with a 1.75 px stroke (matched to 18 px text at 400), round caps, in
-`index.html` as an SVG sprite: search, file, folder, back, check, stop, display, alert, close, and the app mark. No
-emoji. Instrument tracks show a filled 12 px swatch and the word, never the colour alone.
+`index.html` as an SVG sprite. No emoji. Instrument tracks show a filled 12 px swatch and the word, never the colour alone.
 
 ### 4.6 Motion
 
@@ -228,11 +227,11 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    melody and chords". The Quality view shows the
    times and the one-time downloads with the switch as it is now (the voices model: 127 MB, 913 MB for Best). A
    conversion in progress uses the new value in the steps that did not start yet.
-5. **Yamaha keyboard** (list): "Another model" (default), the 13 models that MIDI Song to Style 1.2.0 lists, or "I do not
+5. **Yamaha keyboard** (list): "Another model" (default), the 16 models whose sounds SongToMIDI knows, or "I do not
    have one", which hides **Make keyboard style**. The style page repeats the list, because it changes the sounds there.
 6. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-7. **Version**: "SongToMIDI 0.13.0", "By Michael Lucena" under it, **Check for updates** or **Install update**, and the
+7. **Version**: "SongToMIDI 0.18.0", "By Michael Lucena" under it, **Check for updates** or **Install update**, and the
    update line.
 8. **Repair SongToMIDI** (installed copy only), the last group: one text says when to use it and what it does, because it
    closes the app. A problem that a repair can fix also shows this button at the problem.
@@ -402,13 +401,16 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One row: one sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.13.0", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.18.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
 - **Now note** (Making view, under the progress bar): a caution line when a step sends no report for 60 s or takes 2.5 times
   its estimate. It tells the user to wait, and when to click **Stop**.
-- **Closed screen**: the page after the app closed in a browser tab. One sentence: "SongToMIDI is closed. You can close this window."
+- **Closed screen**: the page after the app closed in a browser tab, or after another window took over. One sentence, for example
+  "SongToMIDI is closed. You can close this window." The sound stops, and nothing behind it can be reached.
+- **An update or a repair that does not start**: the text shows where the user is. In the Song view it is a start notice; from another
+  view, Settings opens at the version, which has the text and the button.
 
 Added for the search:
 
@@ -416,7 +418,7 @@ Added for the search:
   "Searching…" after 600 ms; "The search takes longer than usual. SongToMIDI waits for the answer." after 7.6 s.
   The quick list (YouTube Music's own list under its search field, about 0.1 s, no lengths) shows after each
   key, from the first letter; the full search starts after a 180 ms pause, keeps these rows in place and adds more below. A new search cancels the request of the one before.
-- **Listen** (result row, last column): a quiet button, 120 × 48 px, play icon and "Listen"; "Loading" with the busy
+- **Listen** (result row, last column; also next to each sound in 4.16): a quiet button, 120 × 48 px, play icon and "Listen"; "Loading" with the busy
   icon while yt-dlp finds the stream; "Stop" with the stop icon in `--accent-text` while it plays, and the length
   column shows "0:12 / 6:31". One song plays at a time. The sound stops at the end, on **Stop**, on a choice, when
   the song leaves the list and when the Song view closes. A file on this computer has no Listen button.
@@ -530,6 +532,8 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-25 | The Quality view fills itself for the song that the window shows, also for a song from the history. A start that waits for the downloader ends when the user goes to another view. A volume that the user types is not written over. The last of two quick choices counts (the keyboard, a song, a file) | Audit of all functions: before, step 2 was empty or had the wrong song after **History**, and a late answer could replace a newer choice. Each case has a test (`tools/page_test.cjs`) |
+| 2026-12-25 | Withdrawn: the tokens for a popover, for 48 px of space and for label tracking, and the second copy of the reduced-motion values | No rule used them. `data-motion-effective` alone says which motion applies (index.html sets it before the first paint) |
 | 2026-12-24 | The page behind Settings and the dialogs gets darker in 300 ms, and a theme change is one 300 ms fade | Owner report: both changes were instant and jarring. The scrim had no transition; the theme had none by rule (MOT-38) |
 | 2026-12-24 | "By Michael Lucena" under the version; **Repair SongToMIDI** is a group of its own, with one text | Owner request, and the owner's question what the button is for: its name alone did not say it, and one click closes the app |
 | 2026-12-25 | **Part of the song**, **Restore** and a caution line for overlaps in the editor (4.16); Mains without a fill inside | Owner: "What if the intros, mains and fills are wrong? What if a section overlaps with another?" Before, another part of the song needed many clicks on Later, and 25 % of the Mains had a drum fill inside |

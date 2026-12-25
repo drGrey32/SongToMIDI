@@ -10,12 +10,12 @@
 """
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 
 import numpy as np
 
-log = logging.getLogger("songtomidi")
+from .audio import read_mono
+from .hardware import on_device
 
 FPS = 50
 SLOWEST, FASTEST = 62, 14      # frames per beat: 48 to 214 beats a minute
@@ -40,29 +40,19 @@ class Grid:
 
     @property
     def bars(self) -> np.ndarray:
-        """The beat numbers (index in `times`) where a bar starts."""
+        """The beat numbers (index in `times`) where a bar starts. The last one ends the last whole bar."""
         return np.flatnonzero(self.numbers == 0)
 
 
-def listen(path: str, device: str = "cpu", on_piece=None) -> tuple[np.ndarray, np.ndarray]:
+def listen(path: str, device: str, on_piece) -> tuple[np.ndarray, np.ndarray]:
     """(spectrogram, what the network heard) of an audio file: both have 50 frames for each second."""
-    import soundfile as sf
-
     from . import beatthis
 
-    x, rate = sf.read(path, dtype="float32", always_2d=True)
-    spec = beatthis.spectrogram(x.mean(1), rate)
-    del x
-    try:
-        return spec, beatthis.listen(spec, device, on_piece=on_piece)
-    except RuntimeError as e:
-        if device == "cpu":
-            raise
-        log.warning("the beats are found on the processor: %s", e)
-        return spec, beatthis.listen(spec, "cpu", on_piece=on_piece)
+    spec = beatthis.spectrogram(*read_mono(path))
+    return spec, on_device(lambda d: beatthis.listen(spec, d, on_piece), device, "the beats")
 
 
-def count(heard: np.ndarray, parts=(), meters=(3, 4, 6)) -> Grid | None:
+def count(heard: np.ndarray, parts=()) -> Grid | None:
     """The beats of a song, counted in bars, from what the network heard. None: there is no beat to count.
     When 3, 4 and 6 beats in a bar fit about equally well, the notes (parts) decide."""
     n = len(heard)
@@ -76,7 +66,7 @@ def count(heard: np.ndarray, parts=(), meters=(3, 4, 6)) -> Grid | None:
     steps = np.arange(FASTEST, SLOWEST + 1)
     move = -STAY * np.abs(steps[None, :] / steps[:, None] - 1)             # from one beat length (row) to the next
     best = None
-    for m in meters:
+    for m in (3, 4, 6):
         total, frames, numbers = _path(np.stack([first] + [other] * (m - 1), 1), steps, move)
         if len(frames) < 2 * m:
             continue
@@ -238,7 +228,7 @@ def refine(grid: Grid, parts) -> Grid:
         kk, dd, ww = k[ok], d[ok], w[ok]
         off = np.full(len(beats), np.nan)
         for i in range(len(beats)):
-            a, b = np.searchsorted(kk, [i - AROUND, i + AROUND + 1]) if np.all(np.diff(kk) >= 0) else (0, 0)
+            a, b = np.searchsorted(kk, [i - AROUND, i + AROUND + 1])           # the notes are in the order of time, so kk is too
             if b - a >= 6:
                 off[i] = weighted_median(dd[a:b], ww[a:b])
         good = np.flatnonzero(~np.isnan(off))
@@ -258,7 +248,7 @@ def smooth(grid: Grid) -> Grid:
     return Grid(np.array([float(at(i)) for i in range(len(grid.times))]), grid.numbers, grid.meter, grid.sure, grid.eighths)
 
 
-def find(path: str, parts, device: str = "cpu", on_piece=None) -> tuple[Grid | None, np.ndarray]:
+def find(path: str, parts, device: str, on_piece) -> tuple[Grid | None, np.ndarray]:
     """(the beats and bar lines of a recording, its spectrogram). parts: its notes (score.PartIn), at the same times."""
     spec, heard = listen(path, device, on_piece)
     grid = count(heard, parts)

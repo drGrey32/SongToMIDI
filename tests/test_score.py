@@ -1,4 +1,6 @@
 """The score sheet (score.py): beats, metre, key, spelling, bars, ties, triplets, drums and MusicXML."""
+import re
+import types
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -231,7 +233,7 @@ def test_the_midi_file_gets_the_beats_and_still_sounds_the_same(tmp_path):
     # the first bar of the score starts on a bar line of the MIDI file
     downbeats = back.get_downbeats()
     beats = np.asarray(sc["beat_times"])
-    start = beats[sc["downbeat"] + sc["first_bar"] * sc["beats"]] + shift
+    start = beats[sc["downbeat"]] + shift
     assert np.min(np.abs(downbeats - start)) < 0.03
 
 
@@ -285,11 +287,11 @@ def test_the_saved_audio_lines_up_with_the_midi_file(tmp_path):
     x = np.zeros((44100 * 3, 2), np.float32)
     x[44100:44150] = 0.9                                                  # a click at 1.0 s
     sf.write(tmp_path / "drums.wav", x, 44100, subtype="PCM_16")
-    A.to_mp3(str(tmp_path / "drums.wav"), str(tmp_path / "song.mp3"))
+    A.to_mp3(str(tmp_path / "drums.wav"), str(tmp_path / "song.mp3"), {})
     state.extra_mp3 = str(tmp_path / "song.mp3")
     opts = pipeline.Options(song=Song("Song", "Band", "", 100.0, ""), quality="fast", out_dir=tmp_path / "out",
                             file_name="Band - Song.mid", keep="all")
-    pipeline._save(state, opts, pm, "", {"drums": str(tmp_path / "drums.wav")}, tmp_path)
+    pipeline._save(state, opts, pm, {"drums": str(tmp_path / "drums.wav")})
     shift = state.audio_shift
     assert 2.0 < shift < 2.4                               # the first bar line (0.2 s) moves to the start of bar 2
     for f in (tmp_path / "out" / "Band - Song.mp3", tmp_path / "out" / "Band - Song - instrument tracks" / "Drums.wav"):
@@ -327,3 +329,33 @@ def test_a_slower_ending_gets_its_own_beats_but_a_faster_one_does_not():
     assert tempo is None and abs(at(50) - 25.0) < 0.01 and abs(at(105) - slower[105]) < 0.01
     at, tempo = beat_grid({"beat_times": faster})
     assert tempo is not None and abs(tempo - 0.5) < 0.01            # one tempo: a faster end is the tracker's mistake
+
+
+def test_every_note_has_a_length_that_the_sheet_can_show():
+    """Chords whose notes end at different times, triplets next to sixteenths, and very short notes."""
+    rng = np.random.default_rng(4)
+    for case in range(12):
+        beats, rows = 0.5 * np.arange(64), []
+        for b in range(60):
+            div = 3 if case % 2 and rng.random() < 0.4 else 4
+            for k in range(div):
+                on = max(0.0, beats[b] + 0.5 * k / div + rng.normal(0, 0.02))
+                rows += [[on, on + rng.uniform(0.02, 0.9) * rng.choice([0.1, 1]), p, 80] for p in rng.choice(np.arange(48, 76), 3, replace=False)]
+        sc = S.build([S.PartIn("Piano", "piano", False, np.array(rows), 0)], grid=types.SimpleNamespace(
+            times=beats, numbers=np.arange(64) % 4, meter=4, eighths=False))
+        for bar in (b for st in sc["parts"][0]["staves"] for b in st["voices"][0]):
+            assert all(e.whole_bar or e.dur in (S.TRIPLET_VALUES if e.tup >= 0 else S.NOTE_VALUES) for e in bar)
+        assert not re.search(r"<duration>[125]</duration>", S.to_musicxml(sc))
+
+
+def test_beats_that_are_smooth_already_stay_as_they_are():
+    from songtomidi import beats as B
+
+    k = np.arange(120)
+    times = np.where(k < 60, 0.5 * k, 30 + 0.4 * (k - 60)) + np.random.default_rng(1).normal(0, 0.004, 120)     # 120, then 150 BPM
+    grid = B.smooth(B.Grid(times, k % 4, 4))
+    at, tempo = S.beat_grid({"beat_times": grid.times.tolist(), "smooth": True})
+    assert tempo is None and max(abs(at(i) - grid.times[i]) for i in k) == 0
+    assert at(-1) < grid.times[0] and at(120) > grid.times[-1]
+    line = S.beat_grid({"beat_times": (0.3 + 0.5 * k).tolist(), "smooth": True})
+    assert abs(line[1] - 0.5) < 1e-9

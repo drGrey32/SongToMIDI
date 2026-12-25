@@ -15,7 +15,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ..allin1_names import LABELS, TRACKS
+from ..allin1_names import LABELS
 
 RATE, FPS, HOP, FFT = 44100, 100, 441, 2048
 WIDTH, HEADS, BLOCKS, NEAR, BANDS, MODELS = 24, 2, 11, 5, 81, 4
@@ -42,7 +42,9 @@ def _filters() -> np.ndarray:
 def spectrogram(x: np.ndarray, rate: int) -> np.ndarray:
     """(frames, BANDS) of one track (samples)."""
     if rate != RATE:
-        x = np.interp(np.arange(0, len(x) * RATE / rate) * rate / RATE, np.arange(len(x)), x)
+        import soxr
+
+        x = soxr.resample(x, rate, RATE)
     n = int(np.ceil(len(x) / HOP))
     y = torch.from_numpy(np.pad(np.asarray(x, np.float32), (FFT // 2, FFT + HOP)))
     window = torch.from_numpy(np.hanning(FFT).astype(np.float32))
@@ -152,14 +154,13 @@ def load() -> list[Net]:
 
 
 @torch.inference_mode()
-def listen(spec: np.ndarray, device: str = "cpu", on_piece=None) -> tuple[np.ndarray, np.ndarray]:
+def listen(spec: np.ndarray, device: str, on_piece) -> tuple[np.ndarray, np.ndarray]:
     """spec: (4 tracks, frames, BANDS), in the order of TRACKS -> how sure the networks are that a new part starts at each
     hundredth of a second (0 to 1), and how likely each of LABELS is there (frames, 10)."""
     x = torch.from_numpy(np.asarray(spec, np.float32)).to(device)
     new, label = torch.zeros(x.shape[1], device=device), torch.zeros(x.shape[1], len(LABELS), device=device)
     for i, net in enumerate(load()):
-        if on_piece:
-            on_piece(i, MODELS)
+        on_piece(i, MODELS)
         a, b = net.to(device)(x)
         new += a / MODELS
         label += b / MODELS

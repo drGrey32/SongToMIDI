@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from songtomidi import balance, keyboards, library, yamaha  # noqa: E402
+from songtomidi import balance, keyboards, library, yamaha
 
 START, NOTE, STEP, HIT = 3.0, 0.5, 0.95, 0.55        # s: the first sound, its length, from sound to sound, from hit to hit
 VELOCITY = 90
@@ -25,7 +25,7 @@ EARLY = 1.8                                          # s: the keyboard gets the 
 RATE = 200                                           # steps in a second, to find the start of the song
 
 
-def events(keyboard: str = "PSR-SX720") -> list[dict]:
+def events(keyboard: str) -> list[dict]:
     """Each note of the test song: {"key", "kind", "sound", "pitch", "at", "drums"}."""
     out, t = [], START
     best = {kind: rows[0] for kind, rows in keyboards.by_kind(keyboard).items()}
@@ -42,11 +42,11 @@ def events(keyboard: str = "PSR-SX720") -> list[dict]:
     return out
 
 
-def make(keyboard: str = "PSR-SX720") -> bytes:
+def make(keyboard: str) -> bytes:
     import mido
 
     mid = mido.MidiFile(type=0, ticks_per_beat=480)
-    tick = lambda s: int(round(s * 960))  # noqa: E731                 (120 BPM)
+    tick = lambda s: int(round(s * 960))  # 120 BPM
     rows = [(0, 0, mido.MetaMessage("track_name", name="SongToMIDI volume test")), (0, 0, mido.MetaMessage("set_tempo", tempo=500000)),
             (0, 0, mido.Message("sysex", data=[0x43, 0x10, 0x4C, 0x00, 0x00, 0x7E, 0x00]))]
     # the channels take turns, so that each one has the time to change its sound: 1 to 8 for notes, 10 for the kits
@@ -86,7 +86,7 @@ def start_of(x: np.ndarray, rate: int, rows: list[dict]) -> float:
     return (k - size if k > size // 2 else k) / RATE
 
 
-def read(path: str, keyboard: str = "PSR-SX720") -> dict[str, float]:
+def read(path: str, keyboard: str) -> dict[str, float]:
     """{sound: dB louder than balance.SOUNDS says}, all sounds together 0 dB."""
     import soundfile as sf
 

@@ -65,7 +65,8 @@ def of_data_list(path: Path) -> dict[str, list[tuple[str, list]]]:
         elif m := re.match(r"(?:\*+ ?)?(\d{1,3}) (\D.*)", line):
             last = int(m[1]) if last < int(m[1]) <= last + 60 else last           # two sounds together: no number of its own
         elif (m := re.match(r"([A-Z][A-Z &.]{3,}(?:XGlite)?) ?(?:/.*)?$", line)) and not re.match(r"NOTE|NOTICE|CAUTION|WARN", line):
-            group, heading = m[1].strip().title().replace("Xglite", "XGlite").replace("Xg ", "XG ").replace("Arpeggio & ", "").replace("Arp. & ", ""), True
+            group = m[1].strip().title().replace("Xglite", "XGlite").replace("Xg ", "XG ").replace("Arpeggio & ", "").replace("Arp. & ", "")
+            heading = True
     lists = {k: list(v.items()) for k, v in lists.items() if sum(map(len, v.values())) > 100}
     return {name: lists.get(name) or lists[""] for name in names}
 

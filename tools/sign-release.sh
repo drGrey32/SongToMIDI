@@ -15,10 +15,13 @@ main() {
   git fetch -q --tags origin "$BRANCH"
   git checkout -q -B "$BRANCH" "origin/$BRANCH"
   git merge-base --is-ancestor "$SHA" HEAD || { echo "$SHA is not on $BRANCH: nothing signed."; return 1; }
-  if ! VERSION=$(python3 tools/release.py pending "$SHA" HEAD); then
+  CODE=0
+  VERSION=$(python3 tools/release.py pending "$SHA" HEAD) || CODE=$?
+  if [ "$CODE" = 3 ]; then
     echo "release/ on $BRANCH has this version or a newer one already: nothing to sign."
     return 0
   fi
+  [ "$CODE" = 0 ] || return "$CODE"            # an error is not "nothing to sign"
   TAG="v$VERSION"
   if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
     git merge-base --is-ancestor "$TAG" HEAD || { echo "The tag $TAG is not on $BRANCH: nothing signed."; return 1; }

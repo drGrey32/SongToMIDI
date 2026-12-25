@@ -33,18 +33,18 @@
     ["none", "Do not separate", "Notes from the whole song at once. The instruments are often mixed up.", 0, 0, []],
   ];
   const STEPS = [
-    ["find", "Find", "Finding the song", "Finds the song you typed, so that the correct recording is downloaded."],
-    ["download", "Download", "Getting the song", "Downloads the audio at the highest quality available and saves a 320 kbps MP3 of it."],
-    ["split", "Separate", "Separating the instruments", "A separation model splits the song into one audio track for each instrument, like a cake that is taken apart into its ingredients."],
-    ["notes", "Notes", "Writing down the notes", "Finds every note in each instrument track: when it starts, how long it lasts and how high it is."],
-    ["combine", "Combine", "Putting it all together", "Puts the notes of all instruments into one MIDI file and removes stray sounds that leaked from one track into another."],
-    ["save", "Save", "Saving the MIDI file", "Writes the MIDI file to the folder you chose."],
+    ["find", "Find", "Finding the song"],
+    ["download", "Download", "Getting the song"],
+    ["split", "Separate", "Separating the instruments"],
+    ["notes", "Notes", "Writing down the notes"],
+    ["combine", "Combine", "Putting it all together"],
+    ["save", "Save", "Saving the MIDI file"],
   ];
   const TITLES = { vocals: "Vocals", drums: "Drums", bass: "Bass", guitar: "Guitar", piano: "Piano", other: "Other", song: "Song" };
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
   const SIM = { download: 4, split: 14, notePerStem: 4, combine: 1.2, save: 0.6 };
 
-  const VERSION = "0.13.0";
+  const { VERSION, SCORE, SOUNDS, STYLE } = window.SONGTOMIDI_EXAMPLE_DATA;       // made by tools/build_test_page.py
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
@@ -59,7 +59,7 @@
     return song;
   }
   function clock(sec) { const s = Math.round(sec); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
-  function fail(message, hint) { const e = new Error(message); e.hint = hint || ""; throw e; }
+  function fail(message, hint = "") { throw Object.assign(new Error(message), { hint }); }
   function niceName(song) { return song.title.replace(/[<>:"/\\|?*]/g, "") + (song.artist ? " - " + song.artist : "") + ".mid"; }
 
   // A small seeded random generator, so one song gives the same example sound and notes each time.
@@ -129,7 +129,7 @@
       if (d[0] === "split" && !len) status = t >= start ? "skipped" : "waiting";
       else if (t >= end) { status = "done"; fraction = 1; }
       else if (t >= start) { status = "active"; fraction = (t - start) / len; current = { key: d[0], start, len }; }
-      return { key: d[0], title: d[1], doing: d[2], explain: d[3], status, fraction, summary: "", phase: "", detail: "", now: {}, fact: "", _start: start, _len: len };
+      return { key: d[0], title: d[1], doing: d[2], status, fraction, phase: "", detail: "", now: {}, fact: "", _start: start, _len: len };
     });
     if (R.stopAt && now >= R.stopAt) R.status = "stopped";
     if (R.fails && t >= 2.2) { R.status = "failed"; }
@@ -162,9 +162,9 @@
         else if (fr < listenFrom) { s.phase = "Loading the separation model"; s.now = { key: "load" }; }
         else if (fr < voicesFrom) {
           // Like the real models: the sound comes in pieces, each a little after the other
-          const all = (fr - listenFrom) / (voicesFrom - listenFrom) * passes, pass = Math.floor(all), at = Math.floor((all - pass) * 30) / 30;
+          const all = (fr - listenFrom) / (voicesFrom - listenFrom) * passes, pass = Math.floor(all), done = Math.floor((all - pass) * 30) / 30;
           s.phase = "Listening and pulling the instruments apart";
-          s.now = { key: "listen", at, pass: pass + 1, passes, then: "voices" };
+          s.now = { key: "listen", at: done, pass: pass + 1, then: "voices" };
         } else { s.phase = "Splitting lead and backing vocals"; s.now = { key: "voices", stem: "vocals", at: Math.floor((fr - voicesFrom) / (1 - voicesFrom) * 20) / 20 }; }
         live.push(Math.max(0, Math.min(30, Math.floor((fr - listenFrom) / (voicesFrom - listenFrom) * passes * 30))));
       } else if (s.key === "notes") {
@@ -195,10 +195,10 @@
       found[k] = 0;
       if (!upTo) return;
       for (let j = 0; j < all.length; j += 3) {
-        const at = Math.min(23, Math.floor(all[j] / secs * 24));
-        if (at < upTo) { piece[at].push(all[j], all[j + 1], all[j + 2]); found[k]++; }
+        const column = Math.min(23, Math.floor(all[j] / secs * 24));
+        if (column < upTo) { piece[column].push(all[j], all[j + 1], all[j + 2]); found[k]++; }
       }
-      piece.forEach((v, at) => { if (at < upTo && v.length) add("draft:" + k + ":" + at, v); });
+      piece.forEach((v, column) => { if (column < upTo && v.length) add("draft:" + k + ":" + column, v); });
     }));
     if (split.status === "active") {
       for (let c = 0; c < (live[0] || 0); c++) {
@@ -206,12 +206,12 @@
         for (const k of stemKeys) v[k] = R.env[k].slice(c * 8, c * 8 + 8);
         add("live:" + c, { at: c * 8, v });
       }
-      for (const k of stemKeys) stems.push({ key: k, title: TITLES[k], status: "waiting", notes: 0, found: 0, presence: null, skipped_reason: "", fraction: 0 });
+      for (const k of stemKeys) stems.push({ key: k, title: TITLES[k], status: "waiting", notes: 0, found: 0, parts: [], skipped_reason: "" });
     }
     if (dl.status === "done" || (dl.status === "active" && dl.fraction > 0.9)) add("env:song", R.env.song);
     if (!stemKeys.length) {
       const st = notesStep.status === "done" ? "done" : notesStep.status === "active" ? "active" : "waiting";
-      stems.push({ key: "song", title: "Song", status: st, found: found.song || 0, notes: st === "done" ? R.rolls.song.length / 3 : 0, presence: 1, skipped_reason: "", fraction: notesStep.fraction });
+      stems.push({ key: "song", title: "Song", status: st, found: found.song || 0, notes: st === "done" ? R.rolls.song.length / 3 : 0, parts: [], skipped_reason: "" });
       if (st === "done") add("roll:song", R.rolls.song);
     } else if (split.status === "done") {
       const todo = stemKeys.filter((k) => k !== "piano");
@@ -231,8 +231,8 @@
           return { name, status: ps, notes: ps === "done" ? notes.length / 3 : 0, found: found["vocals/" + name] || 0 };
         });
         if (parts.length) found[k] = parts.reduce((a, p) => a + p.found, 0);
-        stems.push({ key: k, title: TITLES[k], parts, status: st, found: found[k] || 0, notes: st === "done" ? R.rolls[k].length / 3 : 0, presence: quiet ? 0.02 : 0.5,
-          skipped_reason: quiet ? "almost silent: this song has no real part for it" : "", fraction: st === "active" ? Math.min(0.95, local) : st === "done" ? 1 : 0 });
+        stems.push({ key: k, title: TITLES[k], parts, status: st, found: found[k] || 0, notes: st === "done" ? R.rolls[k].length / 3 : 0,
+          skipped_reason: quiet ? "almost silent: this song has no real part for it" : "" });
       }
     }
 
@@ -247,10 +247,9 @@
     let final = null, tracks = [];
     if (R.status === "finished" || steps[4].status === "done" || steps[4].fraction >= 0.9) {
       const keys = stemKeys.length ? stemKeys.filter((k) => k !== "piano") : ["song"];
-      final = { file: niceName(R.song), folder: R.folder, notes: 0, tracks: [], removed: [], extras: [],
+      final = { file: niceName(R.song), folder: R.folder, tracks: [], removed: [], extras: [], note: "",
         music: "96 BPM, 4/4 time, G major" };          // the same as the example score sheet
       keys.forEach((k) => {
-        const count = R.rolls[k].length / 3;
         if (k === "vocals" && R.split) {
           const { lead, backing } = halves;
           final.tracks.push({ name: "Vocals · lead", notes: lead.length / 3, stem: k }, { name: "Vocals · backing", notes: backing.length / 3, stem: k });
@@ -258,22 +257,22 @@
           add("final:" + (final.tracks.length - 1), backing);
         } else if (k === "guitar" && R.split) {
           // ... and the Guitar track into melody and chords
-          const roll = R.rolls[k], melody = [], chords = [];
-          for (let j = 0; j < roll.length; j += 3) (roll[j] < secs * 0.35 ? melody : chords).push(...roll.slice(j, j + 3));
+          const all = R.rolls[k], melody = [], chords = [];
+          for (let j = 0; j < all.length; j += 3) (all[j] < secs * 0.35 ? melody : chords).push(...all.slice(j, j + 3));
           final.tracks.push({ name: "Guitar · melody", notes: melody.length / 3, stem: k }, { name: "Guitar · chords", notes: chords.length / 3, stem: k });
           add("final:" + (final.tracks.length - 2), melody);
           add("final:" + (final.tracks.length - 1), chords);
         } else {
-          final.tracks.push({ name: k === "song" ? "Song" : TITLES[k], notes: count, stem: k });
+          final.tracks.push({ name: TITLES[k], notes: R.rolls[k].length / 3, stem: k });
           add("final:" + (final.tracks.length - 1), R.rolls[k]);
         }
-        final.notes += count;
       });
       if (stemKeys.length) {
         final.removed.push({ name: "Vocals · Drums", notes: 51, reason: "drum sounds that leaked in; the Drums track has the real ones" });
         final.removed.push({ name: "Other · synth lead", notes: 5, reason: "only 5 notes: a leak, not a real part" });
         final.removed.push({ name: "Guitar", notes: 14, reason: "notes of the Vocals track heard in this track: the same notes are at least 4 times louder there" });
         final.removed.push({ name: "Bass", notes: 3, reason: "ghost notes: very short, unsure and with no other notes near them" });
+        for (const x of final.removed) x.moved = false;
       }
       tracks = final.tracks;
       if (R.status !== "finished") final = null;
@@ -285,12 +284,12 @@
       // Like the real app: "Show score sheet" applies at once, also after the run; the MusicXML file stays once saved.
       final.yamaha = true;
       if (yamahaFile) final.extras.push({ name: yamahaFile, kind: "file" });
-      final.score = !!(R.score && window.SONGTOMIDI_EXAMPLE_SCORE);
-      if (final.score) R.xml = true;
-      if (R.xml) final.extras.push({ name: base + ".musicxml", kind: "file" });
+      final.score = R.score;
       if (final.score) {
-        add("score", Object.assign({}, window.SONGTOMIDI_EXAMPLE_SCORE, { title: R.song.title, artist: R.song.artist || "" }));
+        R.xml = true;
+        add("score", Object.assign({}, SCORE, { title: R.song.title, artist: R.song.artist }));
       }
+      if (R.xml) final.extras.push({ name: base + ".musicxml", kind: "file" });
     }
 
     const status = R.status || (R.stopAt ? "stopping" : "running");
@@ -298,8 +297,7 @@
       status,
       steps: steps.map(({ _start, _len, ...s }) => ({ ...s, fraction: Math.round(s.fraction * 10000) / 10000 })),
       remaining, stems, tracks, final,
-      song: R.song, song_seconds: secs,
-      elapsed: Math.min(t, at) * scale,
+      song: R.song, job: { quality: R.model[0], keep: R.keep, folder: R.folder }, song_seconds: secs, silent: false, slow: false,
       error: status === "failed" ? { message: "YouTube did not let SongToMIDI download this song, and SongToMIDI found no other copy.", hint: "This can happen on a VPN or on a shared network. Wait a few minutes, then try again. You can also open an audio file of the song.\n(Details: this is an example failure.)" } : null,
       data,
     };
@@ -309,7 +307,7 @@
   let keyboard = "", yamahaFile = "";
   const yamahaTyped = {};
   function yamaha() {
-    const base = window.SONGTOMIDI_EXAMPLE_YAMAHA[keyboard === "PSR-SX720" ? keyboard : ""], secs = run.song.seconds, beat = 60 / 96;
+    const base = STYLE[keyboard === "PSR-SX720" ? keyboard : ""], secs = run.song.seconds, beat = 60 / 96;
     const count = Math.floor((secs - 1) / beat / 4), beats = [], lines = [], chords = [], phrases = [];
     for (let i = 0; i <= count * 4; i++) { beats.push(0.8 + i * beat); if (i % 4 === 0) lines.push(i); }
     for (let i = 0; i < count * 4; i++) chords.push([[7, 0, -1], [2, 0, -1], [4, 1, -1], [0, 0, -1]][Math.floor(i / 4) % 4]);
@@ -319,7 +317,7 @@
     const sections = [{ name: "Intro 1", bar: 0, bars: 4 }];
     for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[0], bars: 4 }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
     sections.push({ name: "Ending 1", bar: count - 4, bars: 4 });
-    return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, artist: run.song.artist, seconds: secs, beats, lines, chords, phrases, sections, keyboard, choice: kept,
+    return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: {}, choice: kept,
       audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), file: yamahaFile });
   }
 
@@ -343,17 +341,28 @@
     pasts.sort((a, b) => b.used - a.used).splice(3);
   }
   function pastList() {
-    const list = pasts.slice().sort((a, b) => b.used - a.used).map((p) => ({ id: p.id, song: p.run.song, used: p.used, bytes: Math.round(p.run.song.seconds * 92e3), open: p.run === run,
-      style: !!(p.choice || p.file), there: true, fileBytes: p.run.keep === "midi" ? 31e3 : p.run.song.seconds * 40e3 }));
+    const list = pasts.slice().sort((a, b) => b.used - a.used).map((p) => ({ id: p.id, song: p.run.song, used: p.used, bytes: Math.round(p.run.song.seconds * 92e3), open: p.run === run, there: true, fileBytes: p.run.keep === "midi" ? 31e3 : p.run.song.seconds * 40e3 }));
     return { songs: list, bytes: list.reduce((a, x) => a + x.bytes, 0), busy: false };
   }
 
+  /* A WAV file (mono, 16 bits) of the samples that sound(seconds) gives, from -1 to 1. */
+  function wave(seconds, sound) {
+    const rate = 22050, n = Math.round(seconds * rate), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const text = (at, s) => { for (let i = 0; i < s.length; i++) v.setUint8(at + i, s.charCodeAt(i)); };
+    text(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, "data"); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, sound(i / rate))) * 12000), true);
+    return buf;
+  }
+
   function prefs() {
-    try { return JSON.parse(localStorage.getItem("songtomidi-display") || "null") || {}; } catch (e) { return {}; }
+    const usual = { score: "off", split: "on", keep: "midi", keyboard: "", scoreHide: [], signaturePlays: 0 };
+    try { return Object.assign(usual, JSON.parse(localStorage.getItem("songtomidi-display"))); } catch { return usual; }
   }
 
   window.SONGTOMIDI_EXAMPLE = {
-    async hello() { return { prefs: prefs(), folder, run: null, example: true, version: VERSION, update: updateInfo(), interrupted: null, updated: null }; },
+    async hello() { return { prefs: prefs(), folder, run: null, example: true, native: false, version: VERSION, update: updateInfo(), interrupted: null, updated: null }; },
     async search(q, wide) {
       // Like the real search: the quick search, then the wide search when nothing matches well. "jerma rats" is found
       // only by the wide search (a video); words that match nothing give spelling suggestions.
@@ -365,35 +374,25 @@
       const weak = !list.length;
       if (!list.length) list = pool.filter((s) => words.some((w) => w.length > 2 && (s[0] + " " + s[1]).toLowerCase().includes(w)));
       if (/fail|error/.test(q.toLowerCase())) list = [FAIL, ...list];
-      const artist = (CATALOGUE.find((s) => s[1].toLowerCase() === q.trim().toLowerCase()) || [])[1] || "";
       const suggestions = wide && !list.length ? ["hotel california eagles", "hotel california"] : [];
-      return { songs: list.slice(0, 8).map(keep), artist, weak: weak && list.length > 0 || (!wide && !list.length), wide: !!wide, suggestions };
+      return { songs: list.slice(0, 8).map(keep), weak: weak && list.length > 0 || (!wide && !list.length), wide: !!wide, pending: false, suggestions };
     },
     async quick(q) {
       // Like YouTube Music's list under its search field: at once, a few songs, no lengths
       await wait(60 + Math.random() * 60);
       const words = q.toLowerCase().split(/\s+/).filter(Boolean);
       const list = CATALOGUE.filter((s) => words.every((w) => (s[0] + " " + s[1]).toLowerCase().includes(w))).slice(0, 4);
-      return { songs: list.map((s) => ({ ...keep(s), seconds: null, length: "" })), quick: true };
+      return { songs: list.map((s) => ({ ...keep(s), seconds: null, length: "" })) };
     },
     async preview(id) {
       await wait(700);
       if (!songs.has(id)) fail("That song is no longer in the list. Search for it again.");
       return { id };
     },
-    previewSrc(id) {
+    previewSrc() {
       // An example sound: 20 s of a soft chord (the real window plays the song)
       if (!previewUrl) {
-        const rate = 22050, n = rate * 20, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
-        const text = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
-        text(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true);
-        v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
-        v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, "data"); v.setUint32(40, n * 2, true);
-        for (let i = 0; i < n; i++) {
-          const t = i / rate, beat = (t % 0.5) / 0.5;
-          const x = (Math.sin(2 * Math.PI * 220 * t) + Math.sin(2 * Math.PI * 277.2 * t) + Math.sin(2 * Math.PI * 329.6 * t)) / 3;
-          v.setInt16(44 + i * 2, Math.round(x * Math.exp(-3 * beat) * 6000), true);
-        }
+        const buf = wave(20, (t) => (Math.sin(2 * Math.PI * 220 * t) + Math.sin(2 * Math.PI * 277.2 * t) + Math.sin(2 * Math.PI * 329.6 * t)) / 6 * Math.exp(-6 * (t % 0.5)));
         previewUrl = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
       }
       return previewUrl;
@@ -421,11 +420,11 @@
       const song = songs.get(id);
       const secs = song.seconds || 210;
       return {
-        hardware: { name: "NVIDIA GeForce RTX 3060 with 12 GB, a graphics card", device: "cuda", note: "" },
+        hardware: { note: "", action: "" },
         recommended: "best",
         qualities: MODELS.map((m) => ({ key: m[0], label: m[1], blurb: m[2], seconds: estimate(m, secs), seconds_one: estimate(m, secs, false),
           download_mb: m[0] === "best" && firstUse ? m[3] : 0, voices_mb: m[0] === "best" && firstUse ? 913 : 0 })),
-        folder, file_name: niceName(song), song_seconds: secs,
+        folder, song_seconds: secs, length_known: true,
         length_note: secs > 900 ? "This recording is " + Math.round(secs / 60) + " minutes long. A long recording takes much more time and memory than a song." : "",
       };
     },
@@ -464,7 +463,7 @@
     },
     async printScore() { return { ok: true }; },
     async yamaha() { await wait(60); return yamaha(); },
-    async yamahaSounds() { await wait(60); return window.SONGTOMIDI_EXAMPLE_SOUNDS[keyboard === "PSR-SX720" ? keyboard : ""]; },
+    async yamahaSounds() { await wait(60); return SOUNDS[keyboard === "PSR-SX720" ? keyboard : ""]; },
     async yamahaExample(track) { return this.yamahaSound(yamaha().tracks.find((t) => t.id === track).stem, 13.3, 21.3); },
     async yamahaPiece(choice, name, part) {                   // the same simple sounds, one tone for each part
       const y = yamaha(), s = choice.sections.find((x) => x.name === name), at = (b) => y.beats[y.lines[b] + (choice.beat || 0)];
@@ -476,7 +475,7 @@
     async yamahaSave() { await wait(200); yamahaFile = niceName(run.song).replace(/\.mid$/, " (Yamaha).mid"); return { file: yamahaFile, folder: run.folder }; },
     async yamahaVolumes(choice) {
       await wait(30);
-      const base = window.SONGTOMIDI_EXAMPLE_YAMAHA[""].volumes, out = {};
+      const base = STYLE[""].volumes, out = {};
       if (choice.set) yamahaTyped[choice.set.part] = choice.set.value;
       for (const part of Object.values(choice.parts)) if (part) {
         const auto = (base[part] || { auto: 66 }).auto;
@@ -487,27 +486,20 @@
     async yamahaSound(stem, from, to) {
       // simple sounds, exact in time: drums, bass, chords and a tune over G D Em C, so that each piece and each switch can be heard
       await wait(40);
-      const rate = 22050, n = Math.round((to - from) * rate), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), beat = 60 / 96;
-      const text = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
-      text(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true);
-      v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
-      v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, "data"); v.setUint32(40, n * 2, true);
-      const sin = (f, t) => Math.sin(2 * Math.PI * f * t), first = Math.round((from - 0.8) / beat);
+      const beat = 60 / 96, sin = (f, t) => Math.sin(2 * Math.PI * f * t), first = Math.round((from - 0.8) / beat);
       const chords = [[98, 1, 1.25, 1.5], [73.4, 1, 1.26, 1.5], [82.4, 1, 1.19, 1.5], [65.4, 1, 1.26, 1.5]];
-      for (let i = 0; i < n; i++) {
-        const t = i / rate, k = Math.floor(t / beat + 1e-6), u = t - k * beat, h = u % (beat / 2), b = (first + k) % 16, c = chords[Math.floor(b / 4)];
-        let x = 0;
-        if (stem === "drums") x = (b % 2 ? 0.5 * (Math.random() - 0.5) * Math.exp(-18 * u) : sin(55, u) * Math.exp(-9 * u)) + 0.12 * (Math.random() - 0.5) * Math.exp(-90 * h);
-        else if (stem === "bass") x = 0.7 * sin(c[0], u) * Math.exp(-3 * u);
-        else if (stem === "guitar") x = 0.16 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 4 * c[j], h), 0) * Math.exp(-6 * h);
-        else if (stem === "other") x = 0.08 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 2 * c[j], t), 0);
-        else x = 0.2 * sin(c[0] * 4 * [1, 1.5, 1.25, 2][b % 4], u) * Math.exp(-2 * u);
-        v.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, x)) * 12000), true);
-      }
-      return buf;
+      return wave(to - from, (t) => {
+        const k = Math.floor(t / beat + 1e-6), u = t - k * beat, h = u % (beat / 2), b = (first + k) % 16, c = chords[Math.floor(b / 4)];
+        if (stem === "drums") return (b % 2 ? 0.5 * (Math.random() - 0.5) * Math.exp(-18 * u) : sin(55, u) * Math.exp(-9 * u)) + 0.12 * (Math.random() - 0.5) * Math.exp(-90 * h);
+        if (stem === "bass") return 0.7 * sin(c[0], u) * Math.exp(-3 * u);
+        if (stem === "guitar") return 0.16 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 4 * c[j], h), 0) * Math.exp(-6 * h);
+        if (stem === "other") return 0.08 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 2 * c[j], t), 0);
+        return 0.2 * sin(c[0] * 4 * [1, 1.5, 1.25, 2][b % 4], u) * Math.exp(-2 * u);
+      });
     },
     async printChords() { fail("Example only: in the app, this opens the chords in the web browser."); },
-    async ping() { return { ok: true }; },
+    async ping() { return { ok: true, current: true }; },
+    bye() { return true; },
     async update() { return updateInfo(); },
     async checkUpdate() { await wait(900); update.state = "current"; return updateInfo(); },
     async installUpdate() { fail("Example only: the test page cannot install updates."); },

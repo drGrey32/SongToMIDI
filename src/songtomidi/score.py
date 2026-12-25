@@ -52,13 +52,12 @@ KICKS, SNARES = {35, 36}, {38, 40, 37, 39}
 LETTERS = "CDEFGAB"
 NATURAL = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 ACC = {-2: "bb", -1: "b", 0: "n", 1: "#", 2: "##"}
-XML_ALTER_NAME = {-2: "flat-flat", -1: "flat", 0: "natural", 1: "sharp", 2: "double-sharp"}
+XML_ACCIDENTAL = {"bb": "flat-flat", "b": "flat", "n": "natural", "#": "sharp", "##": "double-sharp"}
 
 # Krumhansl-Kessler key profiles
 KK_MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
 KK_MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
 MAJOR_FIFTHS = {0: 0, 7: 1, 2: 2, 9: 3, 4: 4, 11: 5, 6: 6, 1: -5, 8: -4, 3: -3, 10: -2, 5: -1}
-PC_NAMES = {-1: "F", 0: "C", 1: "G", 2: "D", 3: "A", 4: "E", 5: "B"}
 
 
 @dataclass
@@ -270,7 +269,7 @@ def heard_metre(parts: list[PartIn], grid) -> tuple[Meter, int]:
     m = int(grid.meter)
     u = [_positions(np.asarray(p.notes, np.float64)[:, 0], grid.times) for p in parts if len(p.notes)]
     u = np.concatenate(u) if u else np.zeros(0)
-    compound = bool(grid.eighths) or (m in (2, 4) and _compound(u - np.floor(u)))
+    compound = bool(grid.eighths) or (m == 4 and _compound(u - np.floor(u)))
     return Meter(m, compound), int(np.argmax(np.bincount(np.flatnonzero(grid.numbers == 0) % m, minlength=m)))
 
 
@@ -322,8 +321,7 @@ def find_metre(parts: list[PartIn], beats: np.ndarray) -> tuple[Meter, int]:
         period = float(np.median(np.diff(beats))) if len(beats) > 1 else 0.5
         if 60 / period < 80:
             return Meter(4, True), p4
-        s2, p2 = best(2)
-        return Meter(2, True), p2
+        return Meter(2, True), best(2)[1]
     s3, p3 = best(3)
     if s3 > 0 and s3 > 1.25 * max(s4, 0.0) + 0.05:
         return Meter(3, False), p3
@@ -380,7 +378,7 @@ def spell(midi: int, fifths: int, mode: str) -> tuple[str, int, int]:
 
 
 def _key_alters(fifths: int) -> dict[str, int]:
-    alt = {c: 0 for c in LETTERS}
+    alt = dict.fromkeys(LETTERS, 0)
     for i in range(abs(fifths)):
         alt["FCGDAEB"[i] if fifths > 0 else "BEADGCF"[i]] = 1 if fifths > 0 else -1
     return alt
@@ -412,9 +410,13 @@ def _snap(u: np.ndarray, meter: Meter, trip: set[int]) -> np.ndarray:
     if not trip:
         return s
     t = (np.round(u * 3) * 4).astype(int)
-    beat = np.floor(u + 1 / 6).astype(int)
-    use = np.array([b in trip for b in beat])
-    return np.where(use, t, s)
+    trips = list(trip)
+    ticks = np.where(np.isin(np.floor(u + 1 / 6), trips), t, s)
+    # a note just before a beat can land in the beat before, which has the other grid: then it goes on that grid
+    for other in (t, s, np.round(u).astype(int) * TPQ):
+        off = ticks % np.where(np.isin(ticks // TPQ, trips), 4, 3) != 0
+        ticks = np.where(off, other, ticks)
+    return ticks
 
 
 # ---- 4. writing bars ---------------------------------------------------------------------------------------------
@@ -473,11 +475,7 @@ class BarWriter:
             return False
         k = d // tpb
         if rest:
-            if d == m.bar:
-                return True
-            if m.compound:
-                return m.beats == 4 and k == 2 and a in (0, 2 * tpb)
-            return m.beats == 4 and k == 2 and a in (0, 2 * tpb)
+            return d == m.bar or (m.beats == 4 and k == 2 and a in (0, 2 * tpb))
         if m.compound:
             return (k == 2 and (a == 0 or (m.beats == 4 and a == 2 * tpb))) or (k == 4 and m.beats == 4 and a == 0)
         if k == 2:
@@ -491,27 +489,8 @@ class BarWriter:
     def split(self, bar: int, a: int, b: int, rest: bool) -> list[tuple[int, int]]:
         if self._legal(bar, a, b, rest):
             return [(a, b)]
-        best_t, best_l = None, 99
-        for t in range(a + 1, b):
-            if not self._on_grid(bar, t):
-                continue
-            lv = self._level(bar, t)
-            if lv < best_l:
-                best_t, best_l = t, lv
-        if best_t is None:
-            return self._greedy(a, b)
-        return self.split(bar, a, best_t, rest) + self.split(bar, best_t, b, rest)
-
-    @staticmethod
-    def _greedy(a: int, b: int) -> list[tuple[int, int]]:
-        out = []
-        for v in sorted(list(NOTE_VALUES) + list(TRIPLET_VALUES), reverse=True):
-            while b - a >= v:
-                out.append((a, a + v))
-                a += v
-        if a < b:
-            out.append((a, b))
-        return out
+        at = min((t for t in range(a + 1, b) if self._on_grid(bar, t)), key=lambda t: self._level(bar, t), default=None)
+        return self.split(bar, a, at, rest) + self.split(bar, at, b, rest) if at else [(a, b)]
 
     def voice(self, chords: list[tuple[int, int, list[int]]], nbars: int, drop_empty: bool = False) -> list:
         """chords: sorted (start tick, end tick, pitches), not overlapping -> one list of Ev per bar."""
@@ -572,7 +551,7 @@ def _clefs(p: PartIn) -> list[tuple[str, int]]:
     return [("treble", 0)] if med >= 57 else [("bass", 0)]
 
 
-def _chords(starts: np.ndarray, ends: np.ndarray, pitches: np.ndarray, unit: int, legato: int) -> list:
+def _chords(starts: np.ndarray, ends: np.ndarray, pitches: np.ndarray, trip: set[int]) -> list:
     """Notes with the same start tick become one chord. A chord lasts to its typical end, but not past the next
     chord (one voice per staff). A gap of a sixteenth before the next chord, after a note at least twice as long, is
     closed: it is the player lifting the finger, not a rest."""
@@ -586,21 +565,21 @@ def _chords(starts: np.ndarray, ends: np.ndarray, pitches: np.ndarray, unit: int
         j = i
         while j < len(starts) and starts[j] == starts[i]:
             j += 1
-        ps = sorted(set(int(x) for x in pitches[i:j]))
-        groups.append([int(starts[i]), int(np.median(ends[i:j])), ps])
+        ps = sorted({int(x) for x in pitches[i:j]})
+        groups.append([int(starts[i]), int(np.sort(ends[i:j])[(j - i - 1) // 2]), ps])     # one of the ends: it is on the grid
         i = j
     for k, g in enumerate(groups):
         nxt = groups[k + 1][0] if k + 1 < len(groups) else None
         if g[1] <= g[0]:
-            g[1] = g[0] + unit
+            g[1] = g[0] + (4 if g[0] // TPQ in trip else 3)
         if nxt is not None:
             gap = nxt - g[1]
-            if g[1] > nxt or (0 < gap <= legato and 2 * gap <= g[1] - g[0]):
+            if g[1] > nxt or (0 < gap <= 3 and 2 * gap <= g[1] - g[0]):
                 g[1] = nxt
     return [tuple(g) for g in groups if g[1] > g[0]]
 
 
-def _drum_chords(starts: np.ndarray, pitches: np.ndarray, meter: Meter, trip: set[int]) -> list:
+def _drum_chords(starts: np.ndarray, pitches: np.ndarray, meter: Meter) -> list:
     """Drum hits: one chord per start; a hit lasts to the next hit or the end of its beat, whichever is first."""
     if not len(starts):
         return []
@@ -658,14 +637,13 @@ def build(parts: list[PartIn], title: str = "", artist: str = "", grid=None) -> 
     out_parts = []
     for p, on, off, pitch, trip in snapped:
         writer = BarWriter(meter, trip)
-        unit = 3
         clefs = _clefs(p)
         staves = []
         if p.is_drum:
             voices = []
             for v in (1, 2):
                 sel = np.array([DRUMS.get(int(x), DRUM_OTHER)[2] == v for x in pitch], bool)
-                chords = _drum_chords(on[sel], pitch[sel], meter, trip)
+                chords = _drum_chords(on[sel], pitch[sel], meter)
                 voices.append(writer.voice(chords, nbars, drop_empty=True))
             # a bar with no hits at all: one whole rest
             for i in range(nbars):
@@ -678,7 +656,7 @@ def build(parts: list[PartIn], title: str = "", artist: str = "", grid=None) -> 
             else:
                 split = [np.ones(len(pitch), bool)]
             for (clef, octave), sel in zip(clefs, split):
-                chords = _chords(on[sel], off[sel], pitch[sel], unit, legato=3)
+                chords = _chords(on[sel], off[sel], pitch[sel], trip)
                 staves.append({"clef": clef, "octave": octave, "voices": [writer.voice(chords, nbars)]})
         out_parts.append({"name": p.name, "abbr": ABBR.get(p.stem) or (p.name[:3] + "."), "stem": p.stem,
                           "drums": p.is_drum, "program": int(p.program), "staves": staves})
@@ -705,7 +683,7 @@ def build(parts: list[PartIn], title: str = "", artist: str = "", grid=None) -> 
 
     num, den = meter.signature
     return {"title": title, "artist": artist, "tempo": bpm, "beat": "q." if meter.compound else "q",
-            "beat_times": [float(x) for x in beats], "downbeat": int(b0), "first_bar": int(first),
+            "beat_times": [float(x) for x in beats], "smooth": grid is not None, "downbeat": int(b0),
             "time": [num, den], "beats": meter.beats, "compound": meter.compound,
             "key": {"fifths": fifths, "mode": mode, "name": key_name(fifths, mode)},
             "bars": end - first, "parts": out_parts}
@@ -720,7 +698,8 @@ SLOWER = 1.03          # ... when those beats are at least 3 % longer than the s
 
 
 def beat_grid(score: dict):
-    """-> (time of beat k, one tempo or None). The beats found, smoothed; past both ends, straight lines.
+    """-> (time of beat k, one tempo or None). The beats found, smoothed; past both ends, straight lines. Beats that are smooth
+    already (beats.smooth did this) stay as they are.
 
     A steady song (most studio recordings) gets one straight line: one tempo. A steady song that slows down only in its
     last 16 beats gets one tempo, then the beats of its ending (faster last beats are a mistake of the tracker). A song that changes its speed (a live
@@ -729,6 +708,12 @@ def beat_grid(score: dict):
     n = len(beats)
     k = np.arange(n, dtype=np.float64)
     slope, base = np.polyfit(k, beats, 1)
+    if score.get("smooth") and float(np.max(np.abs(beats - (base + slope * k)))) > 1e-3:
+        def found(j):
+            if j < 0:
+                return beats[0] + j * (beats[1] - beats[0])
+            return beats[int(j)] if j < n else beats[-1] + (j - n + 1) * (beats[-1] - beats[-2])
+        return found, None
     sm = np.array([beats[max(0, i - h): i + h + 1].mean() for i, h in ((i, min(SMOOTH, i, n - 1 - i)) for i in range(n))])
     if float(np.max(np.abs(sm - (base + slope * k)))) < STEADY:
         return (lambda j: base + slope * j), float(slope)
@@ -829,7 +814,7 @@ def to_view(score: dict) -> dict:
         for st in part["staves"]:
             drums = st["clef"] == "percussion"
             voices = []
-            for vi, voice in enumerate(st["voices"]):
+            for voice in st["voices"]:
                 bars = []
                 for bar in voice:
                     if bar is None:
@@ -863,7 +848,7 @@ def to_view(score: dict) -> dict:
                         else:
                             e["k"], e["p"] = [], list(ev.pitches)
                             for pch in ev.pitches:
-                                letter, alter, octv = spell(_written(pch, st["octave"]), fifths, mode)
+                                letter, _alter, octv = spell(_written(pch, st["octave"]), fifths, mode)
                                 e["k"].append(f"{letter.lower()}/{octv}")
                             if ev.tie:
                                 e["t"] = 1
@@ -931,7 +916,7 @@ def to_musicxml(score: dict) -> str:
     out.append("    <encoding><software>SongToMIDI</software></encoding>")
     out.append("  </identification>")
     out.append("  <part-list>")
-    for n, (part, vpart) in enumerate(zip(score["parts"], view["parts"]), 1):
+    for n, part in enumerate(score["parts"], 1):
         pid = f"P{n}"
         out.append(f'    <score-part id="{pid}"><part-name>{escape(part["name"])}</part-name>'
                    f'<part-abbreviation>{escape(part["abbr"])}</part-abbreviation>')
@@ -991,7 +976,7 @@ def to_musicxml(score: dict) -> str:
                     if not first_voice:
                         out.append(f"      <backup><duration>{bar_ticks}</duration></backup>")
                     first_voice = False
-                    out += _xml_bar(bar, vbar, part, st, si if len(staves) > 1 else 0, voice_no, pid, fifths, mode,
+                    out += _xml_bar(bar, vbar, part, si if len(staves) > 1 else 0, voice_no, pid, fifths, mode,
                                     bar_ticks, vi)
             if b == score["bars"] - 1:
                 out.append('      <barline location="right"><bar-style>light-heavy</bar-style></barline>')
@@ -1011,17 +996,13 @@ def _drum_pitches(part: dict) -> set[int]:
     return found or {38}
 
 
-def _xml_bar(bar, vbar, part, st, staff, voice_no, pid, fifths, mode, bar_ticks, vi) -> list[str]:
+def _xml_bar(bar, vbar, part, staff, voice_no, pid, fifths, mode, bar_ticks, vi) -> list[str]:
     out = []
-    pos = 0
     groups: dict[int, list[int]] = {}
     for i, ev in enumerate(bar):
         if ev.tup >= 0:
             groups.setdefault(ev.tup, []).append(i)
     for i, (ev, ve) in enumerate(zip(bar, vbar)):
-        if ev.start > pos:                                   # never expected; keep the bar the right length
-            out.append(f"      <forward><duration>{ev.start - pos}</duration></forward>")
-        pos = ev.start + ev.dur
         code, dots = ve["d"], ve.get("dots", 0)
         tup_xml, tup_note = "", ""
         if ev.tup >= 0:
@@ -1076,10 +1057,8 @@ def _xml_bar(bar, vbar, part, st, staff, voice_no, pid, fifths, mode, bar_ticks,
                 alter_xml = f"<alter>{alter}</alter>" if alter else ""
                 pitch_xml = f"<pitch><step>{letter}</step>{alter_xml}<octave>{octv}</octave></pitch>"
                 inst, head_xml = "", ""
-                acc_xml = f"<accidental>{XML_ALTER_NAME[{'#': 1, 'b': -1, 'n': 0, '##': 2, 'bb': -2}[acc]]}</accidental>" if acc else ""
+                acc_xml = f"<accidental>{XML_ACCIDENTAL[acc]}</accidental>" if acc else ""
             out.append(f"      <note>{chord}{pitch_xml}<duration>{ev.dur}</duration>{tie}{inst}<voice>{voice_no}</voice>"
                        f"<type>{XML_TYPE[code]}</type>{dot_xml}{acc_xml}{tup_xml}{stem}{head_xml}{staff_xml}"
                        f"{notations}</note>")
-    if pos < bar_ticks and not (len(bar) == 1 and bar[0].whole_bar):
-        out.append(f"      <forward><duration>{bar_ticks - pos}</duration></forward>")
     return out

@@ -63,10 +63,10 @@ def _extract(url: str, folder: Path, pid: str) -> Source:
     """yt-dlp: the stream address and its headers, or (for HLS and similar) a downloaded file."""
     from yt_dlp import YoutubeDL
 
-    from .download import _QuietLogger, private_cookies, refuse_live, safe_options
+    from .download import QuietLogger, private_cookies, refuse_live, safe_options
 
     opts = {**safe_options(), "format": PREVIEW_FORMAT, "format_sort": ["lang", "quality"], "quiet": True,
-            "no_warnings": True, "noprogress": True, "logger": _QuietLogger(), "socket_timeout": 15,
+            "no_warnings": True, "noprogress": True, "logger": QuietLogger(), "socket_timeout": 15,
             "extractor_retries": 1}
     with private_cookies() as cookies:
         if cookies:
@@ -206,8 +206,8 @@ class Previewer:
     def _open_file(src: Source, range_header: str):
         size = os.path.getsize(src.path)
         rng = parse_range(range_header, size) if range_header else None
-        start, end = rng if rng else (0, size - 1)
-        f = open(src.path, "rb")
+        start, end = rng or (0, size - 1)
+        f = open(src.path, "rb")  # noqa: SIM115  (closed by the caller)
         f.seek(start)
 
         def chunks():

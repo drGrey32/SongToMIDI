@@ -22,7 +22,7 @@ import stat
 import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Callable
+from collections.abc import Callable
 
 log = logging.getLogger("songtomidi")
 
@@ -37,7 +37,7 @@ class TooLarge(Exception):
     """The download is larger than MAX_BYTES (an endless stream, or not a song)."""
 
 
-class _QuietLogger:
+class QuietLogger:
     def debug(self, msg):
         log.debug(msg)
 
@@ -93,7 +93,7 @@ def private_cookies(folder: str | None = None):
             pass
 
 
-def refuse_live(info, *, incomplete=False):
+def refuse_live(info, *, incomplete=False):  # noqa: ARG001  (yt-dlp gives it)
     """yt-dlp match_filter: no live streams (they never end)."""
     if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
         return "SongToMIDI cannot use a live stream. Choose a recorded song."
@@ -125,7 +125,7 @@ def options(folder: str, name: str, hook, cookies: str | None = None) -> dict:
         "no_warnings": True,
         "noprogress": True,
         "progress_hooks": [hook],
-        "logger": _QuietLogger(),
+        "logger": QuietLogger(),
         "retries": 5,
         "fragment_retries": 5,
         "extractor_retries": 2,

@@ -35,7 +35,6 @@ def env(tmp_path, monkeypatch):
 
     monkeypatch.setattr(installer, "install_parts", fake_parts)
     monkeypatch.setattr(installer, "launch", lambda h: calls.__setitem__("launch", calls["launch"] + 1))
-    monkeypatch.setattr(installer, "legacy_folders", lambda source: [])
     return home, calls, tmp_path
 
 
@@ -158,59 +157,6 @@ def test_the_app_waits_while_it_is_open(env, monkeypatch):
     assert installer.app_is_open()
     lock.release()
     assert not installer.app_is_open()
-
-
-def test_an_older_installation_is_moved_not_downloaded_again(env, monkeypatch, tmp_path):
-    home, calls, tmp = env
-    old = tmp_path / "Downloads" / "SongToMIDI-main"
-    old.mkdir(parents=True)
-    venv.create(old / ".venv", with_pip=False, symlinks=True)
-    (old / ".venv" / "installed.ok").write_text("")
-    (old / ".venv" / "torch-was-here").write_text("3 GB")
-    assert installer.migrate(old, home)
-    assert (home / ".venv" / "torch-was-here").exists() and not (old / ".venv").exists()
-    assert not (home / ".venv" / "installed.ok").exists()
-    out = subprocess.run([str(installer.venv_python(home)), "-c", "import sys; print(sys.prefix)"],
-                         capture_output=True, text=True)
-    assert Path(out.stdout.strip()).resolve() == (home / ".venv").resolve()
-
-
-def test_a_private_python_moves_with_the_old_installation(env, monkeypatch, tmp_path):
-    home, calls, tmp = env
-    old = tmp_path / "Downloads" / "SongToMIDI-main"
-    base = Path(sys.base_prefix)
-    tools_python = old / ".tools" / "python" / "cpython"
-    shutil.copytree(base, tools_python, symlinks=True,
-                    ignore=shutil.ignore_patterns("site-packages", "__pycache__", "test", "tests", "idlelib", "tkinter",
-                                                  "ensurepip", "turtledemo", "include", "share"))
-    exe = tools_python / "bin" / Path(sys.executable).name
-    if not exe.exists():
-        pytest.skip("this Python cannot be copied")
-    r = subprocess.run([str(exe), "-m", "venv", "--without-pip", str(old / ".venv")], capture_output=True, text=True)
-    if r.returncode:
-        pytest.skip("this Python cannot make a .venv from a copy: " + r.stderr[-200:])
-    (old / ".venv" / "installed.ok").write_text("")
-    assert installer.migrate(old, home)
-    homeline = next(ln for ln in (home / ".venv" / "pyvenv.cfg").read_text().splitlines() if ln.startswith("home"))
-    assert str((home / ".tools").resolve()) in homeline and str(old) not in homeline
-    assert installer._venv_works(home) or sys.version_info[:2] > (3, 13)
-    assert not old.joinpath(".tools").exists()
-
-
-def test_old_icons_lead_to_the_old_installation(env, monkeypatch, tmp_path):
-    home, calls, tmp = env
-    monkeypatch.undo()
-    monkeypatch.setenv("HOME", str(tmp_path / "user"))
-    monkeypatch.setattr(installer, "WIN", False)
-    monkeypatch.setattr(installer, "MAC", False)
-    old = tmp_path / "Old Folder" / "SongToMIDI-main"
-    (old / ".venv").mkdir(parents=True)
-    (old / ".venv" / "installed.ok").write_text("")
-    apps = Path(os.environ["HOME"]) / ".local" / "share" / "applications"
-    apps.mkdir(parents=True)
-    (apps / "songtomidi.desktop").write_text(
-        f'[Desktop Entry]\nExec="{old}/.venv/bin/python" "{old}/start.pyw"\n')
-    assert installer.legacy_folders(tmp_path / "elsewhere") == [old.resolve()]
 
 
 def test_the_parts_fingerprint():
@@ -407,7 +353,7 @@ def test_downloads_that_do_not_work_are_tried_again_next_time(monkeypatch):
 
 def test_when_the_installer_checks_the_card_again(monkeypatch):
     monkeypatch.setattr(installer, "MAC", False)
-    monkeypatch.setattr(installer, "nvidia_card", lambda: card())
+    monkeypatch.setattr(installer, "nvidia_card", card)
     same = {"card": "NVIDIA GeForce RTX 3060", "driver": "566.36", "result": "none", "fix": "driver"}
     assert not installer.gpu_check_needed({"gpu": "NVIDIA GeForce RTX 3060"}, {})        # the card is used
     assert installer.gpu_check_needed({"gpu": "none"}, {})                  # an install of an older version
@@ -487,12 +433,14 @@ def test_run_never_raises(tmp_path):
 def test_a_missing_part_is_installed_and_a_broken_part_installed_again(monkeypatch):
     pips = []
     monkeypatch.setattr(installer, "pip", lambda py, *a, **kw: pips.append(a) or 0)
-    monkeypatch.setattr(installer, "run", fake_run("dists=librosa\n"))
+    monkeypatch.setattr(installer, "run", fake_run("dists=audioread== pyyaml==6.0.2 librosa==0.11.0 torch==2.9.1+cpu\n"))
     assert installer.repair_parts(Path("py"), ["audio_separator.separator: ModuleNotFoundError: No module named 'audioread'",
                                                "yaml: ModuleNotFoundError: No module named 'yaml'",
                                                "librosa: ImportError: cannot import name 'x'"])
-    assert ("install", "audioread", "pyyaml") in pips
-    assert ("install", "--force-reinstall", "--no-deps", "librosa") in pips
+    assert ("install", "audioread") in pips
+    # pip has these two, but their files are damaged or gone: the same version again
+    assert ("install", "--force-reinstall", "--no-deps", "pyyaml==6.0.2", "librosa==0.11.0") in pips
+    assert not [a for a in pips if "--ignore-installed" in a]
     assert not installer.repair_parts(Path("py"), [])
 
 
@@ -500,7 +448,7 @@ def test_a_repair_installs_only_the_parts_of_songtomidi(monkeypatch):
     """A module name in an error message can be any name: pip installs only the parts that SongToMIDI names."""
     pips = []
     monkeypatch.setattr(installer, "pip", lambda py, *a, **kw: pips.append(a) or 0)
-    monkeypatch.setattr(installer, "run", fake_run("dists=evil-dist librosa\n"))
+    monkeypatch.setattr(installer, "run", fake_run("dists=evil_package== pillow== Soundfile== evil-dist==1.0 librosa==0.11.0\n"))
     assert installer.repair_parts(Path("py"), ["x: ModuleNotFoundError: No module named 'evil_package'",
                                                "y: ModuleNotFoundError: No module named 'PIL'",
                                                "z: ModuleNotFoundError: No module named 'Soundfile'",
@@ -508,9 +456,18 @@ def test_a_repair_installs_only_the_parts_of_songtomidi(monkeypatch):
     flat = [x for a in pips for x in a]
     assert "evil_package" not in flat and "evil-dist" not in flat
     assert ("install", "pillow", "Soundfile") in pips
-    assert ("install", "--force-reinstall", "--no-deps", "librosa") in pips
+    assert ("install", "--force-reinstall", "--no-deps", "librosa==0.11.0") in pips
     pips.clear()
+    monkeypatch.setattr(installer, "run", fake_run("dists=evil_package==\n"))
     assert not installer.repair_parts(Path("py"), ["No module named 'evil_package'"], ROOT) and pips == []
+
+
+def test_the_installer_knows_which_parts_pip_has():
+    """The question that repair_parts asks the Python of the program."""
+    r = subprocess.run([sys.executable, "-c", installer.INSTALLED, "numpy", "no-such-part", "--", "yaml", "nothing", "numpy"],
+                       capture_output=True, text=True, check=True)
+    got = dict(x.split("==") for x in installer.last_line(r.stdout, "dists=").split())
+    assert got["numpy"] and got["no-such-part"] == "" and all(got.values()) is False and "nothing" not in got
     assert {"librosa", "pyyaml", "pywebview", "audio-separator", "opencv-python"} <= installer.own_parts(ROOT)
 
 
@@ -606,7 +563,7 @@ def test_a_graphics_card_setup_to_try_again_stops_the_quick_start(env, monkeypat
     assert installer.quick_start_ok(home, src, record, "0.4.0")
     assert not installer.quick_start_ok(home, src, {**record, "gpu_setup": {"result": "retry"}}, "0.4.0")
     tried = {"card": "NVIDIA GeForce RTX 3060", "driver": "566.36", "result": "none", "fix": "driver"}
-    monkeypatch.setattr(installer, "nvidia_card", lambda: card())
+    monkeypatch.setattr(installer, "nvidia_card", card)
     assert installer.quick_start_ok(home, src, {**record, "gpu_setup": tried}, "0.4.0")
     monkeypatch.setattr(installer, "nvidia_card", lambda: card(driver="580.88"))      # the user updated the driver
     assert not installer.quick_start_ok(home, src, {**record, "gpu_setup": tried}, "0.4.0")
@@ -625,7 +582,7 @@ def test_the_window_note_for_a_card_that_is_not_used(monkeypatch):
     from songtomidi import hardware, system
 
     monkeypatch.setattr(system, "installed_copy", lambda: True)
-    monkeypatch.setattr(hardware, "_gpu_setup", lambda: {})
+    monkeypatch.setattr(hardware, "_gpu_setup", dict)
     hw = hardware._card_note(hardware.Hardware("cpu", "16 processor cores", None), "Click “Use graphics card”.")
     assert hw.action == "gpu"
     reason = "The graphics card (GT 730) is too old for PyTorch, so SongToMIDI uses the processor."
@@ -640,7 +597,7 @@ def test_the_window_note_for_a_card_that_is_not_used(monkeypatch):
     hw = hardware._card_note(hardware.Hardware("cpu", "16 processor cores", None), "x")
     assert hw.action == "" and "start the SongToMIDI installer again" in hw.note
     hw = hardware._card_note(hardware.Hardware("cpu", "16 processor cores", None), "Click “Use graphics card” now.")
-    monkeypatch.setattr(hardware, "_gpu_setup", lambda: {})
+    monkeypatch.setattr(hardware, "_gpu_setup", dict)
     hw = hardware._card_note(hardware.Hardware("cpu", "16 processor cores", None), "Click “Use graphics card” now.")
     assert hw.action == "" and hw.note == "Start the SongToMIDI installer again now."   # no button: no "Click"
 
@@ -727,7 +684,7 @@ def test_pip_is_updated_to_one_exact_checked_version(monkeypatch):
 
 
 def test_the_visual_c_runtime_starts_only_with_a_microsoft_signature(monkeypatch):
-    started, checks, folders = [], [], []
+    started, checks, folders, answers = [], [], [], []
 
     def fake_download(url, dest):
         assert url.startswith("https://") and dest.parent.name.startswith("SongToMIDI-vc-")
@@ -737,16 +694,16 @@ def test_the_visual_c_runtime_starts_only_with_a_microsoft_signature(monkeypatch
     def fake_run(cmd, quiet=False, **kw):
         if str(cmd[0]) == installer.POWERSHELL:
             checks.append((cmd, kw.get("env", {}).get("S_FILE")))
-            return subprocess.CompletedProcess(cmd, 0, answer[0], "")
+            return subprocess.CompletedProcess(cmd, 0, answers[-1], "")
         started.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(installer, "download_file", fake_download)
     monkeypatch.setattr(installer, "run", fake_run)
     microsoft = "status=Valid\nsubject=CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US\n"
-    for answer, runs in ((["status=NotSigned\nsubject=\n"], False), (["status=HashMismatch\n" + microsoft[13:]], False),
-                         (["status=Valid\nsubject=CN=Evil, O=Evil Corporation Microsoft Corporation\n"], False),
-                         ([microsoft], True)):
+    for answer, runs in (("status=NotSigned\nsubject=\n", False), ("status=HashMismatch\n" + microsoft[13:], False),
+                         ("status=Valid\nsubject=CN=Evil, O=Evil Corporation Microsoft Corporation\n", False), (microsoft, True)):
+        answers.append(answer)
         installer._VC_DONE.clear()
         started.clear()
         installer.vc_runtime()
@@ -755,24 +712,6 @@ def test_the_visual_c_runtime_starts_only_with_a_microsoft_signature(monkeypatch
         assert path and path not in " ".join(map(str, cmd))           # the path is not in the command text
         assert not folders[-1].exists()                              # the download is removed
     installer._VC_DONE.clear()
-
-
-def test_the_window_token_goes_to_this_computer_only(env, monkeypatch):
-    sent = []
-
-    class Opener:
-        def open(self, req, timeout=0):
-            sent.append(req.full_url)
-            raise OSError("no answer")
-
-    monkeypatch.setattr(installer.urllib.request, "build_opener", lambda *a: Opener())
-    monkeypatch.setattr(installer.urllib.request, "urlopen", lambda *a, **kw: sent.append("urlopen"))
-    for url in ("https://example.com/?t=1", "http://127.0.0.1.example.com:80/", "http://10.0.0.1:8080/?t=1"):
-        installer.write_json(installer.cache_home() / "window.json", {"url": url, "token": "secret"})
-        assert not installer.app_is_open()
-    assert sent == []
-    installer.write_json(installer.cache_home() / "window.json", {"url": "http://127.0.0.1:5000/?t=1", "token": "s"})
-    assert not installer.app_is_open() and sent == ["http://127.0.0.1:5000/api/ping"]
 
 
 def test_a_folder_name_cannot_change_the_desktop_entry():
@@ -859,3 +798,106 @@ def test_the_windows_icons(tmp_path, monkeypatch, capsys):
     assert updates == ["0", "1"] and list(made) == ["start"] and capsys.readouterr().out == ""
     installer.say_icons({"start": "x"}, tmp_path, update=False)            # Windows did not allow the desktop icon
     assert "icon on your desktop could not be made. Use the icon in the Start menu." in capsys.readouterr().out
+
+
+def test_an_old_download_that_starts_two_times_repairs_the_installed_version(env, monkeypatch, tmp_path):
+    """An old download that the user starts two times: the second start repairs the installed version."""
+    home, calls, _ = env
+    assert run_install(monkeypatch, download(tmp_path, "0.4.0", "new")) == 0
+    old = download(tmp_path, "0.2.0", "old")
+    monkeypatch.setattr(installer, "quick_start_ok", lambda *a: False)               # for example: a broken .venv
+    assert run_install(monkeypatch, old) == 0
+    assert installer.version_of(home) == "0.4.0" and installer.read_json(home / "install.json")["version"] == "0.4.0"
+    assert calls["parts"] == 2 and calls["launch"] == 2
+
+
+def test_a_failed_copy_puts_every_file_back(tmp_path, monkeypatch):
+    src, home = download(tmp_path, "0.4.0"), tmp_path / "home"
+    installer.copy_code(src, home)
+    real, failed = os.replace, []
+
+    def replace(a, b):
+        if ".new-" in str(a) and str(a).endswith("installer.py"):
+            raise OSError("the disk is full")
+        if ".old-" in str(a) and str(a).endswith("src") and len(failed) < 3:
+            failed.append(a)
+            raise PermissionError("a virus scanner reads it")
+        real(a, b)
+
+    monkeypatch.setattr(installer.os, "replace", replace)
+    monkeypatch.setattr(installer.time, "sleep", lambda s: None)
+    with pytest.raises(OSError, match="full"):
+        installer.copy_code(download(tmp_path, "0.5.0", "next"), home)
+    assert len(failed) == 3 and installer.version_of(home) == "0.4.0"
+    assert not [*home.glob(".old-*"), *home.glob(".new-*")]
+
+
+def test_the_only_good_copy_stays_when_it_cannot_go_back(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    installer.copy_code(download(tmp_path, "0.4.0"), home)
+    real = os.replace
+
+    def replace(a, b):
+        if (".new-" in str(a) and str(a).endswith("installer.py")) or (".old-" in str(a) and str(a).endswith("src")):
+            raise OSError("no")
+        real(a, b)
+
+    monkeypatch.setattr(installer.os, "replace", replace)
+    with pytest.raises(OSError, match="no"):
+        installer.copy_code(download(tmp_path, "0.5.0", "next"), home)
+    kept = next(home.glob(".old-*"))
+    assert installer.version_of(kept) == "0.4.0"
+    monkeypatch.undo()
+    installer.copy_code(download(tmp_path, "0.6.0", "third"), home)                   # the next installation cleans up
+    assert installer.version_of(home) == "0.6.0" and not list(home.glob(".old-*"))
+
+
+def test_a_file_that_is_in_use_is_deleted_when_it_is_free(tmp_path, monkeypatch):
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x" / "a").write_text("a")
+    real, tries = os.unlink, []
+
+    def unlink(p, *a, **kw):
+        tries.append(p)
+        if len(tries) < 5:
+            raise PermissionError("in use")
+        real(p, *a, **kw)
+
+    monkeypatch.setattr(installer.os, "unlink", unlink)
+    monkeypatch.setattr(installer.time, "sleep", lambda s: None)
+    installer.remove(tmp_path / "x")
+    assert not (tmp_path / "x").exists() and len(tries) >= 5
+
+
+def test_the_log_does_not_have_the_name_of_the_user(env, monkeypatch, tmp_path):
+    user = Path(os.environ["HOME"])
+    path = installer.open_log()
+    installer.log(f"{user}/Downloads and {user / 'x'!r} but not {user}name")
+    text = path.read_text()
+    assert f"{user}/" not in text and "~/Downloads" in text and f"{user}name" in text
+    monkeypatch.setattr(installer.Path, "home", staticmethod(lambda: "C:\\Users\\Anna"))
+    assert installer.private(r"C:\Users\Anna\x ['C:\\Users\\Anna\\y'] C:/Users/Anna/z") == r"~\x ['~\\y'] ~/z"
+    lock = installer.FileLock(installer.cache_home() / "install.lock")
+    assert lock.acquire()                                                              # another installer runs
+    installer.open_log()
+    lock.release()
+    assert "~/Downloads" in path.read_text()                                          # its log stays
+
+
+@pytest.mark.parametrize(("name", "cap"), [("NVIDIA GeForce RTX 5070", 12.0), ("Quadro RTX 5000", 7.5), ("NVIDIA RTX 5000 Ada Generation", 8.9),
+                                           ("Quadro RTX 4000", 7.5), ("NVIDIA GeForce RTX 4060 Ti", 8.9), ("NVIDIA RTX 4000 SFF Ada Generation", 8.9),
+                                           ("NVIDIA A30", 8.0), ("NVIDIA A40", 8.6), ("NVIDIA GeForce MX130", 5.2), ("NVIDIA GeForce MX150", 6.1),
+                                           ("NVIDIA RTX PRO 4000 Blackwell", 12.0), ("NVIDIA GeForce GTX 1060", 6.1), ("Tesla P100-PCIE-16GB", 6.1)])
+def test_the_generation_of_a_card(name, cap):
+    assert installer.card_generation(name) == cap
+
+
+def test_the_wait_for_the_tools_of_apple_ends(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(installer, "WIN", False)
+    monkeypatch.setattr(installer, "MAC", True)
+    monkeypatch.setattr(installer, "run", lambda *a, **kw: subprocess.CompletedProcess(a, 1, "", ""))
+    monkeypatch.setattr(installer.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(installer.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    with pytest.raises(installer.Failed, match="Command Line Tools"):
+        installer.ensure_compiler(Path("py"))

@@ -53,7 +53,7 @@ FAMILIES = {
     "vocals": (set(range(52, 55)) | {85, 91}, 52),          # choir, voice oohs, synth voice, lead voice
     "bass": (set(range(32, 40)) | {43}, 33),                 # basses, contrabass
     "guitar": (set(range(24, 32)), 25),
-    "piano": (set(range(0, 24)), 0),                         # pianos, electric pianos, keys, organs
+    "piano": (set(range(24)), 0),                         # pianos, electric pianos, keys, organs
 }
 
 
@@ -110,7 +110,7 @@ def daw_name(name: str) -> str:
     -> "Guitar acoustic", "Vocals · lead" -> "Vocals lead", "Other · strings" -> "Strings". BandLab removes all other
     characters and shows each space as "_"; the window keeps the long name."""
     head, _, tail = name.partition(" · ")
-    ascii_only = lambda t: unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()  # noqa: E731
+    ascii_only = lambda t: unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
     first = [w for w in re.split(r"[^0-9A-Za-z]+", ascii_only(head)) if w]
     rest = [w for w in re.split(r"[^0-9A-Za-z]+", ascii_only(tail)) if w]
     rest = [w for w in rest if w.lower() not in {f.lower() for f in first}]
@@ -162,7 +162,7 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
                     line.kept, line.reason = False, (
                         "drum sounds that leaked in; the Drums track has the real ones" if has_drum_stem else
                         "sharp sounds (consonants, strums) heard as drum hits; this song has no drum part")
-                elif not p.is_drum and stem == "drums" and has_drum_stem:
+                elif not p.is_drum and stem == "drums":
                     line.kept, line.reason = False, "ringing drums heard as notes"
             if stem in FAMILIES:
                 rows = [r for g in _groups(rows) for r in _fold_strangers(stem, g)]
@@ -182,7 +182,7 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
         by_stem = _drop_leaks(by_stem, level, removed)
     for stem, rows in by_stem.items():
         for p, line in rows:
-            if len(p.notes) == 0 and not line.into:
+            if len(p.notes) == 0 and line.kept:
                 line.kept, line.reason = False, "no notes"
         kept_here = [p for p, line in rows if line.kept]
         for p, line in rows:
@@ -276,9 +276,11 @@ def _drop_leaks(by_stem: dict, level, removed) -> dict:
         p, line = by_stem[stem][i]
         notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
         names = " and ".join(sorted(sources))
-        removed.append((line, notes[drop], f"notes of the {names} track heard in this track: the same notes are at "
-                                           f"least 4 times louder there"))
+        why = f"notes of the {names} track heard in this track: the same notes are at least 4 times louder there"
+        removed.append((line, notes[drop], why))
         by_stem[stem][i] = (replace(p, notes=notes[~drop]), line)
+        if len(notes) - drop.sum() < MIN_NOTES:                 # what is left is no part: the whole track is this leak
+            line.kept, line.reason = False, why
     return by_stem
 
 
@@ -346,9 +348,9 @@ def _join_sides(stem: str, rows):
     return rows
 
 
-def heard_in(a: np.ndarray, b: np.ndarray, after: float = ECHO_S) -> np.ndarray:
+def heard_in(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     """For each note of b: True when a has a note of the same pitch that sounds when it starts (from SAME_ONSET before
-    that note starts to `after` past its end). For voices: the same voice sung twice (a double), or its echo."""
+    that note starts to ECHO_S past its end). For voices: the same voice sung twice (a double), or its echo."""
     a = np.asarray(a, np.float64).reshape(-1, 4)
     b = np.asarray(b, np.float64).reshape(-1, 4)
     out = np.zeros(len(b), bool)
@@ -358,7 +360,7 @@ def heard_in(a: np.ndarray, b: np.ndarray, after: float = ECHO_S) -> np.ndarray:
             continue
         idx = np.flatnonzero(b[:, 2] == pitch)
         on = b[idx, 0][:, None]
-        out[idx] = ((on >= here[None, :, 0] - SAME_ONSET) & (on <= here[None, :, 1] + after)).any(axis=1)
+        out[idx] = ((on >= here[None, :, 0] - SAME_ONSET) & (on <= here[None, :, 1] + ECHO_S)).any(axis=1)
     return out
 
 

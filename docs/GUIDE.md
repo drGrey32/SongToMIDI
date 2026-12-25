@@ -189,12 +189,13 @@ it.
 | "SongToMIDI cannot start from inside the ZIP file" | Right-click the ZIP file, click **Extract All…**, and start SongToMIDI from the extracted folder. |
 | The installation stopped | Usually the internet connection stopped. The installer waits some minutes for the connection, and it tries a failed step again by itself. If it stops, start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) again. The installer continues. It does not download again the parts that it already has. |
 | "Windows did not let the SongToMIDI installer start" | The computer blocks PowerShell scripts (on some work or school computers). Ask the person who manages the computer to allow SongToMIDI. |
-| "SongToMIDI needs about 8 GB of free disk space" | Delete files that you do not need, then start the installer again. |
+| "SongToMIDI needs about 9 GB of free disk space" | Delete files that you do not need, then start the installer again. |
 | SongToMIDI starts with an error | Open **Settings** and click **Repair SongToMIDI**. SongToMIDI closes, checks every part, repairs the parts that do not work and opens again. Your settings and the downloaded models stay. |
 | SongToMIDI does not open | Start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) in the downloaded folder two times. The first time it starts SongToMIDI. The second time it checks and repairs SongToMIDI. |
 | SongToMIDI does not use the NVIDIA graphics card | In step 2, **Quality**, click **Use graphics card** under the note about the graphics card. SongToMIDI closes, finds a PyTorch version that runs on the card (a download of 2 to 4 GB) and opens again. If SongToMIDI says that the graphics driver is too old or does not answer, install the newest driver from [nvidia.com](https://www.nvidia.com/Download/index.aspx), then click **Use graphics card** again. Cards with less than 3.5 GB of memory and very old cards (GTX 600 and 700) cannot be used. |
 | It is very slow | Computers without a graphics card take 20 minutes or more for a song. SongToMIDI then selects **Quick** by itself. After each song it measures the speed of your computer again, so it can select a better quality later. |
 | "There is not enough memory" | Close other programs, then try again. Or choose **Quick** in step 2, **Quality**. |
+| "This recording is … minutes long. It needs about … GB of memory" | A recording of an hour or more needs more memory than a song. Cut it into shorter parts with an audio program, for example Audacity, then open each part. |
 | The file cannot be saved in your folder | SongToMIDI saves it in the **SongToMIDI files** folder in your home folder instead, and tells you so. On Windows, the "Controlled folder access" protection can block a folder. |
 | A song is not in the list | Click **Search more places** under the results: SongToMIDI also searches all of YouTube and SoundCloud. If there is still no result, the window shows other spellings to try. You can also paste a link to the song (from YouTube, SoundCloud, Bandcamp, Spotify, Apple Music or Deezer), or open an audio file. |
 | "SongToMIDI found no other copy" | YouTube did not let SongToMIDI download the song, and SongToMIDI found no other copy with the same title, artist and length. Wait some minutes and try again, choose another version of the song, or open an audio file. On a VPN, turn the VPN off. |
@@ -204,7 +205,7 @@ it.
 | The Yamaha app shows other sections than SongToMIDI | In MIDI Song to Style, click **Setting**, turn on **Utilize Song Meta Events for assigning Sections/Parts**, and open the file again. |
 | A part of the style is too loud or too soft on the keyboard | On the page **Keyboard style**, open **Sounds, volumes and key** and type the correct number in its **Volume** field. Then save the style again. SongToMIDI remembers it for the next songs. |
 | The buttons start on the wrong beat | On the page **Keyboard style**, open **Sounds, volumes and key** and change **Beat 1**. |
-| Something else | The window tells you what happened. Click **Open the log file** and send that file when you ask for help. For a problem during the installation, send the file **install.log** in the log folder (see [Where SongToMIDI keeps its files](#where-songtomidi-keeps-its-files)). |
+| Something else | The window tells you what happened. Click **Open the log file** and send that file when you ask for help. For a problem during the installation, send the file **install.log**: it is in the folder **logs**, where the separation models are (see [Where SongToMIDI keeps its files](#where-songtomidi-keeps-its-files)). |
 
 ## Sound quality
 

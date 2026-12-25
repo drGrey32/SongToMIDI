@@ -18,6 +18,7 @@ fail() {
 # SONGTOMIDI_HOME (another program folder): a full path to a new or empty folder, or to a SongToMIDI program folder.
 # The installer replaces and removes files in the program folder, so it must not be a folder with other files.
 if [ -n "${SONGTOMIDI_HOME:-}" ]; then
+  # shellcheck disable=SC2088   # the character "~", which the shell did not change
   case "$SONGTOMIDI_HOME" in "~"|"~/"*) SONGTOMIDI_HOME="$HOME${SONGTOMIDI_HOME#\~}" ;; esac
   export SONGTOMIDI_HOME
   HOME_HINT="Set SONGTOMIDI_HOME to a new, empty folder, or remove SONGTOMIDI_HOME to use the usual program folder."
@@ -30,7 +31,7 @@ if [ -n "${SONGTOMIDI_HOME:-}" ]; then
     fail "SONGTOMIDI_HOME is a file, not a folder: $SONGTOMIDI_HOME" "$HOME_HINT"
   fi
   if [ -d "$SONGTOMIDI_HOME" ] && [ ! -e "$SONGTOMIDI_HOME/install.json" ] && [ ! -e "$SONGTOMIDI_HOME/.songtomidi-home" ] \
-     && [ -n "$(ls -A "$SONGTOMIDI_HOME" 2>/dev/null | grep -vx '\.tools')" ]; then
+     && [ -n "$(find "$SONGTOMIDI_HOME" -mindepth 1 -maxdepth 1 ! -name .tools 2>/dev/null | head -n 1)" ]; then
     fail "The folder $SONGTOMIDI_HOME is not empty, and it is not a SongToMIDI program folder." "$HOME_HINT"
   fi
 fi

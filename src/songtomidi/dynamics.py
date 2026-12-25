@@ -10,7 +10,7 @@ and the last notes of a part that ring on after the note writer stopped them.
   the fade instead (`drum_velocities`).
 * The note writer's velocity is how sure it is of a note, not how loud the note is. `velocities` gives each pitched
   note the level of its track just after the note starts, as a MIDI velocity: 100 at the track's loud parts (its 95th
-  percentile), 40 dB less at velocity 1 (the common velocity curve: level = (velocity / 127) ** 2). A quiet verse and
+  percentile), 10 at 40 dB less (the common velocity curve: level = (velocity / 127) ** 2). A quiet verse and
   a loud chorus are heard in the MIDI file. In a fade, the level before the fade counts (the expression curve makes
   the fade), so that the fade is not made twice.
 * `ring_out` lets the last notes of a part sound as long as the track still holds their pitch (a last chord that
@@ -23,9 +23,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .audio import PIECE_S, piece_rms
+
 log = logging.getLogger("songtomidi")
 
-PIECE_S = 0.05          # the level is measured in pieces of 50 ms
 SILENT_DB = 70.0        # a piece this far below the loud parts (95th percentile) is silence: it is never turned up
 
 FADE_SMOOTH_S = 1.0     # the level curve for the fade is the median over this time
@@ -39,7 +40,7 @@ FADE_SHARE_DB = 12.0    # a track whose share of the mix falls this much in the 
 FADE_MAX_LIFT_DB = 40.0  # a track is turned up by this much at most
 
 VEL_LOUD = 100          # the velocity at a track's loud parts (its 95th percentile); louder notes go up to 127
-VEL_RANGE_DB = 40.0     # this many dB below the loud parts is velocity 1 (velocity = 127 * 10 ** (dB / 40))
+VEL_RANGE_DB = 40.0     # this many dB less is a velocity 10 times smaller (velocity = 100 * 10 ** (dB / 40))
 VEL_ATTACK_S = 0.12     # the level of a note: the loudest piece from its start to this much after it
 
 RING_LAST_S = 0.3       # the last notes of a part: they end this close to the part's last note end
@@ -48,24 +49,21 @@ RING_DROP_DB = 30.0     # ... while it is less than this much below its level at
 RING_MAX_S = 10.0       # a note rings on by this much at most
 
 
-def piece_levels(path: str) -> tuple[np.ndarray, float]:
-    """-> (RMS level of each PIECE_S piece of the file, all channels together; the file's length in seconds). The file is
-    read in blocks, so a long song does not fill the memory."""
+def piece_levels(path: str) -> np.ndarray:
+    """The RMS level of each PIECE_S piece of the file, all channels together. The file is read in blocks, so a long song
+    does not fill the memory."""
     import soundfile as sf
 
     with sf.SoundFile(path) as f:
-        rate, frames = f.samplerate, f.frames
-        step = max(1, int(round(PIECE_S * rate)))
-        out = []
+        step = max(1, int(round(PIECE_S * f.samplerate)))
+        out = [np.zeros(0)]
         for block in f.blocks(blocksize=step * 400, dtype="float32", always_2d=True):
-            x = block.mean(axis=1).astype(np.float64)
-            n = len(x) // step
-            if n:
-                out.append(np.sqrt(np.mean(x[:n * step].reshape(n, step) ** 2, axis=1)))
-            if len(x) - n * step:
-                out.append(np.array([np.sqrt(np.mean(x[n * step:] ** 2))]))
-    levels = np.concatenate(out) if out else np.zeros(0)
-    return levels, frames / rate if rate else 0.0
+            x = block.mean(axis=1)
+            out.append(piece_rms(x, step))
+            rest = x[len(out[-1]) * step:]                # the last piece of the file is shorter
+            if len(rest):
+                out.append(piece_rms(rest, len(rest)))
+    return np.concatenate(out)
 
 
 def _db(x: np.ndarray) -> np.ndarray:
@@ -92,10 +90,6 @@ class Fade:
     before: tuple[float, float]   # s: the part of the song before the fade that shows how loud it is
     song_db: np.ndarray     # dB: the song's level (next to its loud parts) in each piece from before[0] to the end
 
-    @property
-    def depth(self) -> float:
-        return float(self.lift_db.max()) if len(self.lift_db) else 0.0
-
     def gain_at(self, t: np.ndarray) -> np.ndarray:
         """-> the lift (dB) at the times t; 0 outside the fade."""
         return self._at(t, self.lift_db)
@@ -103,12 +97,11 @@ class Fade:
     def fall_at(self, t: np.ndarray) -> np.ndarray:
         """-> how far the fade has turned the song down (dB) at the times t: 0 before the fade, its last value after."""
         t = np.asarray(t, np.float64)
-        return np.where(t > self.end, self.fall_db[-1] if len(self.fall_db) else 0.0, self._at(t, self.fall_db))
+        return np.where(t > self.end, self.fall_db[-1], self._at(t, self.fall_db))
 
     def _at(self, t, values) -> np.ndarray:
         t = np.asarray(t, np.float64)
-        out = np.interp(t, self.times, values, left=0.0, right=0.0)
-        return np.where((t < self.start) | (t > self.end + PIECE_S), 0.0, out)
+        return np.where((t < self.start) | (t > self.end + PIECE_S), 0.0, np.interp(t, self.times, values))
 
     def plays_on(self, x: np.ndarray, rate: int) -> bool:
         """True when this track (x, one track of the song) still has its usual share of the mix in the fade: it fades
@@ -117,11 +110,10 @@ class Fade:
         step = max(1, int(round(PIECE_S * rate)))
         a = int(round(self.before[0] / PIECE_S))
         n = len(self.song_db)
-        y = np.asarray(x[a * step: (a + n) * step], np.float64)
-        m = min(n, len(y) // step)
+        track = _db(piece_rms(x[a * step: (a + n) * step], step))
+        m = len(track)
         if m < 2:
             return False
-        track = _db(np.sqrt(np.mean(y[: m * step].reshape(m, step) ** 2, axis=1)))
         share = track - self.song_db[:m]
         song = self.song_db[:m] > -SILENT_DB
         k0 = int(round((self.before[1] - self.before[0]) / PIECE_S))
@@ -141,11 +133,10 @@ class Fade:
         if b <= a or not self.plays_on(x, rate):
             return x
         step = max(1, int(round(PIECE_S * rate)))
-        n = len(x) // step
-        pieces = np.sqrt(np.mean(np.asarray(x[: n * step], np.float64).reshape(n, step) ** 2, axis=1))
+        pieces = piece_rms(x, step)
         room = _db(_loud(pieces)) - _db(pieces)                 # dB up to the track's loud parts, per piece
         t = np.arange(a, b) / rate
-        gain = np.minimum(self.gain_at(t), np.maximum(0.0, room[np.minimum(np.arange(a, b) // step, n - 1)]))
+        gain = np.minimum(self.gain_at(t), np.maximum(0.0, room[np.minimum(np.arange(a, b) // step, len(room) - 1)]))
         y = np.array(x, dtype=np.float32, copy=True)
         y[a:b] *= (10 ** (gain / 20)).astype(np.float32)
         return y
@@ -157,7 +148,7 @@ def mix_levels(paths: list[str]) -> np.ndarray:
     the fade."""
     total = None
     for path in paths:
-        lv = piece_levels(path)[0] ** 2
+        lv = piece_levels(path) ** 2
         if total is None:
             total = lv
         else:
@@ -236,14 +227,14 @@ def drum_velocities(notes: np.ndarray, fade: Fade | None) -> np.ndarray:
     return np.clip(np.round(notes[:, 3] * 10 ** (-fade.fall_at(notes[:, 0]) / VEL_RANGE_DB)), 1, 127)
 
 
-def expression(fade: Fade | None, step: float = 0.1) -> list[tuple[float, int]]:
+def expression(fade: Fade | None) -> list[tuple[float, int]]:
     """-> [(time s, controller 11 value)]: the fade-out as an expression curve (full at the start of the file, then the
     fade, value = 127 * 10 ** (-dB / 40), the curve of the velocities). [] without a fade."""
-    if fade is None or not len(fade.times):
+    if fade is None:
         return []
     out = [(0.0, 127)]
-    for t in np.arange(fade.start, fade.end + step, step):
-        value = int(np.clip(round(127 * 10 ** (-float(fade.fall_at(np.array([t]))[0]) / VEL_RANGE_DB)), 0, 127))
+    for t in np.arange(fade.start, fade.end + 0.1, 0.1):
+        value = int(np.clip(round(127 * 10 ** (-float(fade.fall_at(t)) / VEL_RANGE_DB)), 0, 127))
         if value != out[-1][1]:
             out.append((round(float(t), 3), value))
     return out

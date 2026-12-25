@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import types
+from itertools import pairwise
 
 import numpy as np
 import pytest
@@ -21,12 +22,12 @@ def test_each_result_is_sent_once():
     state = RunState("Song")
     state.add_bit("live", {"at": 0, "v": {"bass": [0.5]}})
     have: set = set()
-    _view, new = worker.view_of(state, False, have)
+    _view, new = worker.view_of(state, have)
     assert list(new) == ["live:0"]
     state.add_bit("draft:bass", np.array([[0.0, 0.5, 40]]))
-    _view, new = worker.view_of(state, False, have)
+    _view, new = worker.view_of(state, have)
     assert list(new) == ["draft:bass:1"] and worker._plain(new["draft:bass:1"]) == [0.0, 0.5, 40.0]
-    assert worker.view_of(state, False, have)[1] == {}
+    assert worker.view_of(state, have)[1] == {}
 
 
 def test_the_view_says_what_runs_and_what_was_found():
@@ -34,11 +35,11 @@ def test_the_view_says_what_runs_and_what_was_found():
     state.start("split")
     state.step("split").now = {"key": "listen", "at": 0.5, "pass": 1, "passes": 2}
     state.stems["bass"], state.stem_order = Stem("bass", found=12), ["bass"]
-    view, _ = worker.view_of(state, False, set())
+    view, _ = worker.view_of(state, set())
     split = next(s for s in view["steps"] if s["key"] == "split")
     assert split["now"]["key"] == "listen" and view["stems"][0]["found"] == 12
     state.finish("split", "Separated 6 tracks", "5 tracks")
-    split = next(s for s in worker.view_of(state, False, set())[0]["steps"] if s["key"] == "split")
+    split = next(s for s in worker.view_of(state, set())[0]["steps"] if s["key"] == "split")
     assert split["now"] == {} and split["fact"] == "5 tracks"
 
 
@@ -118,7 +119,7 @@ def test_the_loudness_of_each_instrument_is_on_the_scale_of_the_song():
 def test_demucs_gives_its_pieces_to_the_window():
     """A stand-in for audio-separator's demucs/apply.py: apply_model() calls itself by its global name for each piece."""
     module = types.ModuleType("apply")
-    exec(  # noqa: S102
+    exec(
         "def apply_model(model, mix, shifts=1, split=True):\n"
         "    if split:\n"
         "        return [apply_model(model, m, shifts=0, split=False) for m in model.pieces(mix)]\n"
@@ -203,6 +204,19 @@ def test_the_note_writer_reports_a_draft_and_measured_progress(tmp_path, monkeyp
     assert state.stems["bass"].found == 20 and step.fact == "2 notes"
     assert [f for f, _ in fractions] == sorted(f for f, _ in fractions) and fractions[-1][1] == 1.0
     assert len(seen) == 2
+    # a long track goes to the note writer in pieces, and gives the same picture
+    monkeypatch.setattr(notes, "LONG_PIECE_S", 8)
+    monkeypatch.setattr(notes, "CUT_S", 0.4)
+    stages, shares = [], []
+    writer = notes.NoteWriter("cpu", stages.append)
+    writer.on_draft = lambda found, share, at: shares.append((share, at, found))
+    result = writer.transcribe(state.stems["bass"].path, None, "all")
+    draft = np.concatenate([x for _, _, x in shares])
+    assert len(result.tracks) == 1 and len(result.tracks[0].notes) == 3 and result.seconds == 20.0
+    starts = result.tracks[0].notes[:, 0]
+    assert starts[0] == 0.5 and abs(starts[1] - 7.2) < 0.5 and abs(starts[2] - 13.8) < 0.5
+    assert [s for s, _, _ in shares] == sorted(s for s, _, _ in shares) and shares[-1][0] == 1.0 and shares[-1][1] == 20.0
+    assert 19 <= len(draft) <= 22 and draft[:, 0].max() < 20
 
 
 def test_the_note_writer_runs_only_the_models_that_count(tmp_path, monkeypatch):
@@ -245,12 +259,52 @@ def test_the_window_gets_the_parts_of_a_track_and_then_the_tracks_of_the_file():
     vocals.parts = [Stem("vocals/lead", "l.wav", np.ones(4), status=Status.DONE, notes=3, roll=np.zeros((3, 3))),
                     Stem("vocals/backing", "b.wav", np.ones(4), found=2)]
     state.stems, state.stem_order = {"vocals": vocals}, ["vocals"]
-    view, data = worker.view_of(state, False, have)
+    view, data = worker.view_of(state, have)
     assert [(p["name"], p["status"], p["notes"], p["found"]) for p in view["stems"][0]["parts"]] \
         == [("lead", "done", 3, 0), ("backing", "waiting", 0, 2)]
     assert {"env:vocals/lead", "env:vocals/backing", "roll:vocals/lead"} <= set(data) and "roll:vocals/backing" not in data
     assert view["tracks"] == [] and view["final"] is None
     state.final_rolls, state.final_tracks = [np.zeros((3, 3))], [("Vocals", 3, np.ones(4), "vocals")]
-    view, data = worker.view_of(state, False, have)                 # the run still finds the beats and saves the file
+    view, data = worker.view_of(state, have)                 # the run still finds the beats and saves the file
     assert view["tracks"] == [{"name": "Vocals", "notes": 3, "stem": "vocals"}] and list(data) == ["final:0"]
     assert view["final"] is None
+
+
+def test_the_pieces_of_a_long_track_are_cut_where_it_is_quiet():
+    from songtomidi import notes
+
+    rate = 1000
+    x = np.ones(20 * 60 * rate, np.float32)
+    x[int(405.2 * rate): int(405.6 * rate)] = 0                       # quiet places near 1/3 and 2/3
+    x[int(794.0 * rate): int(794.3 * rate)] = 0
+    pieces = notes.long_pieces(x, rate)
+    assert len(pieces) == 3 and pieces[0][0] == 0 and pieces[-1][1] == len(x)
+    assert 405.2 * rate <= pieces[0][1] <= 405.6 * rate and 794.0 * rate <= pieces[1][1] <= 794.3 * rate
+    assert all(b == c for (_, b), (c, _) in pairwise(pieces))
+    assert notes.long_pieces(x[: 8 * 60 * rate], rate) == [(0, 8 * 60 * rate)]
+
+
+def test_the_last_report_is_in_the_view_when_the_run_ends():
+    """The process can end while its last, large report is on the way: the run is not over before it is read."""
+    import threading
+
+    run = worker.ProcessRun.__new__(worker.ProcessRun)
+    ends, sent = threading.Event(), [({"finished": False}, {}), ({"finished": True}, {"final:0": [1]})]
+
+    class Conn:
+        def recv(self):
+            if len(sent) == 1:
+                ends.wait(5)                                              # it reads the last report now
+            if not sent:
+                raise EOFError
+            return sent.pop(0)
+
+    run.conn, run._lock, run._all_read, run.view, run.data, run.pid = Conn(), threading.Lock(), threading.Event(), None, {}, 0
+    run.proc = types.SimpleNamespace(is_alive=lambda: False, join=lambda *a: None, exitcode=0)
+    run._clean_up = lambda: None
+    reader = threading.Thread(target=run._receive)
+    reader.start()
+    assert run.alive                                                       # the process has ended, its report is not here
+    ends.set()
+    reader.join()
+    assert not run.alive and run.read() == ({"finished": True}, {"final:0": [1]})

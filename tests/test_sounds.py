@@ -13,7 +13,7 @@ KIT = dict.fromkeys(("808", "acoustic", "brush", "electronic"), 0.0)
 
 
 def test_a_drum_machine_is_not_a_drummer():
-    kits = lambda rock=False, **near: S.kits({**KIT, **near}, rock)  # noqa: E731
+    kits = lambda rock=False, **near: S.kits({**KIT, **near}, rock)
     assert kits(**{"808": 0.7, "acoustic": 0.3})[0] == "808kit" and kits(electronic=0.5, **{"808": 0.3}, acoustic=0.2)[0] == "dancekit"
     assert kits(electronic=0.5, acoustic=0.5)[0] == "kit" and "dancekit" in kits(electronic=0.5, acoustic=0.5)
     assert kits(brush=0.9, acoustic=0.1)[0] == "kit" and kits(brush=0.95, acoustic=0.05)[0] == "brushkit"
@@ -57,8 +57,9 @@ def planned(tmp_path, monkeypatch, guitar=("cleanchorus", "clean"), kit=None):
     for name, gains in {"guitar": (1, 1), "left": (1, 0), "right": (0, 1), "drums": (1, 0.2), "other": (0.3, 1)}.items():
         sf.write(tmp_path / f"{name}.wav", 0.1 * np.sin(2 * np.pi * 220 * t)[:, None] * np.array(gains), rate)
     paths = {("guitar", ""): "guitar", ("guitar", "left"): "left", ("guitar", "right"): "right", ("drums", ""): "drums", ("other", ""): "other"}
-    row = lambda a, b, p: np.array([[x, x + 0.9, p, 90] for x in np.arange(a, b)], float)  # noqa: E731
-    parts = [("guitar", Part("electric guitar", 26, row(0, 18, 60), group="left")), ("guitar", Part("electric guitar", 26, row(0, 18, 64), group="right")),
+    row = lambda a, b, p: np.array([[x, x + 0.9, p, 90] for x in np.arange(a, b)], float)
+    parts = [("guitar", Part("electric guitar", 26, row(0, 18, 60), group="left")),
+             ("guitar", Part("electric guitar", 26, row(0, 18, 64), group="right")),
              ("drums", Part("Drums", 0, row(0, 18, 36), True)), ("other", Part("string ensemble", 44, row(0, 14, 60))),
              ("other", Part("synth pad", 88, row(13, 15, 72))), ("bass", Part("double bass", 32, row(0, 18, 36)))]
 
@@ -69,7 +70,9 @@ def planned(tmp_path, monkeypatch, guitar=("cleanchorus", "clean"), kit=None):
             return x
 
         def compare(self, model, h):
-            return {**KIT, **(kit or {"acoustic": 1.0})} if model == "kit" else {"nylon": 0.2, "steel": 0.2, "clean": 0.2, "jazz": 0.1, "crunch": 0.2, "dist": 0.1}
+            if model == "kit":
+                return {**KIT, **(kit or {"acoustic": 1.0})}
+            return {"nylon": 0.2, "steel": 0.2, "clean": 0.2, "jazz": 0.1, "crunch": 0.2, "dist": 0.1}
 
         def differences(self, song, rate, played, played_rate):
             assert abs(len(song) / rate - 10) < 0.01 and all(len(x) == 10 * played_rate for x in played)
@@ -80,14 +83,14 @@ def planned(tmp_path, monkeypatch, guitar=("cleanchorus", "clean"), kit=None):
 
     rank = S.rank
 
-    def spy(ear, path, notes, others, seconds, program, *rest):
+    def spy(ear, path, heard, notes, others, seconds, program, *rest):
         Fake.program = program
-        return rank(ear, path, notes, others, seconds, program, *rest)
+        return rank(ear, path, heard, notes, others, seconds, program, *rest)
 
     monkeypatch.setattr(S, "Ear", Fake)
     monkeypatch.setattr(S, "rank", spy)
     rows = [(stem, p, MergeLine(stem, f"{stem.title()} · {p.group or p.name}", len(p.notes), True)) for stem, p in parts]
-    return S.choose(rows, {k: str(tmp_path / f"{v}.wav") for k, v in paths.items()}, 20.0)
+    return S.choose(rows, {k: str(tmp_path / f"{v}.wav") for k, v in paths.items()}, 20.0, lambda: None)
 
 
 def test_the_sounds_and_the_places_go_into_the_file(tmp_path, monkeypatch):
@@ -122,9 +125,11 @@ def test_the_note_writer_knows_acoustic_from_electric(tmp_path, monkeypatch):
 
 
 def test_a_part_that_cannot_be_read_keeps_the_usual_sound(tmp_path):
-    rows = [("guitar", Part("electric guitar", 26, np.array([[x, x + 1, 60, 90] for x in range(20)], float)), MergeLine("guitar", "Guitar", 20, True))]
-    assert S.choose(rows, {("guitar", ""): str(tmp_path / "not there.wav")}, 20)[0][1].near == tuple(L.usual(26))
-    got = S.choose([("song", *rows[0][1:])], {}, 20)[0][1]                          # nothing was separated: there is no sound of this part alone
+    rows = [("guitar", Part("electric guitar", 26, np.array([[x, x + 1, 60, 90] for x in range(20)], float)),
+             MergeLine("guitar", "Guitar", 20, True))]
+    assert S.choose(rows, {("guitar", ""): str(tmp_path / "not there.wav")}, 20, lambda: None)[0][1].near == tuple(L.usual(26))
+    # nothing was separated: there is no sound of this part alone
+    got = S.choose([("song", *rows[0][1:])], {}, 20, lambda: None)[0][1]
     assert got.near == tuple(L.usual(26)) and got.program == L.index()[got.near[0]]["program"]
 
 
@@ -149,7 +154,8 @@ def test_the_library_has_a_sound_for_each_kind():
     for kind, row in index.items():
         for which in range(len(row["at"])):
             x = L.notes_of(kind, which)
-            assert len(x) == len(L.HITS if row.get("kit") else L.PERCUSSION if kind == "percussion" else row["pitches"]) and np.abs(x).max() > 0.02, kind
+            assert len(x) == len(L.HITS if row.get("kit") else L.PERCUSSION if kind == "percussion" else row["pitches"])
+            assert np.abs(x).max() > 0.02, kind
 
 
 def test_the_library_plays_the_notes():
@@ -164,16 +170,20 @@ def test_the_library_plays_the_notes():
 
 
 def test_the_name_of_a_sound_tells_its_kind():
-    kind = lambda group, name, program=1, msb=0: K.kind_of(group, name, msb, program)  # noqa: E731
-    assert kind("E.Guitar", "SeventiesChorus") == "cleanchorus" and kind("Guitar", "50sHeavyRock") == "heavy" and kind("E.Guitar", "CleanGuitar") == "clean"
-    assert kind("A.Guitar", "SpanishGuitar") == "nylon" and kind("A.Guitar", "12StringPicked") == "steel12" and kind("Guitar & Bass", "Deep Sub", 30) == "subbass"
-    assert kind("Piano & E.Piano", "SuitcasePhaser") == "rhodesphaser" and kind("Piano & E.Piano", "ConcertGrand") == "grand" and kind("Piano", "Vintage Electric Piano") == "wurli"
+    kind = lambda group, name, program=1, msb=0: K.kind_of(group, name, msb, program)
+    assert kind("E.Guitar", "SeventiesChorus") == "cleanchorus" and kind("Guitar", "50sHeavyRock") == "heavy"
+    assert kind("E.Guitar", "CleanGuitar") == "clean"
+    assert kind("A.Guitar", "SpanishGuitar") == "nylon" and kind("A.Guitar", "12StringPicked") == "steel12"
+    assert kind("Guitar & Bass", "Deep Sub", 30) == "subbass"
+    assert kind("Piano & E.Piano", "SuitcasePhaser") == "rhodesphaser" and kind("Piano & E.Piano", "ConcertGrand") == "grand"
+    assert kind("Piano", "Vintage Electric Piano") == "wurli"
     assert kind("Organ & Accordion", "WhiterBars JS", 28) == "softorgan" and kind("Organ", "Bandoneon", 24) == "bandoneon"
     assert kind("Choir & Pad", "BoysChoirOoh", 50) == "choirooh" and kind("Choir & Pad", "80sBalladPad", 55) == "warmpad"
     assert kind("Drum kits", "AnalogT8Kit", 59, 127) == "808kit" and kind("Drum kits", "RealBrushesKit", 42, 127) == "brushkit"
     assert kind("GM & XG: Guitar", "OverdrivenGuitar", 30) == "overdrive" and kind("XGlite", "Pick Bass", 35) == "pickbass"
     # never chosen by itself: a slide, a sound effect, two instruments, percussion of other countries
-    for group, name, program, msb in (("A.Guitar", "NylonGuitarSlide", 25, 0), ("GM & XG: SoundEffect", "PhoneCall", 65, 64), ("Organ & Accordion", "AccordionClarinet", 22, 0),
+    for group, name, program, msb in (("A.Guitar", "NylonGuitarSlide", 25, 0), ("GM & XG: SoundEffect", "PhoneCall", 65, 64),
+                                      ("Organ & Accordion", "AccordionClarinet", 22, 0),
                                       ("Drum kits", "ArabicKit1", 37, 126), ("Brass", "PopHornsFall SW", 62, 8), ("Strings", "ErHu", 111, 0)):
         assert K.kind_of(group, name, msb, program) == "", name
 
@@ -185,8 +195,9 @@ def test_the_five_nearest_sounds():
     assert K.nearest("PSR-SX720", []) == [] and K.nearest("no keyboard", ["grand"]) == []
     for keyboard in Y.KEYBOARDS:
         have = K.by_kind(keyboard)
-        assert {"grand", "jazzorgan", "clean", "overdrive", "distortion", "fingerbass", "pickbass", "strings", "brass", "kit", "rockkit", "sawlead"} <= set(have), keyboard
-        assert set(K.names()) >= {keyboard} and not any("mega" in g.lower() for g, _ in K.groups(keyboard))
+        assert {"grand", "jazzorgan", "clean", "overdrive", "distortion", "fingerbass", "pickbass", "strings", "brass", "kit", "rockkit",
+                "sawlead"} <= set(have), keyboard
+        assert keyboard in K._data() and not any("mega" in g.lower() for g, _ in K.groups(keyboard))
 
 
 def test_the_tables():
@@ -204,12 +215,16 @@ def test_the_nearest_kind_is_found(tmp_path):
     """The notes of a song with a sound of the library: this kind is the nearest one, also with another equalizer and some noise."""
     pytest.importorskip("torch")
     rng, ear = np.random.default_rng(1), S.Ear()
-    notes = np.array([[t, t + 0.45, p, 90] for i, t in enumerate(np.arange(0, 24, 0.5)) for p in ((52, 59, 64) if i % 4 == 0 else (57 + i % 5,))], float)
-    for program, kind, wrong in ((26, "distortion", "clean"), (26, "clean", "heavy"), (33, "slapbass", "fingerbass"), (44, "pizzicato", "slowstrings")):
+    notes = np.array([[t, t + 0.45, p, 90] for i, t in enumerate(np.arange(0, 24, 0.5))
+                      for p in ((52, 59, 64) if i % 4 == 0 else (57 + i % 5,))], float)
+    for program, kind, wrong in ((26, "distortion", "clean"), (26, "clean", "heavy"), (33, "slapbass", "fingerbass"),
+                                 (44, "pizzicato", "slowstrings")):
         x = L.play(kind, notes - [0, 0, 24 if program == 33 else 0, 0], 25.0)
         x = np.convolve(x, [0.9, 0.25, 0.1], "same") + rng.normal(0, 1e-3, len(x))
         sf.write(tmp_path / "x.wav", x, L.RATE)
-        order = S.rank(ear, str(tmp_path / "x.wav"), notes - [0, 0, 24 if program == 33 else 0, 0], None, 25.0, program, "")
+        rows = notes - [0, 0, 24 if program == 33 else 0, 0]
+        heard = S.collect(str(tmp_path / "x.wav"), S.moments(rows, None, 25.0))
+        order = S.rank(ear, str(tmp_path / "x.wav"), heard[:2], rows, None, 25.0, program, "", lambda: None)
         assert order.index(kind) <= 1 and order.index(kind) < order.index(wrong), (kind, order)
         assert set(order) == set(L.choices(program))
     # the same sound gives the same answer, each time and at each sample rate

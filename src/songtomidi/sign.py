@@ -5,8 +5,8 @@ list (release/latest.sig). The public key is in update.PUBLIC_KEYS; the private 
 is never in the repository. So a changed file, a changed list or a push to GitHub by somebody else cannot get into an
 update: the signature or a hash does not agree, and the update stops before anything runs.
 
-Ed25519 here is the reference code of RFC 8032 (section 6), with the standard library only (the installer and the
-release tool use it too). Only public data goes into verify(), so its speed does not tell anything to an attacker.
+Ed25519 here is the reference code of RFC 8032 (section 6), with the standard library only (tools/release.py uses it
+too). Only public data goes into verify(), so its speed does not tell anything to an attacker.
 sign() is for tools/release.py on the owner's computer.
 """
 from __future__ import annotations

@@ -152,7 +152,7 @@ def amplifier(x: np.ndarray, rng, drive: float) -> np.ndarray:
     """A simple guitar amplifier. drive: 0 clean to 1 full distortion."""
     from scipy.signal import butter, resample_poly, sosfilt
 
-    f = lambda n, hz, kind="low": butter(n, hz, kind, fs=SR, output="sos")  # noqa: E731
+    f = lambda n, hz, kind="low": butter(n, hz, kind, fs=SR, output="sos")
     x = x / (np.sqrt(np.mean(x ** 2)) + 1e-9)
     y = resample_poly(x + rng.uniform(0.3, 2) * sosfilt(f(1, rng.uniform(80, 700), "high"), x), 2, 1)
     bias = rng.uniform(0, 0.35)
@@ -258,7 +258,8 @@ def jobs() -> list[tuple]:
         n = {"guitar": 30, "pad": 8, "bass": 20}.get(model, 20)
         out += [(model, name.strip(), s.stem, ("set", s, program)) for name, program in known.items() for s in sets for _ in range(n)]
     for s in sets:
-        out += [("guitar", name, s.stem, ("amplifier", s, drive)) for name, drive in (("crunch", (0.3, 0.55)), ("dist", (0.75, 1))) for _ in range(30)]
+        out += [("guitar", name, s.stem, ("amplifier", s, drive)) for name, drive in (("crunch", (0.3, 0.55)), ("dist", (0.75, 1)))
+                for _ in range(30)]
         for program in range(128):
             name = (sound_set(s)[0].sfpreset_name(sound_set(s)[1], 128, program) or "").lower()
             kind = next((v for k, v in KITS.items() if k in name), "")
@@ -268,7 +269,8 @@ def jobs() -> list[tuple]:
                                 ("crunch", "Clean", (0.3, 0.55)), ("dist", "Clean", (0.75, 1))):
         out += [("guitar", name, "egfxset", ("real", effect, drive))] * (60 if effect in ("Clean", "RAT") and not drive else 30)
     out += [("guitar", "steel", "guitarset", ("recording", f, None)) for f in sorted((FOLDER / "guitarset").glob("*.wav"))]
-    out += [("guitar", GUITARS[s], "slakh " + s, ("piece", wav, None)) for k, s, _, wav in songs() if k == "Guitar" and s in GUITARS for _ in range(6)]
+    out += [("guitar", GUITARS[s], "slakh " + s, ("piece", wav, None)) for k, s, _, wav in songs() if k == "Guitar" and s in GUITARS
+            for _ in range(6)]
     for d in sorted(p for p in (FOLDER / "kits").iterdir() if p.is_dir()):
         kind = d.name.split("-")[0]
         if {"kick", "snare"} <= {role(f) for f in d.rglob("*.*")}:
@@ -281,7 +283,7 @@ PLAYED: list[np.ndarray] = []                                   # the notes of t
 
 def make(job: tuple, rng) -> np.ndarray:
     """The sound of one job: 14 s, or nothing."""
-    model, name, _, (how, what, more) = job
+    model, _, _, (how, what, more) = job
     if how in ("recording", "piece"):
         x = read(what)
         if how == "piece":
@@ -349,7 +351,7 @@ def separated(models_dir: str) -> tuple[list[tuple], list[tuple]]:
             if (k % size == size - 1 or k == BANDS - 1) and not files[k // size].exists():
                 sf.write(str(files[k // size]), np.concatenate(whole), SR)
     print(BANDS, "bands", flush=True)
-    tracks_of = lambda f: {stem_key(str(t)): t for t in folder.glob(f"{f.stem}_(*)*.wav")}  # noqa: E731
+    tracks_of = lambda f: {stem_key(str(t)): t for t in folder.glob(f"{f.stem}_(*)*.wav")}
     if any(len(tracks_of(f)) < 6 for f in files):
         import logging
 
@@ -388,7 +390,8 @@ def after_separation(job) -> list[tuple]:
         if how == "set" and model != "kit":
             pitches = library.index()[library.by_program().get(program) or "clean"]["pitches"]
             hold = np.array([[0.0, library.HOLD, 0, 96]])
-            known = [sounds.resample(play(what, program, hold + [[0, 0, p, 0]])[: int((library.HOLD + library.GAP) * SR)], SR, library.RATE) for p in pitches]
+            known = [sounds.resample(play(what, program, hold + [[0, 0, p, 0]])[: int((library.HOLD + library.GAP) * SR)], SR, library.RATE)
+                     for p in pitches]
             again = library.render(np.stack(known), pitches, notes, BAND_S)
             if np.abs(again).max() > 1e-5:
                 pair = (source, ear().profile(x, SR), ear().profile(again, library.RATE))
@@ -433,7 +436,8 @@ def main():
         change = np.array([a - b for _, a, b in pairs])
         middle, spread = change.mean(0), change.std(0) + 1e-6
         together = 0.6 * np.cov((change - middle).T) / np.outer(spread, spread) + 0.4 * np.eye(len(spread))
-        np.savez_compressed(target.with_name("near.npz"), middle=middle.astype(np.float32), matter=(np.linalg.inv(together) / np.outer(spread, spread)).astype(np.float32))
+        np.savez_compressed(target.with_name("near.npz"), middle=middle.astype(np.float32),
+                            matter=(np.linalg.inv(together) / np.outer(spread, spread)).astype(np.float32))
         print(len(pairs), "pairs")
     rows = []
     for path in (kept, after):
@@ -454,10 +458,11 @@ def main():
             t = source == s
             w, b, names = learn(x[~t], y[~t], weight[~t])
             guess[t] = names[(x[t] @ w.T + b).argmax(1)]
-        after = lambda right: f"{np.mean(right[~from_model]):.0%} correct, {np.mean(right[from_model]):.0%} after the separation"  # noqa: E731, B023
+        after = lambda right: f"{np.mean(right[~from_model]):.0%} correct, {np.mean(right[from_model]):.0%} after the separation"  # noqa: B023
         print(f"{model}: {len(y)} examples, {len(np.unique(source))} sources, {after(guess == y)},",
               {str(n): round(float(np.mean(guess[y == n] == n)), 2) for n in np.unique(y)}, flush=True)
-        for text, group in (("acoustic or electric", ("nylon", "steel")), ("clean or driven", ("crunch", "dist")), ("machine or drummer", ("808", "electronic"))):
+        for text, group in (("acoustic or electric", ("nylon", "steel")), ("clean or driven", ("crunch", "dist")),
+                            ("machine or drummer", ("808", "electronic"))):
             if set(group) <= set(y):
                 use = ~np.isin(y, ("nylon", "steel")) if group[0] == "crunch" else np.ones(len(y), bool)
                 right = np.isin(guess, group) == np.isin(y, group)

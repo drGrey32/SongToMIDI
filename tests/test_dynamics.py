@@ -1,3 +1,5 @@
+from itertools import pairwise
+
 import numpy as np
 import soundfile as sf
 
@@ -14,7 +16,7 @@ def _pieces(seconds_and_levels):
 def test_a_fade_out_is_found_and_a_quiet_ending_is_not():
     fade = D.find_fade(np.concatenate([_pieces([(60, 0.3)]), 0.3 * np.linspace(1, 0.001, 200), np.zeros(40)]))
     assert fade is not None and 60 <= fade.start <= 63.5 and 69 <= fade.end <= 70.1   # it starts 3 dB down
-    assert fade.gain_at(np.array([30.0, fade.start - 1]))[0] == 0 and fade.depth == D.FADE_MAX_LIFT_DB
+    assert fade.gain_at(np.array([30.0, fade.start - 1]))[0] == 0 and fade.lift_db.max() == D.FADE_MAX_LIFT_DB
     lift = fade.gain_at(np.array([fade.start + 1, fade.start + 3, fade.start + 6]))
     assert 0 < lift[0] < lift[1] < lift[2]                       # the further into the fade, the more it is turned up
     assert D.find_fade(_pieces([(60, 0.3), (30, 0.02), (2, 0)])) is None     # a quiet last part: not a fade
@@ -29,7 +31,7 @@ def _song_with_fade(tmp_path):
     music = 0.3 * np.sin(2 * np.pi * 220 * t) * gain
     sf.write(tmp_path / "song.wav", music, RATE)
     stopped = 0.3 * np.sin(2 * np.pi * 330 * t) * np.where(t < 58, 1.0, 0.001)   # an instrument that stopped at 58 s
-    return music.astype(np.float32), stopped.astype(np.float32), D.find_fade(D.piece_levels(str(tmp_path / "song.wav"))[0])
+    return music.astype(np.float32), stopped.astype(np.float32), D.find_fade(D.piece_levels(str(tmp_path / "song.wav")))
 
 
 def test_the_fade_is_turned_up_only_in_tracks_that_play_on(tmp_path):
@@ -45,17 +47,17 @@ def test_the_fade_is_turned_up_only_in_tracks_that_play_on(tmp_path):
 
 def test_velocities_follow_the_level_of_the_track(tmp_path):
     music, _stopped, fade = _song_with_fade(tmp_path)
-    levels = D.piece_levels(str(tmp_path / "song.wav"))[0]
+    levels = D.piece_levels(str(tmp_path / "song.wav"))
     notes = np.array([[t, t + 0.4, 57, 120] for t in (10.0, 30.0, 62.0, 66.0, 68.0)], np.float64)
     vel = D.velocities(notes, levels)
     assert vel[0] == vel[1] and 95 <= vel[0] <= 105            # the loud part of the track: about 100
     assert vel[1] > vel[2] > vel[3] > vel[4] >= 1              # the fade-out gets quieter
     drums = np.array([[30.0, 30.1, 36, 100], [68.0, 68.1, 36, 100]], np.float64)
-    assert list(D.drum_velocities(drums, fade))[0] == 100 and D.drum_velocities(drums, fade)[1] < 40
+    assert D.drum_velocities(drums, fade)[0] == 100 and D.drum_velocities(drums, fade)[1] < 40
     in_fade = D.velocities(notes, levels, fade)                 # the expression curve makes the fade, not the velocity
     assert in_fade[2] >= 90 and in_fade[3] >= 85 and abs(int(in_fade[1]) - int(vel[1])) <= 1
     curve = D.expression(fade)
-    assert curve[0] == (0.0, 127) and all(a[1] > b[1] for a, b in zip(curve, curve[1:])) and curve[-1][1] <= 15
+    assert curve[0] == (0.0, 127) and all(a[1] > b[1] for a, b in pairwise(curve)) and curve[-1][1] <= 15
     assert list(D.drum_velocities(drums, None)) == [100, 100]
 
 
@@ -83,7 +85,7 @@ def test_the_fade_is_found_in_the_instruments_when_the_singer_stops_first(tmp_pa
     sf.write(tmp_path / "song.wav", band + voice, RATE)
     from_band = D.find_fade(D.mix_levels([str(tmp_path / "band.wav")]))
     assert from_band is not None and 64 <= from_band.start <= 66.5
-    from_song = D.find_fade(D.piece_levels(str(tmp_path / "song.wav"))[0])
+    from_song = D.find_fade(D.piece_levels(str(tmp_path / "song.wav")))
     assert from_song is None or from_song.start < 60                 # the song alone takes the singer's stop as a fade
     held = (0.2 * np.sin(2 * np.pi * 220 * t) * (t > 50)).astype(np.float32)   # a track that does not fade at all
     lifted = from_band.lift(held, RATE)
@@ -127,7 +129,7 @@ def test_a_second_strike_that_is_not_in_the_recording_goes_into_the_note_before_
     false = [[2.5, 2.9, 60, 50], [4.5, 5.0, 67, 50], [7.5, 7.9, 60, 85]]
     parts = {"guitar": [Part("acoustic guitar", 25, np.array(real + false, float))],
              "vocals": [Part("voice", 52, np.array(real + false, float))]}
-    rise = lambda stem, group, on, pitch: -3.0 if on % 1 else 12.0  # noqa: E731
+    rise = lambda stem, group, on, pitch: -3.0 if on % 1 else 12.0
     rows = plan(parts, rise=rise)
     kept = {stem: p.notes for stem, p, line in rows if line.kept}
     assert len(kept["guitar"]) == 12 and len(kept["vocals"]) == 13                 # a singer has no strikes
@@ -150,3 +152,15 @@ def test_a_guitar_that_leaked_into_the_bass_track_is_not_a_bass():
     kept = [p.notes for _, p, line in rows if line.kept]
     assert len(kept) == 1 and len(kept[0]) == 40 and kept[0][:, 2].max() <= 40
     assert "4 notes added" in rows[1][2].reason and "64 left out" in rows[1][2].reason
+
+
+def test_a_fade_never_gets_louder_again():
+    """The expression curve goes down to the end of the song, for a fade of each length and place."""
+    rng = np.random.default_rng(5)
+    for _ in range(60):
+        n = int(rng.integers(90, 400))
+        levels = np.concatenate([_pieces([(50 + rng.random() * 20, 0.3)]), 0.3 * np.linspace(1, 0.001, n), np.zeros(int(rng.integers(0, 60)))])
+        fade = D.find_fade(levels)
+        assert fade is not None
+        values = [v for _, v in D.expression(fade)]
+        assert values == sorted(values, reverse=True) and values[-1] < 40

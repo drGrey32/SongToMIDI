@@ -15,13 +15,10 @@ from pathlib import Path
 
 import pytest
 
+from stand_ins import FakeSearcher, in_thread
+
 from songtomidi.hardware import Hardware
-from songtomidi.search import Searcher, Song
-
-
-class FakeSearcher:
-    def search(self, q, limit=8):
-        return [Song("Hotel California", "Eagles", "Hotel California", 391.0, "https://music.youtube.com/watch?v=x")]
+from songtomidi.search import Searcher
 
 
 class FakeUpdater:
@@ -52,10 +49,10 @@ def server(tmp_path, monkeypatch):
 
     made = []
 
-    def make(detect=lambda: Hardware("cpu", "4 cores", None), defer=False, updater=None, run_target=None):
+    def make(detect=lambda: Hardware("cpu", "4 cores", None), defer=False, updater=None, make_run=None):
         settings = Settings(tmp_path / "settings.json")
         backend = srv.Backend(str(tmp_path / "log.txt"), settings=settings, searcher=FakeSearcher(), detect=detect,
-                              updater=updater or FakeUpdater(), run_target=run_target, defer_hardware=defer)
+                              updater=updater or FakeUpdater(), make_run=make_run, defer_hardware=defer)
         httpd = srv.make_server(backend)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         made.append(httpd)
@@ -168,7 +165,7 @@ def test_start_says_when_a_conversion_runs_or_the_downloader_updates(server):
         gate.wait(10)
         state.stopped = True
 
-    backend, base, call = make(run_target=held)
+    backend, base, call = make(make_run=in_thread(held))
     sid = backend._keep_song(FakeSearcher().search("x")[0])["id"]
     folder = str(Path(backend.log_path).parent / "out")
     with _refresh_lock:
@@ -208,6 +205,10 @@ def test_only_the_newest_page_stays_open(server):
     call("/api/hello?page=new")
     assert call("/api/ping", {"page": "old"})[1]["current"] is False
     assert call("/api/ping", {"page": "new"})[1]["current"] is True
+    call("/api/bye?page=old", {})                         # the old window closes: the new one stays open
+    assert backend.bye_at is None
+    call("/api/bye?page=new", {})
+    assert backend.bye_at
 
 
 def test_calls_to_the_open_window_do_not_use_a_proxy(server, monkeypatch):
@@ -233,13 +234,22 @@ def test_only_a_songtomidi_process_is_ended(server, tmp_path):
         ours.kill()
 
 
-def test_an_old_marker_of_an_ended_copy_costs_no_wait(server):
+def test_a_start_while_the_terminal_version_runs_says_so(server, tmp_path, monkeypatch):
     _, srv = server
-    dead = subprocess.Popen([sys.executable, "-c", "pass"])
-    dead.wait()
-    start = time.monotonic()
-    assert srv._already_open({"url": "http://127.0.0.1:9/?t=x", "token": "x", "pid": dead.pid}) == ""
-    assert time.monotonic() - start < 0.5
+    from songtomidi.system import InstanceLock
+
+    said, terminal = [], subprocess.Popen(["sleep", "30"])
+    held = InstanceLock(tmp_path / "instance.lock")
+    assert held.acquire()
+    monkeypatch.setattr(srv, "_tell", said.append)
+    monkeypatch.setattr(srv, "_ask", lambda m: pytest.fail("it does answer"))
+    try:
+        srv.write_marker(tmp_path, {"pid": terminal.pid, "terminal": True})
+        assert srv._second_start(InstanceLock(tmp_path / "instance.lock"), tmp_path) == 0
+    finally:
+        terminal.kill()
+        held.release()
+    assert len(said) == 1 and "terminal window" in said[0]
 
 
 def test_a_second_start_does_not_start_a_new_log(server, tmp_path, monkeypatch):
@@ -353,7 +363,7 @@ def test_a_wrong_length_is_refused(server):
 def test_the_window_key_file_is_private_and_album_art_comes_from_known_hosts(tmp_path):
     from songtomidi.gui import server as srv
 
-    srv._write_marker(tmp_path, {"url": "http://127.0.0.1:1/?t=k", "token": "k"})
+    srv.write_marker(tmp_path, {"url": "http://127.0.0.1:1/?t=k", "token": "k"})
     if os.name != "nt":
         assert (tmp_path / "window.json").stat().st_mode & 0o077 == 0
     assert srv.Backend.safe_thumb("https://i.ytimg.com/vi/x/hq.jpg")
@@ -361,3 +371,99 @@ def test_the_window_key_file_is_private_and_album_art_comes_from_known_hosts(tmp
     for bad in ("http://i.ytimg.com/x.jpg", "https://evil.example/x.jpg", "https://ytimg.com.evil.example/x",
                 "https://user@i.ytimg.com/x", "javascript:alert(1)", ""):
         assert srv.Backend.safe_thumb(bad) == ""
+
+
+def test_try_again_right_after_a_failure(server):
+    """The run has told that it failed, and its process still deletes the work folder."""
+    make, _ = server
+    ended, gate = [], threading.Event()
+
+    def fails(state, opts, settings):
+        if not ended:
+            state.fail("The disk is full.", "Delete files.")
+            gate.wait(10)
+
+    backend, _, call = make(make_run=in_thread(fails))
+    sid = backend._keep_song(FakeSearcher().search("x")[0])["id"]
+    body = {"song": sid, "quality": "fast", "folder": str(Path(backend.log_path).parent / "out")}
+    assert call("/api/start", body)[0] == 200
+    while call("/api/run")[1]["status"] != "failed":
+        time.sleep(0.01)
+    first = backend.run
+    monkey = first.end
+    first.end = lambda: (ended.append(1), gate.set(), monkey())
+    assert call("/api/start", body)[0] == 200 and ended and backend.run is not first
+
+
+def test_only_a_problem_of_the_downloader_gets_a_new_downloader(server):
+    make, _ = server
+    backend, _, _ = make()
+    asked = []
+    backend._refresh_downloader_now = lambda: asked.append(1) or True
+
+    class Failed:
+        alive, stop_sent, exitcode = False, None, 0
+
+        def __init__(self, code):
+            self.code = code
+
+        def read(self):
+            return {"error": "x", "error_hint": "the correct hint", "error_code": self.code,
+                    "steps": [{"key": "download", "status": "failed", "elapsed": 1}]}, {}
+
+    backend.song, backend.sid = FakeSearcher().search("x")[0], "s"
+    backend.run = Failed("")                               # a silent file, a full disk
+    assert backend.snapshot([])["error"]["hint"] == "the correct hint" and not asked
+    backend.run = Failed("downloader")
+    assert "downloader" in backend.snapshot([])["error"]["hint"] and asked
+
+
+def test_two_changes_of_the_settings_at_the_same_moment(server):
+    make, _ = server
+    backend, _, _ = make()
+    for i in range(30):
+        theme, text = ("dark", "large") if i % 2 else ("light", "standard")
+        jobs = [threading.Thread(target=backend.save_prefs, args=(body,)) for body in ({"theme": theme}, {"text": text})]
+        for j in jobs:
+            j.start()
+        for j in jobs:
+            j.join()
+        assert (backend.prefs()["theme"], backend.prefs()["text"]) == (theme, text)
+
+
+def test_only_messages_for_the_user_are_shown_for_a_link(server, monkeypatch, tmp_path):
+    make, _ = server
+    backend, _, call = make()
+    from songtomidi import search
+
+    def technical(url, searcher):
+        raise ValueError("Expecting value: line 1 column 1 (char 0)")
+
+    monkeypatch.setattr(search, "song_from_url", technical)
+    status, body = call("/api/resolve", {"text": "https://example.com/x"})
+    assert status == 502 and "could not read that link" in body["message"]
+    file = tmp_path / "my song.wav"
+    file.write_bytes(b"RIFF")
+    assert call("/api/resolve", {"text": file.as_uri()})[1]["song"]["title"] == "my song"
+    monkeypatch.setenv("MY_MUSIC", str(tmp_path))
+    assert call("/api/resolve", {"text": "$MY_MUSIC/my song.wav"})[1]["song"]["title"] == "my song"
+    assert "no audio file" in call("/api/resolve", {"text": "file:///nowhere/x.mp3"})[1]["message"]
+
+
+def test_a_folder_name_that_is_not_possible(server):
+    make, _ = server
+    _, _, call = make()
+    status, body = call("/api/check-folder", {"folder": "/tmp/" + "x" * 300})
+    assert status == 400 and "cannot save files in that folder" in body["message"]
+
+
+def test_a_large_request_that_is_refused_does_not_break_the_next_one(server):
+    import http.client
+
+    make, _ = server
+    backend, base, _ = make()
+    c = http.client.HTTPConnection(base.removeprefix("http://"), timeout=5)
+    head = {"X-SongToMIDI": backend.test_token, "Content-Type": "application/json"}
+    c.request("POST", "/api/yamaha-piece", b"{" + b" " * (1 << 20) + b"}", head)
+    r = c.getresponse()
+    assert r.status == 400 and r.read() and r.will_close

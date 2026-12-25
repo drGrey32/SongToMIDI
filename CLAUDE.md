@@ -16,14 +16,14 @@ change the window. These values override your own taste.
   the default. No purple accent: use `--accent`. One accent fill per view: the main action only.
 - Type: Atkinson Hyperlegible Next, weights 400, 500 and 600. Sizes 14, 16, 18, 22, 28 and 40 px
   (`--type-*` tokens); body and controls 18 px. Display, Text size, Large makes all sizes 112.5 %.
-- Space: 4, 8, 12, 16, 24, 32, 48, 64 px. Controls 48 px high, rows 72 px.
+- Space: 4, 8, 12, 16, 24, 32, 64 px. Controls 48 px high, rows 72 px.
 - Layout: one column of 880 px with one left edge; from 1200 px the Making and Saved views take the full width, to
   1600 px (DESIGN.md 7). The lanes share the free height. Test at 768 × 380 up to 2560 × 1440 with no sideways scroll.
 - Window: `gui/place.py` sets the size and the place inside the free part of the screen, at each display scale, before
   the window shows (DESIGN.md 4.7). Never give pywebview a fixed size: it multiplies it by the display scale.
 - Text: no text that repeats a heading, a label, an icon or a button. One progress bar per job.
-- Radius: 4, 10 and 18 px only, and 999 px for the progress bar.
-- Motion: hover in at once, out 120 ms; state 150 ms; popover 160 ms in, 110 ms out; view 240 ms in, 160 ms out with
+- Radius: 4, 10 and 18 px only, and 999 px for the switches.
+- Motion: hover in at once, out 120 ms; state 150 ms; view 240 ms in, 160 ms out with
   24 px travel; dialog 220 ms. The page behind a drawer or dialog darkens in 300 ms; a theme change is one 300 ms fade
   of the window (`changeTheme`), never instant and never per element. Always use the `--dur-*` and `--ease-*` tokens. Reduced and Off modes must keep working.
 - Signature: when the first separated sound arrives, the song lane opens into one lane per instrument, 400 ms, 40 ms
@@ -48,8 +48,10 @@ change the window. These values override your own taste.
 
 - `installer.py` (standard library only) installs, updates and repairs into a per-user program folder
   (`installer.app_home()`). `install.ps1` and `install.sh` only find or get a Python, then run it. Settings and models
-  stay in the platformdirs folders, so an update never moves or downloads them again.
-- The conversion runs in a child process (`worker.ProcessRun`). The window process never imports torch.
+  stay in the platformdirs folders (`settings.py`), so an update never moves or downloads them again.
+- The conversion runs in a child process (`worker.ProcessRun`). The window process never imports torch. `worker.view_of` makes the
+  data for the page; `gui/server.py` (`Backend`) passes it on. The tests use a thread (`tests/stand_ins.py`, `Backend(make_run=...)`).
+- Write each file of the user and each settings file with `system.write_whole` (a temporary name, then renamed).
 - `search.py`: `Searcher.quick()` gives the songs under YouTube Music's own search field (about 0.1 s) while the user
   types; `find()` searches for the completed words (`Hint.searches`), ranks by words and plays (`_rank`) and keeps the
   quick rows in place; the wide search adds YouTube and SoundCloud through yt-dlp. `preview.py`: **Listen** on a result; yt-dlp finds the stream and
@@ -88,9 +90,12 @@ change the window. These values override your own taste.
 ## Checks
 
 - `python -m pytest`
+- `ruff check .` and `npx eslint .`: both must find nothing (rules in `pyproject.toml` and `eslint.config.mjs`). Correct the code; a
+  "noqa" needs a reason. No unused function, parameter, style or token, and no copy of code that another place has.
 - `python tests/test_gui_tokens.py` (contrast of every token pair in both themes)
 - `node <HighBar>/checks/highbar-check.mjs --root .`
-- `python tools/build_test_page.py` builds `dist/SongToMIDI-window-test.html`, the window with example data only.
+- `python tools/build_test_page.py` builds `dist/SongToMIDI-window-test.html`, the window with example data only
+  (`tools/example-backend.js` answers as `gui/server.py`: change both). Then `node tools/page_test.cjs` tests this page (it needs Playwright).
 
 ## Commits
 

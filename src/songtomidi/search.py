@@ -18,6 +18,7 @@ search finds the same recording on YouTube Music (match() also checks the length
 from __future__ import annotations
 
 import difflib
+import html
 import logging
 import math
 import os
@@ -29,11 +30,13 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 
+from .netguard import SongError, check_url, get_page
+
 log = logging.getLogger("songtomidi")
 
 AUDIO_EXTS = (".mp3", ".wav", ".flac", ".m4a", ".ogg", ".opus", ".aac", ".aiff", ".aif", ".wma", ".webm", ".mp4")
 TIMEOUT = (5, 10)          # seconds to connect, seconds to wait for an answer (ytmusicapi's own default is 30)
-LIMIT_WAIT = 12            # the most time that one search waits for all its sources
+LIMIT_WAIT = 12            # the most time that a search waits for its lists of songs
 
 
 @dataclass
@@ -58,6 +61,13 @@ class Song:
     def length(self) -> str:
         return clock(self.seconds) if self.seconds else ""
 
+    @property
+    def file_name(self) -> str:
+        """ "Title - Artist.mid", with only the characters that each system allows."""
+        from .audio import nice_name
+
+        return nice_name(f"{self.title} - {self.artist}" if self.artist else self.title) + ".mid"
+
 
 @dataclass
 class Found:
@@ -66,6 +76,7 @@ class Found:
     weak: bool = False                # no result matches the words well: the wide search can help
     wide: bool = False                # this result includes all of YouTube and SoundCloud
     pending: bool = False             # a slow source (SoundCloud) still searches: ask again in a second
+    partial: bool = False             # a source did not answer: the next search for these words asks again
     suggestions: list[str] = field(default_factory=list)   # other spellings, when nothing matches
     sure: bool = False                # a result matches (almost) all the words
     lead: float = 0.0                 # how far the first song is before the second one
@@ -256,16 +267,6 @@ def _wide_executor() -> ThreadPoolExecutor:
         return _wide_pool
 
 
-class _QuietYdl:
-    def debug(self, msg):
-        pass
-
-    info = warning = debug
-
-    def error(self, msg):
-        log.info("yt-dlp search: %s", msg)
-
-
 def is_network_error(e: BaseException) -> bool:
     """True when the computer cannot reach the internet (not when a service gives a wrong answer)."""
     try:
@@ -311,13 +312,13 @@ class Searcher:
 
     def _ytm(self, method: str, *args, **kw):
         """One YouTube Music request, tried again once after a network problem."""
-        for attempt in (1, 2):
-            try:
-                return getattr(self._client(), method)(*args, **kw)
-            except Exception as e:  # noqa: BLE001
-                if attempt == 2 or not is_network_error(e):
-                    raise
-                time.sleep(0.3)
+        try:
+            return getattr(self._client(), method)(*args, **kw)
+        except Exception as e:
+            if not is_network_error(e):
+                raise
+        time.sleep(0.3)
+        return getattr(self._client(), method)(*args, **kw)
 
     def warm(self):
         """At the start of the window: load the search parts and open the connection, so the first search is fast."""
@@ -345,7 +346,7 @@ class Searcher:
 
     # -- the public calls
     def search(self, query: str, limit: int = 8) -> list[Song]:
-        """The best songs for the words (the terminal version and the old callers use this)."""
+        """The best songs for the words (the terminal version uses this)."""
         found = self.find(query, limit)
         if not found.songs or found.weak:
             try:
@@ -359,8 +360,7 @@ class Searcher:
         q = clean_query(query)
         if not q:
             return Found([])
-        return self._copy(self._cached(("find", fold(q) or q.lower(), limit, versions),
-                                       lambda: self._find(q, limit, versions)))
+        return self._whole(("find", fold(q) or q.lower(), limit, versions), lambda: self._find(q, limit, versions))
 
     def find_wide(self, query: str, limit: int = 8, patience: float | None = None) -> Found:
         """The quick search plus all of YouTube and SoundCloud. patience: the most seconds to wait for SoundCloud after
@@ -369,20 +369,17 @@ class Searcher:
         q = clean_query(query)
         if not q:
             return Found([], wide=True)
-        key = ("wide", fold(q) or q.lower(), limit)
-        with self._cache_lock:
-            if key in self._cache:
-                return self._copy(self._cache[key])
-        found = self._find_wide(q, limit, patience)
-        if not found.pending:
-            self._cached(key, lambda: found)
-        return self._copy(found)
+        return self._whole(("wide", fold(q) or q.lower(), limit), lambda: self._find_wide(q, limit, patience))
 
-    def prefetch_wide(self, query: str):
-        """Start the wide search now (the quick search found nothing good), so it is ready sooner."""
-        q = clean_query(query)
-        if q:
-            self._wide_jobs(q, ("ytsearch", "scsearch"))
+    def _whole(self, key, search) -> Found:
+        """The result of search(), kept only when every source answered."""
+        with self._cache_lock:
+            found = self._cache.get(key)
+        if found is None:
+            found = search()
+            if not found.pending and not found.partial:
+                self._cached(key, lambda: found)
+        return self._copy(found)
 
     def quick(self, query: str, limit: int = 8) -> Found:
         """The songs that YouTube Music shows under its search field while the user types: one small request, about
@@ -458,11 +455,12 @@ class Searcher:
         cands = [(s, i) for i, s in enumerate(hint.songs)]
         if cands or hint.artist or hint.texts:
             job = _executor().submit(self._lengths, hint.songs) if hint.songs else None
-            lists, _errors = self._lists(q, {t: {"filter": "songs", "limit": 20} for t in hint.searches(q)})
+            lists, errors = self._lists(q, {t: {"filter": "songs", "limit": 20} for t in hint.searches(q)})
             lengths = job.result() if job else {}
             cands = [(replace(s, seconds=lengths.get(s.url)), i) for s, i in cands] + _songs_in(lists.values())
             found = self._rank(q, cands, 2 * limit, artist=hint.artist, one_each=not versions)
             if found.sure and len(found.songs) >= 3:
+                found.partial = bool(errors)
                 return self._in_place(q, found, hint, limit)
         # No good answer yet: the words as they are, in the three lists
         lists, errors = self._lists(q, {"songs": {"filter": "songs", "limit": 20}, "top": {},
@@ -473,12 +471,13 @@ class Searcher:
                 raise errors[0]
             try:
                 found = self._rank(q, self._wide_entries(q, ("ytsearch",))[0], limit)
-                found.wide = False
-                return found
             except Exception:  # noqa: BLE001
                 raise errors[0] from None
+            found.partial = True
+            return found
         cands += _songs_in(lists.get(name, []) for name in ("songs", "videos", "top"))
         found = self._rank(q, cands, 2 * limit, top=lists.get("top", []), artist=hint.artist, one_each=not versions)
+        found.partial = bool(errors)
         return self._in_place(q, found, hint, limit)
 
     def _in_place(self, q: str, found: Found, hint: Hint, limit: int) -> Found:
@@ -537,7 +536,8 @@ class Searcher:
             return {p: jobs[p] for p in prefixes}
 
     def _wide_entries(self, q: str, prefixes=("ytsearch", "scsearch"), patience: float | None = None):
-        """(candidates, still running). YouTube is waited for; SoundCloud for `patience` seconds more at most."""
+        """(candidates, still running, a source failed). YouTube is waited for; SoundCloud for `patience` seconds more at
+        most."""
         jobs = self._wide_jobs(q, prefixes)
         if "ytsearch" in jobs:
             wait([jobs["ytsearch"]], timeout=LIMIT_WAIT + 4)
@@ -562,18 +562,18 @@ class Searcher:
                 errors.append(e)
         if not cands and not running and errors and len(errors) == len(jobs):
             raise errors[0]
-        return cands, running
+        return cands, running, bool(errors)
 
-    def _find_wide(self, q: str, limit: int, patience: float | None = None) -> Found:
+    def _find_wide(self, q: str, limit: int, patience: float | None) -> Found:
         try:
             first = self.find(q, limit)
         except Exception as e:  # noqa: BLE001
             log.info("wide search without YouTube Music: %s", e)
-            first = Found([])
-        extra, running = self._wide_entries(q, patience=patience)
+            first = Found([], partial=True)
+        extra, running, failed = self._wide_entries(q, patience=patience)
         cands = [(s, i) for i, s in enumerate(first.songs)] + extra
         found = self._rank(q, cands, limit, artist=first.artist)
-        found.wide, found.pending = True, running
+        found.wide, found.pending, found.partial = True, running, failed or first.partial
         if not running and (not found.songs or found.weak):
             found.suggestions = self.suggestions(q)
         return found
@@ -582,7 +582,7 @@ class Searcher:
               one_each: bool = False) -> Found:
         qw = words(q)
         artist = artist or _artist_in(top, qw)
-        artist_mode = bool(artist) and match(qw, artist) >= 0.8 and len(qw) <= len(words(artist)) + 0
+        artist_mode = bool(artist) and match(qw, artist) >= 0.8 and len(qw) <= len(words(artist))
         scored = []
         for song, i in cands:
             m = match(qw, f"{song.title} {song.artist}")
@@ -619,7 +619,7 @@ class Searcher:
             song = replace(song, seconds=song.seconds or lengths.get(song.url))
             key = _same(song)
             if any(key == k and (one_each or not song.seconds or not secs or abs(song.seconds - secs) <= 3 or
-                                 kind == "Song" and song.kind == "Video" and song.source == "YouTube Music")
+                                 (kind == "Song" and song.kind == "Video" and song.source == "YouTube Music"))
                    for k, secs, kind in seen):
                 continue
             seen_urls.add(song.url)
@@ -809,8 +809,10 @@ def _from_ydl(e: dict, prefix: str) -> Song | None:
 def _ydl_search(prefix: str, query: str, count: int) -> list[dict]:
     from yt_dlp import YoutubeDL
 
+    from .download import QuietLogger
+
     opts = {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True, "socket_timeout": 10,
-            "logger": _QuietYdl(), "noplaylist": True}
+            "logger": QuietLogger(), "noplaylist": True}
     with YoutubeDL(opts) as ydl:
         info = ydl.extract_info(f"{prefix}{count}:{query}", download=False) or {}
     return [e for e in info.get("entries") or [] if e]
@@ -828,15 +830,27 @@ def clean_input(text: str) -> str:
     return t
 
 
-def looks_like_file(text: str) -> bool:
+def _file_path(text: str) -> str:
+    """The path that the text means: "~/song.mp3", "%USERPROFILE%\\song.mp3" or "file:///home/me/my%20song.mp3"."""
     t = clean_input(text)
-    return t.lower().endswith(AUDIO_EXTS) and os.path.isfile(os.path.expanduser(t))
+    if t.lower().startswith("file:"):
+        from urllib.parse import urlsplit
+        from urllib.request import url2pathname
+
+        return url2pathname(urlsplit(t).path)
+    path = os.path.expanduser(t)
+    return path if os.path.isfile(path) else os.path.expandvars(path)       # a name can have a "$" or a "%" in it
+
+
+def looks_like_file(text: str) -> bool:
+    path = _file_path(text)
+    return path.lower().endswith(AUDIO_EXTS) and os.path.isfile(path)
 
 
 def looks_like_missing_file(text: str) -> bool:
     """A path to an audio file that isn't there (so it isn't sent to the song search either)."""
-    t = clean_input(text)
-    return t.lower().endswith(AUDIO_EXTS) and ("/" in t or "\\" in t) and not os.path.isfile(os.path.expanduser(t))
+    path = _file_path(text)
+    return path.lower().endswith(AUDIO_EXTS) and ("/" in path or "\\" in path) and not os.path.isfile(path)
 
 
 def looks_like_url(text: str) -> bool:
@@ -845,7 +859,7 @@ def looks_like_url(text: str) -> bool:
 
 
 def song_from_file(text: str) -> Song:
-    path = os.path.abspath(os.path.expanduser(clean_input(text)))
+    path = os.path.abspath(_file_path(text))
     title = os.path.splitext(os.path.basename(path))[0]
     artist = ""
     if " - " in title:
@@ -870,11 +884,9 @@ def _host(url: str) -> str:
     return (m.group(1).lower().split("@")[-1].split(":")[0] if m else "").removeprefix("www.")
 
 
-def _get(url: str, **kw):
-    """A page of a music service or of a pasted link: public hosts only, every redirect checked, at most 4 MB."""
-    from .netguard import get_page
-
-    return get_page(url, _HEADERS, TIMEOUT, limit=4 * 1024 * 1024)
+def _get(url: str):
+    """A page of a music service or of a pasted link: public hosts only, every redirect checked."""
+    return get_page(url, _HEADERS, TIMEOUT)
 
 
 def song_from_url(url: str, searcher: Searcher) -> Song:
@@ -883,20 +895,18 @@ def song_from_url(url: str, searcher: Searcher) -> Song:
         url = "https://open.spotify.com/" + "/".join(url.split(":")[1:3])
     host = _host(url)
     if host in _SHORT_LINKS and host != "youtu.be":
-        url = _get(url, allow_redirects=True).url        # a share link: follow it to the real page
+        url = _get(url).url        # a share link: follow it to the real page
         host = _host(url)
     if host.endswith("spotify.com"):
         return _song_from_spotify(url, searcher)
-    if host.endswith("music.apple.com") or host.endswith("itunes.apple.com"):
+    if host.endswith(("music.apple.com", "itunes.apple.com")):
         return _song_from_apple(url, searcher)
     if host.endswith("deezer.com"):
         return _song_from_deezer(url, searcher)
-    from .netguard import check_url
-
-    check_url(url)                  # not this computer or the local network (Blocked is a ValueError: a message)
+    check_url(url)                  # not this computer or the local network
     try:
         return _song_from_ydl(url)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         if is_network_error(e) or "unsupported url" not in str(e).lower():
             raise
         log.info("yt-dlp cannot read %s; reading the page title instead", url)
@@ -906,18 +916,24 @@ def song_from_url(url: str, searcher: Searcher) -> Song:
 def _song_from_ydl(url: str) -> Song:
     from yt_dlp import YoutubeDL
 
+    from .download import QuietLogger, private_cookies, refuse_live, safe_options
+
     # A playlist link: read only its first song (reading every song of a long playlist takes minutes).
-    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True, "socket_timeout": 15,
-            "extract_flat": "in_playlist", "playlist_items": "1", "logger": _QuietYdl()}
-    with YoutubeDL(opts) as ydl:
+    opts = {**safe_options(), "quiet": True, "no_warnings": True, "skip_download": True, "socket_timeout": 15,
+            "extract_flat": "in_playlist", "logger": QuietLogger()}
+    with private_cookies() as cookies, YoutubeDL({**opts, **({"cookiefile": cookies} if cookies else {})}) as ydl:
         info = ydl.extract_info(url, download=False)
-        if info.get("_type") == "playlist":
+        for _ in range(3):              # a channel is a list of lists: its videos, its shorts ...
+            if info.get("_type") != "playlist":
+                break
             first = next((e for e in info.get("entries") or [] if e), None)
             if first is None:
-                raise ValueError("That playlist has no songs. Paste a link to one song.")
+                raise SongError("That playlist has no songs. Paste a link to one song.")
             info = ydl.extract_info(first.get("url") or first.get("webpage_url") or first["id"], download=False)
-    if info.get("is_live") or info.get("live_status") == "is_live":
-        raise ValueError("That link is a live stream. Paste a link to a recorded song.")
+        else:
+            raise SongError("That link is not a song. Paste a link to one song, or type the song's name.")
+    if refuse_live(info):
+        raise SongError("That link is a live stream. Paste a link to a recorded song.")
     artist = info.get("artist") or info.get("creator") or info.get("uploader") or ""
     artist = re.sub(r"\s*-\s*Topic$", "", artist)
     thumb = info.get("thumbnail") or ""
@@ -932,7 +948,7 @@ def _song_from_ydl(url: str) -> Song:
 def _closest(searcher: Searcher, title: str, artist: str, seconds: float | None, where: str) -> Song:
     """The recording on YouTube Music for a song from another service."""
     if not title:
-        raise ValueError(f"SongToMIDI could not read the song name from that {where + ' ' if where else ''}link. "
+        raise SongError(f"SongToMIDI could not read the song name from that {where + ' ' if where else ''}link. "
                          "Type the song name instead.")
     found = searcher.match(title, artist, seconds)
     if not found:
@@ -940,14 +956,12 @@ def _closest(searcher: Searcher, title: str, artist: str, seconds: float | None,
     if not found:
         found = searcher.match(title, artist, None, wide=True, strict=False)
     if not found:
-        raise ValueError(f"SongToMIDI could not find “{title}” to download. Type the song name and the artist "
+        raise SongError(f"SongToMIDI could not find “{title}” to download. Type the song name and the artist "
                          "instead, or open an audio file of the song.")
     return found[0]
 
 
 def _meta(page: str, prop: str) -> str:
-    import html
-
     for pattern in (rf'<meta[^>]+(?:property|name)="{re.escape(prop)}"[^>]+content="([^"]*)"',
                     rf'<meta[^>]+content="([^"]*)"[^>]+(?:property|name)="{re.escape(prop)}"'):
         m = re.search(pattern, page)
@@ -959,14 +973,14 @@ def _meta(page: str, prop: str) -> str:
 def _song_from_spotify(url: str, searcher: Searcher) -> Song:
     m = re.search(r"/(track|album|playlist|artist|episode|show)/([A-Za-z0-9]+)", url)
     if not m or m.group(1) in ("episode", "show"):
-        raise ValueError("That Spotify link is not a song. Paste a link to one song, or type the song's name.")
+        raise SongError("That Spotify link is not a song. Paste a link to one song, or type the song's name.")
     page = _get(f"https://open.spotify.com/{m.group(1)}/{m.group(2)}").text
     if m.group(1) != "track":
         # An album, a playlist or an artist: its page lists songs; take the first one.
         first = _meta(page, "music:song")
         t = re.search(r"/track/([A-Za-z0-9]+)", first or "") or re.search(r"open\.spotify\.com/track/([A-Za-z0-9]+)", page)
         if not t:
-            raise ValueError("SongToMIDI could not read a song from that Spotify link. Paste a link to one song.")
+            raise SongError("SongToMIDI could not read a song from that Spotify link. Paste a link to one song.")
         page = _get(f"https://open.spotify.com/track/{t.group(1)}").text
     title = _meta(page, "og:title")
     desc = _meta(page, "og:description")          # "Artist · Album · Song · 2013"
@@ -985,11 +999,11 @@ def _song_from_apple(url: str, searcher: Searcher) -> Song:
         m = re.search(r"/album/(?:[^/]+/)?(\d+)", url)
         entity = "&entity=song"
     if not m:
-        raise ValueError("That Apple Music link is not a song. Paste a link to one song, or type the song's name.")
+        raise SongError("That Apple Music link is not a song. Paste a link to one song, or type the song's name.")
     data = _get(f"https://itunes.apple.com/lookup?id={m.group(1)}{entity}").json()
     track = next((r for r in data.get("results") or [] if r.get("wrapperType") == "track"), None)
     if not track:
-        raise ValueError("SongToMIDI could not read a song from that Apple Music link. Type the song's name instead.")
+        raise SongError("SongToMIDI could not read a song from that Apple Music link. Type the song's name instead.")
     ms = track.get("trackTimeMillis")
     return _closest(searcher, track.get("trackName", ""), track.get("artistName", ""), ms / 1000 if ms else None,
                     "Apple Music")
@@ -998,12 +1012,12 @@ def _song_from_apple(url: str, searcher: Searcher) -> Song:
 def _song_from_deezer(url: str, searcher: Searcher) -> Song:
     m = re.search(r"/(track|album|playlist)/(\d+)", url)
     if not m:
-        raise ValueError("That Deezer link is not a song. Paste a link to one song, or type the song's name.")
+        raise SongError("That Deezer link is not a song. Paste a link to one song, or type the song's name.")
     data = _get(f"https://api.deezer.com/{m.group(1)}/{m.group(2)}").json()
     if m.group(1) != "track":
         data = next(iter((data.get("tracks") or {}).get("data") or []), None) or {}
     if not data.get("title"):
-        raise ValueError("SongToMIDI could not read a song from that Deezer link. Type the song's name instead.")
+        raise SongError("SongToMIDI could not read a song from that Deezer link. Type the song's name instead.")
     return _closest(searcher, data.get("title", ""), (data.get("artist") or {}).get("name", ""),
                     data.get("duration") or None, "Deezer")
 
@@ -1014,11 +1028,11 @@ def _song_from_page(url: str, searcher: Searcher) -> Song:
     title = _meta(page, "og:title") or _meta(page, "twitter:title")
     if not title:
         m = re.search(r"<title[^>]*>([^<]+)</title>", page, re.I)
-        title = m.group(1).strip() if m else ""
+        title = html.unescape(m.group(1)).strip() if m else ""
     artist = _meta(page, "music:musician_description") or _meta(page, "og:music:artist")
-    title = re.sub(r"\s*[|–-]\s*(Tidal|Amazon Music|Shazam|Listen.*|Song.*)$", "", title, flags=re.I)
+    title = re.sub(r"\s*[|–-]\s*(Tidal|Amazon Music|Shazam|Listen\b.*|Song\b.*)$", "", title, flags=re.I)
     if not title:
-        raise ValueError("SongToMIDI cannot read that link. Type the song name and the artist instead.")
+        raise SongError("SongToMIDI cannot read that link. Type the song name and the artist instead.")
     return _closest(searcher, title, artist, None, "")
 
 
@@ -1031,15 +1045,12 @@ def make_completer(searcher: Searcher, chosen: dict[str, Song]):
     from prompt_toolkit.completion import Completer, Completion, ThreadedCompleter
     from prompt_toolkit.formatted_text import HTML
 
-    def esc(s: str) -> str:
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
     class SongCompleter(Completer):
         latest = ""
 
-        def get_completions(self, document, complete_event):
+        def get_completions(self, document, complete_event):  # noqa: ARG002  (prompt_toolkit gives both)
             text = document.text.strip()
-            if len(text) < 3 or looks_like_url(text) or os.sep in text or "/" in text or text in chosen:
+            if len(text) < 3 or looks_like_url(text) or looks_like_path(text) or text in chosen:
                 return
             SongCompleter.latest = text
             time.sleep(0.35)                 # wait for a pause in typing before asking the internet
@@ -1053,7 +1064,7 @@ def make_completer(searcher: Searcher, chosen: dict[str, Song]):
                 chosen[s.label] = s
                 meta = " · ".join(p for p in (s.album, s.length) if p)
                 yield Completion(s.label, start_position=-len(document.text),
-                                 display=HTML(f"<b>{esc(s.title)}</b>  <i>{esc(s.artist)}</i>"),
+                                 display=HTML(f"<b>{html.escape(s.title)}</b>  <i>{html.escape(s.artist)}</i>"),
                                  display_meta=meta)
 
     return ThreadedCompleter(SongCompleter())

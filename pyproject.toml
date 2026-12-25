@@ -40,7 +40,7 @@ window = ["pywebview>=5"]     # a native window; without it the window opens in 
 songtomidi = "songtomidi.cli:main"
 
 [project.gui-scripts]
-songtomidi-window = "songtomidi.gui.server:main"
+songtomidi-window = "songtomidi.gui.server:start"
 
 [tool.setuptools.dynamic]
 version = { attr = "songtomidi.__version__" }
@@ -57,3 +57,30 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 150
+target-version = "py311"
+extend-exclude = ["dist"]
+
+[tool.ruff.lint]
+# pyflakes, pycodestyle, bugbear, blind "except", comprehensions, commented-out code, unused arguments, returns,
+# simplify, upgrades, and "noqa" comments that are not necessary any more
+select = ["F", "E", "W", "B", "BLE", "C4", "ERA", "ARG", "RET", "SIM", "UP", "PIE", "PERF", "PLE", "PLW", "FURB",
+          "RUF007", "RUF010", "RUF015", "RUF019", "RUF021", "RUF022", "RUF059", "RUF100"]
+ignore = [
+    "B905",      # zip() of two lists with a different length is used on purpose
+    "SIM105", "SIM108",                # try/except/pass and if/else say the same as clearly
+    "SIM112",    # the names of Windows variables as Windows writes them
+    "PLW0603", "PLW1510", "PLW2901",   # module state, subprocess results that are read, loop variables that are cleaned
+    "FURB167",   # re.I
+    "E731",      # a short function as a lambda with a name
+    "PERF401",   # a loop with append is not wrong
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ARG", "BLE", "E702", "SIM115", "SIM117", "RUF059"]      # small fakes on one line
+# tables of names: one row for each line
+"src/songtomidi/keyboards.py" = ["E501"]
+"src/songtomidi/library.py" = ["E501"]
+"tools/sound_library.py" = ["E501"]

@@ -20,7 +20,8 @@ All connections use HTTPS with a certificate check. No code turns the certificat
 
 | When | Host | What SongToMIDI sends |
 |---|---|---|
-| The user types 3 or more letters, or presses Enter | `music.youtube.com` | The words. Text that looks like a file path is never sent. |
+| The user types in the search field | `music.youtube.com` | The words, from the first letter. Text that looks like a file path is never sent. |
+| The window opens | `music.youtube.com` | A search for the letter "a", so that the first search is fast. |
 | A wider search (few good results) | `www.youtube.com`, `api-v2.soundcloud.com` | The words. |
 | **Listen**, or **Make MIDI file** | `www.youtube.com`, `*.googlevideo.com`, SoundCloud hosts | The address of the chosen recording. `cookies.txt` only when the user put one in the settings folder. |
 | The window shows a result | `i.ytimg.com`, `*.googleusercontent.com`, `*.ggpht.com`, `*.sndcdn.com` | A request for the album art. No other image host is allowed (content security policy). |
@@ -48,7 +49,9 @@ and connections from the window's own server only (`'self'`), and pictures from 
 - Each API request must carry the window's random key (24 bytes from `secrets`), compared in constant time. Other web
   pages do not know the key, so they cannot start, stop or read anything.
 - The print page opens in the user's web browser. It gets its own key, which reads the score sheet and the chord sheet only
-  and ends after 30 minutes. The window's key never goes into the browser history.
+  and ends after 30 minutes. The window's key does not go into the browser history. One exception: when this computer cannot
+  show the window (on Linux without a web view, for example), the window itself opens in the browser, with its key in the address. A new
+  start makes a new key.
 - A request body is at most 1 MB (an audio file at most 2 GB). A length that is not a number is refused at once.
 - Static files come from the `static` folder only (a path that leaves the folder gets 404).
 - The window and its conversion process talk through an unnamed pipe of the operating system (`multiprocessing`).
@@ -62,6 +65,8 @@ and connections from the window's own server only (`'self'`), and pictures from 
 | The window's key (`window.json`) | The cache folder | 0600. Deleted when the window closes. |
 | Log files (`songtomidi.log` and 3 older ones) | The cache folder | The home folder is written as `~`. Links lose their query, except the parts that name a song (`v`, `list`, `i`). Song titles stay in the log. |
 | `crash.log` | The cache folder | Python tracebacks after a hard crash. They can show the program folder. At most 2 MB. |
+| `install.log` (the last installation, update or repair) | The folder `logs` in the cache folder | The home folder is written as `~`. |
+| A copy of an audio file that the user drags into the window (`dropped`) | The cache folder | Deleted at the next start. |
 | Work files of a conversion | A temporary folder (0700) | Deleted after the conversion, and at the next start after a crash. |
 | The last 3 songs (`history`): title, artist, link, notes, your changes, the paths of the saved files, and the sound of each instrument | The cache folder | It stays on this computer. **Remove** in **History** deletes it; the oldest song is deleted when a fourth one comes. The files are JSON and sound only: nothing in them can run. |
 | Models | The cache folder and the Hugging Face cache | Checked with SHA-256. |

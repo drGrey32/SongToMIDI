@@ -1,5 +1,6 @@
 """The conversion when something goes wrong: graphics cards, memory, odd tracks, silence, long names, locked files."""
 import os
+import time
 import types
 from pathlib import Path
 
@@ -38,7 +39,7 @@ def test_a_card_with_too_little_memory_is_not_used(monkeypatch):
     cuda = types.SimpleNamespace(
         is_available=lambda: True,
         get_device_properties=lambda i: types.SimpleNamespace(name="GeForce MX150", total_memory=2 * 1024**3),
-        get_device_capability=lambda i: (6, 1), get_arch_list=lambda: [],
+        get_device_capability=lambda i: (6, 1), get_arch_list=list,
         synchronize=lambda: None)
     fake = types.SimpleNamespace(cuda=cuda, backends=types.SimpleNamespace(mps=None), ones=None)
     monkeypatch.setitem(__import__("sys").modules, "torch", fake)
@@ -183,7 +184,7 @@ def test_one_odd_track_does_not_end_the_run(tmp_path, fake_writer):
     parts = pipeline._notes(state, _opts(tmp_path), {"vocals": "bad.wav", "bass": "bass.wav"},
                             Settings(tmp_path / "s.json"))
     assert list(parts) == ["bass"] and state.stems["vocals"].skipped_reason
-    assert "Vocals" in state.save_note and state.notes_total == 1
+    assert "Vocals" in state.save_note and state.stems["bass"].notes == 1
 
 
 def test_every_track_failing_is_one_clear_message(tmp_path, fake_writer):
@@ -227,7 +228,7 @@ def test_the_separation_says_what_runs(tmp_path, monkeypatch):
 
     seen = []
 
-    def fake_separate(wav, out_dir, choice, models_dir, progress, device=""):
+    def fake_separate(wav, out_dir, choice, models_dir, progress, device="", on_sound=None):
         step = state.step("split")
 
         def call(*a):
@@ -246,6 +247,7 @@ def test_the_separation_says_what_runs(tmp_path, monkeypatch):
     monkeypatch.setattr(sep, "needs_download", lambda m, d: False)
     state = RunState("Song")
     state.song_seconds, state.song_rms = 10.0, 0.1
+    state.song_envelope = np.zeros(240)
     with pytest.raises(pipeline.Stopped):
         pipeline._split(state, _opts(tmp_path, "cuda", split=True), "song.wav", tmp_path, Settings(tmp_path / "s.json"))
     assert seen == [("load", None, False), ("listen", "voices", False), ("load", None, True), ("listen", "voices", True),
@@ -268,9 +270,9 @@ def test_the_separation_bar_never_goes_back(tmp_path, monkeypatch):
 
     seen = []
 
-    def fake_separate(wav, out_dir, choice, models_dir, progress, device=""):
+    def fake_separate(wav, out_dir, choice, models_dir, progress, device="", on_sound=None):
         for _ in range(2):                                         # Demucs: two passes, each from 0 to the end
-            for n in range(0, 11):
+            for n in range(11):
                 progress("work", n, 10)
                 seen.append(state.step("split").progress)
         os.makedirs(out_dir, exist_ok=True)
@@ -287,11 +289,13 @@ def test_the_separation_bar_never_goes_back(tmp_path, monkeypatch):
     monkeypatch.setattr(sep, "needs_download", lambda m, d: False)
     state = RunState("Song")
     state.song_seconds, state.song_rms, state.song_env_scale = 0.1, 0.1, 1.0
+    state.song_envelope = np.zeros(240)
     pipeline._split(state, _opts(tmp_path, split=False), "song.wav", tmp_path, Settings(tmp_path / "s.json"))
     assert seen == sorted(seen) and seen[-1] == 1.0 and 0.45 < seen[10] < 0.55
     seen.clear()                    # with the voices split to come, the separation fills only its part of the bar
     state = RunState("Song")
     state.song_seconds, state.song_rms, state.song_env_scale = 0.1, 0.1, 1.0
+    state.song_envelope = np.zeros(240)
     pipeline._split(state, _opts(tmp_path), "song.wav", tmp_path, Settings(tmp_path / "s.json"))
     assert seen == sorted(seen) and 0.3 < seen[-1] < 0.7
 
@@ -301,7 +305,7 @@ def test_a_full_graphics_card_moves_the_separation_to_the_processor(tmp_path, mo
 
     devices = []
 
-    def fake_separate(wav, out_dir, choice, models_dir, progress, device=""):
+    def fake_separate(wav, out_dir, choice, models_dir, progress, device="", on_sound=None):
         devices.append(device)
         if device == "cuda":
             raise RuntimeError("CUDA out of memory. Tried to allocate 1.00 GiB")
@@ -311,6 +315,7 @@ def test_a_full_graphics_card_moves_the_separation_to_the_processor(tmp_path, mo
     monkeypatch.setattr(sep, "needs_download", lambda m, d: False)
     state = RunState("Song")
     state.song_seconds, state.song_rms, state.song_env_scale = 10.0, 0.1, 1.0
+    state.song_envelope = np.zeros(240)
     pipeline._split(state, _opts(tmp_path, "cuda"), "song.wav", tmp_path, Settings(tmp_path / "s.json"))
     assert devices == ["cuda", "cpu"] and "processor" in state.save_note
 
@@ -328,7 +333,7 @@ def test_a_save_that_fails_everywhere_says_so(tmp_path, monkeypatch):
     opts = pipeline.Options(song=Song("Song", "", "", 10.0, ""), quality="fast", out_dir=blocked / "sub",
                             file_name="Song.mid")
     with pytest.raises(pipeline.FriendlyError, match="could not save"):
-        pipeline._save(RunState("Song"), opts, Midi(), "", {}, tmp_path)
+        pipeline._save(RunState("Song"), opts, Midi(), {})
 
 
 def test_unexpected_errors_keep_the_details_in_the_log():
@@ -517,7 +522,7 @@ def test_keep_all_saves_the_audio_of_each_part(tmp_path):
     opts = pipeline.Options(song=Song("Song", "Band", "", 1.0, ""), quality="best", out_dir=tmp_path / "out",
                             file_name="Band - Song.mid", keep="all")
     stems = {k: str(tmp_path / f"{k}.wav") for k in ("vocals", "guitar", "bass")}
-    pipeline._save(state, opts, pretty_midi.PrettyMIDI(), "", stems, tmp_path)
+    pipeline._save(state, opts, pretty_midi.PrettyMIDI(), stems)
     folder = tmp_path / "out" / "Band - Song - instrument tracks"
     assert sorted(p.name for p in folder.iterdir()) == [
         "Bass.wav", "Guitar - left.wav", "Guitar - right.wav", "Guitar.wav",
@@ -559,7 +564,7 @@ def test_a_preview_passes_the_stream_on_part_by_part(tmp_path):
 
     session = Session()
     addresses = {"stream.example": "142.250.1.1", "hop.example": "142.250.1.2", "local.example": "192.168.1.1"}
-    resolve = lambda host, port, type=0: [(2, 1, 6, "", (addresses[host], port))]  # noqa: E731
+    resolve = lambda host, port, type=0: [(2, 1, 6, "", (addresses[host], port))]
     p = Previewer(tmp_path, extract=extract, session=session, resolve=resolve)
     pid = p.prepare("https://music.youtube.com/watch?v=x")
     status, headers, chunks, close = p.open(pid, "bytes=0-3")
@@ -615,12 +620,88 @@ def test_the_combine_step_gives_real_velocities_and_lets_the_last_chord_ring(tmp
     hits = np.array([[1.0, 1.1, 36, 90]], np.float64)
     planned = [("piano", Part("piano", 0, notes), MergeLine("piano", "Piano", 3, True)),
                ("drums", Part("Drums", 0, hits, is_drum=True), MergeLine("drums", "Drums", 1, True))]
-    levels = PitchLevels({("piano", ""): str(tmp_path / "piano.wav")})
+    files = pipeline._audio_files(state)
+    assert files == {("piano", ""): str(tmp_path / "piano.wav")}
+    levels = PitchLevels(files)
     try:
-        out = pipeline._dynamics(state, planned, None, levels)
+        out = pipeline._dynamics(state, planned, None, levels, files)
     finally:
         levels.close()
     piano_notes = out[0][1].notes
     assert piano_notes[0, 3] < 40 < piano_notes[1, 3]          # quiet first half, loud second half: not the confidence
     assert piano_notes[2, 1] > 9.0                             # the last note rings while the track holds its pitch
     assert out[1][1].notes[0, 3] == 90                          # drums keep their velocity (no fade-out here)
+
+
+def test_a_card_that_is_full_before_the_first_track(tmp_path, monkeypatch):
+    """The note writer itself does not fit on the graphics card: the processor writes the notes."""
+    from songtomidi import notes
+
+    class Writer(FakeWriter):
+        def __init__(self, device, on_stage):
+            super().__init__(device, on_stage)
+            if device == "cuda":
+                raise RuntimeError("CUDA out of memory. Tried to allocate 1.00 GiB")
+
+    FakeWriter.made, FakeWriter.asked = [], []
+    monkeypatch.setattr(notes, "NoteWriter", Writer)
+    state = _state_with_stems(["vocals", "bass"])
+    parts = pipeline._notes(state, _opts(tmp_path, "cuda"), {"vocals": "v.wav", "bass": "b.wav"}, Settings(tmp_path / "s.json"))
+    assert list(parts) == ["vocals", "bass"] and FakeWriter.made == ["cuda", "cpu"] and "processor" in state.save_note
+
+
+def _short_clip(monkeypatch, **_kw):
+    monkeypatch.setattr(pipeline.sounds, "choose", lambda planned, *a: planned)
+    monkeypatch.setattr(pipeline, "_beats", lambda *a: (None, None))
+
+
+def test_a_short_clip_keeps_its_few_notes(tmp_path, monkeypatch):
+    """Each part has fewer notes than a "real" part: the MIDI file must not be empty."""
+    _short_clip(monkeypatch)
+    state = _state_with_stems(["piano", "bass"])
+    few = lambda n, pitch: [Part("piano", 0, np.array([[i, i + 0.4, pitch, 80.0] for i in range(n)]))]
+    pm = pipeline._combine(state, _opts(tmp_path), {"piano": few(7, 60), "bass": few(4, 40)}, Settings(tmp_path / "s.json"), None,
+                           "song.wav", {"piano": "p.wav", "bass": "b.wav"})
+    assert sum(len(i.notes) for i in pm.instruments) == 11 and len(state.final_tracks) == 2
+
+
+def test_the_combine_bar_never_goes_back(tmp_path):
+    state = _state_with_stems(["bass"])
+    state.start("combine", 0.001)
+    time.sleep(0.01)
+    step = state.step("combine")
+    assert step.fraction() == 0.95                                  # the time estimate is over already
+    seen = []
+    for a, b in ((0.6, 0.92), (0.92, 0.97)):
+        on_piece = pipeline._pieces(state, a, b)
+        for i in range(5):
+            on_piece(i, 4)
+            seen.append(step.progress)
+    assert seen == sorted(seen) and seen[0] == 0.95 and seen[-1] == 0.97
+
+
+def test_a_full_disk_is_not_a_bad_file(tmp_path, monkeypatch):
+    def full(*a, **kw):
+        raise RuntimeError("ffmpeg: av_interleaved_write_frame(): No space left on device")
+
+    monkeypatch.setattr(pipeline.A, "to_wav", full)
+    monkeypatch.setattr(pipeline.A, "ensure_ffmpeg_on_path", lambda: None)
+    state = RunState("Song")
+    opts = _opts(tmp_path)
+    opts.song = Song("Song", path=str(tmp_path / "x.wav"))
+    pipeline.run(state, opts, Settings(tmp_path / "s.json"))
+    assert state.error == "The disk is full." and "different file" not in state.error_hint
+
+
+def test_the_folder_that_the_user_chooses_during_a_run_stays(tmp_path, monkeypatch):
+    window = Settings(tmp_path / "s.json")
+
+    def user_chooses(state, opts):
+        window.reload()
+        window.last_output_dir = tmp_path / "New folder"
+        window.save()
+        raise pipeline.FriendlyError("stop here")
+
+    monkeypatch.setattr(pipeline, "_find", user_chooses)
+    pipeline.run(RunState("Song"), _opts(tmp_path), Settings(tmp_path / "s.json"))
+    assert Settings(tmp_path / "s.json").last_output_dir == tmp_path / "New folder"

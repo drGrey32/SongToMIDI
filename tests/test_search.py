@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import threading
+import types
 from pathlib import Path
 
 import pytest
@@ -237,9 +238,10 @@ def test_failed_download_uses_another_copy(monkeypatch, tmp_path: Path):
             return [Song(title, artist, "", 200, "https://music.youtube.com/watch?v=blocked2", source="YouTube Music"),
                     Song(title, artist, "", 200, "https://soundcloud.com/x/y", kind="SoundCloud", source="SoundCloud")]
 
+    monkeypatch.setattr("songtomidi.search.Searcher", Other)
     monkeypatch.setattr(D, "download", fake_download)
     s = Song("Song", "Artist", "", 200, "https://music.youtube.com/watch?v=blocked")
-    got, used, note = P._download_some_copy(FakeState(), s, tmp_path, lambda *a: None, Other())
+    got, used, note = P._download_some_copy(FakeState(), s, tmp_path, lambda *a: None)
     assert used.source == "SoundCloud" and "SoundCloud" in note
     assert [n for _, n in tried] == ["original", "original-1", "original-2"]
 
@@ -255,9 +257,10 @@ def test_no_internet_does_not_try_other_copies(monkeypatch, tmp_path: Path):
         def match(self, *a, **kw):
             raise AssertionError("no search without internet")
 
+    monkeypatch.setattr("songtomidi.search.Searcher", Other)
     monkeypatch.setattr(D, "download", fake_download)
     with pytest.raises(P.FriendlyError, match="internet connection"):
-        P._download_some_copy(FakeState(), Song("A", "B", "", 200, "https://x/y"), tmp_path, lambda *a: None, Other())
+        P._download_some_copy(FakeState(), Song("A", "B", "", 200, "https://x/y"), tmp_path, lambda *a: None)
 
 
 def test_no_other_copy_gives_a_clear_message(monkeypatch, tmp_path: Path):
@@ -271,9 +274,10 @@ def test_no_other_copy_gives_a_clear_message(monkeypatch, tmp_path: Path):
         def match(self, *a, **kw):
             return []
 
+    monkeypatch.setattr("songtomidi.search.Searcher", Other)
     monkeypatch.setattr(D, "download", fake_download)
     with pytest.raises(P.FriendlyError, match="not available any more") as e:
-        P._download_some_copy(FakeState(), Song("A", "B", "", 200, "https://x/y"), tmp_path, lambda *a: None, Other())
+        P._download_some_copy(FakeState(), Song("A", "B", "", 200, "https://x/y"), tmp_path, lambda *a: None)
     assert "open an audio file" in e.value.hint
 
 
@@ -331,7 +335,6 @@ def test_wide_search_does_not_wait_for_soundcloud():
                  "channel": "Local Band"}]
 
     s = Searcher(FakeYTM(), wide)
-    s.prefetch_wide("garage demo")
     first = s.find_wide("garage demo", patience=0.05)
     assert first.pending and [x.source for x in first.songs] == ["YouTube"]
     gate.set()
@@ -434,7 +437,7 @@ def test_a_page_is_read_with_a_limit_and_each_redirect_is_checked():
              "https://d.example/": Answer(200, body=b"x" * (N.MAX_PAGE + 1))}
     session = type("S", (), {"get": lambda self, url, **kw: pages[url]})()
     ips = {"127.0.0.1": "127.0.0.1"}
-    resolve = lambda host, port, type=0: [(2, 1, 6, "", (ips.get(host, "142.250.1.1"), port))]  # noqa: E731
+    resolve = lambda host, port, type=0: [(2, 1, 6, "", (ips.get(host, "142.250.1.1"), port))]
     page = N.get_page("https://a.example/", {}, 5, session=session, resolve=resolve)
     assert page.url == "https://b.example/song" and page.text == "<title>Song</title>"
     with pytest.raises(N.Blocked):
@@ -464,9 +467,9 @@ def test_a_vpn_with_fake_addresses_and_a_proxy_do_not_block_links(monkeypatch):
 
     from songtomidi import netguard as N
 
-    fake = lambda host, port, type=0: [(2, 1, 6, "", ("198.18.0.7", port))]  # noqa: E731
+    fake = lambda host, port, type=0: [(2, 1, 6, "", ("198.18.0.7", port))]
     assert N.check_url("https://bandcamp.example/track/x", fake)
-    local = lambda host, port, type=0: [(2, 1, 6, "", ("10.0.0.1", port))]  # noqa: E731
+    local = lambda host, port, type=0: [(2, 1, 6, "", ("10.0.0.1", port))]
     assert N.check_url("https://open.spotify.com/track/x", local)            # a fixed service: no address check
 
     def nowhere(host, port, type=0):
@@ -481,7 +484,7 @@ def test_a_vpn_with_fake_addresses_and_a_proxy_do_not_block_links(monkeypatch):
         N.check_url("https://music.example/x", nowhere)
     monkeypatch.setenv("https_proxy", "http://proxy.example:8080")
     assert N.check_url("https://music.example/x", nowhere)                  # the proxy finds the host
-    assert N.Page("u", 200, "é".encode(), "foo-bar").text == "é"              # an unknown character set
+    assert N.Page("u", "é".encode(), "foo-bar").text == "é"              # an unknown character set
 
 
 # ---- the search while the user types ------------------------------------------------------------------------------
@@ -558,3 +561,64 @@ def test_a_rare_song_is_found_when_the_words_name_it():
     ytm = TypingYTM(["yell nobody"], [_song_item("Yellow", "Coldplay", "2.5B", "yellow00001")],
                     {"yell nobody": [song("Yell", "Nobody", views="120")]})
     assert Searcher(ytm, wide_none).find("yell nobody").songs[0].artist == "Nobody"
+
+
+def test_an_incomplete_answer_is_not_kept():
+    """A list of YouTube Music, or SoundCloud, did not answer: the next search for the same words asks again."""
+    answers = []
+
+    class Flaky(FakeYTM):
+        def search(self, q, filter=None, limit=20):
+            answers.append(filter)
+            if filter == "songs" and answers.count("songs") == 1:
+                raise RuntimeError("HTTP 500")
+            return super().search(q, filter, limit)
+
+    s = Searcher(Flaky(), wide_none)
+    s.find("hotel california")
+    n = len(answers)
+    s.find("hotel california")
+    assert len(answers) > n
+    n = len(answers)
+    s.find("hotel california")
+    assert len(answers) == n                                                 # complete now: kept
+
+
+def test_the_title_of_a_music_page(monkeypatch):
+    from songtomidi import search as M
+
+    asked = []
+    monkeypatch.setattr(M, "_closest", lambda searcher, title, artist, seconds, where: asked.append(title))
+    for title in ("Fleetwood Mac - Songbird", "Rock &amp; Roll | Shazam", "Dreams - Song by Fleetwood Mac"):
+        monkeypatch.setattr(M, "_get", lambda url, title=title: types.SimpleNamespace(text=f"<title>{title}</title>"))
+        M._song_from_page("https://example.com", None)
+    assert asked == ["Fleetwood Mac - Songbird", "Rock & Roll", "Dreams"]
+
+
+def test_a_link_to_a_channel_gives_a_song_or_a_message(monkeypatch):
+    import sys
+
+    from songtomidi import search as M
+
+    lists = {"channel": {"_type": "playlist", "title": "Eagles", "entries": [{"url": "videos"}]},
+             "videos": {"_type": "playlist", "title": "Eagles - Videos", "entries": [{"url": "one"}]},
+             "one": {"title": "Hotel California", "uploader": "Eagles", "duration": 391, "webpage_url": "https://www.youtube.com/watch?v=x"},
+             "loop": {"_type": "playlist", "entries": [{"url": "loop"}]}}
+
+    class Ydl:
+        def __init__(self, opts):
+            assert opts["match_filter"] and opts["logger"]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+        def extract_info(self, url, download):
+            return lists[url]
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", types.SimpleNamespace(YoutubeDL=Ydl))
+    assert M._song_from_ydl("channel").title == "Hotel California"
+    with pytest.raises(M.SongError, match="not a song"):
+        M._song_from_ydl("loop")

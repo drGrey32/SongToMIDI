@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import math
+from itertools import pairwise
 
 import numpy as np
 
@@ -55,7 +56,7 @@ class LiveSound:
         self.last = (a, b)
         with torch.no_grad():
             sound = torch.cat([mix[0].float().mean(0, keepdim=True)[..., :n], out[0].float().mean(1)])
-            rms = torch.stack([sound[:, i:max(j, i + 1)].square().mean(1).sqrt() for i, j in zip(edges, edges[1:])], 1)
+            rms = torch.stack([sound[:, i:max(j, i + 1)].square().mean(1).sqrt() for i, j in pairwise(edges)], 1)
             rms = rms.cpu().numpy().astype(np.float64)
         share = np.where(rms[0] > 1e-7, rms[1:] / np.maximum(rms[0], 1e-7), 0.0)
         level = np.clip(np.nan_to_num(share * self.levels[a:b]), 0, 1).round(3)

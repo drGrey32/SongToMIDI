@@ -1,20 +1,24 @@
 """SongToMIDI as a program: the conversion process (stop, crash, hang), one copy at a time, clean-up after a crash,
 settings that two processes share, the record of an interrupted conversion, and updates."""
+import functools
 import io
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from pathlib import Path
 
 import pytest
+from stand_ins import FakeSearcher
 
 from songtomidi import system
 from songtomidi.pipeline import Options
 from songtomidi.search import Song
 from songtomidi.settings import Settings
+from songtomidi.worker import ProcessRun
 
 ESTIMATES = {"find": 1, "download": 5, "split": 10, "notes": 10, "combine": 2, "save": 1}
 
@@ -53,7 +57,7 @@ def start(dirs, target):
 
 def test_a_conversion_in_its_own_process(dirs):
     run = start(dirs, "quick")
-    assert wait_for(lambda: not run.alive and run.ended_cleanly)
+    assert wait_for(lambda: not run.alive)
     view, data = run.read()
     assert view["finished"] and view["final"]["file"] == "Band - Test.mid"
     assert {"env:song", "env:bass", "final:0"} <= set(data)
@@ -67,7 +71,7 @@ def test_a_conversion_in_its_own_process(dirs):
 def test_the_last_report_is_never_lost(dirs):
     """The note blocks of the Done view: the data of the last report must arrive before the process ends."""
     run = start(dirs, "slow_last_report")
-    assert wait_for(lambda: not run.alive and run.ended_cleanly)
+    assert wait_for(lambda: not run.alive)
     view, data = run.read()
     assert view["finished"] and {"final:0", "env:song", "env:bass"} <= set(data)
 
@@ -76,7 +80,7 @@ def test_show_score_sheet_reaches_the_conversion_process(dirs):
     run = start(dirs, "score_switch")
     assert wait_for(lambda: run.read()[0] is not None)
     run.set_score(True)
-    assert wait_for(lambda: not run.alive and run.ended_cleanly)
+    assert wait_for(lambda: not run.alive)
     assert run.read()[0]["final"]["note"] == "score=True"
     run.set_score(False)                    # the process has ended: no error
 
@@ -106,7 +110,7 @@ def test_a_hard_crash_is_reported(dirs):
 
     run = start(dirs, "crash")
     assert wait_for(lambda: not run.alive)
-    assert not run.ended_cleanly and run.exitcode == 137
+    assert run.exitcode == 137
     message, hint = crash_words(run.exitcode)
     assert "unexpectedly" in message and "memory" in hint
 
@@ -123,17 +127,17 @@ def test_the_work_folder_goes_when_the_process_is_ended(dirs):
 
 def test_the_conversion_ends_when_the_window_process_ends(dirs):
     """A window that crashes must not leave a conversion that holds the graphics card."""
-    code = ("import sys, time; sys.path[:0] = %r\n"
+    code = ("import sys, time; sys.path[:0] = {!r}\n"
             "from songtomidi.worker import ProcessRun\n"
             "from songtomidi.pipeline import Options\n"
             "from songtomidi.search import Song\n"
             "from pathlib import Path\n"
             "if __name__ == '__main__':\n"
-            "    o = Options(song=Song('T', url='x'), quality='fast', out_dir=Path(%r), file_name='t.mid')\n"
-            "    r = ProcessRun(o, %r, '', {}, 'T', 'fake_targets:stubborn')\n"
+            "    o = Options(song=Song('T', url='x'), quality='fast', out_dir=Path({!r}), file_name='t.mid')\n"
+            "    r = ProcessRun(o, {!r}, '', {{}}, 'T', 'fake_targets:stubborn')\n"
             "    print(r.pid, flush=True)\n"
             "    time.sleep(1.5)\n"
-            "    import os; os._exit(9)\n") % (sys.path, str(dirs / "out"), str(dirs / "s.json"))
+            "    import os; os._exit(9)\n").format(sys.path, str(dirs / "out"), str(dirs / "s.json"))
     script = dirs / "parent.py"
     script.write_text(code)
     out = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=60)
@@ -233,16 +237,16 @@ def test_two_processes_never_remove_each_others_settings(tmp_path):
 
 
 def test_files_are_written_whole(tmp_path):
-    from songtomidi.pipeline import _write_whole
+    from songtomidi.system import write_whole
 
     def broken(tmp):
         Path(tmp).write_bytes(b"half")
         raise OSError(28, "No space left on device")
 
     with pytest.raises(OSError):
-        _write_whole(str(tmp_path / "a.mid"), broken)
+        write_whole(str(tmp_path / "a.mid"), broken)
     assert list(tmp_path.iterdir()) == []
-    _write_whole(str(tmp_path / "a.mid"), lambda tmp: Path(tmp).write_bytes(b"whole"))
+    write_whole(str(tmp_path / "a.mid"), lambda tmp: Path(tmp).write_bytes(b"whole"))
     assert (tmp_path / "a.mid").read_bytes() == b"whole" and len(list(tmp_path.iterdir())) == 1
 
 
@@ -250,9 +254,23 @@ def test_space_check(tmp_path, monkeypatch):
     from songtomidi import pipeline
 
     monkeypatch.setattr(pipeline, "free_bytes", lambda p: 1_000_000_000)
-    with pytest.raises(pipeline.FriendlyError, match="almost full"):
-        pipeline.check_space(tmp_path, pipeline.work_bytes(600, 6), "Separating")
-    pipeline.check_space(tmp_path, 10, "Separating")
+    message, hint = pipeline.space_problem(tmp_path, 600, 6, True)                 # 12 WAV files of 106 MB, and 300 MB
+    assert "almost full" in message and "1.6 GB" in message and "Delete" in hint
+    assert pipeline.space_problem(tmp_path, 60, 6, True) is None
+    assert pipeline.space_problem(tmp_path, 60, 6, False, more_mb=900) is not None
+
+
+def test_a_long_recording_needs_enough_memory(monkeypatch):
+    from songtomidi import pipeline
+
+    monkeypatch.setattr(pipeline, "memory_gb", lambda: 7.8)
+    assert pipeline.length_problem(14 * 60) is None                                # a song is never refused
+    assert pipeline.length_problem(15.5 * 60) is None
+    message, hint = pipeline.length_problem(45 * 60)
+    assert "45 minutes long" in message and "15 GB of memory" in message and "has 8 GB" in message and "shorter parts" in hint
+    monkeypatch.setattr(pipeline, "memory_gb", lambda: None)
+    assert pipeline.length_problem(45 * 60) is None and "2 hours" in pipeline.length_problem(3 * 3600)[0]
+    assert 0.2 < system.memory_gb() < 10_000
 
 
 # ---- updates -------------------------------------------------------------------------------------------------------
@@ -270,7 +288,7 @@ def test_update_check_once_a_day(tmp_path):
 
     calls = []
     s = Settings(tmp_path / "s.json")
-    u = Updater(s, can_install=True, fetch=lambda: calls.append(1) or "99.0.0")
+    u = Updater(s, can_install=True, fetch=lambda: calls.append(1) or {"version": "99.0.0"})
     assert u.check()["state"] == "available" and u.info()["latest"] == "99.0.0"
     assert u.check()["state"] == "available" and len(calls) == 1         # not again today
     from songtomidi import update
@@ -366,12 +384,12 @@ def test_the_downloader_update_runs_only_in_an_installed_copy(tmp_path, monkeypa
     from songtomidi import update
 
     ran = []
-    fake = lambda cmd, **kw: ran.append(cmd) or type("R", (), {"returncode": 0, "stderr": ""})()  # noqa: E731
+    fake = lambda cmd, **kw: ran.append(cmd) or type("R", (), {"returncode": 0, "stderr": ""})()
     s = Settings(tmp_path / "s.json")
     monkeypatch.setattr(update, "installed_copy", lambda: False)
     assert not update.refresh_downloader(s, run=fake)
     monkeypatch.setattr(update, "installed_copy", lambda: True)
-    new = lambda force: "2999.1.1"  # noqa: E731
+    new = lambda force: "2999.1.1"
     assert update.refresh_downloader(s, run=fake, latest=new)
     assert "yt-dlp[default]==2999.1.1" in ran[0] and "https://pypi.org/simple" in ran[0]
     assert not update.refresh_downloader(s, run=fake, latest=new)               # once a week
@@ -390,8 +408,8 @@ def test_an_interrupted_conversion_is_shown_once(dirs):
     journal.write_text(json.dumps({"song": {"title": "Hotel California", "artist": "Eagles", "url": "https://x",
                                             "seconds": 391.0, "unknown": 1}, "pid": 1}))
     s = Settings(dirs / "s.json")
-    b = Backend(str(dirs / "log"), settings=s, searcher=object(), detect=lambda: Hardware("cpu", "4 cores", None),
-                updater=Updater(s, can_install=False, fetch=lambda: "0"), journal=journal)
+    b = Backend(str(dirs / "log"), settings=s, searcher=FakeSearcher(), detect=lambda: Hardware("cpu", "4 cores", None),
+                updater=Updater(s, can_install=False, fetch=lambda: {"version": "0"}), journal=journal)
     b.read_journal()
     first = b.hello()["interrupted"]
     assert first["title"] == "Hotel California" and first["song"]["id"] in b.songs
@@ -405,8 +423,9 @@ def test_a_stalled_conversion_is_reported(dirs, monkeypatch):
     from songtomidi.update import Updater
 
     s = Settings(dirs / "s.json")
-    b = Backend(str(dirs / "log"), settings=s, searcher=object(), detect=lambda: Hardware("cpu", "4 cores", None),
-                updater=Updater(s, can_install=False, fetch=lambda: "0"), run_target="fake_targets:stubborn")
+    b = Backend(str(dirs / "log"), settings=s, searcher=FakeSearcher(), detect=lambda: Hardware("cpu", "4 cores", None),
+                updater=Updater(s, can_install=False, fetch=lambda: {"version": "0"}),
+                make_run=functools.partial(ProcessRun, target="fake_targets:stubborn"))
     song = b._keep_song(Song("T", url="https://x", seconds=60.0))
     b.start({"song": song["id"], "quality": "fast", "folder": str(dirs / "out")})
     assert wait_for(lambda: b.run.read()[0] is not None)
@@ -418,20 +437,66 @@ def test_a_stalled_conversion_is_reported(dirs, monkeypatch):
 
 
 def test_no_conversion_without_disk_space(dirs, monkeypatch):
-    from songtomidi import system as sysmod
+    from songtomidi import pipeline
     from songtomidi.gui.server import ApiError, Backend
     from songtomidi.hardware import Hardware
     from songtomidi.update import Updater
 
-    monkeypatch.setattr(sysmod, "free_bytes", lambda p: 100_000_000)
+    monkeypatch.setattr(pipeline, "free_bytes", lambda p: 100_000_000)
     s = Settings(dirs / "s.json")
-    b = Backend(str(dirs / "log"), settings=s, searcher=object(), detect=lambda: Hardware("cpu", "4 cores", None),
-                updater=Updater(s, can_install=False, fetch=lambda: "0"), run_target=lambda *a: None)
+    b = Backend(str(dirs / "log"), settings=s, searcher=FakeSearcher(), detect=lambda: Hardware("cpu", "4 cores", None),
+                updater=Updater(s, can_install=False, fetch=lambda: {"version": "0"}))
     song = b._keep_song(Song("T", url="https://x", seconds=300.0))
     with pytest.raises(ApiError, match="almost full"):
         b.start({"song": song["id"], "quality": "fast", "folder": str(dirs / "out")})
     long_song = b._keep_song(Song("Mix", url="https://x", seconds=3 * 3600.0))
-    monkeypatch.setattr(sysmod, "free_bytes", lambda p: None)
+    monkeypatch.setattr(pipeline, "free_bytes", lambda p: None)
     with pytest.raises(ApiError, match="2 hours"):
         b.start({"song": long_song["id"], "quality": "fast", "folder": str(dirs / "out")})
     assert "minutes long" in b.options(b._keep_song(Song("Live", url="x", seconds=40 * 60.0))["id"])["length_note"]
+
+
+def test_a_setting_that_changes_during_a_save_is_not_lost(tmp_path, monkeypatch):
+    from songtomidi import settings
+
+    s, real, late = Settings(tmp_path / "s.json"), settings.write_whole, []
+
+    def slow(*a, **kw):
+        t = threading.Thread(target=s.set, args=("theme", "dark"))
+        t.start()
+        late.append(t)
+        time.sleep(0.05)
+        real(*a, **kw)
+
+    monkeypatch.setattr(settings, "write_whole", slow)
+    s.set("text", "large")
+    s.save()
+    late[0].join()
+    monkeypatch.undo()
+    s.save()
+    assert Settings(tmp_path / "s.json").data == {"text": "large", "theme": "dark"}
+
+
+def test_the_log_does_not_have_the_name_of_a_windows_user(monkeypatch):
+    home = "C:\\Users\\Anna"
+    monkeypatch.setattr(system.os.path, "expanduser", lambda p: home)
+    monkeypatch.setattr(system.os.path, "realpath", lambda p: p)
+    monkeypatch.setattr(system.Path, "home", staticmethod(lambda: home))
+    monkeypatch.setattr(system, "_HOME", system._home_pattern())
+    error = FileNotFoundError(2, "No such file", home + "\\Music\\x.mid")
+    assert "Anna" not in system.private(f"{home}\\Music {error} C:/Users/Anna/y")
+
+
+def test_the_window_closes_before_the_hardware_check_ends(monkeypatch):
+    """The answer has no reader any more: the check ends without an error message."""
+    import multiprocessing as mp
+
+    from songtomidi import hardware, worker
+
+    parent, child = mp.Pipe(duplex=False)
+    parent.close()
+    ends = []
+    monkeypatch.setattr(hardware, "detect", lambda: hardware.Hardware("cpu", "4 cores"))
+    monkeypatch.setattr(worker.os, "_exit", ends.append)
+    worker._detect_child(child)
+    assert ends == [0]

@@ -8,6 +8,7 @@ import os
 import sys
 import threading
 import warnings
+from pathlib import Path
 
 
 def _quiet_libraries():
@@ -44,11 +45,11 @@ def _setup_logging(append: bool = False) -> str:
 
 def _clear_old_work():
     """Work folders and half-done downloads that a run left behind when it was closed mid-way or crashed."""
-    from .settings import cache_dir
+    from .settings import cache_dir, models_folder
     from .system import clear_leftovers
 
     try:
-        clear_leftovers(cache_dir(), cache_dir() / "separation-models")
+        clear_leftovers(cache_dir(), Path(models_folder()))
     except Exception as e:  # noqa: BLE001
         logging.getLogger("songtomidi").info("clean-up skipped: %s", e)
 
@@ -61,8 +62,6 @@ def self_test() -> int:
     """Checks that every part SongToMIDI needs can load. The installer runs this; it prints one line of JSON."""
     import importlib
     import json
-
-    from . import __version__
 
     missing, gpu = [], "none"
     for name in SELF_TEST_MODULES:
@@ -79,13 +78,7 @@ def self_test() -> int:
             gpu = "Apple chip"
     except Exception:  # noqa: BLE001
         pass
-    try:
-        import webview  # noqa: F401,F811
-
-        window = "native"
-    except Exception:  # noqa: BLE001
-        window = "browser"
-    print(json.dumps({"ok": not missing, "version": __version__, "missing": missing, "gpu": gpu, "window": window}))
+    print(json.dumps({"ok": not missing, "missing": missing, "gpu": gpu}))
     return 0 if not missing else 1
 
 
@@ -114,9 +107,9 @@ def parse(argv):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if not argv:     # no arguments: open the window
-        from .gui.server import main as window
+        from .gui.server import start
 
-        return window()
+        start()
     _quiet_libraries()
     _system_certificates()
     if sys.platform == "win32":
@@ -131,7 +124,7 @@ def main(argv=None):
     if args.self_test:
         return self_test()
     from .settings import cache_dir
-    from .system import InstanceLock
+    from .system import FolderError, InstanceLock, folder_for_files
 
     # One SongToMIDI at a time: the window and the terminal version share the log, the work folders and the program
     # files (an update must not change them while a conversion runs).
@@ -143,10 +136,12 @@ def main(argv=None):
     _clear_old_work()
 
     from . import app
-    from .audio import nice_name
+    from .gui.server import clear_marker, write_marker
     from .pipeline import Options
-    from .search import Searcher, looks_like_file, looks_like_missing_file, looks_like_url, song_from_file, song_from_url
+    from .search import Searcher
     from .settings import Settings
+
+    write_marker(cache_dir(), {"pid": os.getpid(), "terminal": True})      # for a window that starts now
 
     console = app.console
     from rich.markup import escape
@@ -161,7 +156,7 @@ def main(argv=None):
             from .hardware import detect as d
 
             hw_box["hw"] = d()
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             logging.getLogger("songtomidi").exception("hardware detection failed")
             hw_box["error"] = e
 
@@ -175,21 +170,10 @@ def main(argv=None):
             # 1. song
             query = " ".join(args.song).strip()
             if query:
-                with console.status("Finding the song…"):
-                    if looks_like_file(query):
-                        song = song_from_file(query)
-                    elif looks_like_missing_file(query):
-                        console.print(f"[red]SongToMIDI cannot find the file {escape(query)}[/]")
-                        return 1
-                    elif looks_like_url(query):
-                        song = song_from_url(query, searcher)
-                    else:
-                        found = searcher.search(query, limit=6)
-                        if not found:
-                            console.print(f"[red]SongToMIDI found no song for “{escape(query)}”. Check the spelling, "
-                                          "or paste a link to the song.[/]")
-                            return 1
-                        song = found[0]
+                found = app.find_songs(query, searcher)
+                if not found:
+                    return 1
+                song = found[0]
                 if not args.yes:
                     console.print(app.song_card(song))
                     ok = app.menu("Is this the right song?", [("yes", "<b>Yes, this is the song</b>"),
@@ -215,25 +199,24 @@ def main(argv=None):
             quality = args.quality or (app.auto_quality(hw, settings, song.seconds, split=not args.no_split) if args.yes
                                        else app.ask_quality(hw, settings, song.seconds, split=not args.no_split))
             keep = args.keep or ("midi" if args.yes else app.ask_keep())
-            name = nice_name(f"{song.title} - {song.artist}" if song.artist else song.title) + ".mid"
-            if args.out:
-                out_dir = os.path.abspath(os.path.expanduser(args.out))
-                os.makedirs(out_dir, exist_ok=True)
-            elif args.yes:
-                out_dir = str(settings.last_output_dir)
-                os.makedirs(out_dir, exist_ok=True)
+            if args.out or args.yes:
+                try:
+                    out_dir = folder_for_files(os.path.abspath(os.path.expanduser(args.out or settings.last_output_dir)))
+                except FolderError as e:
+                    console.print(f"[red]{escape(f'{e} {e.hint}')}[/]")
+                    return 1
             else:
-                out_dir = str(app.ask_folder(settings, name))
+                out_dir = app.ask_folder(settings, song.file_name)
 
-            opts = Options(song=song, quality=quality, out_dir=out_dir, file_name=name, keep=keep,
-                           clean_up=not args.no_clean_up, split=not args.no_split, device=hw.device)
+            opts = Options(song=song, quality=quality, out_dir=out_dir, file_name=song.file_name, keep=keep,
+                           clean_up=not args.no_clean_up, split=not args.no_split, device=hw.device, style=False)
             state = app.run_with_screen(opts, settings, log_path)
 
             if args.yes or args.song:
                 return 0 if state.finished else 1
-            if state.finished:
-                if app.menu("Open the folder with your MIDI file?", [("yes", "<b>Yes, show me</b>"), ("no", "No")]) == "yes":
-                    app.open_folder(state.output_path)
+            if state.finished and app.menu("Open the folder with your MIDI file?",
+                                           [("yes", "<b>Yes, show me</b>"), ("no", "No")]) == "yes":
+                app.open_folder(state.output_path)
             again = app.menu("Convert another song?", [("yes", "<b>Yes</b>"), ("no", "No, close SongToMIDI")], default="no")
             if again == "no":
                 console.print("[bright_cyan]Thank you for using SongToMIDI.[/]")
@@ -241,12 +224,13 @@ def main(argv=None):
     except (app.Quit, KeyboardInterrupt):
         console.print("\n[bright_cyan]Stopped. SongToMIDI changed nothing else.[/]")
         return 130
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logging.getLogger("songtomidi").exception("the terminal version stopped")
         console.print(f"\n[red]SongToMIDI had an unexpected problem ({type(e).__name__}).[/]\n"
                       f"Start it again. If the problem stays, ask for help and give this file: {escape(str(log_path))}")
         return 1
     finally:
+        clear_marker(cache_dir())
         instance.release()
 
 

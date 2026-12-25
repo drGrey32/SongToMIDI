@@ -13,9 +13,12 @@ download), so that a bad release is found and withdrawn before SongToMIDI takes 
 """
 from __future__ import annotations
 
+import errno
+import http.client
 import io
 import json
 import logging
+import os
 import re
 import shlex
 import shutil
@@ -128,7 +131,8 @@ def console_python() -> str:
 
 
 def installer_command(source: Path, pid: int, repair: bool = False, gpu: bool = False) -> tuple[list[str], dict]:
-    """The command that starts the installer in update mode (or repair mode), and the Popen options.
+    """The command that starts the installer in update mode (or repair mode), and the Popen options. SONGTOMIDI_HOME
+    tells it the program folder of this copy: the user can have chosen another folder for the installation.
 
     Windows: the installer runs with this program's own Python in a new console window. PowerShell is not used, so a
     computer that blocks PowerShell scripts can still update. macOS and Linux: install.sh in a terminal window."""
@@ -136,8 +140,10 @@ def installer_command(source: Path, pid: int, repair: bool = False, gpu: bool = 
     if sys.platform == "win32":
         return ([console_python(), "-X", "utf8", str(source / "installer.py"), "install", "--update", "--wait-pid",
                  str(pid), *extra],
-                {"creationflags": getattr(subprocess, "CREATE_NEW_CONSOLE", 0), "cwd": str(source)})
-    script = shlex.join(["bash", str(Path(source) / "install.sh"), "--update", "--wait-pid", str(int(pid)), *extra])
+                {"creationflags": getattr(subprocess, "CREATE_NEW_CONSOLE", 0), "cwd": str(source),
+                 "env": dict(os.environ, SONGTOMIDI_HOME=str(APP_ROOT))})
+    script = shlex.join(["env", f"SONGTOMIDI_HOME={APP_ROOT}", "bash", str(Path(source) / "install.sh"), "--update", "--wait-pid",
+                         str(int(pid)), *extra])
     if sys.platform == "darwin":
         folder = Path(tempfile.mkdtemp(prefix="SongToMIDI-"))         # 0700: only this user can change the file
         cmd_file = folder / f"SongToMIDI-{'repair' if repair else 'update'}.command"
@@ -157,15 +163,17 @@ def start_installer(cmd: list[str], kw: dict, cache: Path, seconds: float = 30.0
     or did not start in time (then SongToMIDI stays open)."""
     from .system import InstanceLock
 
-    proc = subprocess.Popen(cmd, **kw)  # noqa: S603
+    proc = subprocess.Popen(cmd, **kw)
     lock = InstanceLock(Path(cache) / "install.lock")
     deadline = time.monotonic() + seconds
-    watch = sys.platform == "win32" or cmd[0] != "open"     # "open" (macOS) ends at once by design
+    # A program that opens a terminal window (macOS "open", gnome-terminal) can end at once with code 0: the installer
+    # then runs in that window
+    hands_over = sys.platform != "win32" and cmd[0] != "bash"
     while time.monotonic() < deadline:
         if not lock.acquire():
             return True                                         # the installer holds the lock: it runs
         lock.release()
-        if watch and proc.poll() is not None:
+        if proc.poll() is not None and not (hands_over and proc.returncode == 0):
             log.info("the installer stopped at once with code %s", proc.returncode)
             return False
         time.sleep(0.25)
@@ -173,8 +181,18 @@ def start_installer(cmd: list[str], kw: dict, cache: Path, seconds: float = 30.0
     return False
 
 
+def _remember(settings, **values):
+    """Keep values in the settings. A settings file that cannot be written is no failure: SongToMIDI asks again later."""
+    for key, value in values.items():
+        settings.set(key, value)
+    try:
+        settings.save()
+    except OSError as e:
+        log.info("could not save the settings: %s", e)
+
+
 class Updater:
-    """The update state the window shows: current, checking, available, downloading, starting, failed."""
+    """The update state the window shows: idle, current, checking, available, downloading, repairing, starting, failed."""
 
     def __init__(self, settings, can_install: bool | None = None, fetch=fetch_latest):
         self.settings = settings
@@ -206,20 +224,17 @@ class Updater:
                 return self.info_unlocked()
             self.state, self.message = "checking", ""
         try:
-            release = self.fetch()
-            latest = release["version"] if isinstance(release, dict) else str(release)
+            latest = self.fetch()["version"]
         except Exception as e:  # noqa: BLE001
             log.info("update check failed: %s", e)
             closed = isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 404)
             if isinstance(e, BadRelease) and not isinstance(e, NoKey):
                 log.warning("the update on GitHub is not signed correctly: %s", e)
             if closed:          # the place of the updates is not open to this copy: do not ask again on every start
-                self.settings.set("update_checked_at", time.time())
-                try:
-                    self.settings.save()
-                except OSError:
-                    pass
+                _remember(self.settings, update_checked_at=time.time())
             with self.lock:
+                if self.state != "checking":
+                    return self.info_unlocked()       # the user started an update or a repair in the meantime
                 if is_newer(self.latest):
                     self.state, self.message = "available", ""
                 elif (closed or isinstance(e, NoKey)) and not force:
@@ -239,13 +254,10 @@ class Updater:
                                     "SongToMIDI could not check for updates. Check the internet connection, then "
                                     "try again.")
                 return self.info_unlocked()
-        self.settings.set("update_checked_at", time.time())
-        self.settings.set("update_latest", latest)
-        try:
-            self.settings.save()
-        except OSError:
-            pass
+        _remember(self.settings, update_checked_at=time.time(), update_latest=latest)
         with self.lock:
+            if self.state != "checking":
+                return self.info_unlocked()
             self.latest = latest
             self.state = "available" if is_newer(latest) else "current"
             self.message = ""
@@ -288,7 +300,7 @@ class Updater:
     def _install(self, cache: Path, pid: int, quit_app, download):
         try:
             release = self.fetch()                      # again, now: the signed list of this very download
-            if not isinstance(release, dict) or not is_newer(release["version"]):
+            if not is_newer(release["version"]):
                 raise BadRelease("the signed release is not newer than this copy")
             data = download(release["tag"])
             folder = cache / "update" / f"{int(time.time())}"
@@ -304,19 +316,22 @@ class Updater:
             with self.lock:
                 self.progress, self.latest = 1.0, found
             started = start_installer(cmd, kw, cache)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.exception("the update could not start")
             if isinstance(e, BadRelease):
                 shutil.rmtree(cache / "update", ignore_errors=True)
             with self.lock:
                 self.state, self.progress = "failed", None
-                self.message = ("SongToMIDI did not install the update: its files do not agree with the signed list. "
-                                "Get a new version from the place where you got SongToMIDI." if isinstance(e, BadRelease)
-                                else
-                                "The update could not be downloaded. Check the internet connection, then try again."
-                                if isinstance(e, OSError) else
-                                "The update could not start. Try again. If it does not work, get the new version from "
-                                "the place where you got SongToMIDI.")
+                if isinstance(e, BadRelease):
+                    self.message = ("SongToMIDI did not install the update: its files do not agree with the signed list. "
+                                    "Get a new version from the place where you got SongToMIDI.")
+                elif isinstance(e, OSError) and e.errno == errno.ENOSPC:
+                    self.message = "The disk is full, so the update could not be saved. Delete files that you do not need, then try again."
+                elif isinstance(e, (OSError, http.client.HTTPException, zipfile.BadZipFile)):
+                    self.message = "The update could not be downloaded. Check the internet connection, then try again."
+                else:
+                    self.message = ("The update could not start. Try again. If it does not work, get the new version from "
+                                    "the place where you got SongToMIDI.")
             return
         with self.lock:
             if not started:
@@ -343,7 +358,7 @@ class Updater:
                 cmd, kw = installer_command(APP_ROOT, pid, repair=True, gpu=gpu)
                 log.info("starting the repair: %s", cmd)
                 started = start_installer(cmd, kw, cache)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("the repair could not start")
                 started = False
             if not started:
@@ -359,10 +374,6 @@ class Updater:
 
         threading.Thread(target=go, daemon=True, name="repair").start()
         return self.info()
-
-
-def update_status_file(cache: Path) -> Path:
-    return Path(cache) / "update-result.json"
 
 
 # ---- the YouTube downloader ------------------------------------------------------------------------------------------
@@ -385,8 +396,7 @@ def settled_version(info: dict, now: float | None = None, min_age: float = DOWNL
         try:
             if any(f.get("yanked") for f in files):
                 continue
-            first = min(datetime.fromisoformat(f["upload_time_iso_8601"].replace("Z", "+00:00")).timestamp()
-                        for f in files)
+            first = min(datetime.fromisoformat(f["upload_time_iso_8601"]).timestamp() for f in files)
         except (KeyError, TypeError, ValueError):
             continue
         if now - first >= min_age and parse_version(version) > best:
@@ -402,7 +412,7 @@ def _settled_on_pypi(force: bool) -> str:
 
 def refresh_downloader(settings, force: bool = False, run=subprocess.run, latest=_settled_on_pypi) -> bool:
     """Install the newest yt-dlp that is at least 3 days old, in this program's own Python (installed copies only). True
-    when it ran."""
+    when it installed one."""
     if not installed_copy() or not _refresh_lock.acquire(blocking=False):
         return False
     try:
@@ -418,35 +428,20 @@ def refresh_downloader(settings, force: bool = False, run=subprocess.run, latest
             log.info("no yt-dlp release is old enough yet")
             return False
         try:
+            from importlib.metadata import PackageNotFoundError
             from importlib.metadata import version as installed
 
             if parse_version(installed("yt-dlp")) >= parse_version(target):
-                settings.set("downloader_checked_at", time.time())
-                try:
-                    settings.save()
-                except OSError:
-                    pass
+                _remember(settings, downloader_checked_at=time.time())
                 return False
-        except Exception:  # noqa: BLE001
-            pass
-        pkgs = [f"yt-dlp[default]=={target}"]
-        try:
-            from importlib.metadata import version
-
-            major = int(version("ytmusicapi").split(".")[0])
-            pkgs.append(f"ytmusicapi<{major + 1}")          # a new major version can change how search works
-        except Exception:  # noqa: BLE001
+        except PackageNotFoundError:
             pass
         log.info("getting the YouTube downloader %s", target)
-        # From PyPI only, as a built package (no setup code runs), and other parts only when this version needs them
+        # From PyPI only, as a built package (no setup code runs); pip changes another part only when this version needs it
         result = run([python, "-m", "pip", "install", "--disable-pip-version-check", "--quiet", "--only-binary", ":all:",
-                      "--index-url", "https://pypi.org/simple", "--upgrade-strategy", "only-if-needed", *pkgs],
+                      "--index-url", "https://pypi.org/simple", f"yt-dlp[default]=={target}"],
                      capture_output=True, text=True, timeout=600, creationflags=NO_WINDOW, cwd=str(APP_ROOT))
-        settings.set("downloader_checked_at", time.time())
-        try:
-            settings.save()
-        except OSError:
-            pass
+        _remember(settings, downloader_checked_at=time.time())
         if result.returncode:
             log.info("the downloader update failed: %s", (result.stderr or "")[-500:])
         return result.returncode == 0

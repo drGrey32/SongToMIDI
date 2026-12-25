@@ -1,7 +1,7 @@
 """A small library of sounds (library/sounds.ogg): about 170 kinds, for example a clean guitar with chorus or slow strings.
 
 SongToMIDI cannot have the sounds of a Yamaha keyboard. But it can play the notes of the song with each kind of sound, and compare the
-result with the recording: `rank`. And the user can hear an example of each kind with the notes of the song: `play`. keyboards.py
+result with the recording (sounds.rank). And the user can hear an example of each kind with the notes of the song: `play`. keyboards.py
 knows the kind of each sound of the keyboard.
 
 The sounds come from two free sound sets, FluidR3 GM and MuseScore General (MIT licence, library/LICENSE.txt); tools/sound_library.py
@@ -130,7 +130,7 @@ PADS = ("fantasia", "warmpad", "polysynth", "voicepad", "bowedpad", "metalpad", 
         "brightness", "goblin", "echoes", "startheme", "synthstrings1", "synthstrings2", "synthstrings3")
 # General MIDI sounds that the note writer gives: the kinds to compare
 CHOICES = {
-    range(0, 4): ("grand", "brightpiano", "mellowpiano", "upright", "ambientpiano", "egrand", "honky", "pianostrings"),
+    range(4): ("grand", "brightpiano", "mellowpiano", "upright", "ambientpiano", "egrand", "honky", "pianostrings"),
     range(4, 6): ("rhodes", "rhodeschorus", "rhodestremolo", "rhodesphaser", "rhodesdrive", "wurli", "dx", "dxchorus", "dxbright"),
     range(6, 7): ("harpsichord",), range(7, 8): ("clavi", "claviwah"), range(14, 15): ("tubular",),
     range(16, 19): ("jazzorgan", "rotaryorgan", "softorgan", "percorgan", "comboorgan", "rockorgan", "theatreorgan"),

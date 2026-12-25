@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
-import platform
 import re
 from dataclasses import dataclass
+
+log = logging.getLogger("songtomidi")
 
 
 @dataclass
@@ -15,10 +17,6 @@ class Hardware:
     memory_gb: float | None   # graphics memory, when known
     note: str = ""            # a hint when the computer could do better (e.g. a card PyTorch cannot use)
     action: str = ""          # "gpu": the window offers “Use graphics card” (the installer sets up the card)
-
-    @property
-    def speed_word(self) -> str:
-        return {"cuda": "fast", "mps": "fairly fast"}.get(self.device, "slow")
 
     @property
     def friendly(self) -> str:
@@ -34,7 +32,8 @@ MIN_CARD_GB = 3.5          # less graphics memory than this: the models run out 
 
 
 def _nvidia_smi() -> str | None:
-    """nvidia-smi is not always on the PATH: the driver also puts it in System32 or in Program Files."""
+    """nvidia-smi is not always on the PATH: the driver also puts it in System32, in the driver store or in Program
+    Files (installer.nvidia_smi looks in the same places)."""
     import shutil
     from pathlib import Path
 
@@ -44,9 +43,10 @@ def _nvidia_smi() -> str | None:
     if os.name == "nt":
         root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
         program_files = Path(os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles") or r"C:\Program Files")
-        places = [root / "System32" / "nvidia-smi.exe", program_files / "NVIDIA Corporation" / "NVSMI" / "nvidia-smi.exe"]
+        places = [root / "System32" / "nvidia-smi.exe", program_files / "NVIDIA Corporation" / "NVSMI" / "nvidia-smi.exe",
+                  *(root / "System32" / "DriverStore" / "FileRepository").glob("nv*/nvidia-smi.exe")]
     else:
-        places = [Path("/usr/bin/nvidia-smi"), Path("/usr/lib/wsl/lib/nvidia-smi")]
+        places = [Path("/usr/bin/nvidia-smi"), Path("/usr/local/bin/nvidia-smi"), Path("/usr/lib/wsl/lib/nvidia-smi")]
     for p in places:
         try:
             if p.is_file():
@@ -99,6 +99,17 @@ def _card_note(hw: Hardware, fallback: str) -> Hardware:
     return hw
 
 
+def on_device(listen, device: str, what: str):
+    """listen(device); on the processor when the graphics card cannot do it (too little free memory, for example)."""
+    try:
+        return listen(device)
+    except RuntimeError as e:
+        if device == "cpu":
+            raise
+        log.warning("%s: on the processor, not the graphics card: %s", what, e)
+        return listen("cpu")
+
+
 def has_code_for(major: int, minor: int, arch: list[str]) -> bool:
     """True when a PyTorch build with these architectures ("sm_86", "sm_90a", "compute_90", ...) can run on a card
     with this compute capability. Code for sm_XY runs on every card of the same major version with a minor version of
@@ -132,36 +143,44 @@ def _cuda_works(torch) -> bool:
         return False
 
 
+def _apple_chip() -> str:
+    """ "Apple M2". """
+    import subprocess
+
+    try:
+        return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+                              timeout=10).stdout.strip() or "Apple silicon"
+    except (OSError, subprocess.SubprocessError):
+        return "Apple silicon"
+
+
 def detect() -> Hardware:
     import torch
 
+    cores = os.cpu_count() or 1
     if torch.cuda.is_available():
         props = torch.cuda.get_device_properties(0)
         memory = props.total_memory / 1024**3
         if _cuda_works(torch) and memory >= MIN_CARD_GB:
             return Hardware("cuda", props.name, memory)
+        # Every song would run out of memory on this card, or every model would fail on its first step: SongToMIDI and
+        # the libraries that it uses must not see the card at all.
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
+        torch.cuda.is_available = lambda: False
+        hw = Hardware("cpu", f"{cores} processor cores", None)
         if memory < MIN_CARD_GB:
-            # The models need more graphics memory than this card has: every song would run out of memory on it.
-            os.environ["CUDA_VISIBLE_DEVICES"] = ""
-            torch.cuda.is_available = lambda: False
-            hw = Hardware("cpu", f"{os.cpu_count() or 1} processor cores", None)
             hw.note = (f"The graphics card ({props.name}) has only {memory:.0f} GB of memory, so SongToMIDI uses the "
                        "processor. This is slower, but it works.")
             return hw
-        # An older card (for example a GTX 900 or 1000 series) that this PyTorch build has no code for. Every model
-        # would fail on its first step, so SongToMIDI and the libraries it uses must not see the card at all.
-        os.environ["CUDA_VISIBLE_DEVICES"] = ""
-        torch.cuda.is_available = lambda: False
-        hw = Hardware("cpu", f"{os.cpu_count() or 1} processor cores", None)
+        # An older card (for example a GTX 900 or 1000 series) that this PyTorch build has no code for
         return _card_note(hw, f"The installed PyTorch does not run on the graphics card ({props.name}), so SongToMIDI "
                               "uses the processor. Click “Use graphics card”: SongToMIDI finds a PyTorch version that "
                               "runs on the card (a download of 2 to 4 GB), then opens again.")
     if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
-        chip = platform.processor() or "Apple silicon"
-        return Hardware("mps", "Apple " + chip if not chip.lower().startswith("apple") else chip, None)
-    cores = os.cpu_count() or 1
+        return Hardware("mps", _apple_chip(), None)
     hw = Hardware("cpu", f"{cores} processor cores", None)
-    if _nvidia_present():
+    # A driver that does not answer: nvidia-smi fails, but the installer found the card and knows the reason
+    if _nvidia_present() or _gpu_setup().get("fix") == "driver":
         return _card_note(hw, "SongToMIDI does not use the NVIDIA graphics card yet. Click “Use graphics card” to "
                               "make it many times faster: SongToMIDI downloads 2 to 4 GB, then opens again.")
     return hw

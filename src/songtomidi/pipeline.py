@@ -8,7 +8,7 @@ import shutil
 import tempfile
 import time
 import traceback
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -19,42 +19,51 @@ from . import sounds
 from .live import LiveNotes, LiveSound
 from .merge import Part, build_midi, density, plan, stem_title
 from .search import Song, clock
-from .settings import Settings, cache_dir
-from .state import RunState, Status, Stem, Stopped
-from .system import WORK_PREFIX, free_bytes
+from .settings import Settings, cache_dir, models_folder
+from .state import UNEXPECTED, RunState, Status, Stem, Stopped
+from .system import WORK_PREFIX, free_bytes, memory_gb, replace_file, write_whole
 
 log = logging.getLogger("songtomidi")
-
-def models_folder() -> str:
-    return str(cache_dir() / "separation-models")
-
 
 ENV_COLUMNS = 240         # loudness/density slices kept per track (the screen resamples to its width)
 QUIET_STEM = 0.03          # a separated track this quiet next to the song has no real part in it (skip writing notes)
 ROLL_MAX = 3000            # notes kept per track for the window's piano roll (the MIDI file keeps all of them)
-MAX_SECONDS = 2 * 3600     # longer recordings need more memory than most computers have
+MAX_SECONDS = 2 * 3600     # longer recordings need more memory and disk space than most computers have
 LISTEN_MAX = 30 * 60       # no sound for the Yamaha screen from a longer recording: it takes 5 MB for each minute
 LONG_SECONDS = 15 * 60     # from this length the window says that it takes long
+COMBINE_RATE = "combine:cpu"
+MEMORY_GB = (3.0, 0.26)    # what a long recording needs: PyTorch, the models and the sound, and the separation of each minute
 VOICES_MIN = 0.18          # backing vocals quieter than this next to the Vocals track are the voices model's noise
 # How far one track is at the start of each stage of the note writer (measured: the first one takes 93 % of the time)
 STAGE_AT = (0.0, 0.92, 0.93, 0.96)
 DRUMS_WORK = 0.15          # the Drums track needs only the drum model: this part of the work of another track, or less
 SPREAD_MIN = 0.5           # the two channels of the Guitar track this different: maybe two guitars panned apart
+SILENT_RMS = 1e-4          # quieter than about -80 dB over the whole recording: silence (or nearly)
+MAX_OTHER_COPIES = 3       # after a failed download: how many other copies of the same song to try
 
 
-def work_bytes(seconds: float, tracks: int) -> int:
-    """Disk space a conversion needs in the work folder: the song and every instrument track as 44.1 kHz stereo WAV,
-    plus room for the downloaded original."""
-    wav = seconds * 44100 * 2 * 2
-    return int(wav * (tracks + 2) + 300e6)
+def length_problem(seconds: float) -> tuple[str, str] | None:
+    """(message, what to do) when a recording of this length is too long, or too long for the memory of this computer."""
+    cut = "Cut the recording into shorter parts with an audio program, then open each part."
+    if seconds > MAX_SECONDS:
+        return "This recording is longer than 2 hours. SongToMIDI accepts recordings of up to 2 hours.", cut
+    need, have = MEMORY_GB[0] + MEMORY_GB[1] * seconds / 60, memory_gb()
+    if seconds > LONG_SECONDS and have and need > have:
+        return (f"This recording is {round(seconds / 60)} minutes long. It needs about {need:.0f} GB of memory, and this "
+                f"computer has {have:.0f} GB.", cut)
+    return None
 
 
-def check_space(folder, need: int, what: str):
+def space_problem(folder, seconds: float, tracks: int, split: bool, more_mb: int = 0) -> tuple[str, str] | None:
+    """(message, what to do) when the disk of the work folder has too little space for a conversion: the song and every
+    instrument track as 44.1 kHz stereo WAV, room for the downloaded original, and more_mb. split: lead, backing, left and
+    right guitar are 4 more tracks."""
+    need = seconds * 44100 * 2 * 2 * (tracks + 2 + (4 if split and tracks else 0)) + 300e6 + more_mb * 1e6
     free = free_bytes(Path(folder))
-    if free is not None and free < need:
-        raise FriendlyError(f"The disk is almost full. {what} needs about {need / 1e9:.1f} GB, and the disk has "
-                            f"{free / 1e9:.1f} GB free.",
-                            "Delete files that you do not need (or empty the Recycle Bin), then try again.")
+    if free is None or free >= need:
+        return None
+    return (f"The disk is almost full. This conversion needs about {need / 1e9:.1f} GB, and the disk has "
+            f"{free / 1e9:.1f} GB free.", "Delete files that you do not need (or empty the Recycle Bin), then try again.")
 
 
 def roll_of(parts) -> np.ndarray:
@@ -80,13 +89,13 @@ class Options:
     clean_up: bool = True
     split: bool = True               # split instruments into parts (lead/backing vocals, left/right guitar, melody/chords)
     device: str = "cpu"
-    extra: dict = field(default_factory=dict)
+    style: bool = True               # also find the sections and keep the sound, for the keyboard style page of the window
 
 
 class FriendlyError(Exception):
-    def __init__(self, message: str, hint: str = ""):
+    def __init__(self, message: str, hint: str = "", code: str = ""):
         super().__init__(message)
-        self.hint = hint
+        self.hint, self.code = hint, code
 
 
 def _work_folder() -> Path:
@@ -107,25 +116,24 @@ def run(state: RunState, opts: Options, settings: Settings):
     """Runs every step. Errors end up in state.error (in plain words) and in the log file."""
     work: Path | None = None
     try:
+        # Now, not at the end: the user can choose another folder for the next song while this one runs
+        settings.last_output_dir = opts.out_dir
+        _save_settings(settings)
         work = _work_folder()
         log.info("work folder %s, options %s", work, opts)
         A.ensure_ffmpeg_on_path()
         _find(state, opts)
-        original, wav = _download(state, opts, work, settings)
+        wav = _download(state, opts, work)
         state.check_stop()
         stems = _split(state, opts, wav, work, settings)
         state.check_stop()
         fade = functools.cache(lambda: _find_fade(state, wav))
         parts = _notes(state, opts, stems, settings, fade)
         state.check_stop()
-        pm, planned = _combine(state, opts, parts, fade(), wav, stems)
+        pm = _combine(state, opts, parts, settings, fade(), wav, stems)
         state.check_stop()
-        _save(state, opts, pm, original, stems, work)
-        settings.last_output_dir = opts.out_dir
-        try:
-            settings.save()
-        except OSError as e:          # the MIDI file is saved: a settings file that cannot be written is no failure
-            log.warning("could not save the settings: %s", e)
+        _save(state, opts, pm, stems)
+        _save_settings(settings)      # the speeds that this run measured
         state.finished = True
     except Stopped:
         log.info("stopped by the user")
@@ -135,7 +143,7 @@ def run(state: RunState, opts: Options, settings: Settings):
             _mark_stopped(state)
             return
         log.error("%s\n%s", e, traceback.format_exc())
-        state.fail(str(e), e.hint)
+        state.fail(str(e), e.hint, e.code)
     except Exception as e:  # noqa: BLE001
         if state.stop_requested:
             _mark_stopped(state)
@@ -146,6 +154,13 @@ def run(state: RunState, opts: Options, settings: Settings):
     finally:
         if work is not None:
             shutil.rmtree(work, ignore_errors=True)
+
+
+def _save_settings(settings: Settings):
+    try:
+        settings.save()
+    except OSError as e:              # no failure of the conversion
+        log.warning("could not save the settings: %s", e)
 
 
 def _mark_stopped(state: RunState):
@@ -176,9 +191,7 @@ def _explain(e: Exception) -> tuple[str, str]:
     if isinstance(e, PermissionError) or "permission denied" in low or "access is denied" in low:
         return ("Windows or another program did not let SongToMIDI use a file.",
                 "Close programs that can use the file (a music player, a cloud folder), then try again.")
-    # the technical text stays in the log file only
-    return ("SongToMIDI had an unexpected problem.",
-            "Try again. If the problem stays, open the log file and give it to the person who helps you.")
+    return UNEXPECTED
 
 
 # ---- 1. find ---------------------------------------------------------------------------------------------------------
@@ -192,17 +205,18 @@ def _find(state: RunState, opts: Options):
 
 # ---- 2. download -----------------------------------------------------------------------------------------------------
 
-def _download(state: RunState, opts: Options, work: Path, settings: Settings) -> tuple[str, str]:
+def _download(state: RunState, opts: Options, work: Path) -> str:
+    """The song as a WAV file in the work folder."""
     s = opts.song
     step = state.step("download")
     want_mp3 = opts.keep in ("mp3", "all")
     if s.path:
-        state.start("download", 5, phase="Reading your audio file")
+        state.start("download", phase="Reading your audio file")
         step.now = {"key": "file"}
         original = s.path
         summary = f"Opened {os.path.basename(original)}"
     else:
-        state.start("download", 15, phase="Downloading the best-quality audio")
+        state.start("download", phase="Downloading the best-quality audio")
         step.now = {"key": "song"}
 
         def progress(done, total, speed):
@@ -214,11 +228,11 @@ def _download(state: RunState, opts: Options, work: Path, settings: Settings) ->
                 parts.append(f"{speed / 1e6:.1f} MB/s")
             step.detail = " · ".join(parts)
 
-        got, used, note = _download_some_copy(state, s, work, progress, opts.extra.get("searcher"))
+        got, used, note = _download_some_copy(state, s, work, progress)
         if used is not s:            # the Done view says where the song came from
-            state.save_note = (f"The chosen recording could not be downloaded, so SongToMIDI used another copy of the "
-                               f"song: “{used.title}”" + (f" by {used.artist}" if used.artist else "")
-                               + f" from {used.source or 'the internet'}.")
+            state.add_note(f"The chosen recording could not be downloaded, so SongToMIDI used another copy of the song: "
+                           f"“{used.title}”" + (f" by {used.artist}" if used.artist else "")
+                           + f" from {used.source or 'the internet'}.")
         original = got.path
         quality = f"{got.kbps:.0f} kbps {got.codec.split('.')[0]}" if got.kbps else (got.codec or "best available")
         step.progress, step.detail = 0.8, f"source: {quality}"
@@ -231,12 +245,14 @@ def _download(state: RunState, opts: Options, work: Path, settings: Settings) ->
         # one second more than the limit is enough to know that a recording is too long, and keeps the disk free
         A.to_wav(original, wav, max_seconds=MAX_SECONDS + 1)
         seconds = A.wav_seconds(wav)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         log.warning("could not read %s as audio: %s", original, e)
+        if "no space left" in str(e).lower():
+            raise                       # not the fault of the file (_explain)
         raise FriendlyError("This file could not be read as audio.", "Try a different file (MP3, WAV, FLAC or M4A).") from e
-    if seconds > MAX_SECONDS:
-        raise FriendlyError("This recording is longer than 2 hours. SongToMIDI accepts recordings of up to 2 hours.",
-                            "Cut the recording into shorter parts with an audio program, then open each part.")
+    problem = length_problem(seconds)
+    if problem:
+        raise FriendlyError(*problem)
     if seconds < 1:
         raise FriendlyError("This file has no sound in it.", "Try a different file.")
     state.check_stop()
@@ -264,18 +280,14 @@ def _download(state: RunState, opts: Options, work: Path, settings: Settings) ->
                 summary += " and made a 320 kbps MP3"
             except Exception as e:  # noqa: BLE001
                 log.warning("could not make the MP3: %s", e)
-                state.save_note = (state.save_note + " " if state.save_note else "") + \
-                    "The MP3 file could not be made, so only the MIDI file is saved."
+                state.add_note("The MP3 file could not be made.")
     state.check_stop()
-    _get_note_writer(state, opts)
+    _get_note_writer(state)
     state.finish("download", f"{summary} · {clock(state.song_seconds)} long", f"{clock(state.song_seconds)} long")
-    return original, wav
+    return wav
 
 
-SILENT_RMS = 1e-4          # quieter than about -80 dB over the whole recording: silence (or nearly)
-
-
-def _get_note_writer(state: RunState, opts: Options):
+def _get_note_writer(state: RunState):
     """The note writer's files (about 110 MB, a one-time download) must be on this computer before the long
     separation starts: a failed download then costs seconds, not the whole separation."""
     from .notes import DOWNLOAD_MB, prepare_weights, weights_missing
@@ -295,7 +307,7 @@ def _get_note_writer(state: RunState, opts: Options):
         prepare_weights(on_file)
     except Stopped:
         raise
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         if state.stop_requested:
             raise Stopped() from e
         log.error("could not get the note writer: %s", e)
@@ -307,10 +319,7 @@ def _get_note_writer(state: RunState, opts: Options):
         step.detail = ""
 
 
-MAX_OTHER_COPIES = 3       # after a failed download: how many other copies of the same song to try
-
-
-def _download_some_copy(state: RunState, s: Song, work: Path, progress, searcher=None):
+def _download_some_copy(state: RunState, s: Song, work: Path, progress):
     """Download the chosen recording. When that does not work (YouTube blocks it, it was removed, it is not available
     in this country), download the same song from another copy: YouTube Music, YouTube, then SoundCloud. Only copies
     with the same title, artist and length (within 3 %) are used. Returns (Downloaded, the Song used, a note)."""
@@ -321,7 +330,7 @@ def _download_some_copy(state: RunState, s: Song, work: Path, progress, searcher
         return download(s.url, str(work), progress), s, ""
     except Stopped:
         raise
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         first = problem(e)
         log.warning("download failed (%s): %s", first, e)
         state.check_stop()
@@ -334,8 +343,8 @@ def _download_some_copy(state: RunState, s: Song, work: Path, progress, searcher
     try:
         from .search import Searcher
 
-        others = (searcher or Searcher()).match(s.title, s.artist, s.seconds or state.song_seconds or None,
-                                                 exclude={s.url}, wide=True)[:MAX_OTHER_COPIES]
+        others = Searcher().match(s.title, s.artist, s.seconds or state.song_seconds or None,
+                                  exclude={s.url}, wide=True)[:MAX_OTHER_COPIES]
     except Exception as e:  # noqa: BLE001
         log.info("no other copy: %s", e)
         others = []
@@ -359,10 +368,47 @@ def _download_some_copy(state: RunState, s: Song, work: Path, progress, searcher
     worst = next((k for k in ("disk", "network") if k in kinds), first)
     msg, hint = PROBLEMS[worst]
     log.warning("no copy could be downloaded; the first problem: %s", details[:500])
-    raise FriendlyError(msg, hint)
+    raise FriendlyError(msg, hint, "downloader" if worst in ("blocked", "gone", "region", "other") else "")
 
 
 # ---- 3. split --------------------------------------------------------------------------------------------------------
+
+class _Model:
+    """What audio-separator reports about one separation model, as words for the step: its one-time download, then its
+    progress bars. A model can go through the song two times, with a bar from 0 to the end each time: `turn` counts them.
+    keys: what runs, for the window (Step.now), while the model downloads and while it loads. now: more for Step.now."""
+
+    def __init__(self, step, name: str, download: bool, keys: tuple[str, str], now: dict):
+        self.step, self.name, self.download, self.keys, self.now = step, name, download, keys, now
+        self.started: float | None = None        # the download
+        self.turns, self.last = 0, None
+        self.show(download)
+
+    def show(self, downloads: bool, at: float | None = None):
+        self.step.phase = (f"Getting the {self.name} model (one-time download)" if downloads else f"Loading the {self.name} model")
+        self.step.detail = ""
+        self.step.now = {"key": self.keys[0] if downloads else self.keys[1], **({"at": at} if downloads else {}), **self.now}
+
+    def downloads(self, done: float, total: float | None) -> float | None:
+        """Show how far the download is. -> 0 to 1; None when that is not known, or when it is ready."""
+        if total < 1e6 if total else not self.download:      # a small list or settings file, not the model
+            return None
+        if total and done >= total:
+            self.show(False)
+            return None
+        self.started = self.started or time.monotonic()
+        at = min(1.0, done / total) if total else None
+        self.show(True, at)
+        self.step.detail = f"{done / 1e6:.0f} MB" + (f" of {total / 1e6:.0f} MB" if total else "")
+        return at
+
+    def turn(self, done: float) -> int:
+        """How many progress bars are complete: a bar that starts again is the next one."""
+        if self.last is not None and done < self.last:
+            self.turns += 1
+        self.last = done
+        return self.turns
+
 
 def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Settings) -> dict[str, str]:
     from .notes import out_of_memory
@@ -376,7 +422,9 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
         state.skip("split", "Skipped: the whole song goes to the note writer at once")
         return {"song": wav}
 
-    check_space(work, work_bytes(secs, len(choice.stems)), "Separating the instruments")
+    problem = space_problem(work, secs, len(choice.stems), opts.split)
+    if problem:
+        raise FriendlyError(*problem)
     for k in choice.stems:
         state.stems[k] = Stem(k)
     state.stem_order = list(choice.stems)
@@ -389,32 +437,19 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
                        + first_use_seconds(voices, models_dir)) if voices else 0.0
     main_estimate = estimate + first_use_seconds(choice, models_dir)
     main_share = main_estimate / max(1e-9, main_estimate + voices_estimate)     # of the step's progress bar
-    state.start("split", main_estimate + voices_estimate,
-                phase=("Getting the separation model (one-time download)" if first_time else "Loading the separation model"))
+    state.start("split", main_estimate + voices_estimate)
     step = state.step("split")
-    step.now = {"key": "model"} if first_time else {"key": "load"}
-    live = LiveSound(state, state.song_envelope, secs) if state.song_envelope is not None else None
-    t_work, t_load, base = [None], [None], [0.0]
-    # A Demucs model goes through the song twice, each time with a progress bar from 0 to the end: count the passes,
-    # so the bar on the screen goes from 0 to 100 % once and never jumps back.
-    total_passes = passes(choice)
-    bar = {"passes": 0, "last": None}
     more = {"then": "voices"} if voices else {}      # what comes after this in the same step, for "Next"
+    now = _Model(step, "separation", first_time, ("model", "load"), {})
+    live = LiveSound(state, state.song_envelope, secs)
+    t_work, base = [None], [0.0]
+    total_passes = passes(choice)        # the bar on the screen goes from 0 to 100 % once and never jumps back
 
     def progress(kind, done, total):
         state.check_stop()
         if kind == "download":
-            if total < 1e6 if total else not first_time:     # a small list or settings file, not the model
-                return
-            if total and done >= total:
-                step.phase, step.detail, step.now = "Loading the separation model", "", {"key": "load"}
-                return
-            step.phase = "Getting the separation model (one-time download)"
-            step.detail = f"{done / 1e6:.0f} MB" + (f" of {total / 1e6:.0f} MB" if total else "")
-            t_load[0] = t_load[0] or time.monotonic()
-            got = min(1.0, done / total) if total else None
-            step.now = {"key": "model", "at": got}
-            took = time.monotonic() - t_load[0]
+            got = now.downloads(done, total)
+            took = time.monotonic() - now.started if got else 0.0
             if got and got > 0.02 and took > 2 and total > 5e6:      # the real speed of this connection
                 left = took * (1 - got) / got + estimate + voices_estimate
                 step.left = (left, time.monotonic())
@@ -423,16 +458,14 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
         if t_work[0] is None:
             t_work[0], base[0] = time.monotonic(), min(step.fraction(), 0.9 * main_share)
             step.progress = base[0]              # from here on it is measured; the bar never goes back
-            step.left = None if t_load[0] is None else (estimate + voices_estimate, time.monotonic())
+            step.left = None if now.started is None else (estimate + voices_estimate, time.monotonic())
         step.phase = "Listening and pulling the instruments apart"
         if total:
-            if bar["last"] is not None and done < bar["last"]:
-                bar["passes"] += 1
-            bar["last"] = done
-            whole = max(total_passes, bar["passes"] + 1)
-            fraction = min(1.0, (bar["passes"] + done / total) / whole)
+            turn = now.turn(done)
+            whole = max(total_passes, turn + 1)
+            fraction = min(1.0, (turn + done / total) / whole)
             step.progress = max(step.progress or 0.0, base[0] + fraction * (main_share - base[0]))
-            step.now = {"key": "listen", "at": done / total, "pass": bar["passes"] + 1, "passes": whole, **more}
+            step.now = {"key": "listen", "at": done / total, "pass": turn + 1, **more}
             if fraction > 0.04:
                 step.left = ((time.monotonic() - t_work[0]) * (1 - fraction) / fraction + voices_estimate,
                              time.monotonic())
@@ -440,13 +473,15 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
             if fraction >= 1:                                # the model is done; its tracks go to the disk
                 step.phase, step.detail, step.now = "Saving the instrument tracks", "", {"key": "tracks", **more}
 
+    def run_on(device):
+        return separate(wav, str(work / "stems"), choice, models_dir, progress, device=device, on_sound=live.add)
+
     t0 = time.monotonic()
     device = opts.device
     try:
         try:
-            stems = separate(wav, str(work / "stems"), choice, models_dir, progress, device=device,
-                             **({"on_sound": live.add} if live else {}))
-        except Exception as e:  # noqa: BLE001
+            stems = run_on(device)
+        except Exception as e:
             if not (out_of_memory(e) and device in ("cuda", "mps")):
                 raise
             # The graphics card has too little free memory for this song: do it again on the processor. It is
@@ -454,45 +489,39 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
             log.warning("the graphics card ran out of memory while separating; separating on the processor: %s", e)
             state.check_stop()
             shutil.rmtree(work / "stems", ignore_errors=True)
-            bar.update(passes=0, last=None)
+            now.turns, now.last = 0, None
             more["slow"] = True
             step.progress, step.left, step.now, t_work[0] = None, None, {"key": "load", "slow": True}, None
             step.phase = "The graphics card is full: separating on the processor (slower)"
             device = "cpu"
-            stems = separate(wav, str(work / "stems"), choice, models_dir, progress, device=device,
-                             **({"on_sound": live.add} if live else {}))
+            stems = run_on(device)
     except Stopped:
         raise
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         if state.stop_requested:
             raise Stopped() from e
         text = str(e).lower()
         if out_of_memory(e):
             raise FriendlyError("The computer ran out of memory while separating the instruments.",
                                 "Close other programs, then try again, or choose “Quick”.") from e
-        if first_time and ("download" in text or "http" in text or isinstance(e, OSError) and "url" in text):
+        if first_time and ("download" in text or "http" in text or (isinstance(e, OSError) and "url" in text)):
             log.error("could not download the separation model: %s", e)
             raise FriendlyError("SongToMIDI could not download the separation model (a one-time download).",
                                 "Check the internet connection, then try again. Or choose another quality in "
                                 "Settings.") from e
         raise
     if device != opts.device:
-        state.save_note = (state.save_note + " " if state.save_note else "") + \
-            "The graphics card did not have enough free memory, so SongToMIDI separated the song on the processor."
-    work_secs = time.monotonic() - (t_work[0] or t0)
-    if device == opts.device:          # a run that moved to the processor says nothing about the card's speed
-        settings.learn_rate(rate_key, work_secs, secs)
+        state.add_note("The graphics card did not have enough free memory, so SongToMIDI separated the song on the processor.")
+    else:                              # a run that moved to the processor says nothing about the card's speed
+        settings.learn_rate(rate_key, time.monotonic() - (t_work[0] or t0), secs)
 
     step.phase, step.detail, step.now = "Measuring each instrument", "", {"key": "measure", **more}
     mix_rms = state.song_rms or 1e-9
     found = []
     for k, path in stems.items():
         x, _ = A.read_mono(path)
-        env = A.envelope(x, ENV_COLUMNS)
         st = state.stems.get(k) or Stem(k)
-        st.path, st.presence = path, min(1.0, A.rms(x) / mix_rms)
-        # same scale as the song's own picture, so a quiet instrument also looks quiet
-        st.envelope = np.clip(env / max(1e-9, state.song_env_scale), 0, 1)
+        st.path, st.presence, st.envelope = path, min(1.0, A.rms(x) / mix_rms), _picture(state, x)
         if st.presence < QUIET_STEM:
             st.skipped_reason = "almost silent: this song has no real part for it"
         else:
@@ -504,21 +533,21 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
         if k not in stems:
             state.stem_order.remove(k)
             state.stems.pop(k, None)
-    split_into = []
-    if opts.split:
-        split_into = _split_parts(state, choice, work, settings, device, main_share)
+    split_into = _split_parts(state, choice, work, settings, device, main_share) if opts.split else []
     state.finish("split", f"Separated {len(stems)} tracks; heard {', '.join(found) or 'nothing clear'}"
                  + (f"; split {' and '.join(split_into)}" if split_into else ""),
                  f"{len(found)} track{'s' if len(found) != 1 else ''}")
     return stems
 
 
+def _picture(state: RunState, x: np.ndarray) -> np.ndarray:
+    """The loudness of a track over time, in the scale of the song's own picture: a quiet instrument also looks quiet."""
+    return np.clip(A.envelope(x, ENV_COLUMNS) / max(1e-9, state.song_env_scale), 0, 1)
+
+
 def _open_parts(state: RunState, st: Stem, subs: list[tuple[str, str]]):
     """The track is split: each part gets a lane of its own in the window, with its own sound."""
-    parts = []
-    for group, path in subs:
-        env = A.envelope(A.read_mono(path)[0], ENV_COLUMNS)
-        parts.append(Stem(f"{st.key}/{group}", path, np.clip(env / max(1e-9, state.song_env_scale), 0, 1)))
+    parts = [Stem(f"{st.key}/{group}", path, _picture(state, A.read_mono(path)[0])) for group, path in subs]
     st.subs, st.parts = subs, parts
 
 
@@ -537,34 +566,19 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
         models_dir = models_folder()
         first = needs_download(voices, models_dir)
         rate_key = f"voices:{choice.key}:{device}"
-        step.phase = ("Getting the voices model (one-time download)" if first else "Loading the voices model")
-        step.detail = ""
-        step.now = {"key": "voices-model" if first else "load-voices", "stem": "vocals"}
+        now = _Model(step, "voices", first, ("voices-model", "load-voices"), {"stem": "vocals"})
         step.left = (settings.estimate("split", rate_key, secs) + first_use_seconds(voices, models_dir), time.monotonic())
         t_work, t_bar, short = [None], [None], bars_before(voices)
-        bar = {"passes": 0, "last": None}
 
         def progress(kind, n, total):
             state.check_stop()
             if kind == "download":
-                if total < 1e6 if total else not first:      # a small list or settings file, not the model
-                    return
-                if total and n >= total:
-                    step.phase, step.detail = "Loading the voices model", ""
-                    step.now = {"key": "load-voices", "stem": "vocals"}
-                    return
-                step.phase = "Getting the voices model (one-time download)"
-                step.detail = f"{n / 1e6:.0f} MB" + (f" of {total / 1e6:.0f} MB" if total else "")
-                step.now = {"key": "voices-model", "at": min(1.0, n / total) if total else None, "stem": "vocals"}
+                now.downloads(n, total)
                 return
-            if t_work[0] is None:
-                t_work[0] = time.monotonic()
+            t_work[0] = t_work[0] or time.monotonic()
             step.phase, step.detail = "Splitting lead and backing vocals", ""
             if total:
-                if bar["last"] is not None and n < bar["last"]:
-                    bar["passes"] += 1
-                bar["last"] = n
-                if bar["passes"] < short:
+                if now.turn(n) < short:
                     step.now = {"key": "voices", "at": None, "stem": "vocals"}
                     return
                 t_bar[0] = t_bar[0] or time.monotonic()
@@ -585,13 +599,12 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
                 done.append("lead and backing vocals")
         except Stopped:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             if state.stop_requested:
                 raise Stopped() from e
             log.warning("could not split the lead and backing vocals: %s\n%s", e, traceback.format_exc())
-            state.save_note = (state.save_note + " " if state.save_note else "") + (
-                "SongToMIDI could not download the voices model, so the lead and backing vocals are one part."
-                if first else "SongToMIDI could not split the lead and backing vocals, so they are one part.")
+            state.add_note("SongToMIDI could not download the voices model, so the lead and backing vocals are one part."
+                           if first else "SongToMIDI could not split the lead and backing vocals, so they are one part.")
             shutil.rmtree(work / "voices", ignore_errors=True)
     guitar = state.stems.get("guitar")
     if guitar and guitar.path and not guitar.skipped_reason:
@@ -618,7 +631,7 @@ def _find_fade(state: RunState, wav: str):
     try:
         tracks = [st.path for k, st in state.stems.items()
                   if k not in ("vocals", "song") and st.path and not st.skipped_reason]
-        return D.find_fade(D.mix_levels(tracks) if tracks else D.piece_levels(wav)[0])
+        return D.find_fade(D.mix_levels(tracks) if tracks else D.piece_levels(wav))
     except Exception as e:  # noqa: BLE001
         log.warning("could not look for a fade-out: %s", e)
         return None
@@ -686,11 +699,27 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
         step.fact = f"{sum(state.stems[k].notes or state.stems[k].found for k in todo):,} notes"
 
     device = opts.device
-    writer = NoteWriter(device, on_stage)
-    writer.on_draft = on_draft
+
+    def make_writer(where: str):
+        w = NoteWriter(where, on_stage)
+        w.on_draft = on_draft
+        return w
+
+    def card_full(e: Exception) -> bool:
+        return out_of_memory(e) and device in ("cuda", "mps")
+
+    try:
+        writer = make_writer(device)
+    except Exception as e:
+        if not card_full(e):
+            raise
+        log.warning("the graphics card has too little free memory for the note writer; the processor does the work: %s", e)
+        device = "cpu"
+        writer = make_writer(device)
     parts: dict[str, list[Part]] = {}
     failed: list[str] = []
-    slow: dict[str, bool] = {}                   # {"slow": True}: the graphics card is full, the processor does the work
+    # {"slow": True}: the graphics card is full, the processor does the work
+    slow: dict[str, bool] = {} if device == opts.device else {"slow": True}
     t_all = time.monotonic()
     # finished tracks count whole, the running one by its time spent / time expected
     step.progress_fn = lambda: sum(state.stems[k].fraction() * weight[k] for k in todo) / sum(weight.values())
@@ -717,8 +746,8 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                 step.phase = label
                 try:
                     result = writer.transcribe(path, fade, want[k])
-                except Exception as e:  # noqa: BLE001
-                    if not (out_of_memory(e) and device in ("cuda", "mps")):
+                except Exception as e:
+                    if not card_full(e):
                         raise
                     # Too little free graphics memory for this track: the processor does the rest of the tracks.
                     log.warning("the graphics card ran out of memory on %s; writing notes on the processor: %s", k, e)
@@ -726,8 +755,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                     device = "cpu"
                     state.check_stop()
                     step.phase = f"{label} (on the processor: the graphics card is full)"
-                    writer = NoteWriter(device, on_stage)
-                    writer.on_draft = on_draft
+                    writer = make_writer(device)
                     st.stage, st.found = first_stage, before
                     if part:
                         part.found = 0
@@ -741,7 +769,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                     part.notes, part.roll, part.status = sum(len(p.notes) for p in here), roll_of(here), Status.DONE
         except Stopped:
             raise
-        except Exception as e:  # noqa: BLE001  (one odd track must not cost the others)
+        except Exception as e:  # one odd track must not cost the others
             if state.stop_requested:
                 raise Stopped() from e
             if isinstance(e, MemoryError) or out_of_memory(e):
@@ -768,17 +796,14 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
         runs = sum(weight[k] for k in done)      # a split track is two runs
         settings.learn_rate(rate_key, (time.monotonic() - t_all) / runs, secs)
     total = sum(state.stems[k].notes for k in done)
-    state.notes_total = total
     if total == 0:
         raise FriendlyError("SongToMIDI found no notes in this recording.",
                             "A recording with only speech, noise or very quiet music can cause this. Try a different "
                             "recording.")
     if device != opts.device:
-        state.save_note = (state.save_note + " " if state.save_note else "") + \
-            "The graphics card did not have enough free memory, so SongToMIDI wrote some notes on the processor."
+        state.add_note("The graphics card did not have enough free memory, so SongToMIDI wrote some notes on the processor.")
     if failed:
-        state.save_note = (state.save_note + " " if state.save_note else "") + \
-            "SongToMIDI could not write the notes of these tracks: " + ", ".join(stem_title(k) for k in failed) + "."
+        state.add_note("SongToMIDI could not write the notes of these tracks: " + ", ".join(stem_title(k) for k in failed) + ".")
     state.finish("notes", f"Wrote down {total:,} notes from {len(done)} track{'s' if len(done) != 1 else ''}",
                  f"{total:,} notes")
     return parts
@@ -786,23 +811,34 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
 
 # ---- 5. combine ------------------------------------------------------------------------------------------------------
 
-def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], fade=None, wav: str = "", stems=None):
-    state.start("combine", 3 + 0.03 * (state.song_seconds or 0), phase="Joining the tracks and removing leaks")
-    state.step("combine").now = {"key": "combine"}
-    # The leak check between tracks listens to the separated audio of each track (and of each part of a split track).
-    paths = {}
+def _audio_files(state: RunState) -> dict[tuple[str, str], str]:
+    """The separated sound of each track, (track, ""), and of each part of a split track, (track, group)."""
+    files = {}
     for k, st in state.stems.items():
-        if st.path and k != "song":
-            paths[(k, "")] = st.path
-            for group, sub in st.subs:
-                paths[(k, group)] = sub
+        if st.path:
+            files[(k, "")] = st.path
+            files.update({(k, group): path for group, path in st.subs})
+    return files
+
+
+def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], settings: Settings, fade, wav: str,
+             stems: dict[str, str]):
+    """The MIDI file (pretty_midi) with the tracks that stay. Also the beats, the score sheet and the sections."""
+    started = time.monotonic()
+    state.start("combine", phase="Joining the tracks and removing leaks")
+    step = state.step("combine")
+    step.now = {"key": "combine"}
+    # The leak check between tracks listens to the separated audio of each track (and of each part of a split track).
+    files = _audio_files(state)
+    paths = {key: path for key, path in files.items() if key[0] != "song"}
     levels = A.PitchLevels(paths)
     try:
         planned = plan(parts, opts.clean_up, opts.split, level=levels if len(paths) > 1 else None, rise=levels.rise)
-        planned = _dynamics(state, planned, fade, levels)
+        if not any(line.kept for _, _, line in planned):       # a short clip: each part has only a few notes, so keep them
+            planned = plan(parts, False, opts.split)
+        planned = _dynamics(state, planned, fade, levels, files)
     finally:
         levels.close()
-    step = state.step("combine")
     step.phase, step.now = "Finding the nearest sounds", {"key": "sounds"}
     planned = sounds.choose(planned, paths, state.song_seconds or 0.0, state.check_stop)
     state.merge_lines = [line for _, _, line in planned]
@@ -822,7 +858,7 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], fade=
     step.phase, step.now = "Finding the tempo and the beats", {"key": "beats"}
     grid, spec = _beats(state, opts, planned, wav)
     state.score = _score(opts, planned, grid)
-    if grid is not None and state.score:
+    if grid is not None and state.score and opts.style:
         step.now = {"key": "sections"}
         state.yamaha = _sections(state, opts, planned, grid, spec, fade is not None, wav, stems)
     kept = sum(1 for line in state.merge_lines if line.kept)
@@ -834,21 +870,16 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], fade=
     if removed:
         msg += f"; removed {len(removed)} leak{'s' if len(removed) != 1 else ''} ({sum(r.notes for r in removed):,} notes)"
     state.finish("combine", msg, f"{kept} track{'s' if kept != 1 else ''}")
-    return pm, planned
+    settings.learn_rate(COMBINE_RATE, time.monotonic() - started, state.song_seconds or 0)
+    return pm
 
 
-def _dynamics(state: RunState, planned, fade, levels):
+def _dynamics(state: RunState, planned, fade, levels, files: dict[tuple[str, str], str]):
     """The kept parts with the real dynamics of the song: their last notes ring on as long as their track still holds
     the pitch, a pitched note's velocity is the level of its track, and drum hits in a fade-out get quieter with it
     (see dynamics.py; the fade of the pitched tracks is an expression curve, added in _combine). Each part keeps its
     notes when its track cannot be read."""
     secs = state.song_seconds or 0.0
-    files: dict[tuple[str, str], str] = {}
-    for k, st in state.stems.items():
-        if st.path:
-            files[(k, "")] = st.path
-            for group, sub in st.subs:
-                files[(k, group)] = sub
     piece_levels: dict[str, np.ndarray] = {}
     out, longer = [], 0
     for stem, p, line in planned:
@@ -862,11 +893,11 @@ def _dynamics(state: RunState, planned, fade, levels):
             else:
                 path = files.get((stem, p.group)) or files.get((stem, ""))
                 if stem != "song" and secs:
-                    notes, n = D.ring_out(notes, lambda t, pitch: levels(stem, p.group, t, pitch), secs)
+                    notes, n = D.ring_out(notes, functools.partial(levels, stem, p.group), secs)
                     longer += n
                 if path:
                     if path not in piece_levels:
-                        piece_levels[path] = D.piece_levels(path)[0]
+                        piece_levels[path] = D.piece_levels(path)
                     notes[:, 3] = D.velocities(notes, piece_levels[path], fade)
         except Exception as e:  # noqa: BLE001
             log.warning("could not measure the level of %s: %s", line.name or stem, e)
@@ -884,26 +915,37 @@ def _note_parts(planned) -> list:
             for stem, p, line in planned if line.kept and len(p.notes)]
 
 
+def _small_model_device(opts: Options) -> str:
+    """The models for the beats and the parts of the song are small: they use the processor, not an Apple chip."""
+    return "cuda" if opts.device == "cuda" else "cpu"
+
+
+def _pieces(state: RunState, start: float, end: float):
+    """on_piece(i, n) for a model that listens in n pieces: they are the part from start to end of the Combine bar. The bar
+    never goes back (the time estimate can be further already)."""
+    step = state.step("combine")
+
+    def on_piece(i, n):
+        state.check_stop()
+        step.progress = max(step.fraction(), start + (end - start) * i / n)
+    return on_piece
+
+
 def _beats(state: RunState, opts: Options, planned, wav: str):
     """(the beats and bar lines heard in the recording, its spectrogram), or (None, None): then the notes alone give the
     beats (score.find_beats)."""
     parts = _note_parts(planned)
-    if not wav or not parts:
+    if not parts:
         return None, None
     from . import beats
 
-    step = state.step("combine")
-    base = min(0.6, step.fraction())             # the bar never goes back
-
-    def on_piece(i, n):
-        state.check_stop()
-        step.progress = base + (0.92 - base) * i / n
+    on_piece = _pieces(state, 0.6, 0.92)
 
     try:
-        grid, spec = beats.find(wav, parts, opts.device if opts.device == "cuda" else "cpu", on_piece)
+        grid, spec = beats.find(wav, parts, _small_model_device(opts), on_piece)
     except Stopped:
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.exception("could not listen for the beats; the notes give them")
         return None, None
     if grid is None:
@@ -922,17 +964,17 @@ def _sections(state: RunState, opts: Options, planned, grid, spec, fades: bool, 
     try:
         parts = _note_parts(planned)
         found_chords = chords.find(parts, grid.times, grid.numbers, grid.meter)
-        found = sections.choose(spec, grid, parts, found_chords, fades, _parts_heard(state, opts, stems or {}))
+        found = sections.choose(spec, grid, parts, found_chords, fades, _parts_heard(state, opts, stems))
         if not found["sections"]:
             return None
         out = yamaha.prepare(planned, grid, found, found_chords, state.score["key"],
-                             opts.song.title or "", opts.song.artist or "", state.song_seconds or 0.0, _loud(grid, stems or {}))
-        out["audio"] = _listen_files(wav, stems or {}) if (state.song_seconds or 0) <= LISTEN_MAX else {}
+                             opts.song.title or "", opts.song.artist or "", state.song_seconds or 0.0, _loud(grid, stems))
+        out["audio"] = _listen_files(wav, stems) if (state.song_seconds or 0) <= LISTEN_MAX else {}
         log.info("sections: %s", ", ".join(f"{s['name']} {s['bar'] + 1}+{s['bars']}" for s in out["sections"]))
         return out
     except Stopped:
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.exception("could not find the sections")
         return None
 
@@ -942,18 +984,11 @@ def _parts_heard(state: RunState, opts: Options, stems: dict[str, str]) -> dict 
     song is not separated; then the sections come from the phrases that sound alike."""
     from . import sections
 
-    step = state.step("combine")
-    base = step.fraction()
-
-    def on_piece(i, n):
-        state.check_stop()
-        step.progress = max(base, base + (0.97 - base) * i / n)
-
     try:
-        return sections.hear({k: p for k, p in stems.items() if p and os.path.exists(p)}, opts.device if opts.device == "cuda" else "cpu", on_piece)
+        return sections.hear(stems, _small_model_device(opts), _pieces(state, 0.92, 0.97))
     except Stopped:
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.exception("could not listen for the parts of the song; the phrases give the sections")
         return None
 
@@ -961,12 +996,10 @@ def _parts_heard(state: RunState, opts: Options, stems: dict[str, str]) -> dict 
 def _loud(grid, stems: dict[str, str]) -> dict:
     """How loud each instrument track is in each bar, for the balance of the style. {}: the usual balance."""
     from . import balance
-    from .sections import edges
-
     try:
-        paths = {k: p for k, p in stems.items() if k not in ("vocals", "song") and p and os.path.exists(p)}
-        return balance.heard(paths, [float(grid.times[x]) for x in edges(grid)])
-    except Exception:  # noqa: BLE001
+        paths = {k: p for k, p in stems.items() if k not in ("vocals", "song")}
+        return balance.heard(paths, grid.times[grid.bars].tolist())
+    except Exception:
         log.exception("could not measure the instrument tracks; the style gets the usual balance")
         return {}
 
@@ -979,7 +1012,7 @@ def _listen_files(wav: str, stems: dict[str, str]) -> dict:
 
     import soundfile as sf
 
-    use = {k: p for k, p in stems.items() if p and os.path.exists(p)} or {"song": wav}
+    use = stems or {"song": wav}
     folder = cache_dir() / "sections" / str(os.getpid())
 
     def write(item):
@@ -1004,7 +1037,7 @@ def _listen_files(wav: str, stems: dict[str, str]) -> dict:
         return {}
 
 
-def _score(opts: Options, planned, grid=None) -> dict | None:
+def _score(opts: Options, planned, grid) -> dict | None:
     """The score sheet. It is extra: when it cannot be written, the MIDI file is still saved."""
     from . import score as sc
 
@@ -1013,40 +1046,12 @@ def _score(opts: Options, planned, grid=None) -> dict | None:
         if not parts:
             return None
         return sc.build(parts, opts.song.title or "", opts.song.artist or "", grid)
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.exception("could not write the score sheet")
         return None
 
 
 # ---- 6. save ---------------------------------------------------------------------------------------------------------
-
-def _replace(src, dst, tries: int = 6):
-    """os.replace that waits a moment when Windows reports the file as in use (a virus scanner, a cloud folder or the
-    search index can hold a new file for a short time)."""
-    for i in range(tries):
-        try:
-            os.replace(src, dst)
-            return
-        except PermissionError:
-            if i == tries - 1:
-                raise
-            time.sleep(0.1 * (i + 1))
-
-
-def _write_whole(dst: str, write):
-    """write(tmp) to a temporary file beside dst, then put it in place in one step: a crash or a full disk never
-    leaves half a file under the real name."""
-    tmp = f"{dst}.{os.getpid()}.part"
-    try:
-        write(tmp)
-        _replace(tmp, dst)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-
 
 def _copy_audio(src: str, dst: str, shift: float):
     """A copy of an audio file that lines up with the MIDI file: it starts `shift` seconds later, as the notes do."""
@@ -1060,8 +1065,8 @@ def _copy_audio(src: str, dst: str, shift: float):
         shutil.copyfile(src, dst)
 
 
-def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, str], work: Path):
-    state.start("save", 2, phase="Writing the MIDI file")
+def _save(state: RunState, opts: Options, pm, stems: dict[str, str]):
+    state.start("save", phase="Writing the MIDI file")
     state.step("save").now = {"key": "save"}
     if state.score:
         from .score import apply_to_midi
@@ -1071,14 +1076,14 @@ def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, st
             scales = getattr(pm, "_tick_scales", None) or []
             if scales:
                 state.midi_tempo = (60.0 / (scales[0][1] * pm.resolution), len(scales) > 1)
-        except Exception:  # noqa: BLE001  (the file still plays the same with the plain 120 BPM grid)
+        except Exception:  # the file still plays the same with the plain 120 BPM grid
             log.exception("could not write the beats into the MIDI file")
     out_dir = Path(opts.out_dir)
     name = A.safe_file_name(opts.file_name or "song.mid")
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
         path = A.unique_path(str(out_dir / name))
-        _write_whole(path, pm.write)
+        write_whole(path, pm.write)
     except OSError as e:
         # Windows "Controlled folder access", a full or removed drive: keep the work, save it in the home folder
         log.warning("could not save in %s: %s", out_dir, e)
@@ -1089,7 +1094,7 @@ def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, st
             try:
                 out_dir.mkdir(parents=True, exist_ok=True)
                 path = A.unique_path(str(out_dir / name_here))
-                _write_whole(path, pm.write)
+                write_whole(path, pm.write)
                 break
             except OSError as e2:
                 log.warning("could not save in %s: %s", out_dir, e2)
@@ -1100,37 +1105,30 @@ def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, st
                                     "Free up some space (a few GB) and try again.") from e
             raise FriendlyError("SongToMIDI could not save the MIDI file in any folder.",
                                 "Choose another folder in Settings, then try again.") from e
-        state.save_note = (state.save_note + " " if state.save_note else "") + \
-            f"SongToMIDI could not save in {wanted} ({e.strerror or e}), so it saved the files in {out_dir}."
+        state.add_note(f"SongToMIDI could not save in {wanted} ({e.strerror or e}), so it saved the files in {out_dir}.")
     state.output_path = path
     base = os.path.splitext(path)[0]
     mp3 = state.extra_mp3
     if opts.keep in ("mp3", "all") and mp3 and os.path.exists(mp3):
         try:
             dst = A.unique_path(base + ".mp3")
-            _write_whole(dst, lambda tmp: _copy_audio(mp3, tmp, state.audio_shift))
+            write_whole(dst, lambda tmp: _copy_audio(mp3, tmp, state.audio_shift))
             state.extras.append(dst)
         except OSError as e:          # the MIDI file is saved: a missing MP3 is no failure
             log.warning("could not save the MP3: %s", e)
-            state.save_note = (state.save_note + " " if state.save_note else "") + \
-                f"The MP3 file could not be saved ({e.strerror or e})."
+            state.add_note(f"The MP3 file could not be saved ({e.strerror or e}).")
     if opts.score and state.score:
         from .score import to_musicxml
 
         try:
             dst = A.unique_path(base + ".musicxml")
-            text = to_musicxml(state.score)
-
-            def write_xml(tmp):
-                with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-                    f.write(text)
-            _write_whole(dst, write_xml)
+            write_whole(dst, to_musicxml(state.score))
             state.extras.append(dst)
             state.musicxml_path = dst
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("could not save the score sheet")
     if opts.keep == "all" and "song" not in stems:
-        folder = Path(A.unique_path(base + " - instrument tracks"))
+        folder = Path(A.unique_path(base + " - instrument tracks", folder=True))
         partial = Path(f"{folder}.{os.getpid()}.part")
         try:
             partial.mkdir(parents=True, exist_ok=True)
@@ -1142,11 +1140,10 @@ def _save(state: RunState, opts: Options, pm, original: str, stems: dict[str, st
                 for group, sub in (st.subs if st else []):
                     if group and sub and os.path.exists(sub):
                         _copy_audio(sub, str(partial / f"{stem_title(k)} - {group}.wav"), state.audio_shift)
-            _replace(partial, folder)
+            replace_file(partial, folder)
             state.extras.append(str(folder))
         except OSError as e:          # the MIDI file is saved: missing instrument tracks are no failure
             log.warning("could not save the instrument tracks: %s", e)
             shutil.rmtree(partial, ignore_errors=True)
-            state.save_note = (state.save_note + " " if state.save_note else "") + \
-                f"The instrument tracks could not be saved ({e.strerror or e})."
+            state.add_note(f"The instrument tracks could not be saved ({e.strerror or e}).")
     state.finish("save", f"Saved {os.path.basename(path)}")

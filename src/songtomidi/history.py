@@ -25,6 +25,8 @@ import uuid
 from dataclasses import asdict
 from pathlib import Path
 
+from .system import write_whole
+
 log = logging.getLogger("songtomidi")
 
 KEEP = 3
@@ -34,28 +36,21 @@ KEYS = ("env:song", "final:", "score", "score_raw", "yamaha_raw")       # the da
 
 
 class SavedRun:
-    """A finished conversion from the disk, with the interface of worker.ProcessRun."""
+    """A finished conversion from the disk, in the place of a worker.ProcessRun that has ended."""
 
-    alive, exitcode, stop_sent = False, 0, None
+    alive, stop_sent = False, None
 
     def __init__(self, view: dict, data: dict):
         self.view, self.data = view, data
-        self.last_report = time.monotonic()
 
     def read(self) -> tuple[dict, dict]:
         return self.view, self.data
 
-    def stop(self):
-        pass
 
-    def end(self, wait: float = 0):
-        pass
-
-    def set_score(self, on: bool):
-        pass
-
-    def set_split(self, on: bool):
-        pass
+def _recording(url: str | None) -> str:
+    """The same for each address of one YouTube video (YouTube Music, YouTube, youtu.be): its id. Else the address."""
+    m = re.match(r"https?://(?:[\w-]+\.)?(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/)|youtu\.be/)([\w-]{11})(?![\w-])", url or "")
+    return m.group(1) if m else url or ""
 
 
 def _encode(obj):
@@ -89,6 +84,8 @@ def size_of(path: Path) -> int:
 
 
 class History:
+    """The songs in the folder. Thread-safe."""
+
     def __init__(self, folder: Path):
         self.folder = Path(folder)
         self.lock = threading.RLock()
@@ -152,17 +149,17 @@ class History:
         with self.lock:
             sid = uuid.uuid4().hex[:12]
             here = self.folder / sid
+            audio = (data.get("yamaha_raw") or {}).get("audio") or {}
+            sound = audio.get("folder") or ""
             try:
                 here.mkdir(parents=True)
-                raw = data.get("yamaha_raw")
-                audio = (raw or {}).get("audio") or {}
-                if audio.get("folder"):
+                if sound:
                     try:
                         os.replace(audio["folder"], here / "sound")
                     except OSError:                                     # another disk, or a file that is still open
                         shutil.copytree(audio["folder"], here / "sound", dirs_exist_ok=True)
                     audio["folder"] = ""                                # from now on: History.sound
-                keep = {k: v for k, v in data.items() if any(k == x or x.endswith(":") and k.startswith(x) for x in KEYS)}
+                keep = {k: v for k, v in data.items() if any(k == x or (x.endswith(":") and k.startswith(x)) for x in KEYS)}
                 with gzip.open(here / "result.json.gz", "wt", encoding="utf-8", compresslevel=5) as f:
                     json.dump({"view": view, "data": keep}, f, default=_encode, separators=(",", ":"))
                 shutil.copyfile(final["path"], here / "song.mid")
@@ -171,6 +168,12 @@ class History:
                                    "yamaha_file": "", "score_saved": "", "style": None})
             except Exception as e:  # noqa: BLE001
                 log.warning("could not keep this song in the history: %s", e)
+                if sound and not os.path.isdir(sound):         # the style page still plays it, until the next song
+                    try:
+                        os.replace(here / "sound", sound)
+                        audio["folder"] = sound
+                    except OSError:
+                        pass
                 shutil.rmtree(here, ignore_errors=True)
                 return ""
             self._tidy(sid, song)
@@ -178,22 +181,20 @@ class History:
 
     def _tidy(self, new: str, song):
         """Only KEEP songs, and each recording one time: the oldest and the older copy go."""
-        same = lambda i: (song.url and i["song"].get("url") == song.url) or (song.path and i["song"].get("path") == song.path)  # noqa: E731
+        def same(old: dict) -> bool:
+            return bool(song.url and _recording(old.get("url")) == _recording(song.url)) or bool(song.path and old.get("path") == song.path)
+
         left = 0
         for info in self.songs():
-            if info["id"] != new and same(info):
-                shutil.rmtree(self.folder / info["id"], ignore_errors=True)
-                continue
-            left += 1
-            if left > KEEP:
+            again = info["id"] != new and same(info["song"])
+            left += not again
+            if again or left > KEEP:
                 shutil.rmtree(self.folder / info["id"], ignore_errors=True)
         self.purge()
 
     @staticmethod
     def _write(here: Path, info: dict):
-        tmp = here / "info.tmp"
-        tmp.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, here / "info.json")
+        write_whole(here / "info.json", json.dumps(info, ensure_ascii=False), private=True)
 
     def update(self, sid: str, **changes):
         """Change values in info.json: the choices on the style page, the saved files."""

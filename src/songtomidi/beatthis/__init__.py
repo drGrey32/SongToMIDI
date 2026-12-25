@@ -141,7 +141,7 @@ class BeatThis(nn.Module):
         return torch.stack((out[..., 0] + out[..., 1], out[..., 1]), -1)      # a bar line is a beat too
 
 
-def load(device: str = "cpu") -> BeatThis:
+def load(device: str) -> BeatThis:
     from safetensors.torch import load_file
 
     model = BeatThis()
@@ -165,9 +165,9 @@ def spectrogram(audio: np.ndarray, rate: int) -> np.ndarray:
     return torch.log1p(1000 * (mel.float() @ s)).T.numpy()
 
 
-def listen(spec: np.ndarray, device: str = "cpu", model: BeatThis | None = None, on_piece=None) -> np.ndarray:
+def listen(spec: np.ndarray, device: str, on_piece) -> np.ndarray:
     """(frames, 2): how sure the network is of a beat and of a bar line at each frame (logits: 0 = 50 %)."""
-    model = model or load(device)
+    model = load(device)
     n = len(spec)
     out = np.full((n, 2), -20.0)
     starts = list(range(-BORDER, max(1, n - BORDER), CHUNK - 2 * BORDER))
@@ -179,6 +179,5 @@ def listen(spec: np.ndarray, device: str = "cpu", model: BeatThis | None = None,
         with torch.inference_mode():
             y = model(piece[None].to(device))[0].cpu().numpy()[BORDER:-BORDER]
         out[at + BORDER: at + BORDER + len(y)] = y
-        if on_piece:
-            on_piece(i + 1, len(starts))
+        on_piece(i + 1, len(starts))
     return out

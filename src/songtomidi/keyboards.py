@@ -22,11 +22,11 @@ KIT_GROUP = "Drum kits"
 # In each area of sounds, the first rule that fits counts: (words in the name, the kind). "" = never chosen by SongToMIDI.
 _RULES: dict[str, list[tuple[str, str]]] = {
     "piano": [
-        ("harpsi", "harpsichord"), ("clavi.*wah|wah.*clavi", "claviwah"), ("clavi", "clavi"), ("honky|saloon|ragtime", "honky"), ("cp ?80|electric ?grand|egrand", "egrand"),
+        ("honky|saloon|ragtime", "honky"), ("cp ?80|electric ?grand|egrand", "egrand"),
         ("octave|comp ?&|vibes|toy|hit", ""), ("&|pad|syn|orchestra|strings|dream|sweep|stack", "pianostrings"), ("upright", "upright"), ("ambient|hall", "ambientpiano"),
         ("warm|mellow|ballad|soft|cocktail|dark|chillout", "mellowpiano"), ("bright|rock|pop|house|dance|midi", "brightpiano"), ("", "grand")],
     "epiano": [
-        ("harpsi", "harpsichord"), ("wah.*clavi|clavi.*wah", "claviwah"), ("clavi", "clavi"), ("&|pad\\b|strings|vibes", ""),
+        ("harpsi", "harpsichord"), ("wah.*clavi|clavi.*wah", "claviwah"), ("clavi", "clavi"),
         ("(dx|fm|tx|modern|digi).*(chorus|detun|sweet|ballad|warm|mellow|dream|midnight)", "dxchorus"), ("(dx|fm|tx).*(bright|sparkle|bell|dynamic)|tine|bell|crystal|sparkle", "dxbright"),
         ("dx|fm\\b|fm ?e|tx|modern|digi|venus|polar|star", "dx"), ("phase", "rhodesphaser"), ("trem|pan\\b", "rhodestremolo"), ("chorus|detun", "rhodeschorus"),
         ("drive|amp|dist|crunch|hard", "rhodesdrive"), ("vintage|wurl|60s", "wurli"), ("", "rhodes")],
@@ -38,9 +38,9 @@ _RULES: dict[str, list[tuple[str, str]]] = {
         ("soft|mellow|ballad|whiter|white|even|hollow|curved|warm", "softorgan"), ("", "jazzorgan")],
     "accordion": [
         ("bass|accomp|steirische|clarinet|&", ""), ("harmonica|blues ?harp|modern ?harp", "harmonica"), ("musette", "musette"), ("bandoneon|tango", "bandoneon"),
-        ("harmonium", "reedorgan"), ("", "accordion")],
+        ("", "accordion")],
     "guitar": [
-        ("bass", "fingerbass"), ("mandolin", "mandolin"), ("ukulele", "ukulele"), ("banjo", "banjo"), ("sitar", "sitar"), ("koto", "koto"), ("shamisen", "shamisen"),
+        ("mandolin", "mandolin"), ("ukulele", "ukulele"), ("banjo", "banjo"), ("sitar", "sitar"), ("koto", "koto"), ("shamisen", "shamisen"),
         ("bandolim|san ?xian|biwa|pinch|cavaco|tanbo|tan ?bo|resonator|dulcimer|turk|arab|persian|cuatro|caipira|requinto|bajo|s\\.art lite$|dx ?7|\\bfm\\b|oud|pipa|zither|hackbrett|qanoon|kanoun|bouzouki|charango|balalaika|saz|cumbus|tanbur|guitarron|baglama", ""),
         ("harmonic|slide|noise|strum|chicken|\\bsw$|&|octave|feedback|fx", ""), ("pedal ?steel|aloha|hawai|lap ?steel|island", "pedalsteel"),
         ("12 ?str|twelve|twin", "steel12"), ("(nylon|classic|spanish|flamenco).*mute", "nylonmute"),
@@ -56,7 +56,7 @@ _RULES: dict[str, list[tuple[str, str]]] = {
         ("soft ?wood", "synthbass1"), ("organ|velocity ?master|\\bjs$|hit|octave|octbass|&", ""), ("fretless", "fretless"), ("slap|funk", "slapbass"), ("mute", "mutedbass"),
         ("acoustic|upright|contra|jazz|wood|double", "uprightbass"), ("pick|rock", "pickbass"), ("sub|sine|deep|drone|dub", "subbass"), ("dx|fm\\b|tx|metal|bleep|digi", "fmbass"),
         ("reso|acid|filter|wobble|transistor|techno|envelope|click|pluck|zap", "resobass"), ("square|pulse|pwm|ramp|hollow", "squarebass"),
-        ("saw|unison|fat|big|dance|edm|house|80s|hard|mini|dark|attack|trance|punch|arnold", "sawbass"), ("syn|analog|seq|modern|mono|twenty|soft ?wood", "synthbass1"),
+        ("saw|unison|fat|big|dance|edm|house|80s|hard|mini|dark|attack|trance|punch|arnold", "sawbass"), ("syn|analog|seq|modern|mono|twenty", "synthbass1"),
         ("finger|electric|vintage|round|flat|solid|basic|fusion|ballad|ballroom|reggae|dyn|sustain|pop|bass", "fingerbass")],
     "strings": [
         ("strings ?low$", "cellos"), ("&|glocken|hit|orchestra|octave|kamanch|erhu|er ?hu|oud|kamanja|rebab|oct\\b|watariyat|crowd|noise", ""), ("pizz", "pizzicato"), ("trem", "tremolostrings"),
@@ -76,7 +76,7 @@ _RULES: dict[str, list[tuple[str, str]]] = {
         ("&|octave|fall|\\bjs$|flute ?(section|ens)|nay|di ?zi|sheng|kawala|zurna|quena|oja|suling|hichiriki|mizmar|double ?reeds|moonlight|ens\\b", ""), ("saxes|sax ?section|sax ?appeal|big ?band|section", "saxsection"),
         ("soprano", "sopranosax"), ("alto", "altosax"), ("bari", "baritonesax"), ("sax", "tenorsax"), ("english", "englishhorn"), ("oboe", "oboe"), ("bassoon|fagot", "bassoon"),
         ("clarinet", "clarinet"), ("piccolo", "piccolo"), ("pan ?pipe|pan ?flute", "panflute"), ("flute", "flute"), ("recorder", "recorder"), ("shaku", "shakuhachi"),
-        ("whistle", "whistle"), ("ocarina", "ocarina"), ("bottle", "bottle"), ("bagpipe", "bagpipe"), ("harmonica", "harmonica"), ("", "")],
+        ("whistle", "whistle"), ("ocarina", "ocarina"), ("bottle", "bottle"), ("bagpipe", "bagpipe"), ("", "")],
     "pad": [
         ("hit|noise|crowd|\\bsw$|seq|theme", ""), ("sweep|motion|shift|swell", "sweeppad"), ("atmos|aero|air", "atmosphere"), ("heaven|halo|angel|galaxy", "halopad"),
         ("glass|metal|digi|spectrum|sphere", "metalpad"), ("bell|crystal|sky", "crystal"), ("fantas|perc|harp", "fantasia"), ("bow", "bowedpad"), ("choir|voice|vox|breath|vocal", "voicepad"),
@@ -103,7 +103,7 @@ _COMPILED = {area: [(re.compile(words, re.I), kind) for words, kind in rules] fo
 _GROUPS = [("drum ?kit", "kit"), ("e\\.? ?piano", "epiano"), ("accord", "accordion"), ("organ", "organ"), ("piano", "piano"), ("guitar", "guitar"), ("bass", "bass"),
            ("string|violin|watariyat", "strings"), ("choir", "choir"), ("brass", "brass"), ("wind|reed|pipe|sax", "woodwind"), ("pad", "pad"), ("synth", "synth"),
            ("perc|chromatic", "percussion")]
-_PROGRAMS = [(range(0, 4), "piano"), (range(4, 8), "epiano"), (range(8, 16), "percussion"), (range(16, 21), "organ"), (range(21, 24), "accordion"), (range(24, 32), "guitar"),
+_PROGRAMS = [(range(4), "piano"), (range(4, 8), "epiano"), (range(8, 16), "percussion"), (range(16, 21), "organ"), (range(21, 24), "accordion"), (range(24, 32), "guitar"),
              (range(32, 40), "bass"), (range(40, 52), "strings"), (range(52, 55), "choir"), (range(56, 64), "brass"), (range(64, 80), "woodwind"), (range(80, 88), "synth"),
              (range(88, 104), "pad"), (range(104, 116), "percussion")]
 # a name that says more than its group does (a group such as "Choir & Pad", or an organ sound with the number of a guitar)
@@ -127,13 +127,9 @@ def _data() -> dict[str, list]:
     return json.loads(gzip.decompress(LISTS.read_bytes()))
 
 
-def names() -> tuple[str, ...]:
-    return tuple(_data())
-
-
 def groups(keyboard: str) -> list[tuple[str, list[list]]]:
     """[(group, [[name, MSB, LSB, program 1 to 128, quality]])] of a keyboard, [] when it has no list."""
-    return [(g, rows) for g, rows in _data().get(keyboard, [])]
+    return [tuple(x) for x in _data().get(keyboard, [])]
 
 
 def sound_id(row) -> str:
@@ -170,7 +166,7 @@ def _area(group: str, name: str, program: int) -> str:
         return _known()[name.replace(" ", "").lower()]
     if "bass" in fits and re.search(r"bass|\bsub\b", name, re.I):
         return "bass"
-    if "choir" in fits and "pad" in fits and not _BASIC.match(group):
+    if "choir" in fits and "pad" in fits:
         return "pad"                                             # the names say which ones are choirs
     return by_program if by_program in fits else fits[0]
 
@@ -208,17 +204,17 @@ def by_kind(keyboard: str) -> dict[str, list[list]]:
     return {kind: [row for _, row in sorted(rows, key=lambda r: r[0])] for kind, rows in found.items()}
 
 
-def nearest(keyboard: str, kinds: list[str], many: int = NEAREST) -> list[tuple[list, str]]:
+def nearest(keyboard: str, kinds: list[str]) -> list[tuple[list, str]]:
     """The sounds of the keyboard that are nearest to the song, the nearest first: [(sound, kind)]. kinds: the nearest kind first. The first
     two kinds give two sounds each and the third one gives one, if the keyboard has them."""
     have = by_kind(keyboard)
     rows = [have.get(k, []) for k in kinds]
     out: list[tuple[int, int]] = []
-    order = sorted(((i + 1.3 * j, i, j) for i in range(len(rows)) for j in range(len(rows[i]))))
+    order = sorted((i + 1.3 * j, i, j) for i in range(len(rows)) for j in range(len(rows[i])))
     used: set[str] = set()
     for _, i, j in order:
         name = rows[i][j][0].replace(" ", "").lower()
-        if name not in used and len(out) < many:                 # two groups can have a sound with the same name
+        if name not in used and len(out) < NEAREST:                 # two groups can have a sound with the same name
             used.add(name)
             out.append((i, j))
     return [(rows[i][j], kinds[i]) for i, j in sorted(out)]

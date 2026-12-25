@@ -9,6 +9,7 @@
     2: "D", 3: "A", 4: "E", 5: "B", 6: "F#", 7: "C#" };
   const LETTER = { c: 0, d: 1, e: 2, f: 3, g: 4, a: 5, b: 6 };
   const SPACE = 10;                       // VexFlow staff space in px
+  const PAPER = 670;                      // the width of A4 or Letter without its margins, in px
   const NAME_FONT = "Atkinson Hyperlegible Next, Arial, sans-serif";
 
   // Staff line of a key: 0 = bottom line, 4 = top line (half steps are spaces).
@@ -26,7 +27,7 @@
   }
 
   // Width a bar needs, from the number of different note starts in it (all staves).
-  function barWidth(view, staves, b) {
+  function barWidth(staves, b) {
     const starts = new Set();
     let acc = 0, dots = 0, whole = true;
     for (const st of staves) {
@@ -79,7 +80,7 @@
       const bars = [], widths = [];
       let used = head;
       while (b < view.bars) {
-        const w = barWidth(view, staves, b);
+        const w = barWidth(staves, b);
         if (bars.length && used + w > avail) break;
         bars.push(b); widths.push(w); used += w; b++;
       }
@@ -130,14 +131,16 @@
     return note;
   }
 
-  function drawSystem(VF, holder, view, lay, si, ink) {
+  const INK = "currentColor";            // the colour of the text around the sheet
+
+  function drawSystem(VF, holder, view, lay, si) {
     const sys = lay.systems[si];
     const width = holder.clientWidth || 800;
     holder.replaceChildren();
     const renderer = new VF.Renderer(holder, VF.Renderer.Backends.SVG);
     renderer.resize(width, sys.height);
     const ctx = renderer.getContext();
-    ctx.setFillStyle(ink); ctx.setStrokeStyle(ink);
+    ctx.setFillStyle(INK); ctx.setStrokeStyle(INK);
     const svg = holder.querySelector("svg");
     svg.setAttribute("aria-hidden", "true");
     svg.style.color = "inherit";
@@ -146,31 +149,34 @@
     const timeSpec = view.time[0] + "/" + view.time[1];
     const keySpec = KEYS[String(view.key.fifths)] || "C";
     const pending = staves.map(() => []);           // notes waiting to be tied to a note in the next bar, per voice
-    const firstStaves = [], lastStaves = [];
+    const tie = (first, last, e) => {
+      const each = [...e.k.keys()];
+      new VF.StaveTie({ first_note: first, last_note: last, first_indices: each, last_indices: each }).setContext(ctx).draw();
+    };
+    const firstStaves = [];
     let x = sys.indent;
     sys.bars.forEach((b, bi) => {
       const w = sys.widths[bi];
       const bar = staves.map((st, i) => {
-        const s = new VF.Stave(x, sys.staffY[i], w, { space_above_staff_ln: 0, space_below_staff_ln: 0, fill_style: ink });
-        s.setDefaultLedgerLineStyle({ strokeStyle: ink, lineWidth: 1.3 });
+        const s = new VF.Stave(x, sys.staffY[i], w, { space_above_staff_ln: 0, space_below_staff_ln: 0, fill_style: INK });
+        s.setDefaultLedgerLineStyle({ strokeStyle: INK, lineWidth: 1.3 });
         if (bi === 0) {
           s.addClef(st.clef, "default", st.octave === -1 ? "8vb" : undefined);
           if (st.clef !== "percussion") s.addKeySignature(keySpec);
           if (sys.first) s.addTimeSignature(timeSpec);
-          if (sys.first && i === 0) s.setTempo({ duration: view.beat === "q." ? "q" : "q", dots: view.beat === "q." ? 1 : 0, bpm: view.tempo }, -6);
+          if (sys.first && i === 0) s.setTempo({ duration: "q", dots: view.beat === "q." ? 1 : 0, bpm: view.tempo }, -6);
         }
         if (sys.last && bi === sys.bars.length - 1) s.setEndBarType(VF.Barline.type.END);
         return s;
       });
       VF.Stave.formatBegModifiers(bar);
       bar.forEach((s) => s.setContext(ctx).draw());
-      if (bi === 0) { firstStaves.push(...bar); }
-      if (bi === sys.bars.length - 1) lastStaves.push(...bar);
+      if (bi === 0) firstStaves.push(...bar);
 
       // notes, voices, tuplets, beams
       const allVoices = [], drawList = [];
       staves.forEach((st, i) => {
-        const present = st.voices.map((v) => v[b]).filter((x) => x);
+        const present = st.voices.map((v) => v[b]).filter(Boolean);
         const vf = [];
         st.voices.forEach((v, vi) => {
           const events = v[b];
@@ -212,11 +218,7 @@
         d.notes.forEach((n) => {
           const e = n.__ev;
           const from = waiting[d.vi];
-          if (e.c) {
-            const idx = e.k.map((_, j) => j);
-            if (from) new VF.StaveTie({ first_note: from, last_note: n, first_indices: idx, last_indices: idx }).setContext(ctx).draw();
-            else new VF.StaveTie({ first_note: null, last_note: n, first_indices: idx, last_indices: idx }).setContext(ctx).draw();
-          }
+          if (e.c) tie(from || null, n, e);           // null: the note before it is in the system above
           waiting[d.vi] = e.t ? n : null;
         });
       }
@@ -233,9 +235,7 @@
       x += w;
     });
     // ties that go on into the next system
-    pending.forEach((voices) => voices.forEach((n) => {
-      if (n) new VF.StaveTie({ first_note: n, last_note: null, first_indices: n.__ev.k.map((_, j) => j), last_indices: n.__ev.k.map((_, j) => j) }).setContext(ctx).draw();
-    }));
+    pending.forEach((voices) => voices.forEach((n) => { if (n) tie(n, null, n.__ev); }));
 
     // left side: one line through the system, a bracket around it, a brace for each piano part, the part names
     if (staves.length > 1) {
@@ -261,14 +261,12 @@
     ctx.restore();
   }
 
-  function render(container, view, opts) {
+  /* Draws the score in `container`. print: all systems at once, with the width of the paper. -> { destroy() } */
+  function render(container, view, print) {
     const VF = window.Vex && window.Vex.Flow;
-    opts = opts || {};
     container.replaceChildren();
-    if (!VF) { container.textContent = "The score sheet cannot be shown: the notation part of SongToMIDI did not load."; return { drawAll() {} }; }
-    const width = opts.width || container.clientWidth || 800;
-    const lay = layout(view, width);
-    const ink = opts.ink || "currentColor";
+    if (!VF) { container.textContent = "The score sheet cannot be shown: the notation part of SongToMIDI did not load."; return { destroy() {} }; }
+    const lay = layout(view, print ? PAPER : container.clientWidth || 800);
     const holders = lay.systems.map((sys, i) => {
       const h = document.createElement("div");
       h.className = "score-system";
@@ -281,16 +279,14 @@
     const draw = (i) => {
       if (drawn.has(i)) return;
       drawn.add(i);
-      try { drawSystem(VF, holders[i], view, lay, i, ink); }
+      try { drawSystem(VF, holders[i], view, lay, i); }
       catch (err) { holders[i].textContent = "This line of the score could not be drawn."; console.error(err); }
     };
-    let io = null;
-    if ("IntersectionObserver" in window && !opts.all) {
-      io = new IntersectionObserver((entries) => {
-        for (const e of entries) if (e.isIntersecting) { draw(Number(e.target.dataset.i)); io.unobserve(e.target); }
-      }, { rootMargin: "600px 0px" });
-      holders.forEach((h) => io.observe(h));
-    } else holders.forEach((_, i) => draw(i));
+    if (print) { holders.forEach((_, i) => draw(i)); return { destroy() {} }; }
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) { draw(Number(e.target.dataset.i)); io.unobserve(e.target); }
+    }, { rootMargin: "600px 0px" });
+    holders.forEach((h) => io.observe(h));
     // the lines further down are drawn in the background, one at a time, so scrolling never shows an empty line
     let next = 0, timer = 0;
     const background = () => {
@@ -299,12 +295,8 @@
       draw(next);
       timer = setTimeout(background, 30);
     };
-    if (io) timer = setTimeout(background, 200);
-    return {
-      systems: holders.length,
-      drawAll() { holders.forEach((_, i) => draw(i)); if (io) io.disconnect(); clearTimeout(timer); },
-      destroy() { if (io) io.disconnect(); clearTimeout(timer); },
-    };
+    timer = setTimeout(background, 200);
+    return { destroy() { io.disconnect(); clearTimeout(timer); } };
   }
 
   function describe(view) {

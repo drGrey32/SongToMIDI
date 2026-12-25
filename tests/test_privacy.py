@@ -69,7 +69,7 @@ def test_the_note_writer_uses_pinned_files_only(tmp_path, monkeypatch):
     assert not notes.file_ok(str(g), hashlib.sha256(b"{}").hexdigest())
     try:
         import dettato.hub as hub
-    except Exception:  # noqa: BLE001
+    except Exception:
         pytest.skip("dettato is not installed")
     original = hub.fetch
     monkeypatch.delenv("DETTATO_WEIGHTS", raising=False)

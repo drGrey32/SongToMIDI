@@ -23,7 +23,7 @@ def test_a_folder_that_cannot_be_written_does_not_lose_the_file(tmp_path, monkey
     song = Song("Song", "Artist", "", 100.0, "")
     opts = pipeline.Options(song=song, quality="fast", out_dir=blocked / "sub", file_name="Artist - Song.mid")
     state = RunState("Song")
-    pipeline._save(state, opts, FakeMidi(), "", {}, tmp_path)
+    pipeline._save(state, opts, FakeMidi(), {})
     saved = Path(state.output_path)
     assert saved.exists() and saved.parent == tmp_path / "home" / "SongToMIDI files"
     assert "could not save in" in state.save_note
@@ -45,7 +45,7 @@ def test_settings_can_be_saved_from_two_threads(tmp_path):
             for i in range(50):
                 s.data[f"k{n}"] = i
                 s.save()
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             errors.append(e)
 
     threads = [threading.Thread(target=work, args=(n,)) for n in range(4)]
@@ -54,7 +54,7 @@ def test_settings_can_be_saved_from_two_threads(tmp_path):
     for t in threads:
         t.join()
     assert not errors and Settings(tmp_path / "settings.json").data["k3"] == 49
-    assert not list(tmp_path.glob("*.tmp"))
+    assert not list(tmp_path.glob("*.part"))
 
 
 def test_the_window_never_sends_nan():

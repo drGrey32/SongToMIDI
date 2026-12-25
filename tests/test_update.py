@@ -1,13 +1,21 @@
 """update.py: the in-app update and repair start the installer, wait until it runs, and stay open when it does not."""
+import errno
+import hashlib
+import http.client
+import io
+import json
 import subprocess
 import sys
 import time
 import urllib.error
+import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from songtomidi import sign as S  # noqa: E402
 from songtomidi import update  # noqa: E402
 from songtomidi.settings import Settings  # noqa: E402
 from songtomidi.system import InstanceLock  # noqa: E402
@@ -49,6 +57,49 @@ def test_an_installer_that_stops_at_once_is_reported(tmp_path, monkeypatch):
     assert time.monotonic() - t < 2
 
 
+def test_a_terminal_program_that_hands_over_is_not_a_failure(tmp_path, monkeypatch):
+    """gnome-terminal ends at once with code 0; the installer then runs in the window that is open."""
+    holder, looks = InstanceLock(tmp_path / "install.lock"), []
+
+    class HandsOver(FakeProc):
+        def poll(self):
+            looks.append(1)
+            if len(looks) == 3:
+                holder.acquire()
+            return 0
+
+    monkeypatch.setattr(update.sys, "platform", "linux")
+    monkeypatch.setattr(update.subprocess, "Popen", lambda cmd, **kw: HandsOver(0))
+    assert update.start_installer(["/usr/bin/gnome-terminal", "--", "bash"], {}, tmp_path, seconds=5)
+    holder.release()
+    assert not update.start_installer(["bash", "-c", "x"], {}, tmp_path, seconds=5)
+
+
+def test_a_check_does_not_change_an_update_that_runs(tmp_path):
+    s = Settings(tmp_path / "s.json")
+    u = update.Updater(s, can_install=True)
+    for answer in (lambda: {"version": "9.0.0"}, lambda: {}["no"]):
+        def fetch(answer=answer):
+            u.state = "downloading"                          # the user clicks "Install update" while the check runs
+            return answer()
+        u.fetch, u.state = fetch, "available"
+        assert u.check(force=True)["state"] == "downloading"
+
+
+def test_the_reason_when_an_update_does_not_download(tmp_path, monkeypatch):
+    manifest, sig = release(FILES)
+    for error, words in ((OSError(errno.ENOSPC, "No space left on device"), "disk is full"),
+                         (http.client.IncompleteRead(b"x"), "could not be downloaded"), (zipfile.BadZipFile("cut"), "could not be downloaded"),
+                         (KeyError("x"), "could not start")):
+        u = update.Updater(Settings(tmp_path / "s.json"), can_install=True, fetch=fetcher(monkeypatch, manifest, sig))
+        u.check(force=True)
+
+        def broken(tag, error=error):
+            raise error
+        u.install(tmp_path, 1, lambda: None, download=broken)
+        assert wait_for(lambda u=u: u.info()["state"] == "failed") and words in u.info()["message"]
+
+
 def test_an_installer_that_does_not_start_in_time_is_reported(tmp_path, monkeypatch):
     monkeypatch.setattr(update.subprocess, "Popen", lambda cmd, **kw: FakeProc())
     assert not update.start_installer(["python", "installer.py"], {}, tmp_path, seconds=0.5)
@@ -58,6 +109,7 @@ def test_windows_starts_the_installer_with_python_not_powershell(monkeypatch, tm
     monkeypatch.setattr(update.sys, "platform", "win32")
     monkeypatch.setattr(update.sys, "executable", r"C:\P\.venv\Scripts\pythonw.exe")
     cmd, kw = update.installer_command(tmp_path, 42, repair=True)
+    assert kw["env"]["SONGTOMIDI_HOME"] == str(update.APP_ROOT)
     assert cmd[0].endswith("python.exe") and not cmd[0].endswith("pythonw.exe")
     assert "powershell" not in " ".join(cmd).lower()
     assert cmd[-5:] == ["--update", "--wait-pid", "42", "--repair"][-5:] or cmd[-4:] == ["--update", "--wait-pid",
@@ -107,13 +159,6 @@ def test_the_installer_waits_for_this_command(tmp_path):
 
 
 # ---- signed updates --------------------------------------------------------------------------------------------------
-
-import hashlib  # noqa: E402
-import io  # noqa: E402
-import json  # noqa: E402
-import zipfile  # noqa: E402
-
-from songtomidi import sign as S  # noqa: E402
 
 SEED = bytes(range(32))
 KEY = S.b64(S.public_key(SEED))
@@ -218,7 +263,9 @@ def test_the_update_command_quotes_the_folder(tmp_path, monkeypatch):
     folder = tmp_path / 'a"b $(touch PWNED)'
     cmd, _ = update.installer_command(folder, 7)
     import shlex
-    assert shlex.split(cmd[-1]) == ["bash", str(folder / "install.sh"), "--update", "--wait-pid", "7"]
+    # the installer puts the update in the folder of this copy, also when the user chose another one (SONGTOMIDI_HOME)
+    assert shlex.split(cmd[-1]) == ["env", f"SONGTOMIDI_HOME={update.APP_ROOT}", "bash", str(folder / "install.sh"), "--update",
+                                    "--wait-pid", "7"]
 
 
 def test_the_downloader_waits_until_a_release_is_3_days_old():
@@ -226,8 +273,7 @@ def test_the_downloader_waits_until_a_release_is_3_days_old():
     now = 1_000 * day
 
     def rel(age, yanked=False):
-        from datetime import datetime, timezone
-        t = datetime.fromtimestamp(now - age, timezone.utc).isoformat().replace("+00:00", "Z")
+        t = datetime.fromtimestamp(now - age, UTC).isoformat().replace("+00:00", "Z")
         return [{"upload_time_iso_8601": t, "yanked": yanked}]
 
     info = {"releases": {"2026.12.1": rel(10 * day), "2026.12.15": rel(4 * day), "2026.12.19": rel(1 * day),
@@ -261,4 +307,11 @@ def test_the_signing_workflow_runs_no_outside_code_and_keeps_the_key_in_one_job(
     spec = importlib.util.spec_from_file_location("release_tool", root / "tools" / "release.py")
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
-    assert tool._version("0.8.10") > tool._version("0.8.9") > tool._version("0.8") > tool._version("0")
+    answers = {"src/songtomidi/__init__.py": b"__version__ = '0.18.0'\n", "release/latest.json": b'{"version": "0.17.9"}'}
+    tool.git = lambda *a: answers[a[1].partition(":")[2]]
+    assert tool.pending("HEAD", "HEAD") == 0
+    answers["release/latest.json"] = b'{"version": "0.18.0"}'
+    assert tool.pending("HEAD", "HEAD") == 3
+    answers["src/songtomidi/__init__.py"] = b""
+    assert tool.pending("HEAD", "HEAD") == 1                    # an error is not "nothing to sign"
+    assert "3)" in flow and '= 3 ]' in (root / "tools" / "sign-release.sh").read_text(encoding="utf-8")

@@ -208,9 +208,10 @@ def windows(notes: np.ndarray, others: np.ndarray | None, seconds: float) -> lis
     return out
 
 
-def rank(ear: Ear, path: str, notes: np.ndarray, others: np.ndarray | None, seconds: float, program: int, name: str,
-         stop=lambda: None) -> list[str]:
-    """The kinds of library.choices(program), the nearest to the recording first. [] when there is too little to hear."""
+def rank(ear: Ear, path: str, heard: tuple[np.ndarray, int], notes: np.ndarray, others: np.ndarray | None, seconds: float, program: int,
+         name: str, stop) -> list[str]:
+    """The kinds of library.choices(program), the nearest to the recording first. [] when there is too little to hear. heard: the sound of
+    the part where it plays alone (collect), and its sample rate."""
     import soundfile as sf
 
     kinds = library.choices(program)
@@ -234,14 +235,14 @@ def rank(ear: Ear, path: str, notes: np.ndarray, others: np.ndarray | None, seco
     for (kind, _), v in zip(sounds, total / max(1, len(where))):
         cost[kind] = min(v, cost.get(kind, np.inf))
     guitars = set(kinds) >= {"nylon", "clean"}
-    table = ear.compare("guitar", ear.describe(*_from(path, notes, others, seconds))) if guitars and _from(path, notes, others, seconds) else None
+    table = ear.compare("guitar", ear.describe(*heard)) if guitars else None
     for kind in cost:
         cost[kind] += RARE * (kind in library.RARE) - USUAL * (kind in library.USUAL)
         if guitars:
             acoustic = kind in library.ACOUSTIC
             wrong = acoustic if name.startswith("electric") else not acoustic if name.startswith("acoustic") else False
             cost[kind] += (100.0 if others is not None else OTHER_GUITAR) * wrong         # two guitars in one track: the note writer knows which
-            if table:
+            if table is not None:
                 group = ("nylon", "steel") if acoustic else ("crunch", "dist") if kind in DRIVEN else ("clean", "jazz")
                 cost[kind] -= TABLE * np.log(sum(table[g] for g in group) + 0.03)
     best = min(cost, key=cost.get)
@@ -249,12 +250,7 @@ def rank(ear: Ear, path: str, notes: np.ndarray, others: np.ndarray | None, seco
     return sorted(cost, key=lambda k: (guitars and (k in library.ACOUSTIC) != (best in library.ACOUSTIC), cost[k]))
 
 
-def _from(path, notes, others, seconds):
-    heard = collect(path, moments(notes, others, seconds))
-    return heard[:2] if heard else None
-
-
-def choose(planned, paths: dict, seconds: float, stop=lambda: None):
+def choose(planned, paths: dict, seconds: float, stop):
     """The parts of the MIDI file with the sounds that are nearest to the recording (Part.program and Part.near), and their places
     between left and right. paths: {(track, group): its sound file}."""
     def file_of(stem, p) -> str:
@@ -270,7 +266,7 @@ def choose(planned, paths: dict, seconds: float, stop=lambda: None):
         kinds, at = [], MIDDLE
         try:
             if path:
-                rows = lambda parts: np.concatenate([np.asarray(q.notes, np.float64).reshape(-1, 4) for q in parts])  # noqa: E731
+                rows = lambda parts: np.concatenate([np.asarray(q.notes, np.float64).reshape(-1, 4) for q in parts])
                 same_file = [q for j, (stem, q, line) in enumerate(planned) if j not in members and line.kept and not q.is_drum
                              and len(q.notes) and file_of(stem, q) == path]
                 notes, others = rows(planned[i][1] for i in members), rows(same_file) if same_file else None
@@ -282,8 +278,8 @@ def choose(planned, paths: dict, seconds: float, stop=lambda: None):
                         kinds = kits(ear.compare("kit", ear.describe(*heard[:2])), driven)
                     elif len(library.choices(program)) > 1:
                         ear = ear or Ear()
-                        kinds = rank(ear, path, notes[notes[:, 0].argsort()], others, seconds, program, name, stop)
-        except Exception as e:  # noqa: BLE001  (the part keeps the usual sound)
+                        kinds = rank(ear, path, heard[:2], notes[notes[:, 0].argsort()], others, seconds, program, name, stop)
+        except Exception as e:  # the part keeps the usual sound
             if type(e).__name__ == "Stopped":
                 raise
             log.warning("could not listen to the sound of %s: %s", name, e)
