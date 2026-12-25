@@ -39,7 +39,8 @@ def finished(tmp_path, raw, name="Song", sound=True, score=None):
 
 def show(b, run, song):
     """The window shows a finished conversion."""
-    b.run, b.song, b.sid, b.job, b.saved, b.style, b.entry = run, song, "x", {"quality": "fast"}, {}, None, ""
+    with b.lock:                               # as the window does: a save that starts now has the song before or this one
+        b.run, b.song, b.sid, b.job, b.saved, b.style, b.entry = run, song, "x", {"quality": "fast"}, {}, None, ""
     return b.snapshot(["env:song"])
 
 
