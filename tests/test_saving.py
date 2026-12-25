@@ -1,0 +1,189 @@
+"""Nothing is saved by itself: the conversion keeps its result (pipeline._keep), and the user chooses the files (saving.py, Backend.save)."""
+import io
+import os
+
+import mido
+import numpy as np
+import pytest
+import soundfile as sf
+from test_history import finished, show
+from test_yamaha import backend, grid_of, raw_of, save, song
+
+from songtomidi import pipeline as P
+from songtomidi import score as S
+from songtomidi import stylefile
+from songtomidi.gui.server import ApiError
+from songtomidi.search import Song
+from songtomidi.state import RunState, Stem
+
+RATE = 44100
+
+
+def click(path, at=1.0, level=0.9, seconds=3):
+    x = np.zeros((RATE * seconds, 2), np.float32)
+    x[int(at * RATE):int(at * RATE) + 50] = level
+    sf.write(path, x, RATE, subtype="PCM_16")
+    return str(path)
+
+
+def first_sound(path):
+    x, rate = sf.read(path, always_2d=True)
+    return np.argmax(np.abs(x[:, 0]) > 0.3) / rate
+
+
+@pytest.fixture(scope="module")
+def raw():
+    return raw_of()[0]
+
+
+@pytest.fixture()
+def result(tmp_path, monkeypatch, raw):
+    """The window shows the result of a conversion: (backend, the folder for the files, the state of the engine)."""
+    import pretty_midi
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    monkeypatch.setattr(P, "cache_dir", lambda: cache)
+    parts, _, _, heard, _ = song()
+    state = RunState("Song")
+    state.song_seconds = 3.0
+    state.score = S.build(parts, "Song", "", grid_of(parts, heard))
+    state.original = click(tmp_path / "download.wav")
+    stems = {k: click(tmp_path / f"{k}.wav", level=0.0 if k == "piano" else 0.9) for k in ("vocals", "bass", "piano")}
+    for k, p in stems.items():
+        state.stems[k] = Stem(k, p, np.zeros(4), 0.5)
+    state.stems["vocals"].subs = [("lead", click(tmp_path / "lead.wav")), ("backing", str(tmp_path / "gone.wav"))]
+    pm = pretty_midi.PrettyMIDI(initial_tempo=120.0)
+    pm.instruments.append(pretty_midi.Instrument(0, name="Bass"))
+    pm.instruments[0].notes = [pretty_midi.Note(80, 40, 1.0, 1.5)]
+    opts = P.Options(song=Song("Song", "Band", "Album", 3.0, "https://x"), quality="fast", out_dir=None, file_name="Song - Band.mid")
+    P._save(state, opts, pm, stems)
+    b = backend(tmp_path, monkeypatch, raw)
+    b.save_prefs({"keyboard": "PSR-SX720"})
+    run = finished(tmp_path, raw, score=state.score)
+    run.data["kept"] = state.kept
+    run.view["final"]["path"] = state.output_path
+    show(b, run, opts.song)
+    return b, tmp_path / "Music", state
+
+
+def test_a_conversion_saves_nothing_by_itself(result):
+    b, folder, state = result
+    assert not folder.exists() and not os.path.exists(state.kept["folder"])             # the result moved into the history
+    assert set(state.kept["files"]) == {"vocals", "bass"} and set(state.kept["parts"]) == {"Vocals - lead"}      # nobody plays the piano
+    assert b.snapshot([])["final"]["files"] == [{"kind": k, "name": "", "folder": ""} for k in ("midi", "style", "app", "score", "mp3", "tracks")]
+    with pytest.raises(ApiError, match="Save it again"):
+        b.open_folder({})
+
+
+def test_each_kind_of_file(result, raw):
+    b, folder, state = result
+    got = save(b, folder, "midi", "style", "app", "score", "mp3", "tracks")
+    assert got == {"midi": "Song - Band.mid", "style": "Song - Band.sty", "app": "Song - Band (Yamaha).mid", "score": "Song - Band.musicxml",
+                   "mp3": "Song - Band.mp3", "tracks": "Song - Band - instrument tracks"}
+    assert sorted(p.name for p in folder.iterdir()) == sorted(got.values())
+    note = next(m for m in mido.MidiFile(folder / got["midi"]).tracks[-1] if m.type == "note_on")
+    assert note.note == 40 and (folder / got["style"]).read_bytes() == stylefile.style(raw, {"keyboard": "PSR-SX720"})
+    assert (folder / got["score"]).read_text(encoding="utf-8").count("<part id=") == len(state.score["parts"])
+    assert sorted(p.name for p in (folder / got["tracks"]).iterdir()) == ["Bass.wav", "Vocals - lead.wav", "Vocals.wav"]
+    # the sounds move by the same time as the notes
+    shift = state.audio_shift
+    assert abs(shift) > 0.01
+    for path in (folder / got["mp3"], *(folder / got["tracks"]).iterdir()):
+        assert first_sound(path) == pytest.approx(1.0 + shift, abs=0.005), path
+
+
+def test_a_file_is_saved_one_time_in_each_folder(result, tmp_path):
+    b, folder, _ = result
+    folder.mkdir()
+    (folder / "Song - Band.mid").write_bytes(b"another file with this name")
+    assert save(b, folder, "midi")["midi"] == "Song - Band (2).mid" == save(b, folder, "midi")["midi"]
+    assert len(list(folder.iterdir())) == 2 and (folder / "Song - Band.mid").read_bytes() == b"another file with this name"
+    (folder / "Song - Band (2).mid").unlink()                                           # the user deleted it: the row is free again
+    assert {f["kind"]: f["name"] for f in b.snapshot([])["final"]["files"]}["midi"] == ""
+    assert save(b, folder, "midi")["midi"] == "Song - Band (2).mid"
+    assert save(b, tmp_path / "Other", "midi")["midi"] == "Song - Band.mid" and b.output_dir() == str(tmp_path / "Other")
+
+
+def test_a_file_is_old_after_a_change(result):
+    b, folder, _ = result
+    b.save_prefs({"score": "on"})
+    names = lambda: {f["kind"]: bool(f["name"]) for f in b.snapshot([])["final"]["files"] if f["kind"] in ("midi", "style", "app", "score")}
+    everything = dict.fromkeys(("midi", "style", "app", "score"), True)
+    save(b, folder, *everything)
+    assert names() == everything
+    b.save_prefs({"scoreHide": ["Bass"]})
+    assert names() == {**everything, "score": False}
+    b.save_prefs({"score": "off"})                                                      # no sheet on the screen: the file has all parts
+    assert names() == everything
+    assert b.yamaha_choice_keep({"shift": 3})["saved"] == {"name": "Song - Band.sty", "old": True}
+    assert names() == {**everything, "style": False, "app": False}
+    b.yamaha_choice_keep({"shift": 0})
+    assert names() == everything                                                       # the change is taken back
+    b.save_prefs({"keyboard": "none"})
+    assert set(names()) == {"midi", "score"}                                           # no Yamaha keyboard: no files for it
+    b.save_prefs({"keyboard": "Genos2"})
+    assert names()["style"] is False
+
+
+def test_problems_with_a_file(result, monkeypatch):
+    b, folder, _ = result
+    from songtomidi import saving
+
+    write = saving.write
+
+    def full(kind, path, what):
+        if kind == "score":
+            raise OSError(28, "No space left on device")
+        write(kind, path, what)
+    monkeypatch.setattr(saving, "write", full)
+    r = b.save({"kinds": ["midi", "score", "mp3"], "folder": str(folder)})
+    assert r["problem"] == "SongToMIDI could not save “Song - Band.musicxml” (No space left on device)."
+    assert [f["kind"] for f in r["files"] if f["name"]] == ["midi"]                     # what was saved before it stays
+    monkeypatch.setattr(saving, "write", write)
+    monkeypatch.setattr("songtomidi.audio.to_mp3", lambda *a: (_ for _ in ()).throw(RuntimeError("ffmpeg")))
+    assert "could not make" in b.save({"kinds": ["mp3"], "folder": str(folder)})["problem"]
+    (b.history.sound(b.entry) / "song.wav").unlink()                                    # the recording is gone: no MP3 file
+    assert "mp3" not in {f["kind"] for f in b.snapshot([])["final"]["files"]}
+    for bad in ("relative", str(folder / "Song - Band.mid")):
+        with pytest.raises(ApiError):
+            b.save({"kinds": ["midi"], "folder": bad})
+    assert not [p for p in folder.rglob("*") if p.suffix in (".part", ".tmp")]
+
+
+def test_a_file_of_the_user_is_not_moved(tmp_path, monkeypatch):
+    """The user opened an audio file: it stays where it is, and SongToMIDI only remembers its place."""
+    import pretty_midi
+
+    monkeypatch.setattr(P, "cache_dir", lambda: tmp_path / "cache")
+    path = click(tmp_path / "mine.wav")
+    state = RunState("Song")
+    state.song_seconds, state.original = 3.0, path
+    opts = P.Options(song=Song("mine", path=path), quality="none", out_dir=None, file_name="mine.mid")
+    kept = P._keep(state, opts, pretty_midi.PrettyMIDI(), {}, path)
+    assert os.path.exists(path) and kept["song"] == path and set(kept["files"]) == {"song"} and kept["parts"] == {}
+
+
+def test_the_sound_of_each_instrument(tmp_path):
+    rng, use = np.random.default_rng(0), {}
+    for k, level in (("drums", 0.3), ("bass", 0.2), ("piano", 0.0)):
+        x = level * np.sin(np.arange(RATE * 3) / 20)[:, None].repeat(2, 1) + level * rng.normal(0, 0.05, (RATE * 3, 2))
+        sf.write(tmp_path / f"{k}.wav", x, RATE)
+        use[k, ""] = str(tmp_path / f"{k}.wav")
+    assert P._sounds(tmp_path, use) == {("drums", ""): "drums.ogg", ("bass", ""): "bass.ogg"} and not (tmp_path / "piano.ogg").exists()
+    x, rate = sf.read(io.BytesIO((tmp_path / "bass.ogg").read_bytes()), always_2d=True)
+    y, _ = sf.read(use["bass", ""], always_2d=True)
+    assert rate == RATE and x.shape == y.shape and np.corrcoef(x[:, 0], y[:, 0])[0, 1] > 0.99       # exact in time
+    assert P._sounds(tmp_path, {("drums", ""): str(tmp_path / "gone.wav")}) == {}
+
+
+def test_the_choice_of_the_files_stays(tmp_path, monkeypatch, raw):
+    b = backend(tmp_path, monkeypatch, raw)
+    assert b.prefs()["save"] == ["midi"]
+    b.save_prefs({"keyboard": "PSR-SX720"})
+    assert b.prefs()["save"] == ["midi", "style"]                                       # the first time, for the owner of a keyboard
+    b.save_prefs({"save": ["mp3", "style", "nonsense", 3]})
+    again = backend(tmp_path, monkeypatch, raw)
+    assert again.prefs()["save"] == ["style", "mp3"]
+    again.save_prefs({"save": []})
+    assert again.prefs()["save"] == []

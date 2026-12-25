@@ -38,7 +38,7 @@
     ["split", "Separate", "Separating the instruments"],
     ["notes", "Notes", "Writing down the notes"],
     ["combine", "Combine", "Putting it all together"],
-    ["save", "Save", "Saving the MIDI file"],
+    ["save", "Finish", "Writing the MIDI file"],
   ];
   const TITLES = { vocals: "Vocals", drums: "Drums", bass: "Bass", guitar: "Guitar", piano: "Piano", other: "Other", song: "Song" };
   // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
@@ -48,6 +48,8 @@
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
+  let keyboard = "", follow = false, hidden = [], chosen = null;        // the settings of the user
+  const kinds = () => chosen || (keyboard && keyboard !== "none" ? ["midi", "style"] : ["midi"]);
   let nextId = 1, firstUse = true, folder = "C:\\Users\\You\\Music\\SongToMIDI", run = null;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -129,7 +131,7 @@
       if (d[0] === "split" && !len) status = t >= start ? "skipped" : "waiting";
       else if (t >= end) { status = "done"; fraction = 1; }
       else if (t >= start) { status = "active"; fraction = (t - start) / len; current = { key: d[0], start, len }; }
-      return { key: d[0], title: d[1], doing: d[2], status, fraction, phase: "", detail: "", now: {}, fact: "", _start: start, _len: len };
+      return { key: d[0], title: d[1], doing: d[2], status, fraction, phase: "", detail: "", now: {}, _start: start, _len: len };
     });
     if (R.stopAt && now >= R.stopAt) R.status = "stopped";
     if (R.fails && t >= 2.2) { R.status = "failed"; }
@@ -149,7 +151,6 @@
     const live = [], first = R.model[0] === "best" && R.firstUse, passes = R.model[0] === "best" ? 1 : 2;
     const heard = stemKeys.filter((k) => k !== "piano"), voicesFrom = R.split ? 0.82 : 1, listenFrom = first ? 0.35 : 0.06;
     for (const s of steps) {
-      if (s.status === "done") s.fact = { download: clock(secs) + " long", split: heard.length + " tracks" }[s.key] || "";
       if (s.status !== "active") continue;
       if (s.key === "download") {
         const mb = 9.4, done = Math.min(mb, s.fraction / 0.8 * mb);
@@ -236,10 +237,6 @@
       }
     }
 
-    if (notesStep.status !== "waiting") {
-      const sum = stems.reduce((a, s) => a + (s.notes || s.found || 0), 0);
-      notesStep.fact = sum ? sum.toLocaleString("en-US") + " notes" : "";
-    }
 
     let remaining = null;
     if (current) remaining = (current.len * (1 - (t - current.start) / current.len) + steps.filter((s) => s.status === "waiting").reduce((a, s) => a + s._len, 0)) * scale;
@@ -247,7 +244,7 @@
     let final = null, tracks = [];
     if (R.status === "finished" || steps[4].status === "done" || steps[4].fraction >= 0.9) {
       const keys = stemKeys.length ? stemKeys.filter((k) => k !== "piano") : ["song"];
-      final = { file: niceName(R.song), folder: R.folder, tracks: [], removed: [], extras: [], note: "",
+      final = { tracks: [], removed: [], files: [], note: "",
         music: "96 BPM, 4/4 time, G major" };          // the same as the example score sheet
       keys.forEach((k) => {
         if (k === "vocals" && R.split) {
@@ -278,20 +275,10 @@
       if (R.status !== "finished") final = null;
     }
     if (final) {
-      const base = niceName(R.song).replace(/\.mid$/, "");
-      if (R.keep !== "midi") final.extras.push({ name: base + ".mp3", kind: "file" });
-      if (R.keep === "all" && stemKeys.length) final.extras.push({ name: base + " - instrument tracks", kind: "folder" });
-      // Like the real app: "Show score sheet" applies at once, also after the run; the MusicXML file stays once saved.
+      final.files = filesOf(R);
       final.yamaha = true;
-      if (!R.styled && STYLE[""].keyboards.includes(keyboard)) saveStyle();      // the server does this one time after a conversion
-      R.styled = true;
-      if (yamahaFile) final.extras.push({ name: yamahaFile, kind: "file" });
-      final.score = R.score;
-      if (final.score) {
-        R.xml = true;
-        add("score", Object.assign({}, SCORE, { title: R.song.title, artist: R.song.artist }));
-      }
-      if (R.xml) final.extras.push({ name: base + ".musicxml", kind: "file" });
+      final.score = R.score;             // "Show score sheet" applies at once, also after the run
+      if (final.score) add("score", Object.assign({}, SCORE, { title: R.song.title, artist: R.song.artist }));
     }
 
     const status = R.status || (R.stopAt ? "stopping" : "running");
@@ -299,15 +286,22 @@
       status,
       steps: steps.map(({ _start, _len, ...s }) => ({ ...s, fraction: Math.round(s.fraction * 10000) / 10000 })),
       remaining, stems, tracks, final,
-      song: R.song, job: { quality: R.model[0], keep: R.keep, folder: R.folder }, song_seconds: secs, silent: false, slow: false,
+      song: R.song, job: { quality: R.model[0] }, song_seconds: secs, silent: false, slow: false,
       error: status === "failed" ? { message: "YouTube did not let SongToMIDI download this song, and SongToMIDI found no other copy.", hint: "This can happen on a VPN or on a shared network. Wait a few minutes, then try again. You can also open an audio file of the song.\n(Details: this is an example failure.)" } : null,
       data,
     };
   }
 
   /* The Yamaha screen: 96 BPM, 4 bars of G D Em C, phrases of 8 bars. */
-  let keyboard = "", yamahaFile = "", fileKeyboard = "", follow = false;
-  const saveStyle = () => { yamahaFile = niceName(run.song).replace(/\.mid$/, ".sty"); fileKeyboard = keyboard; };
+
+  /* The files that the user saved: R.saved = { kind: { name, folder, state } } (saving.py, Backend.save) */
+  const ENDS = { midi: ".mid", style: ".sty", app: " (Yamaha).mid", score: ".musicxml", mp3: ".mp3", tracks: " - instrument tracks" };
+  const stateOf = (kind) => (kind === "score" ? JSON.stringify(hidden) : kind === "style" || kind === "app" ? JSON.stringify([kept || { follow }, keyboard, yamahaTyped]) : "");
+  function filesOf(R) {
+    const shown = Object.keys(ENDS).filter((k) => (keyboard !== "none" || !["style", "app"].includes(k)) && (k !== "tracks" || R.model[5].length));
+    return shown.map((kind) => { const f = R.saved[kind]; return f && f.state === stateOf(kind) ? { kind, name: f.name, folder: f.folder } : { kind, name: "", folder: "" }; });
+  }
+  const styleFile = () => { const f = run.saved.style; return { name: f ? f.name : "", old: !!f && f.state !== stateOf("style") }; };
   const yamahaTyped = {};
   function yamaha() {
     const base = STYLE[keyboard === "PSR-SX720" ? keyboard : ""], secs = run.song.seconds, beat = 60 / 96;
@@ -324,31 +318,31 @@
     const sections = [{ name: "Intro 1", bar: 0, bars: 4 }];
     for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[4], bars: at(x)[5] }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
     sections.push({ name: "Ending 1", bar: count - 4, bars: 4 });
-    return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept,
-      audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), file: yamahaFile, fileKeyboard, follow });
+    return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept || { follow },
+      audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), saved: styleFile() });
   }
 
   function newRun(song, job, t0) {
     const m = MODELS.find((x) => x[0] === job.quality), seed = seedOf(song.title + song.artist), env = {}, rolls = {};
     for (const k of ["song", ...m[5]]) env[k] = envelope(seed + k.length, SHAPES[k]);
     for (const k of m[5].length ? m[5] : ["song"]) rolls[k] = roll(seed, k, song.seconds);
-    return { song, model: m, keep: job.keep, folder: job.folder, score: job.score === true, split: job.split !== false && m[0] !== "none", t0, env, rolls, status: null,
+    return { song, model: m, saved: {}, score: prefs().score === "on", split: job.split !== false && m[0] !== "none", t0, env, rolls, status: null,
       stopAt: 0, fails: song.title === FAIL[0], firstUse, estimate: estimate(m, song.seconds, job.split !== false) };
   }
   let kept = null, removed = null;
   const pasts = [["Africa", 26], ["Take It Easy", 5]].map(([title, hours], i) => {
     const song = CATALOGUE.find((s) => s[0] === title);
-    return song && { id: "example" + i, run: newRun(keep(song), { quality: "best", keep: "midi", folder }, -1e9), choice: null, file: "", used: Date.now() / 1000 - hours * 3600 };
+    return song && { id: "example" + i, run: newRun(keep(song), { quality: "best" }, -1e9), choice: null, used: Date.now() / 1000 - hours * 3600 };
   }).filter(Boolean);
   function remember(now) {
     if (pasts.some((p) => p.run === now)) return;
     const old = pasts.findIndex((p) => p.run.song.title === now.song.title);
     if (old >= 0) pasts.splice(old, 1);
-    pasts.push({ id: "past" + Math.round(now.t0), run: now, choice: null, file: "", used: Date.now() / 1000 });
+    pasts.push({ id: "past" + Math.round(now.t0), run: now, choice: null, used: Date.now() / 1000 });
     pasts.sort((a, b) => b.used - a.used).splice(3);
   }
   function pastList() {
-    const list = pasts.slice().sort((a, b) => b.used - a.used).map((p) => ({ id: p.id, song: p.run.song, used: p.used, bytes: Math.round(p.run.song.seconds * 92e3), open: p.run === run, there: true, fileBytes: p.run.keep === "midi" ? 31e3 : p.run.song.seconds * 40e3 }));
+    const list = pasts.slice().sort((a, b) => b.used - a.used).map((p) => ({ id: p.id, song: p.run.song, used: p.used, bytes: Math.round(p.run.song.seconds * 92e3), open: p.run === run, there: Object.keys(p.run.saved).length > 0, fileBytes: Object.keys(p.run.saved).length * 31e3 }));
     return { songs: list, bytes: list.reduce((a, x) => a + x.bytes, 0), busy: false };
   }
 
@@ -364,8 +358,8 @@
   }
 
   function prefs() {
-    const usual = { score: "off", split: "on", keep: "midi", keyboard: "", scoreHide: [], signaturePlays: 0 };
-    try { return Object.assign(usual, JSON.parse(localStorage.getItem("songtomidi-display"))); } catch { return usual; }
+    const usual = { score: "off", split: "on", keyboard: "", scoreHide: [], signaturePlays: 0 };
+    try { return Object.assign(usual, { save: kinds() }, JSON.parse(localStorage.getItem("songtomidi-display"))); } catch { return Object.assign(usual, { save: kinds() }); }
   }
 
   window.SONGTOMIDI_EXAMPLE = {
@@ -436,7 +430,6 @@
       };
     },
     async start(job) {
-      yamahaFile = "";
       kept = null;
       run = newRun(songs.get(job.song), job, performance.now());
       return { ok: true };
@@ -453,21 +446,30 @@
     async historyOpen(id) {
       await wait(120);
       const p = pasts.find((x) => x.id === id);
-      run = p.run; kept = p.choice; yamahaFile = p.file; run.styled = true; p.used = Date.now() / 1000;
+      run = p.run; kept = p.choice; run.score = prefs().score === "on"; p.used = Date.now() / 1000;
       return Object.assign(snapshot([]), { style: !!p.choice });
     },
     async historyFiles() { return { note: "Example only: in the app, this opens the folder with the files." }; },
     async historyRemove(id) { const at = pasts.findIndex((x) => x.id === id); removed = pasts.splice(at, 1)[0]; return pastList(); },
     async historyBringBack() { pasts.push(removed); return pastList(); },
     async stop() { if (run && !run.status) run.stopAt = performance.now() + 700; return { ok: true }; },
-    async openFolder() { return { note: "Example only: in the app, this opens the folder " + (run ? run.folder : folder) + " with the file selected." }; },
+    async openFolder() { return { note: "Example only: in the app, this opens the folder with the file selected." }; },
+    async save(job) {
+      if (job.choice) await this.yamahaKeep(job.choice);
+      await wait(200);
+      folder = job.folder;
+      for (const kind of job.kinds) run.saved[kind] = { name: niceName(run.song).replace(/\.mid$/, ENDS[kind]), folder, state: stateOf(kind) };
+      return { files: filesOf(run), folder, problem: "" };
+    },
     async openLog() { return { note: "Example only: in the app, this opens the log file." }; },
     async savePrefs(p) {
       if (p && typeof p.folder === "string") folder = p.folder;
       if (p && typeof p.keyboard === "string") keyboard = p.keyboard;
       if (p && p.chords) follow = p.chords === "hand";
+      if (p && p.save) chosen = p.save;
+      if (p && p.scoreHide) hidden = p.scoreHide;
       if (p && run && (p.score === "on" || p.score === "off")) run.score = p.score === "on";
-      return { ok: true };
+      return { save: kinds() };
     },
     async printScore() { return { ok: true }; },
     async yamaha() { await wait(60); return yamaha(); },
@@ -478,10 +480,8 @@
       const t = y.tracks.find((q) => choice.parts[q.id] === part);
       return this.yamahaSound(t.stem, at(s.bar), at(s.bar + s.bars));
     },
-    async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { ok: true }; },
+    async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { saved: styleFile() }; },
     async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
-    async yamahaAppFile() { await wait(200); return { file: niceName(run.song).replace(/\.mid$/, " (Yamaha).mid"), folder: run.folder }; },
-    async yamahaSave() { await wait(200); saveStyle(); return { file: yamahaFile, folder: run.folder }; },
     async yamahaVolumes(choice) {
       await wait(30);
       const base = STYLE[""].volumes, out = {};

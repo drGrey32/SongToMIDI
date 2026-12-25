@@ -31,9 +31,9 @@ def dirs(tmp_path, monkeypatch):
     return tmp_path
 
 
-def options(tmp_path, score=False):
+def options(tmp_path):
     return Options(song=Song("Test", "Band", seconds=60.0, url="https://x"), quality="fast", out_dir=tmp_path / "out",
-                   file_name="Band - Test.mid", score=score)
+                   file_name="Band - Test.mid")
 
 
 def wait_for(fn, seconds=30.0):
@@ -59,9 +59,9 @@ def test_a_conversion_in_its_own_process(dirs):
     run = start(dirs, "quick")
     assert wait_for(lambda: not run.alive)
     view, data = run.read()
-    assert view["finished"] and view["final"]["file"] == "Band - Test.mid"
+    assert view["finished"] and view["final"]["path"].endswith("Band - Test.mid")
     assert {"env:song", "env:bass", "final:0"} <= set(data)
-    assert all(isinstance(v, list) for v in data.values())          # plain lists: ready for JSON
+    assert all(isinstance(v, list) for k, v in data.items() if k != "kept")          # plain lists: ready for JSON
     assert (dirs / "out" / "Band - Test.mid").read_bytes() == b"MThd"
     # the speed it measured is saved, and the window's own settings are not lost
     assert "split:fast:cpu" in Settings(dirs / "settings.json").data["rates"]
@@ -74,15 +74,6 @@ def test_the_last_report_is_never_lost(dirs):
     assert wait_for(lambda: not run.alive)
     view, data = run.read()
     assert view["finished"] and {"final:0", "env:song", "env:bass"} <= set(data)
-
-
-def test_show_score_sheet_reaches_the_conversion_process(dirs):
-    run = start(dirs, "score_switch")
-    assert wait_for(lambda: run.read()[0] is not None)
-    run.set_score(True)
-    assert wait_for(lambda: not run.alive)
-    assert run.read()[0]["final"]["note"] == "score=True"
-    run.set_score(False)                    # the process has ended: no error
 
 
 def test_stop_asks_first(dirs):
@@ -427,7 +418,7 @@ def test_a_stalled_conversion_is_reported(dirs, monkeypatch):
                 updater=Updater(s, can_install=False, fetch=lambda: {"version": "0"}),
                 make_run=functools.partial(ProcessRun, target="fake_targets:stubborn"))
     song = b._keep_song(Song("T", url="https://x", seconds=60.0))
-    b.start({"song": song["id"], "quality": "fast", "folder": str(dirs / "out")})
+    b.start({"song": song["id"], "quality": "fast"})
     assert wait_for(lambda: b.run.read()[0] is not None)
     assert b.snapshot([])["silent"] is False
     monkeypatch.setattr(worker, "SILENT_AFTER", -1.0)
@@ -448,11 +439,11 @@ def test_no_conversion_without_disk_space(dirs, monkeypatch):
                 updater=Updater(s, can_install=False, fetch=lambda: {"version": "0"}))
     song = b._keep_song(Song("T", url="https://x", seconds=300.0))
     with pytest.raises(ApiError, match="almost full"):
-        b.start({"song": song["id"], "quality": "fast", "folder": str(dirs / "out")})
+        b.start({"song": song["id"], "quality": "fast"})
     long_song = b._keep_song(Song("Mix", url="https://x", seconds=3 * 3600.0))
     monkeypatch.setattr(pipeline, "free_bytes", lambda p: None)
     with pytest.raises(ApiError, match="2 hours"):
-        b.start({"song": long_song["id"], "quality": "fast", "folder": str(dirs / "out")})
+        b.start({"song": long_song["id"], "quality": "fast"})
     assert "minutes long" in b.options(b._keep_song(Song("Live", url="x", seconds=40 * 60.0))["id"])["length_note"]
 
 

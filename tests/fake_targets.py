@@ -71,16 +71,6 @@ def leave_work(state, opts, settings):
     time.sleep(600)
 
 
-def score_switch(state, opts, settings):
-    """Waits until the window turns on "Show score sheet" (opts.score), then saves, as the real save step reads it."""
-    state.start("find"); state.finish("find", "found")
-    end = time.monotonic() + 20
-    while not opts.score and time.monotonic() < end:
-        time.sleep(0.02)
-    state.save_note = f"score={opts.score}"
-    quick(state, opts, settings)
-
-
 def slow_last_report(state, opts, settings):
     """The progress thread takes the note data of the finished song, but needs some time to send it (a long song has
     big note arrays). The conversion ends in the meantime: the data must still reach the window."""

@@ -39,9 +39,6 @@ class ThreadRun:
     def stop(self):
         self.state.stop_requested = True
 
-    def set_score(self, on: bool):
-        self.opts.score = bool(on)
-
     def set_split(self, on: bool):
         self.opts.split = bool(on)
 

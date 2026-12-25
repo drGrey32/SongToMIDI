@@ -291,7 +291,7 @@ strong, b { font-weight: var(--weight-strong); }
 .song-head .art { flex: none; width: var(--art-head); height: var(--art-head); }
 .song-head .artist { color: var(--text-2); overflow-wrap: anywhere; }
 .head-end { flex: none; }
-.head-end.btn { margin-right: calc(-1 * var(--space-4)); }
+.head-end.btn.quiet { margin-right: calc(-1 * var(--space-4)); }
 
 .group { margin-top: var(--space-6); }
 .group-note:empty { display: none; }
@@ -331,19 +331,9 @@ strong, b { font-weight: var(--weight-strong); }
 /* The room of the four choices, so that they do not move the button when they come. */
 .choices-wait { min-height: calc(4 * 77px); padding: var(--space-4) 0; color: var(--text-2); }
 
-.folder {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-top: var(--space-2);
-  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
-  border-radius: var(--radius-control);
-  background: var(--surface-1);
-}
-.folder > .icon { color: var(--text-2); }
-.folder-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .folder-typed .row { display: flex; gap: var(--space-3); margin-top: var(--space-2); }
 .folder-typed .field-label { margin-top: var(--space-4); }
+.folder-typed .btn { white-space: nowrap; }
 .folder-typed .field-help { margin-top: var(--space-2); }
 
 .action-bar {
@@ -361,14 +351,13 @@ strong, b { font-weight: var(--weight-strong); }
 }
 /* Only while the choices scroll under it. */
 .action-bar[data-over] { box-shadow: var(--shadow-bar); }
-/* Where the files go, between the button and "Change folder". */
 .action-note { flex: 1 1 260px; min-width: 0; color: var(--text-2); font-size: var(--type-label); line-height: var(--lh-label); overflow-wrap: anywhere; }
-.action-note .icon { vertical-align: -4px; margin-right: var(--space-1); color: var(--caution); }
+:is(.action-note, .action-result, .field-help) > .icon { vertical-align: -4px; margin-right: var(--space-1); color: var(--danger); }
 
 /* ---- Making view ---------------------------------------------------------------------------------------------- */
 .now { margin-top: var(--space-5); }
 .now-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--space-5); }
-.now-ready, .now-why { font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.now-ready { font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .now-phase { margin-top: var(--space-1); font-variant-numeric: tabular-nums; }
 .now-phase .detail { color: var(--text-2); }
 /* One progress bar in five parts, one for each step; the two long steps have the most room. */
@@ -384,17 +373,7 @@ strong, b { font-weight: var(--weight-strong); }
   line-height: var(--lh-label);
   color: var(--text-2);
 }
-.rail-fact {
-  min-height: var(--lh-caption);
-  margin-top: calc(-1 * var(--space-2));
-  font-size: var(--type-caption);
-  font-weight: var(--weight-text);
-  line-height: var(--lh-caption);
-  letter-spacing: var(--track-caption);
-  color: var(--text-2);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
+.rail-share { font-weight: var(--weight-text); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rail li[data-step="split"], .rail li[data-step="notes"] { flex-grow: 4; }
 .rail-bar { height: 8px; overflow: hidden; border-radius: var(--radius-mark); background: var(--surface-3); }
 .rail-bar i {
@@ -551,12 +530,27 @@ input:checked ~ .switch::after, .switch[data-on]::after { transform: translateX(
 @container (min-width: 720px) {
   .lane { grid-template-columns: 10rem minmax(0, 1fr) 6rem; }
 }
-/* ---- Saved view ----------------------------------------------------------------------------------------------- */
-.files { margin-top: var(--space-3); }
-.done-file > .buttons { margin-top: var(--space-4); }
-.song-head .file-name { font-weight: var(--weight-strong); overflow-wrap: anywhere; }
-.files li { display: flex; align-items: center; gap: var(--space-3); min-height: var(--space-6); overflow-wrap: anywhere; }
-.files .icon { color: var(--text-2); }
+/* ---- The result: the files to save, and the tracks ------------------------------------------------------------- */
+.done-cols { display: grid; align-items: start; gap: var(--space-6); margin-top: var(--space-5); }
+.save, .done-cols .tracks { min-width: 0; margin-top: 0; }
+.save-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--line); transition: background-color var(--dur-hover-out) var(--ease-out); }
+.save-row .choice { padding: var(--space-1) var(--space-3); border-bottom: 0; background: none; }
+@media (hover: hover) { .save-row:has(.choice:hover) { background: var(--surface-1); transition-duration: 0ms; } }
+.save-row:has(input[type="checkbox"]:checked) { background: var(--accent-wash); }
+.choice-end { font-weight: var(--weight-text); color: var(--text-2); }
+.choice-saved { display: inline-flex; align-items: center; align-self: center; gap: var(--space-1); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text); }
+.choice-saved .icon { width: 18px; height: 18px; color: var(--accent-text); }
+/* In line with the text of its row */
+.save-row .yam-model { grid-column: 1 / -1; margin: 0 0 var(--space-2) calc(22px + var(--space-4) + var(--space-3)); }
+.save-to { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-3); }
+.folder-path { flex: 1 1 200px; display: flex; align-items: center; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.folder-path .icon { flex: none; }
+.save-to .btn.quiet { margin-right: calc(-1 * var(--space-4)); }
+.save > .buttons { margin-top: var(--space-3); }
+@media (min-width: 1200px) {
+  .done-cols { grid-template-columns: minmax(0, 37rem) minmax(0, 1fr); }
+  .done-cols #final-lanes { --above: 280px; }
+}
 .action-result { margin-top: var(--space-3); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .action-result:empty { display: none; }
 .removed { margin-top: var(--space-4); }
@@ -623,20 +617,9 @@ input:checked ~ .switch::after, .switch[data-on]::after { transform: translateX(
 .select option { background: var(--float); color: var(--text); }
 .set-group .select { width: 100%; margin-top: var(--space-2); }
 
-/* ---- Result page: the MIDI file, and next to it the way to the keyboard style ------------------------------------ */
-.done-top { display: grid; gap: var(--space-5); }
-.offer { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-4) var(--space-5) var(--space-5); border-radius: var(--radius-control); background: var(--surface-1); }
-.offer h2 { font-size: var(--type-body); line-height: var(--lh-body); }
-.offer .btn { justify-self: start; }
-.offer-keys { display: flex; gap: var(--space-1); min-height: 56px; }
-.offer-key { flex: 1 1 0; display: grid; justify-items: center; min-width: 0; padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-mark); background: var(--page); font-size: var(--type-caption); line-height: var(--lh-caption); letter-spacing: var(--track-caption); }
-.offer-key canvas { width: 100%; height: 24px; }
-@media (min-width: 960px) { .done-top:has(.offer:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(0, 420px); } }
-
 /* ---- Keyboard style page: the buttons of the keyboard (DESIGN.md 4.16) ------------------------------------------- */
 .yam-model { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; }
 .yam-model > span { color: var(--text-2); }
-.offer .yam-model { margin-left: 0; }
 /* The panel: the same order as the row of buttons on the keyboard. One group for each thing that a button does. */
 .hear { display: flex; flex-wrap: wrap; column-gap: var(--space-6); margin-top: var(--space-3); }
 .hear + .panel { margin-top: var(--space-1); }
@@ -827,11 +810,7 @@ input:checked ~ .switch::after, .switch[data-on]::after { transform: translateX(
 .way p { margin-top: var(--space-1); color: var(--text-2); overflow-wrap: anywhere; }
 .way p b { color: var(--text); }
 .way .btn { margin-top: var(--space-2); }
-.way-other p { margin-top: var(--space-3); color: var(--text-2); }
-.way-other p b { color: var(--text); }
-.way-other .buttons { margin-top: var(--space-3); }
-.way-other + .hint { margin-top: var(--space-4); }
-.way-other .way-switch { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
+.way .way-switch { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
 .way-switch .switch { display: block; }
 
 /* ---- The sound of an instrument: the nearest ones, then all sounds of the keyboard ---------------------------- */
@@ -1013,8 +992,6 @@ input:checked ~ .switch::after, .switch[data-on]::after { transform: translateX(
   .rail li { gap: var(--space-1); }
   .tracks { margin-top: var(--space-5); }
   #view-making .tracks { margin-top: var(--space-3); }
-  .done-file > .buttons { margin-top: var(--space-3); }
-  .now-why, .rail-fact { display: none; }
   .panel { margin-top: var(--space-3); padding-block: var(--space-2) var(--space-3); }
   .panel-group { gap: var(--space-1); }
   .key:not(.key-small) { min-height: 76px; gap: 0; grid-template-rows: auto auto minmax(20px, 1fr); }

@@ -47,16 +47,15 @@
       start: (job) => post("/api/start", job),
       run: (have) => get("/api/run?have=" + x(have.join(","))),
       stop: () => post("/api/stop"),
-      openFolder: () => post("/api/open-folder"),
+      save: (job) => post("/api/save", job),
+      openFolder: (kind) => post("/api/open-folder", { kind }),
       openLog: () => post("/api/open-log"),
       savePrefs: (prefs) => post("/api/prefs", prefs),
       printScore: () => post("/api/print-score"),
       yamaha: () => get("/api/yamaha"),
-      yamahaSave: (choice) => post("/api/yamaha-save", choice),
       yamahaVolumes: (choice) => post("/api/yamaha-volumes", choice),
       printChords: (choice) => post("/api/print-chords", choice),
       yamahaKeep: (choice) => post("/api/yamaha-choice", choice),
-      yamahaAppFile: (choice) => post("/api/yamaha-app-file", choice),
       yamahaApp: () => post("/api/yamaha-app"),
       yamahaSounds: () => get("/api/yamaha-sounds"),
       yamahaPiece: (choice, name, part) => sound("/api/yamaha-piece", asJson(Object.assign({ name, part }, choice))),
@@ -132,6 +131,13 @@
     return f;
   }
   function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
+  /* A problem in a line of text: with its sign, not with a colour alone */
+  function setProblem(node, text) {
+    if (!text) setText(node, "");
+    else node.replaceChildren(icon("alert"), el("span", null, text));
+  }
+  /* The name of a track in the window. In the files, the two words have a dot between them. */
+  const trackName = (name) => name.replace(/ · /g, ", ");
 
   /* The colour of a track: a token (tokens.css). The swatch shows it next to the name of the track. */
   const toneOf = (stem) => "--" + (STEMS[stem] ? stem : "other");
@@ -193,7 +199,7 @@
     view: "song",
     song: null,          // chosen song
     options: null,       // /api/options answer
-    choice: { quality: null, keep: "midi", folder: "" },   // keep and folder: Settings, kept between sessions
+    choice: { quality: null, folder: "", save: [] },   // folder and save (the kinds of file): kept between sessions
     run: null,           // last /api/run snapshot
     running: false,
     have: new Set(),     // data the window already has (envelopes and note rolls)
@@ -241,7 +247,7 @@
 
   function savePrefs(now) {              // now: a value that the page shows a moment later (changeTheme)
     const prefs = Object.assign({ theme: root.dataset.theme, text: root.dataset.text, motion: root.dataset.motion, score: state.scoreOn ? "on" : "off",
-      split: state.splitOn ? "on" : "off", scoreHide: Array.from(state.scoreHide), keep: state.choice.keep, signaturePlays: state.signaturePlays }, now);
+      split: state.splitOn ? "on" : "off", scoreHide: Array.from(state.scoreHide), signaturePlays: state.signaturePlays }, now);
     try { localStorage.setItem("songtomidi-display", JSON.stringify(prefs)); } catch { /* no storage */ }
     return api.savePrefs(prefs).catch(() => {});
   }
@@ -255,11 +261,12 @@
   async function setKeyboard(value) {
     state.keyboard = value;
     if (value === "none" && state.view === "yamaha") show("done");
-    if (value === "none") renderOffer();
-    await api.savePrefs({ keyboard: value }).catch(() => {});
+    updateSteps();
+    const kept = await api.savePrefs({ keyboard: value }).catch(() => null);
     if (state.keyboard !== value) return;            // the user chose another one in the meantime
-    renderOffer();
-    if (yamahaReady()) yamaha.keyboardChanged();
+    if (kept) state.choice.save = kept.save;         // the first keyboard: its style is one of the files to save
+    if (yamahaReady()) await yamaha.keyboardChanged();
+    await refreshDone();
   }
   const yamahaReady = () => state.keyboard !== "none" && !!((state.run && state.run.final) || {}).yamaha;
   $("set-keyboard").addEventListener("change", (e) => setKeyboard(e.target.value));
@@ -276,8 +283,6 @@
     splitOn.checked = state.splitOn;
     keyboardOptions($("set-keyboard"), KEYBOARDS, true);
     $("set-keyboard").value = state.keyboard;
-    renderKeep();
-    renderFolder();
   }
   function openSettings(focus) {
     syncSettings();
@@ -653,7 +658,7 @@
       }
       if (!list.length) {
         const tries = r.suggestions.map((t) => ({ label: "Search for “" + t + "”", run: () => { q.value = t; runSearch(t); q.focus(); } }));
-        message("info", "SongToMIDI found no song for “" + text + "”. Check the spelling, or type fewer words. You can also paste a link to the song, or open an audio file.", tries);
+        message("info", "SongToMIDI found no song for “" + text + "”. Check the spelling, or type fewer words.", tries);
         moreButton("");
         return;
       }
@@ -756,12 +761,6 @@
   });
 
   // ---- 2. Quality ---------------------------------------------------------------------------------------------------
-  const KEEP = [
-    ["midi", "MIDI", []],
-    ["mp3", "MIDI and the song as MP3", ["the song as MP3"]],
-    ["all", "MIDI, MP3 and one WAV for each track", ["the song as MP3", "one WAV for each track"]],
-  ];
-
   /* Another song (null: none): the search for one ends, and its choices start again. */
   function setSong(song) {
     searchSeq++;                            // the answers that come after this choice are old
@@ -803,14 +802,13 @@
     if (asking === song) asking = null;
     if (state.song !== song) return;
     if (o.error && o.error.status === 503) {  // PyTorch is still starting (the first start can take minutes): ask again
-      setText($("hw-line"), words(o.error));
+      setProblem($("hw-line"), words(o.error));
       setTimeout(() => { if (state.song === song && !state.options) loadOptions(song); }, 3000);
       return;
     }
     state.options = o;
     if (!o.error) {
       if (!o.qualities.some((x) => x.key === state.choice.quality)) state.choice.quality = o.recommended;
-      if (!state.choice.folder) state.choice.folder = o.folder;
     }
     renderQuality();
   }
@@ -893,46 +891,10 @@
     updateMake();
   }
 
-  function renderKeep() {
-    const box = $("keep");
-    box.replaceChildren();
-    for (const [key, name] of KEEP) {
-      const label = el("label", "opt");
-      const input = el("input");
-      input.type = "radio";
-      input.name = "keep";
-      input.value = key;
-      input.checked = key === state.choice.keep;
-      input.addEventListener("change", () => { state.choice.keep = key; savePrefs(); updateMake(); });
-      label.append(input, name);
-      box.appendChild(label);
-    }
-  }
-
-  function renderFolder() {
-    const box = $("folder-path");
-    if (box.textContent !== (state.choice.folder || "")) box.replaceChildren(pathNode(state.choice.folder));
-    updateMake();
-  }
-  function setFolder(folder) {
-    state.choice.folder = folder;
-    renderFolder();
-    api.savePrefs({ folder }).catch(() => {});
-  }
-
-  /* Next to "Make MIDI file": the folder, and the other files that the user keeps. The time is on the chosen row above. */
   function updateMake() {
-    const o = state.options, make = $("make"), note = $("make-note");
-    const m = o && o.qualities && o.qualities.find((x) => x.key === state.choice.quality);
-    make.disabled = !m;
-    $("bar-folder").hidden = !m;
-    note.replaceChildren();
-    if (m) {
-      const also = KEEP.find((k) => k[0] === state.choice.keep)[2].slice();
-      if (state.scoreOn) also.push("the score as MusicXML");
-      note.append("Saves in ", pathNode(state.choice.folder));
-      if (also.length) note.append(", with " + (also.length > 1 ? also.slice(0, -1).join(", ") + " and " : "") + also[also.length - 1]);
-    }
+    const o = state.options;
+    $("make").disabled = !(o && o.qualities && o.qualities.some((x) => x.key === state.choice.quality));
+    $("make-note").replaceChildren();
     markOver();
   }
   /* The button row at the bottom of a view has an edge only while the page is under it. */
@@ -944,47 +906,10 @@
   window.addEventListener("resize", markOver);
   for (const v of [views.quality, views.yamaha]) new ResizeObserver(markOver).observe(v);
 
-  async function changeFolder(from) {
-    try {
-      const r = await api.pickFolder(state.choice.folder);
-      if (r.folder) setFolder(r.folder);
-      else if (r.unsupported) {
-        if (!drawer.open) openSettings($("folder-input"));
-        $("folder-typed").hidden = false;
-        $("folder-input").value = state.choice.folder;
-        $("folder-input").focus();
-      }
-    } catch (e) {
-      if (!drawer.open) openSettings();
-      showFolderProblem(words(e));
-    }
-    if (from && document.activeElement === document.body) from.focus();
-  }
-  $("change-folder").addEventListener("click", () => changeFolder($("change-folder")));
-  $("bar-folder").addEventListener("click", () => changeFolder($("bar-folder")));
-  async function useTypedFolder() {
-    const value = $("folder-input").value.trim();
-    if (!value) return;
-    try {
-      const r = await api.checkFolder(value);
-      setFolder(r.folder);
-      $("folder-typed").hidden = true;
-      $("change-folder").focus();
-    } catch (e) { showFolderProblem(words(e)); }
-  }
-  function showFolderProblem(text) {
-    $("folder-typed").hidden = false;
-    setText($("folder-help"), text);
-  }
-  $("folder-use").addEventListener("click", useTypedFolder);
-  $("folder-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); useTypedFolder(); } });
-
   const scoreOn = $("score-on");
-  /* "Show score sheet" applies at once (COMP-28): a song that is done shows or hides its score now, and SongToMIDI
-     saves the MusicXML file if it is not saved yet. A song in progress uses the new value when it is done. */
+  /* "Show score sheet" applies at once (COMP-28): a song that is done shows or hides its score now. */
   scoreOn.addEventListener("change", async () => {
     state.scoreOn = scoreOn.checked;
-    updateMake();
     await savePrefs();
     if (!(await refreshDone())) return;
     renderScore(state.run.final);
@@ -1006,8 +931,8 @@
     for (const [k, v] of Object.entries(snap.data)) { if (!keepLive(k, v)) state.data[k] = v; state.have.add(k); }
   }
 
-  /* After a change of the result (score sheet on or off, the parts, another file): get it again, because SongToMIDI saved or
-     wrote a file. -> true when the Saved view, on the screen or not, has the new result. */
+  /* After a change of the result (score sheet on or off, its parts, the style): get it again, because a file on the disk can be old
+     now. -> true when the result view, on the screen or not, has the new result. */
   async function refreshDone() {
     const run = state.run;
     if (!run || run.status !== "finished") return false;
@@ -1016,8 +941,7 @@
     if (snap.status !== "finished" || state.run !== run) return false;
     takeData(snap);
     state.run = snap;
-    renderFiles(snap.final);
-    setText($("done-note"), snap.final.note);
+    renderSave();
     return true;
   }
 
@@ -1039,7 +963,7 @@
     const make = $("make");
     make.disabled = true;
     try {
-      await api.start({ song: state.song.id, quality: state.choice.quality, keep: state.choice.keep, folder: state.choice.folder, score: state.scoreOn, split: state.splitOn });
+      await api.start({ song: state.song.id, quality: state.choice.quality, split: state.splitOn });
     } catch (e) {
       make.disabled = false;
       if (e.code === "running") { follow(NEW_RUN); return; }     // it runs already (a second click): show it
@@ -1055,15 +979,13 @@
     yamaha.forget();
     follow(NEW_RUN);
   }
-  /* A problem with the start: next to the Make button, or in the problem area after "Try again". */
+  /* A problem with the start: next to "Convert song", or in the problem area after "Try again". */
   function startProblem(e) {
     if (state.view === "making") {
       showProblem(e, null);
       return;
     }
-    const note = $("make-note");
-    note.replaceChildren();
-    note.append(icon("alert"), el("span", null, words(e)));
+    setProblem($("make-note"), words(e));
   }
 
   // ---- 3. Making ------------------------------------------------------------------------------------------------------
@@ -1087,7 +1009,6 @@
     setText($("now-title"), "Starting…");
     $("now-phase").replaceChildren();
     $("now-phase").dataset.v = "";
-    setText($("now-why"), "");
     setText($("now-ready"), "");
     setText($("now-note-wait"), "");
     $("problem").hidden = true;
@@ -1128,7 +1049,7 @@
       return;
     }
     takeData(snap);
-    if (!state.choice.quality) Object.assign(state.choice, snap.job);         // the page was opened again during the run
+    if (!state.choice.quality) state.choice.quality = snap.job.quality;       // the page was opened again during the run
     state.run = snap;
     renderRun(snap);
     if (snap.status === "running" || snap.status === "stopping") pollTimer = setTimeout(poll, 250);
@@ -1158,12 +1079,11 @@
       (snap.steps[0].status === "done" && nextStep(snap));
     if (step && snap.status !== "failed") {
       const phase = $("now-phase");
-      const [text, detail, why] = nowWords(step, snap);
-      setText($("now-why"), [why, nextWords(step, snap)].filter(Boolean).join(" "));
-      if (phase.dataset.v !== text + "|" + detail) {
-        phase.dataset.v = text + "|" + detail;
+      const [text, detail, slow] = nowWords(step, snap), rest = [trackName(detail), slow ? SLOW : ""].filter(Boolean).join(". ");
+      if (phase.dataset.v !== text + "|" + rest) {
+        phase.dataset.v = text + "|" + rest;
         phase.replaceChildren(text);
-        if (detail) phase.append(". ", el("span", "detail", detail.replace(/ · /g, ", ")));
+        if (rest) phase.append(". ", el("span", "detail", rest));
       }
     }
     // The time left changes at most once a second (MOT-13).
@@ -1202,61 +1122,33 @@
     return "Ready at about " + new Date(readyAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   }
 
-  /* What happens now: [the work, how far it is, what it is for]. The key comes from the engine (Step.now). */
-  const ONE_TIME = "This download happens one time only.";
+  /* What happens now. The key comes from the engine (Step.now). */
   const NOW = {
-    song: ["", "SongToMIDI takes the best sound that is available."],
-    file: ["Reading your audio file"],
-    ready: ["Getting the audio ready"],
-    mp3: ["Making the MP3 file"],
-    writer: ["Getting the note writer", ONE_TIME],
-    model: ["Getting the separation model", ONE_TIME],
-    load: ["Loading the separation model"],
-    tracks: ["Saving the instrument tracks"],
-    listen: ["Pulling the instruments apart", "Each instrument gets a track of its own."],
-    measure: ["Measuring each instrument", "An instrument that is not in the song gets no notes."],
-    "voices-model": ["Getting the voices model", ONE_TIME],
-    "load-voices": ["Loading the voices model"],
-    voices: ["Splitting the lead and backing vocals", "Each of the two gets a track of its own."],
-    "load-writer": ["Loading the note writer"],
-    combine: ["Putting the tracks together", "Notes that leaked in from another track go out."],
-    sounds: ["Finding the nearest sounds", "For example a clean or a distorted guitar."],
-    beats: ["Finding the tempo and the beats", "The bars in the file then follow the song."],
-    sections: ["Finding the chords and the sections"],
-    save: ["Writing the MIDI file"],
+    file: "Reading your audio file", ready: "Getting the audio ready",
+    writer: "Getting the note writer, one time only", model: "Getting the separation model, one time only", "voices-model": "Getting the voices model, one time only",
+    load: "Loading the separation model", "load-voices": "Loading the voices model", "load-writer": "Loading the note writer",
+    listen: "Pulling the instruments apart", measure: "Measuring each instrument", tracks: "Finishing the instrument tracks",
+    voices: "Splitting the lead and backing vocals", combine: "Putting the tracks together", sounds: "Finding the nearest sounds",
+    beats: "Finding the tempo and the beats", sections: "Finding the chords and the sections", save: "Getting the files ready to save",
   };
-  const WRITE = [["Finding the notes", "This is a first draft."], ["Checking the notes", "Wrong notes go out, and missed notes come in."],
-    ["Sorting the notes", "Each sound in the track gets its own notes."], ["Finding the drum hits", ""]];
+  const WRITE = ["Finding the notes", "Checking the notes", "Sorting the notes", "Finding the drum hits"];
   const SLOW = "The graphics card is full, so the processor does this work. It is slower.";
+  /* -> [the work, how far it is, true when it is slower than usual] */
   function nowWords(step, snap) {
-    const now = step.now || {}, secs = snap.song_seconds;
+    const now = step.now || {}, secs = snap.song_seconds, slow = !!now.slow;
     if (now.key === "write") {
-      const stage = Math.max(0, Math.min(3, now.stage || 0)), [text, why] = WRITE[stage];
+      const stage = Math.max(0, Math.min(3, now.stage || 0));
       const whose = now.stem === "song" || stage === 3 ? "" : ": " + (STEMS[now.stem] || now.stem) + (now.group ? ", " + now.group + " part" : "");
-      return [text + whose, now.of > 1 ? "Track " + now.n + " of " + now.of : "", now.slow ? SLOW : why];
+      return [WRITE[stage] + whose, now.of > 1 ? "Track " + now.n + " of " + now.of : "", slow];
     }
-    const [text, why] = NOW[now.key] || ["", ""];
     const detail = now.key === "listen" ? (now.at !== null && secs ? clock(now.at * secs) + " of " + clock(secs) : "") : step.detail;
-    if (now.key === "combine" && (snap.stems || []).some((s) => s.key === "song")) return [text, "", ""];     // one track: no leaks
-    if (now.key === "listen" && now.pass > 1) return ["Listening a second time", detail, now.slow ? SLOW : "The second pass makes the tracks cleaner."];
-    return [text || step.phase || step.doing, detail, now.slow ? SLOW : why || ""];
+    return [now.key === "listen" && now.pass > 1 ? "Listening a second time" : NOW[now.key] || step.phase || step.doing, detail, slow];
   }
-  const NEXT = { split: "Next: pull the instruments apart.", voices: "Next: split the lead and backing vocals.", notes: "Next: write the notes.", combine: "Next: put the tracks together.", save: "Next: save the MIDI file." };
   function nextStem(snap) {
     const all = laneItems(snap);
     return all.some((s) => s.status === "active") ? all.find((s) => s.status === "waiting" && !s.skipped_reason) : null;
   }
   const nextStep = (snap) => snap.steps.find((s) => s.status === "waiting" && !(s.key === "split" && state.choice.quality === "none"));
-  function nextWords(step, snap) {
-    const stem = step.key === "notes" && nextStem(snap);
-    if (stem) return "Next: " + stem.title.replace(" · ", ", ") + (stem.group ? " part." : ".");
-    const key = step.now && step.now.key;
-    if (step.key === "split" && (key === "model" || key === "load")) return NEXT.split;
-    if (key === "voices-model" || key === "load-voices" || step.now && step.now.then === "voices") return NEXT.voices;
-    if (key === "load-writer") return NEXT.notes;
-    const next = step.status === "waiting" ? null : nextStep(snap);
-    return next && NEXT[next.key] || "";
-  }
 
   /* The steps as one progress bar in parts: a full part is done, the part that fills is the step that runs now. */
   function renderRail(snap) {
@@ -1271,8 +1163,8 @@
         const track = el("span", "rail-bar"), word = el("span", "rail-word");
         track.append(el("i"));
         track.setAttribute("aria-hidden", "true");
-        word.append(icon("check", "i-ok"), icon("close", "i-bad"), icon("busy", "i-now"), el("span", null, s.title));
-        li.append(track, word, el("span", "rail-fact"), el("span", "vh"));
+        word.append(icon("check", "i-ok"), icon("close", "i-bad"), icon("busy", "i-now"), el("span", null, s.title), el("span", "rail-share"));
+        li.append(track, word, el("span", "vh"));
         rail.appendChild(li);
       }
     }
@@ -1280,7 +1172,7 @@
       const li = rail.children[i], fraction = s.fraction || 0, now = s.status === "active";
       li.dataset.state = s.status;
       li.querySelector("i").style.transform = "scaleX(" + (s.status === "done" ? 1 : now || s.status === "failed" ? fraction : 0) + ")";
-      setText(li.querySelector(".rail-fact"), s.fact || (now ? Math.floor(fraction * 100) + "\u00a0%" : ""));
+      setText(li.querySelector(".rail-share"), now ? Math.floor(fraction * 100) + "\u00a0%" : "");
       setText(li.lastChild, now ? "now" : { done: "done", failed: "failed" }[s.status] || "");
       if (now) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
     });
@@ -1307,7 +1199,7 @@
   }
   $("problem-repair").addEventListener("click", () => repair(false));
   $("retry").addEventListener("click", () => { if (!state.running) start(); });
-  $("open-log").addEventListener("click", () => api.openLog().then((r) => setText($("problem-note"), (r && r.note) || ""), (e) => setText($("problem-note"), words(e))));
+  $("open-log").addEventListener("click", () => api.openLog().then((r) => setText($("problem-note"), (r && r.note) || ""), (e) => setProblem($("problem-note"), words(e))));
 
   // ---- Dialogs and drawers --------------------------------------------------------------------------------------------
   const modalTimers = new WeakMap();
@@ -1364,13 +1256,13 @@
      tracks of the file are known, the lanes are these tracks: the Saved view then shows the same list. */
   function laneItems(snap) {
     if ((snap.tracks || []).length && !snap.tracks.some((t) => t.stem === "song"))
-      return snap.tracks.map((t, i) => ({ key: "final-" + i, stem: t.stem, title: t.name, status: "done", notes: t.notes }));
+      return snap.tracks.map((t, i) => ({ key: "final-" + i, stem: t.stem, title: trackName(t.name), status: "done", notes: t.notes }));
     const list = [];
     for (const s of snap.stems || []) {
       const title = STEMS[s.key] || s.title;
       if (s.key === "song") continue;
       if (!(s.parts || []).length) list.push(Object.assign({}, s, { stem: s.key, group: "", title }));
-      else for (const p of s.parts) list.push({ key: s.key + "/" + p.name, stem: s.key, group: p.name, title: title + " · " + p.name, status: p.status, notes: p.notes, found: p.found });
+      else for (const p of s.parts) list.push({ key: s.key + "/" + p.name, stem: s.key, group: p.name, title: title + ", " + p.name, status: p.status, notes: p.notes, found: p.found });
     }
     return list;
   }
@@ -1740,19 +1632,19 @@
     if (full) { state.signatureThisSession = true; state.signaturePlays++; savePrefs(); }
   }
 
-  // ---- 3b. Saved --------------------------------------------------------------------------------------------------------
+  // ---- 3b. The result ---------------------------------------------------------------------------------------------------
   function renderDone(snap) {
     const f = snap.final;
     artNode($("done-art"), state.song);
-    setText($("done-file"), f.file);
-    $("done-folder").replaceChildren(pathNode(f.folder));
+    setText($("done-h"), state.song.title);
+    setText($("done-artist"), state.song.artist);
     setText($("done-music"), f.music);      // for a music program that does not read it from the file
     setText($("done-note"), f.note);
-    setText($("show-folder-note"), "");
+    setText($("save-note"), "");
     const box = $("final-lanes");
     box.replaceChildren();
     f.tracks.forEach((t, i) => {
-      const lane = makeLane("final-" + i, t.name, t.stem);
+      const lane = makeLane("final-" + i, trackName(t.name), t.stem);
       lane.dataset.state = "notes";
       const value = lane.querySelector(".lane-value");
       setText(value, n(t.notes) + " notes");
@@ -1770,33 +1662,162 @@
     ul.replaceChildren();
     for (const r of removed) {
       const li = el("li");
-      li.append(el("span", null, r.name), el("span", "count", n(r.notes) + " notes"), el("span", "why", r.reason));
+      li.append(el("span", null, trackName(r.name)), el("span", "count", n(r.notes) + " notes"), el("span", "why", r.reason));
       ul.appendChild(li);
     }
-    renderFiles(f);
-    renderOffer();
+    renderSave();
+    renderFolder();
+    updateSteps();
     requestAnimationFrame(redrawAll);
     renderScore(f);
   }
 
-  /* "Play it on a Yamaha keyboard": the way to the keyboard style, next to the MIDI file */
-  function renderOffer() {
-    const on = yamahaReady();
-    $("offer").hidden = !on;
-    if (on) yamaha.offer();
-    updateSteps();
+  /* "Save as": the kinds of file, what each one is for, and the folder. SongToMIDI saves nothing by itself.
+     kind: [name, how the name of the file ends, what it is for] */
+  const FILES = {
+    midi: ["MIDI file", ".mid", "For a music program, such as BandLab"],
+    style: ["Keyboard style", ".sty", ""],
+    app: ["MIDI file for Yamaha’s app", "(Yamaha).mid", "For MIDI Song to Style, where A to D stay on one chord"],
+    score: ["Sheet music", ".musicxml", "For a notation program, such as MuseScore"],
+    mp3: ["Song", ".mp3", "The recording, in time with the MIDI file"],
+    tracks: ["Instrument tracks", ".wav", "The sound of each instrument, to mix or mute"],
+  };
+  const isSaved = (f) => !!f.name && f.folder === state.choice.folder;
+  const chosen = (f) => state.choice.save.includes(f.kind);
+  function renderSave() {
+    const list = $("save-list"), focus = document.activeElement && list.contains(document.activeElement) ? document.activeElement.id : "";
+    list.replaceChildren(...state.run.final.files.map((f) => {
+      const [name, end, use] = FILES[f.kind], li = el("li", "save-row"), label = el("label", "choice"), input = el("input");
+      input.type = "checkbox";
+      input.id = "save-" + f.kind;
+      input.checked = chosen(f);
+      input.addEventListener("change", () => {
+        state.choice.save = state.run.final.files.map((x) => x.kind).filter((k) => $("save-" + k).checked);
+        api.savePrefs({ save: state.choice.save }).catch(() => {});
+        paintSave();
+      });
+      const body = el("span", "choice-body"), head = el("span", "choice-head"), title = el("span", "choice-name", name);
+      title.append(" ", el("span", "choice-end", end));
+      head.append(title);
+      if (isSaved(f)) { const done = el("span", "choice-saved", "Saved"); done.prepend(icon("check")); head.append(done); }
+      body.append(head, el("span", "choice-desc", use || "To play on " + (state.keyboard ? "the " + state.keyboard : "a Yamaha keyboard")));
+      label.append(input, body);
+      li.append(label);
+      if (f.kind === "style") li.append(...styleTools());
+      return li;
+    }));
+    if (focus && $(focus)) $(focus).focus();
+    paintSave();
   }
-
-  function renderFiles(f) {
-    const list = $("files");
-    list.replaceChildren();
-    list.hidden = !f.extras.length;
-    for (const x of f.extras) {
-      const li = el("li");
-      li.append(icon(x.kind === "folder" ? "folder" : "file"), el("span", null, x.name));
-      list.appendChild(li);
+  /* In the row of the keyboard style: which keyboard it is for, while SongToMIDI does not know it, and the way to its page */
+  function styleTools() {
+    const open = el("button", "btn quiet", "Open keyboard style");
+    open.type = "button";
+    open.id = "to-yamaha";
+    open.addEventListener("click", () => yamaha.open());
+    if (state.keyboard) return [open];
+    const label = el("label", "yam-model"), select = el("select", "select");
+    label.id = "save-model";
+    select.id = "save-keyboard";
+    keyboardOptions(select, KEYBOARDS);
+    select.addEventListener("change", () => setKeyboard(select.value));
+    label.append(el("span", null, "Keyboard"), select);
+    return [open, label];
+  }
+  function paintSave() {
+    const files = state.run.final.files, open = files.filter((f) => chosen(f) && !isSaved(f)), saved = files.filter(isSaved), done = saved.length > 0 && !open.length;
+    const b = $("save");
+    setText(b, open.length > 1 || open.some((f) => f.kind === "tracks") ? "Save files" : "Save file");
+    b.disabled = !open.length;
+    b.hidden = done;
+    // One main action (COMP-01): when all chosen files are saved, it is the way to them
+    $("show-folder").hidden = !done;
+    if ($("save-model")) $("save-model").hidden = !state.choice.save.includes("style");
+    $("way-keyboard").hidden = !saved.some((f) => f.kind === "style");
+    $("way-app").hidden = !saved.some((f) => f.kind === "app");
+    $("ways").hidden = $("way-keyboard").hidden && $("way-app").hidden;
+  }
+  /* Save these kinds of file, also from the keyboard style page (choice: its choices). -> "" or the problem, in words for the user */
+  async function saveFiles(kinds, choice) {
+    let r;
+    try { r = await api.save({ kinds, folder: state.choice.folder, choice }); } catch (e) { return words(e); }
+    if (state.run && state.run.final && r.files.length) {
+      state.choice.folder = r.folder;
+      state.run.final.files = r.files;
+      yamaha.filesSaved(r.files);
+      renderSave();
+      renderFolder();
     }
+    return r.problem;
   }
+  $("save").addEventListener("click", async () => {
+    const b = $("save"), run = state.run;
+    b.disabled = true;
+    b.setAttribute("aria-busy", "true");
+    b.prepend(icon("busy", "busy"));
+    setText($("save-note"), "");
+    const problem = await saveFiles(run.final.files.filter((f) => chosen(f) && !isSaved(f)).map((f) => f.kind), yamaha.choices());
+    b.removeAttribute("aria-busy");
+    b.querySelector(".icon").remove();
+    if (state.run !== run) return;
+    paintSave();
+    setProblem($("save-note"), problem);
+    if (document.activeElement === document.body) (b.hidden ? $("show-folder") : b).focus();
+  });
+  const showFolder = (kind, note) => api.openFolder(kind).then((r) => setText(note, r.note || ""), (e) => setProblem(note, words(e)));
+  $("show-folder").addEventListener("click", () => showFolder("", $("save-note")));
+
+  function renderFolder() {
+    const box = $("folder-path");
+    if (box.textContent !== (state.choice.folder || "")) box.replaceChildren(pathNode(state.choice.folder));
+  }
+  function setFolder(folder) {
+    state.choice.folder = folder;
+    $("folder-typed").hidden = true;
+    renderFolder();
+    renderSave();
+    setText($("save-note"), "");
+    api.savePrefs({ folder }).catch(() => {});
+  }
+  async function changeFolder() {
+    try {
+      const r = await api.pickFolder(state.choice.folder);
+      if (r.folder) setFolder(r.folder);
+      else if (r.unsupported) typeFolder("");
+    } catch (e) { typeFolder(words(e)); }
+    if (document.activeElement === document.body) $("change-folder").focus();
+  }
+  /* A browser window has no folder picker: the user types the path. */
+  function typeFolder(problem) {
+    setProblem($("folder-help"), problem);
+    if (!$("folder-typed").hidden) return;
+    $("folder-typed").hidden = false;
+    $("folder-input").value = state.choice.folder;
+    $("folder-input").focus();
+  }
+  $("change-folder").addEventListener("click", changeFolder);
+  async function useTypedFolder() {
+    const value = $("folder-input").value.trim();
+    if (!value) return;
+    try {
+      setFolder((await api.checkFolder(value)).folder);
+      $("change-folder").focus();
+    } catch (e) { typeFolder(words(e)); }
+  }
+  $("folder-use").addEventListener("click", useTypedFolder);
+  $("folder-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); useTypedFolder(); } });
+
+  /* What to do with a file for the keyboard or for Yamaha's app, step by step */
+  const wayApp = $("to-app");
+  $("way-keyboard").addEventListener("click", () => yamaha.showWay());
+  $("way-app").addEventListener("click", () => {
+    setText($("app-file"), state.run.final.files.find((f) => f.kind === "app").name);
+    setText($("to-app-note"), "");
+    openModal(wayApp, $("to-app-h"));
+  });
+  closesWith(wayApp, $("to-app-close"), () => closeModal(wayApp));
+  $("app-folder").addEventListener("click", () => showFolder("app", $("to-app-note")));
+  $("app-get").addEventListener("click", () => api.yamahaApp().then(() => setText($("to-app-note"), "Yamaha’s page opens in your web browser."), (e) => setProblem($("to-app-note"), words(e))));
 
   // The parts that the score sheet shows: all but the parts left out (all, when that leaves none of this song).
   function chosenParts(view) {
@@ -1831,7 +1852,7 @@
     for (const b of boxes) { if (b.checked) state.scoreHide.delete(b.value); else state.scoreHide.add(b.value); }
     drawSheet();
     await savePrefs();
-    await refreshDone();           // the MusicXML file now has the same parts
+    await refreshDone();           // a saved MusicXML file has other parts now
   });
 
   /* Draws the sheet at the width of its box (more bars on a line in a wide window), or for paper. */
@@ -1876,7 +1897,7 @@
     setText($("score-note"), "");
     if (state.native) {
       try { await api.printScore(); setText($("score-note"), "The score opens in your web browser. Print it from there."); }
-      catch (e) { setText($("score-note"), words(e)); }
+      catch (e) { setProblem($("score-note"), words(e)); }
       return;
     }
     document.body.dataset.print = "score";
@@ -1892,12 +1913,10 @@
     setTimeout(done, 1000);
   });
 
-  // The keyboard style page (yamaha.js). refreshDone: "Other files" of the Saved view has the new file
-  const yamaha = window.SongToMIDIYamaha.start({ $, el, icon, api, state, colour, clock, words, setText, show, artNode, toneOf, swatch, listenButton, paintListen,
-    keyboardOptions, setKeyboard, openModal, closeModal, closesWith, refreshDone });
+  // The keyboard style page (yamaha.js)
+  const yamaha = window.SongToMIDIYamaha.start({ $, el, icon, api, state, colour, clock, words, setText, setProblem, trackName, show, artNode, toneOf, swatch, listenButton, paintListen,
+    keyboardOptions, setKeyboard, openModal, closeModal, closesWith, refreshDone, saveFiles, showFolder });
 
-  $("show-folder").addEventListener("click", () => api.openFolder().then(
-    (r) => setText($("show-folder-note"), r.note || ""), (e) => setText($("show-folder-note"), words(e))));
   $("again").addEventListener("click", () => {
     state.run = null;
     state.styleOpen = false;
@@ -1921,7 +1940,7 @@
 
   // ---- History: the last songs ----------------------------------------------------------------------------------------
   const past = $("history"), pastBtn = $("history-btn");
-  const size = (bytes) => (bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + "\u00a0GB" : bytes >= 1e6 ? Math.round(bytes / 1e6) + "\u00a0MB" : Math.max(1, Math.round(bytes / 1e3)) + "\u00a0kB");
+  const size = (bytes) => (bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + "\u00a0GB" : bytes >= 1e6 ? Math.round(bytes / 1e6) + "\u00a0MB" : Math.ceil(bytes / 1e3) + "\u00a0kB");
   function when(seconds) {
     const d = new Date(seconds * 1000), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
     const days = Math.round((day(new Date()) - day(d)) / 864e5), time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -1940,18 +1959,9 @@
       const open = el("button", "btn secondary", "Open");
       open.disabled = got.busy;
       open.addEventListener("click", () => openPast(s, open));
-      const files = el("button", "btn quiet");
-      files.append(icon("folder"), s.there ? "Show files" : "Save files again");
-      files.addEventListener("click", async () => {
-        try {
-          const r = await api.historyFiles(s.id);
-          setText($("history-note"), r.saved ? "Saved again: " + r.file : r.note || "");
-          if (!r.saved) return;
-          renderPast(await api.history());
-          $("history-h").focus();                   // the button is new
-          if (s.open && await refreshDone()) { setText($("done-file"), state.run.final.file); $("done-folder").replaceChildren(pathNode(state.run.final.folder)); }
-        } catch (e) { setText($("history-note"), words(e)); }
-      });
+      const files = el("button", "btn quiet", "Show files");
+      files.hidden = !s.there;
+      files.addEventListener("click", () => api.historyFiles(s.id).then((r) => setText($("history-note"), r.note || ""), (e) => setProblem($("history-note"), words(e))));
       const remove = el("button", "btn quiet", "Remove");
       remove.addEventListener("click", async () => {
         try {
@@ -1959,11 +1969,11 @@
           const note = $("history-note"), back = el("button", "btn quiet", "Undo");
           back.type = "button";
           back.addEventListener("click", async () => {
-            try { renderPast(await api.historyBringBack(s.id)); setText(note, ""); $("history-h").focus(); } catch (e) { setText(note, words(e)); }
+            try { renderPast(await api.historyBringBack(s.id)); setText(note, ""); $("history-h").focus(); } catch (e) { setProblem(note, words(e)); }
           });
-          note.replaceChildren("Removed “" + s.song.title + "”. Your files stay in the folder. ", back);
+          note.replaceChildren("Removed “" + s.song.title + "”." + (s.there ? " The saved files stay. " : " "), back);
           back.focus();
-        } catch (e) { setText($("history-note"), words(e)); }
+        } catch (e) { setProblem($("history-note"), words(e)); }
       });
       for (const b of [open, files, remove]) { b.type = "button"; b.setAttribute("aria-describedby", title.id); row.append(b); }
       li.append(art, text, bytes, row);
@@ -1972,12 +1982,14 @@
     $("history-empty").hidden = got.songs.length > 0;
     $("history-total").hidden = !got.songs.length;
     setText($("history-bytes"), size(got.bytes));
-    setText($("history-files"), size(got.songs.reduce((a, s) => a + s.fileBytes, 0)));
-    if (got.busy && got.songs.length) setText($("history-note"), "You can open a song when the MIDI file is made.");
+    const files = got.songs.reduce((a, s) => a + s.fileBytes, 0);
+    setText($("history-files"), size(files));
+    for (const x of document.querySelectorAll(".past-files")) x.hidden = !files;
+    if (got.busy && got.songs.length) setText($("history-note"), "You can open a song when the conversion is done.");
   }
   async function openHistory() {
     setText($("history-note"), "");
-    try { renderPast(await api.history()); } catch (e) { setText($("history-note"), words(e)); }
+    try { renderPast(await api.history()); } catch (e) { setProblem($("history-note"), words(e)); }
     openModal(past, $("history-h"));
   }
   function closeHistory() {
@@ -1993,7 +2005,7 @@
       closeModal(past);
     } catch (e) {
       button.disabled = false;
-      setText($("history-note"), words(e));
+      setProblem($("history-note"), words(e));
     }
   }
   pastBtn.addEventListener("click", openHistory);
@@ -2011,7 +2023,7 @@
     else if (u.state === "available" && !u.canInstall) { text = "Version " + u.latest + " is ready on GitHub. The README tells how to get it."; hide = true; }
     else if (u.state === "available") {
       label = "Install update";
-      text = state.running ? "Version " + u.latest + " is ready. Install it when the MIDI file is made."
+      text = state.running ? "Version " + u.latest + " is ready. Install it when the conversion is done."
         : "Version " + u.latest + " is ready. SongToMIDI closes for a moment to install it.";
     }
     else if (u.state === "downloading") { label = "Install update"; busy = true; text = "Downloading the update" + (typeof u.progress === "number" ? ": " + Math.round(u.progress * 100) + " %" : "…"); }
@@ -2092,11 +2104,11 @@
     } else if (h.run && h.run.status === "failed") {
       // A conversion failed while the window was closed
       const song = h.run.song;
-      notice("The MIDI file for “" + song.title + "” was not made. " + words(h.run.error), { label: "Make it again", run: () => choose(song) });
+      notice("“" + song.title + "” was not converted. " + words(h.run.error), { label: "Convert it again", run: () => choose(song) });
     } else if (h.interrupted) {
       const it = h.interrupted, name = "“" + it.title + "”";
-      if (it.song) notice("SongToMIDI closed before the MIDI file for " + name + " was finished. Nothing was saved.", { label: "Make it again", run: () => choose(it.song) });
-      else notice("SongToMIDI closed before the MIDI file for " + name + " was finished. Nothing was saved, and the audio file is not in its folder any more.");
+      if (it.song) notice("SongToMIDI closed before " + name + " was converted.", { label: "Convert it again", run: () => choose(it.song) });
+      else notice("SongToMIDI closed before " + name + " was converted. The audio file is not in its folder any more.");
     } else if (h.update.state === "available" && h.update.canInstall) {
       notice("Version " + h.update.latest + " of SongToMIDI is ready. SongToMIDI closes for a moment to install it.", { label: JOBS.update.label, run: () => install(JOBS.update) });
     }
@@ -2132,7 +2144,7 @@
       state.splitOn = h.prefs.split !== "off";
       state.keyboard = h.prefs.keyboard;
       state.scoreHide = new Set(h.prefs.scoreHide);
-      state.choice.keep = h.prefs.keep;
+      state.choice.save = h.prefs.save;
       state.choice.folder = h.folder;
       state.native = h.native;
       $("example-tag").hidden = !h.example;
@@ -2143,7 +2155,7 @@
         setSong(h.run.song);
         follow(h.run, { replace: true });
       } else if (h.run && h.run.status === "finished") {
-        // The MIDI file was finished while the window was closed: show it.
+        // The conversion was finished while the window was closed: show it.
         showResult(h.run);
         show("done", { replace: true });
       }

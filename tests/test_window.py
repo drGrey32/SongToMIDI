@@ -1,11 +1,13 @@
 """The window's server: the token and host checks, the page, and a whole run (with a fake pipeline: the real one needs
 PyTorch and the models). The page itself is tested in a browser with tools/build_test_page.py."""
 import json
+import os
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -53,7 +55,12 @@ def fake_run(state, opts, settings):
                                "Eagles")
         state.finish("combine", "combined")
         state.start("save", 1)
-        state.output_path = str(opts.out_dir) + "/Hotel California - Eagles.mid"
+        assert opts.out_dir is None                              # nothing is saved by itself
+        folder = Path(os.environ["XDG_CACHE_HOME"]) / "result"
+        folder.mkdir(parents=True, exist_ok=True)
+        state.output_path = str(folder / "song.mid")
+        Path(state.output_path).write_bytes(b"MThd")
+        state.kept = {"folder": str(folder), "midi": "song.mid", "files": {}, "parts": {}, "song": "", "shift": 0.0}
         state.finish("save", "saved")
         state.finished = True
     except Stopped:
@@ -121,16 +128,15 @@ def test_page_and_static_files(window):
     assert e.value.code == 404
 
 
-def test_settings_keep_the_files_to_keep_and_the_folder(window, tmp_path):
-    """Settings: "Files to keep" and "Save MIDI files in" stay for the next start, also before the first MIDI file."""
+def test_the_folder_stays(window, tmp_path):
+    """The folder next to "Save file" stays for the next start."""
     call, backend, *_ = window
     target = tmp_path / "My MIDI files"
-    backend.save_prefs({"keep": "mp3", "folder": str(target)})
+    backend.save_prefs({"folder": str(target)})
     status, body, _ = call("/api/hello")
-    assert body["prefs"]["keep"] == "mp3"
     assert body["folder"] == str(target.resolve()) and target.is_dir()
-    backend.save_prefs({"keep": "everything", "folder": str(target / "x.mid" / "\0bad")})   # damaged values: no change
-    assert backend.prefs()["keep"] == "mp3" and backend.output_dir() == str(target.resolve())
+    backend.save_prefs({"folder": str(target / "x.mid" / "\0bad")})                     # a damaged value: no change
+    assert backend.output_dir() == str(target.resolve())
 
 
 def test_search_options_and_a_whole_run(window):
@@ -146,8 +152,7 @@ def test_search_options_and_a_whole_run(window):
     assert all(q["seconds"] > 0 for q in opts["qualities"])
 
     assert call("/api/start", {"song": song["id"], "quality": "odd"})[0] == 400
-    status, _, _ = call("/api/start", {"song": song["id"], "quality": "best", "keep": "midi",
-                                       "folder": str(tmp_path / "out")})
+    status, _, _ = call("/api/start", {"song": song["id"], "quality": "best"})
     assert status == 200
     have, snap = [], None
     for _ in range(200):
@@ -159,7 +164,12 @@ def test_search_options_and_a_whole_run(window):
     assert snap["status"] == "finished"
     assert {"env:song", "env:vocals", "roll:vocals", "final:0", "final:1"} <= set(have)
     assert len(have) == len(set(have))          # each array is sent once
-    assert snap["final"]["file"] == "Hotel California - Eagles.mid"
+    assert not {"path", "kept", "score_raw"} & {*snap["final"], *have}
+    assert snap["final"]["files"] == [{"kind": "midi", "name": "", "folder": ""}, {"kind": "score", "name": "", "folder": ""}]
+    status, r, _ = call("/api/save", {"kinds": ["midi", "tracks"], "folder": str(tmp_path / "out")})
+    assert status == 200 and r["problem"] == ""
+    assert r["files"][0] == {"kind": "midi", "name": "Hotel California - Eagles.mid", "folder": str(tmp_path / "out")}
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["Hotel California - Eagles.mid"]
     assert snap["final"]["removed"] == [{"name": "Other · synth", "notes": 5, "moved": False, "reason": "only 5 notes"}]
     assert snap["final"]["score"] is False and "score" not in have      # "Show score sheet" was off
 
@@ -169,7 +179,8 @@ def test_a_run_with_the_score_sheet(window):
     song = call("/api/search?q=hotel")[1]["songs"][0]
     call("/api/options?song=" + song["id"])
     assert call("/api/score")[0] == 404
-    assert call("/api/start", {"song": song["id"], "quality": "best", "score": True, "folder": str(tmp_path / "out")})[0] == 200
+    call("/api/prefs", {"score": "on"})
+    assert call("/api/start", {"song": song["id"], "quality": "best"})[0] == 200
     have, snap, data = [], None, {}
     for _ in range(200):
         snap = call("/api/run?have=" + ",".join(have))[1]
@@ -185,14 +196,12 @@ def test_a_run_with_the_score_sheet(window):
     assert call("/api/score")[1] == view
 
 
-def test_show_score_sheet_applies_at_once(window, monkeypatch):
-    """The switch in Settings shows the score of a song that is done, and saves its MusicXML file then (once). In a
-    run, it changes what the save step does."""
+def test_show_score_sheet_applies_at_once(window):
+    """The switch in Settings shows the score of a song that is done, and saves nothing."""
     call, backend, _, tmp_path = window
     song = call("/api/search?q=hotel")[1]["songs"][0]
     call("/api/options?song=" + song["id"])
-    out = tmp_path / "out"
-    assert call("/api/start", {"song": song["id"], "quality": "best", "folder": str(out)})[0] == 200
+    assert call("/api/start", {"song": song["id"], "quality": "best"})[0] == 200
     have, snap = [], None
     for _ in range(200):
         snap = call("/api/run?have=" + ",".join(have))[1]
@@ -200,32 +209,17 @@ def test_show_score_sheet_applies_at_once(window, monkeypatch):
         if snap["status"] != "running":
             break
         time.sleep(0.02)
-    assert snap["final"]["score"] is False and "musicxml" not in have and not list(out.glob("*.musicxml"))
-
-    call("/api/prefs", {"score": "on"})                     # turned on in the Done view
+    assert snap["final"]["score"] is False and "score" not in have
+    call("/api/prefs", {"score": "on"})                     # turned on in the result view
     snap = call("/api/run?have=" + ",".join(have))[1]
     assert snap["final"]["score"] is True and snap["data"]["score"]["title"] == "Hotel California"
-    assert "musicxml" not in snap["data"] and "path" not in snap["final"]
-    files = list(out.glob("*.musicxml"))
-    assert [f.name for f in files] == ["Hotel California - Eagles.musicxml"]
-    assert "<score-partwise" in files[0].read_text(encoding="utf-8")
-    assert {"name": files[0].name, "kind": "file"} in snap["final"]["extras"]
+    assert not list(tmp_path.rglob("*.musicxml"))
     have += list(snap["data"])
-
-    call("/api/prefs", {"score": "off"})                    # off: the sheet goes, the saved file stays
-    snap = call("/api/run?have=" + ",".join(have))[1]
-    assert snap["final"]["score"] is False and {"name": files[0].name, "kind": "file"} in snap["final"]["extras"]
-    call("/api/prefs", {"score": "on"})                     # on again: no second file
-    snap = call("/api/run?have=" + ",".join(have))[1]
-    assert snap["final"]["score"] is True and snap["data"] == {} and len(list(out.glob("*.musicxml"))) == 1
-
-    monkeypatch.setitem(HOLD, "on", True)
     call("/api/prefs", {"score": "off"})
-    assert call("/api/start", {"song": song["id"], "quality": "fast", "folder": str(out)})[0] == 200
-    assert backend.run.opts.score is False
-    call("/api/prefs", {"score": "on"})                     # turned on in the Making view
-    assert backend.run.opts.score is True
-    call("/api/stop", {})
+    assert call("/api/run?have=" + ",".join(have))[1]["final"]["score"] is False
+    call("/api/prefs", {"score": "on"})
+    snap = call("/api/run?have=" + ",".join(have))[1]
+    assert snap["final"]["score"] is True and snap["data"] == {}
 
 
 def test_the_parts_in_the_score(window, monkeypatch):
@@ -239,9 +233,8 @@ def test_the_parts_in_the_score(window, monkeypatch):
                                                               sc.PartIn("Bass", "bass", False, bass, 33)])
     song = call("/api/search?q=hotel")[1]["songs"][0]
     call("/api/options?song=" + song["id"])
-    out = tmp_path / "out"
     call("/api/prefs", {"score": "on"})
-    assert call("/api/start", {"song": song["id"], "quality": "best", "score": True, "folder": str(out)})[0] == 200
+    assert call("/api/start", {"song": song["id"], "quality": "best"})[0] == 200
     have, snap = [], None
     for _ in range(200):
         snap = call("/api/run?have=" + ",".join(have))[1]
@@ -250,21 +243,23 @@ def test_the_parts_in_the_score(window, monkeypatch):
             break
         time.sleep(0.02)
     assert "score_raw" not in have                                          # the page never gets the raw score
-    xml = out / "Hotel California - Eagles.musicxml"
-    assert xml.read_text(encoding="utf-8").count("<part id=") == 2
+    xml = tmp_path / "out" / "Hotel California - Eagles.musicxml"
+
+    def save():
+        assert call("/api/save", {"kinds": ["score"], "folder": str(xml.parent)})[1]["problem"] == ""
+        assert len(list(xml.parent.iterdir())) == 1                        # the same file, written again
+        return xml.read_text(encoding="utf-8")
+    assert save().count("<part id=") == 2
     assert [p["stem"] for p in call("/api/score")[1]["parts"]] == ["vocals", "bass"]
 
     call("/api/prefs", {"scoreHide": ["Vocals", "BAD\nname", "x" * 81, 3]})
     assert backend.prefs()["scoreHide"] == ["Vocals"]
-    call("/api/run?have=" + ",".join(have))
-    text = xml.read_text(encoding="utf-8")
+    text = save()
     assert text.count("<part id=") == 1 and "<part-name>Bass</part-name>" in text and "<metronome" in text
     assert [p["stem"] for p in call("/api/score")[1]["parts"]] == ["bass"]
-    assert len(list(out.glob("*.musicxml"))) == 1                          # the same file, written again
 
     call("/api/prefs", {"scoreHide": ["Vocals", "Bass"]})                  # none left: all parts
-    call("/api/run?have=" + ",".join(have))
-    assert xml.read_text(encoding="utf-8").count("<part id=") == 2
+    assert save().count("<part id=") == 2
 
 
 def test_stop(window, monkeypatch):
@@ -272,8 +267,8 @@ def test_stop(window, monkeypatch):
     monkeypatch.setitem(HOLD, "on", True)
     song = call("/api/search?q=hotel")[1]["songs"][0]
     call("/api/options?song=" + song["id"])
-    assert call("/api/start", {"song": song["id"], "quality": "fast", "folder": str(tmp_path / "o")})[0] == 200
-    assert call("/api/start", {"song": song["id"], "quality": "fast", "folder": str(tmp_path / "o")})[0] == 409
+    assert call("/api/start", {"song": song["id"], "quality": "fast"})[0] == 200
+    assert call("/api/start", {"song": song["id"], "quality": "fast"})[0] == 409
     call("/api/stop", {})
     for _ in range(200):
         snap = call("/api/run")[1]
@@ -311,7 +306,7 @@ def test_split_instruments_into_parts(window):
     assert best["voices_mb"] == 913 and best["seconds"] > best["seconds_one"]
     assert next(q for q in options["qualities"] if q["key"] == "none")["voices_mb"] == 0
     for split in (None, False):
-        body = {"song": song["id"], "quality": "fast", "folder": str(tmp_path / "o")}
+        body = {"song": song["id"], "quality": "fast"}
         if split is not None:
             body["split"] = split
         assert call("/api/start", body)[0] == 200

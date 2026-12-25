@@ -303,6 +303,7 @@ def catch_crashes(crash_path: Path):
 # ---- clean-up of what a crash or a power cut left behind ------------------------------------------------------------
 
 WORK_PREFIX = "songtomidi-"
+RESULTS = "results"                          # in the cache folder: a result until the window process moves it into the history
 
 
 def work_folder_owner(name: str) -> int | None:
@@ -335,7 +336,7 @@ def clear_leftovers(cache: Path, models: Path):
         if (m and not pid_alive(int(m.group(1)))) or old(p):
             with contextlib.suppress(OSError):
                 p.unlink()
-    for sub in ("dropped", "update", "preview", "sections"):
+    for sub in ("dropped", "update", "preview", "sections", RESULTS):           # sections: versions before 0.21
         for p in (Path(cache) / sub).glob("*"):
             if old(p):
                 if p.is_dir():

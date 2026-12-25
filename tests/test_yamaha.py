@@ -886,7 +886,7 @@ class Done:
 
     def __init__(self, folder, raw):
         self.view = {"finished": True, "steps": [], "stems": [], "song_seconds": 30,
-                     "final": {"path": str(folder / "Song.mid"), "file": "Song.mid", "folder": str(folder), "extras": [], "yamaha": True}}
+                     "final": {"path": str(folder / "Song.mid"), "yamaha": True}}
         self.data = {"yamaha_raw": raw}
 
     def read(self):
@@ -905,6 +905,13 @@ def backend(tmp_path, monkeypatch, raw):
     return b
 
 
+def save(b, folder, *kinds, choice=None):
+    """The user saves these kinds of file. -> {kind: the name of its file, "" when it is not saved}"""
+    r = b.save({"kinds": kinds, "folder": str(folder), "choice": choice})
+    assert not r["problem"], r["problem"]
+    return {f["kind"]: f["name"] for f in r["files"]}
+
+
 def test_the_window_saves_the_yamaha_file(tmp_path, monkeypatch):
     raw, _, _ = raw_of()
     b = backend(tmp_path, monkeypatch, raw)
@@ -915,63 +922,42 @@ def test_the_window_saves_the_yamaha_file(tmp_path, monkeypatch):
     assert all(len(t["plays"]) == len(raw["beats"]) - 1 and set(t["plays"]) <= {"0", "1"} and "1" in t["plays"] for t in page["tracks"])
     assert Y._labels([{"name": x} for x in ("Guitar · a", "Bass", "Guitar · a")]) == ["Guitar · a", "Bass", "Guitar · a 2"]
     assert "yamaha_raw" not in b.snapshot([])["data"]
-    r = b.yamaha_save({"shift": 0})
-    assert r["file"] == "Song.sty"
-    first = (tmp_path / r["file"]).read_bytes()
-    assert b.yamaha_save({"shift": 2})["file"] == r["file"]                  # the same file again, not a second one
-    assert (tmp_path / r["file"]).read_bytes() != first
-    assert {"name": r["file"], "kind": "file"} in b.snapshot([])["final"]["extras"]
+    out, name = tmp_path / "out", "Song - Band.sty"
+    assert save(b, out, "style", choice={"shift": 0}) == {"midi": "", "style": name, "app": ""}
+    first = (out / name).read_bytes()
+    assert first == F.style(raw, {"keyboard": "PSR-SX720"}) and b.yamaha()["saved"] == {"name": name, "old": False}
+    assert save(b, out, "style", choice={"shift": 2})["style"] == name                  # the same file again, not a second one
+    assert (out / name).read_bytes() != first
+    assert {"kind": "style", "name": name, "folder": str(out)} in b.snapshot([])["final"]["files"]
     assert b.chord_sheet()["title"] == "Tést song"
-    app = b.yamaha_save({}, app=True)                                        # the second way: the file for Yamaha's app
-    assert app["file"] == "Song (Yamaha).mid" and (tmp_path / app["file"]).read_bytes() == Y.midi(raw, {"keyboard": "PSR-SX720"})
-    assert b.yamaha()["file"] == r["file"]
+    assert save(b, out, "app", choice={})["app"] == "Song - Band (Yamaha).mid"           # the second way: the file for Yamaha's app
+    assert (out / "Song - Band (Yamaha).mid").read_bytes() == Y.midi(raw, {"keyboard": "PSR-SX720"})
+    assert b.yamaha()["saved"] == {"name": name, "old": True}                            # the choice changed after the style was saved
 
 
-def test_the_style_file_is_saved_without_a_question(tmp_path, monkeypatch):
-    raw, _, _ = raw_of()
-    b = backend(tmp_path, monkeypatch, raw)
-    assert b.snapshot([])["final"]["extras"] == [] and not list(tmp_path.glob("*.sty"))                   # which keyboard?
-    b = backend(tmp_path, monkeypatch, raw)
-    b.save_prefs({"keyboard": "PSR-SX720"})
-    assert {"name": "Song.sty", "kind": "file"} in b.snapshot([])["final"]["extras"]
-    path = tmp_path / "Song.sty"
-    assert path.read_bytes() == F.style(raw, {"keyboard": "PSR-SX720"}) and b.yamaha()["file"] == path.name
-    assert b.yamaha()["fileKeyboard"] == "PSR-SX720"
-    path.unlink()
-    b.snapshot([])
-    assert not path.exists() and b.yamaha()["file"] == ""                    # one time only, and the page knows that it is gone
-    b = backend(tmp_path, monkeypatch, None)                                 # a song with no sections: no file, no error
-    b.save_prefs({"keyboard": "PSR-SX720"})
-    assert b.snapshot([])["status"] == "finished" and not path.exists()
-
-
-def test_a_style_that_is_late_does_not_go_into_the_file_of_another_song(tmp_path, monkeypatch):
+def test_a_style_that_is_late_does_not_count_for_another_song(tmp_path, monkeypatch):
     """The user opens another song from the history while a style is saved."""
-    from songtomidi.gui.server import ApiError
-
     raw, _, _ = raw_of()
     b = backend(tmp_path, monkeypatch, raw)
     b.save_prefs({"keyboard": "PSR-SX720"})
-    b.snapshot([])
-    before, style = (tmp_path / "Song.sty").read_bytes(), F.style
+    style = F.style
 
     def slow(*a):
         b.run = type(b.run)(tmp_path, raw)                                   # the other song
-        return style(*a) + b"x"
+        return style(*a)
     monkeypatch.setattr(F, "style", slow)
-    with pytest.raises(ApiError, match="another song"):
-        b.yamaha_save({})
-    assert (tmp_path / "Song.sty").read_bytes() == before
+    assert b.save({"kinds": ["style"], "folder": str(tmp_path / "out")})["files"] == []
+    assert (tmp_path / "out" / "Song - Band.sty").exists() and b.saved == {}
 
 
 def test_the_last_choice_of_the_chords_counts_for_the_next_song(tmp_path, monkeypatch):
     raw, _, _ = raw_of()
     b = backend(tmp_path, monkeypatch, raw)
     b.save_prefs({"keyboard": "PSR-SX720", "chords": "hand"})
-    b.snapshot([])
-    assert (tmp_path / "Song.sty").read_bytes() == F.style(raw, {"keyboard": "PSR-SX720", "follow": True}) and b.yamaha()["follow"]
+    save(b, tmp_path / "out", "style")
+    assert (tmp_path / "out" / "Song - Band.sty").read_bytes() == F.style(raw, {"keyboard": "PSR-SX720", "follow": True})
     b.save_prefs({"chords": "song"})
-    assert b.yamaha()["follow"]                                              # this file still follows the left hand
+    assert b.yamaha()["choice"]["follow"] and not b.yamaha()["saved"]["old"]   # this file still follows the left hand
 
 
 def test_bad_requests_for_the_yamaha_file(tmp_path, monkeypatch):
@@ -981,8 +967,9 @@ def test_bad_requests_for_the_yamaha_file(tmp_path, monkeypatch):
     b = backend(tmp_path, monkeypatch, raw)
     for choice in ({"sections": [{"name": "Main A", "bar": 99999}]}, {"sections": "x"}, {"sections": [1]}, {"shift": "a"},
                    {"parts": 3}, {"chosen": [2]}):
-        with pytest.raises(ApiError):
-            b.yamaha_save(choice)
+        r = b.save({"kinds": ["style"], "folder": str(tmp_path / "out"), "choice": choice})
+        assert "no buttons" in r["problem"] and not any(f["name"] for f in r["files"]) and not list((tmp_path / "out").iterdir())
+    b.style = None
     with pytest.raises(ApiError):
         b.yamaha_sound("drums", 0, 1)                                                  # no sound was kept
     b.save_prefs({"keyboard": "../../x"})

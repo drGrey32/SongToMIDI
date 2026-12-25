@@ -75,10 +75,16 @@ def _run(args: list[str], timeout: float = FFMPEG_TIMEOUT):
         raise RuntimeError("ffmpeg: " + run.stderr.decode(errors="replace").strip()[-800:])
 
 
-def to_mp3(src: str, dst: str, tags: dict[str, str]):
-    """The highest-quality MP3 there is: 320 kbps constant bit rate, 44.1 kHz."""
+def _later(seconds: float) -> list[str]:
+    """ffmpeg: the sound starts `seconds` later (silence before it), or earlier when `seconds` < 0 (the start is cut)."""
+    return ["-af", f"adelay=delays={round(seconds * 1000)}:all=1"] if seconds >= 0 else ["-ss", f"{-seconds:.3f}"]
+
+
+def to_mp3(src: str, dst: str, tags: dict[str, str], later: float = 0.0):
+    """The highest-quality MP3 there is: 320 kbps constant bit rate, 44.1 kHz. later: see _later."""
     meta = [x for k, v in tags.items() if v for x in ("-metadata", f"{k}={v}")]
-    _run(["-i", src, "-vn", "-map_metadata", "-1", *meta, "-codec:a", "libmp3lame", "-b:a", "320k", "-ar", "44100", dst])
+    move = _later(later) if abs(later) >= 0.0005 else []
+    _run(["-i", src, *move, "-vn", "-map_metadata", "-1", *meta, "-codec:a", "libmp3lame", "-b:a", "320k", "-ar", "44100", "-f", "mp3", dst])
 
 
 WAV_CODECS = {"PCM_16": "pcm_s16le", "PCM_24": "pcm_s24le", "PCM_32": "pcm_s32le", "FLOAT": "pcm_f32le",
@@ -86,17 +92,15 @@ WAV_CODECS = {"PCM_16": "pcm_s16le", "PCM_24": "pcm_s24le", "PCM_32": "pcm_s32le
 
 
 def shifted(src: str, dst: str, seconds: float):
-    """A copy of an MP3 or WAV file that starts `seconds` later (silence before it), or earlier when `seconds` < 0 (the
-    start is cut). So that it lines up with the MIDI file, whose bar 1 starts at 0 s. The MP3 stays 320 kbps; a WAV
+    """A copy of an MP3 or WAV file that lines up with the MIDI file, whose bar 1 starts at 0 s (_later). The MP3 stays 320 kbps; a WAV
     file keeps its sample format."""
-    move = ["-af", f"adelay=delays={round(seconds * 1000)}:all=1"] if seconds >= 0 else ["-ss", f"{-seconds:.3f}"]
     if src.lower().endswith(".wav"):
         import soundfile as sf
 
         codec = ["-c:a", WAV_CODECS.get(sf.info(src).subtype, "pcm_s16le"), "-f", "wav"]
     else:
         codec = ["-codec:a", "libmp3lame", "-b:a", "320k", "-ar", "44100", "-f", "mp3"]
-    _run(["-i", src, *move, "-vn", "-map_metadata", "0", *codec, dst])
+    _run(["-i", src, *_later(seconds), "-vn", "-map_metadata", "0", *codec, dst])
 
 
 def to_wav(src: str, dst: str, max_seconds: float):

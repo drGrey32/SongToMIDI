@@ -48,7 +48,6 @@ class Step:
     progress_fn: object = None      # optional () -> 0..1, for steps whose progress is worked out from parts
     left: tuple[float, float] | None = None     # (seconds left, when this was measured), better than the estimate
     now: dict = field(default_factory=dict)     # what runs, for the window: {"key": "listen", "at": 0..1, ...}
-    fact: str = ""                  # the result in 1 to 3 words: "6:31 long", "5 tracks", "1,204 notes"
 
     @property
     def elapsed(self) -> float:
@@ -142,7 +141,7 @@ STEP_DEFS = [
     ("combine", "Combine", "Putting it all together",
      "Puts the notes of all instruments into one MIDI file and removes stray sounds that leaked from one track "
      "into another."),
-    ("save", "Save", "Saving the MIDI file", "Writes the MIDI file to the folder you chose."),
+    ("save", "Finish", "Writing the MIDI file", "Writes the MIDI file."),
 ]
 
 
@@ -168,7 +167,8 @@ class RunState:
         self.yamaha: dict | None = None       # the sections for a Yamaha style (yamaha.prepare)
         self.midi_tempo: tuple[float, bool] | None = None   # (BPM at the start of the MIDI file, the tempo changes)
         self.audio_shift: float = 0.0         # seconds that the notes moved so that bar 1 starts at 0 s (score.apply_to_midi)
-        self.musicxml_path: str = ""          # the score sheet saved as MusicXML, when "Show score sheet" was on
+        self.original: str = ""               # the audio file of the song: the download, or the user's own file
+        self.kept: dict = {}                  # the window: where the result is (pipeline._keep)
         self.save_note: str = ""              # for the Done view: another copy of the song was used, or another folder
         self.error: str | None = None
         self.error_hint: str = ""
@@ -199,14 +199,14 @@ class RunState:
         with self.lock:
             s = self.step(key)
             s.status, s.started, s.phase, s.progress, s.detail, s.sub = Status.ACTIVE, time.monotonic(), phase, None, "", 0
-            s.left, s.now, s.fact = None, {}, ""
+            s.left, s.now = None, {}
             if estimate is not None:
                 s.estimate = estimate
 
-    def finish(self, key: str, summary: str, fact: str = ""):
+    def finish(self, key: str, summary: str):
         with self.lock:
             s = self.step(key)
-            s.left, s.now, s.fact = None, {}, fact
+            s.left, s.now = None, {}
             s.status, s.ended, s.summary, s.progress = Status.DONE, time.monotonic(), summary, 1.0
             self.history.append((s.title, summary, s.elapsed))
 

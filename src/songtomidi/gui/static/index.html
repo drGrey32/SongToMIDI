@@ -57,6 +57,7 @@
   <symbol id="i-edit" viewBox="0 0 20 20"><path d="m13 3.75 3.25 3.25L7 16.25l-3.75.5.5-3.75z" /><path d="m11 5.75 3.25 3.25" /></symbol>
   <symbol id="i-loop" viewBox="0 0 20 20"><path d="M3.75 9.5v-1a2.5 2.5 0 0 1 2.5-2.5H15m-2.5-2.75L15.25 6 12.5 8.75M16.25 10.5v1a2.5 2.5 0 0 1-2.5 2.5H5m2.5 2.75L4.75 14 7.5 11.25" /></symbol>
   <symbol id="i-history" viewBox="0 0 20 20"><path d="M3.75 10a6.25 6.25 0 1 0 2-4.6L3.5 7.5M3.25 3.75V7.5H7" /><path d="M10 6.75V10l2.25 1.5" /></symbol>
+  <symbol id="i-app" viewBox="0 0 20 20"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="1.5" /><path d="M2.75 7.5h14.5" /></symbol>
   <symbol id="i-usb" viewBox="0 0 20 20"><rect x="5.25" y="8" width="9.5" height="9.25" rx="1.5" /><path d="M7 8V2.75h6V8M9 5.25v.5M11 5.25v.5" /></symbol>
   <symbol id="i-vocals" viewBox="0 0 20 20"><rect x="7.5" y="2.75" width="5" height="8.75" rx="2.5" /><path d="M4.75 9.5a5.25 5.25 0 0 0 10.5 0M10 14.75v2.5M7.25 17.25h5.5" /></symbol>
   <symbol id="i-drums" viewBox="0 0 20 20"><ellipse cx="10" cy="9" rx="6.5" ry="2.5" /><path d="M3.5 9v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V9M12 6.25l4-3.5M8 6.25l-4-3.5" /></symbol>
@@ -72,7 +73,7 @@
     <ol>
       <li><button class="step" type="button" data-step="song"><span class="n" aria-hidden="true">1</span><span class="step-word">Song</span></button></li>
       <li><button class="step" type="button" data-step="quality"><span class="n" aria-hidden="true">2</span><span class="step-word">Quality</span></button></li>
-      <li><button class="step" type="button" data-step="making"><span class="n" aria-hidden="true">3</span><span class="step-word">MIDI file</span></button></li>
+      <li><button class="step" type="button" data-step="making"><span class="n" aria-hidden="true">3</span><span class="step-word">Convert</span></button></li>
       <li id="step-style" hidden><button class="step" type="button" data-step="yamaha"><span class="n" aria-hidden="true">4</span><span class="step-word">Keyboard style</span></button></li>
     </ol>
   </nav>
@@ -90,7 +91,7 @@
     <div class="notice" id="notice" role="status" hidden>
       <p class="notice-text" id="notice-text"></p>
       <div class="buttons">
-        <button class="btn secondary" type="button" id="notice-action" hidden>Make it again</button>
+        <button class="btn secondary" type="button" id="notice-action" hidden></button>
         <button class="btn quiet" type="button" id="notice-close">Close</button>
       </div>
     </div>
@@ -127,13 +128,12 @@
     </section>
 
     <div class="action-bar" id="action-bar">
-      <button class="btn primary" type="button" id="make">Make MIDI file</button>
+      <button class="btn primary" type="button" id="make">Convert song</button>
       <p class="action-note" id="make-note" role="status"></p>
-      <button class="btn quiet" type="button" id="bar-folder"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Change folder</button>
     </div>
   </section>
 
-  <!-- 3. Make MIDI file (running, failed) -->
+  <!-- 3. Convert (running, failed) -->
   <section class="view wide" id="view-making" data-view="making" aria-labelledby="run-title" hidden>
     <div class="song-head">
       <div class="art" id="run-art"></div>
@@ -152,7 +152,6 @@
         <p class="now-ready num" id="now-ready"></p>
       </div>
       <p class="now-phase" id="now-phase"></p>
-      <p class="now-why" id="now-why"></p>
     </div>
     <ol class="rail" id="rail" aria-label="Progress"></ol>
     <p class="now-note" id="now-note" role="status" hidden></p>
@@ -178,46 +177,52 @@
     </section>
   </section>
 
-  <!-- 3b. Saved -->
+  <!-- 3b. The result: the files to save, and the tracks -->
   <section class="view wide" data-view="done" aria-labelledby="done-h" hidden>
-    <div class="done-top">
-      <div class="done-file">
-        <div class="song-head">
-          <div class="art" id="done-art"></div>
-          <div class="song-head-text">
-            <h1 id="done-h" tabindex="-1">MIDI file saved</h1>
-            <p class="file-name" id="done-file"></p>
-            <p class="hint" id="done-folder"></p>
-          </div>
-        </div>
-        <ul class="files" id="files" aria-label="Other files saved"></ul>
-        <div class="buttons">
-          <button class="btn primary" type="button" id="show-folder"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Show in folder</button>
-          <button class="btn secondary" type="button" id="again">Convert another song</button>
-          <button class="btn quiet" type="button" id="to-score" hidden><svg class="icon" aria-hidden="true"><use href="#i-note" /></svg>Go to score sheet</button>
-        </div>
+    <div class="song-head">
+      <div class="art" id="done-art"></div>
+      <div class="song-head-text">
+        <h1 id="done-h" tabindex="-1"></h1>
+        <p class="artist" id="done-artist"></p>
       </div>
-      <section class="offer" id="offer" aria-labelledby="offer-h" hidden>
-        <h2 id="offer-h">Play it on a Yamaha keyboard</h2>
-        <div class="offer-keys" id="offer-keys" aria-hidden="true"></div>
-        <label class="yam-model" id="offer-model" hidden><span>Keyboard</span><select class="select" id="offer-keyboard"></select></label>
-        <p id="offer-saved" hidden></p>
-        <div class="buttons">
-          <button class="btn secondary" type="button" id="offer-way" hidden>Put it on the keyboard</button>
-          <button class="btn secondary" type="button" id="to-yamaha"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg><span id="to-yamaha-word">Make keyboard style</span></button>
+      <button class="btn secondary head-end" type="button" id="again">Convert another song</button>
+    </div>
+    <p class="group-note" id="done-note" role="status"></p>
+
+    <div class="done-cols">
+      <section class="save" aria-labelledby="save-h">
+        <h2 id="save-h">Save as</h2>
+        <ul class="choices" id="save-list"></ul>
+        <div class="save-to">
+          <button class="btn primary" type="button" id="save"></button>
+          <button class="btn primary" type="button" id="show-folder" hidden>Show in folder</button>
+          <span class="folder-path"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg><span id="folder-path"></span></span>
+          <button class="btn quiet" type="button" id="change-folder">Change folder</button>
         </div>
+        <div class="folder-typed" id="folder-typed" hidden>
+          <label class="field-label" for="folder-input">Folder path</label>
+          <div class="row">
+            <input class="text-field" id="folder-input" type="text" spellcheck="false" autocomplete="off" aria-describedby="folder-help">
+            <button class="btn secondary" type="button" id="folder-use">Use this folder</button>
+          </div>
+          <p class="field-help" id="folder-help" role="status"></p>
+        </div>
+        <div class="buttons" id="ways">
+          <button class="btn secondary" type="button" id="way-keyboard">Put it on the keyboard</button>
+          <button class="btn secondary" type="button" id="way-app">Open it in Yamaha’s app</button>
+        </div>
+        <p class="action-result" id="save-note" role="status"></p>
+      </section>
+
+      <section class="tracks" aria-labelledby="final-h">
+        <div class="tracks-head">
+          <h2 id="final-h">Tracks</h2>
+          <p class="tracks-music num" id="done-music"></p>
+        </div>
+        <div class="lanes" id="final-lanes"></div>
+        <button class="btn quiet" type="button" id="to-score" hidden><svg class="icon" aria-hidden="true"><use href="#i-note" /></svg>Go to score sheet</button>
       </section>
     </div>
-    <p class="action-result" id="show-folder-note" role="status"></p>
-    <p class="action-result" id="done-note" role="status"></p>
-
-    <section class="tracks" aria-labelledby="final-h">
-      <div class="tracks-head">
-        <h2 id="final-h">Tracks</h2>
-        <p class="tracks-music num" id="done-music"></p>
-      </div>
-      <div class="lanes" id="final-lanes"></div>
-    </section>
 
     <details class="removed" id="removed" hidden>
       <summary id="removed-summary"></summary>
@@ -334,8 +339,7 @@
           <div class="yam-parts">
             <div class="yam-track yam-track-head" aria-hidden="true"><span>Instrument</span><span>Part</span><span>Sound</span><span>Volume</span></div>
             <div class="yam-tracks" id="yam-tracks"></div>
-            <p class="hint">Each sound is the one of your keyboard that is nearest to the song. You do not have to change it.</p>
-            <p class="hint">If a part is too loud or too soft on your keyboard, type the correct volume from its mixer here. SongToMIDI remembers it for this sound.</p>
+            <p class="hint">Too loud or too soft on the keyboard? Type the volume from its mixer. SongToMIDI remembers it for this sound.</p>
           </div>
           <div>
             <label class="yam-choice"><span>Key</span><select class="select" id="yam-key"></select></label>
@@ -360,28 +364,6 @@
     <button class="btn quiet" type="button" id="settings-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
   </div>
   <div class="drawer-body">
-    <section class="set-group" aria-labelledby="s-folder">
-      <h3 id="s-folder">Save MIDI files in</h3>
-      <div class="folder">
-        <svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>
-        <span class="folder-path" id="folder-path"></span>
-        <button class="btn secondary" type="button" id="change-folder">Change folder</button>
-      </div>
-      <div class="folder-typed" id="folder-typed" hidden>
-        <label class="field-label" for="folder-input">Folder path</label>
-        <div class="row">
-          <input class="text-field" id="folder-input" type="text" spellcheck="false" autocomplete="off">
-          <button class="btn secondary" type="button" id="folder-use">Use this folder</button>
-        </div>
-        <p class="field-help" id="folder-help" role="status">This window cannot open a folder picker. Type or paste the full path of the folder.</p>
-      </div>
-    </section>
-
-    <section class="set-group" aria-labelledby="s-keep">
-      <h3 id="s-keep">Files to keep</h3>
-      <div class="opts" role="radiogroup" aria-labelledby="s-keep" id="keep"></div>
-    </section>
-
     <section class="set-group" aria-label="Tracks and score">
       <label class="switch-row">
         <span class="switch-text">
@@ -394,9 +376,8 @@
       <label class="switch-row">
         <span class="switch-text">
           <span class="switch-name">Show score sheet</span>
-          <span class="switch-desc" id="score-desc">Printed music, and a MusicXML file for programs such as MuseScore</span>
         </span>
-        <input type="checkbox" role="switch" id="score-on" aria-describedby="score-desc">
+        <input type="checkbox" role="switch" id="score-on">
         <span class="switch" aria-hidden="true"></span>
       </label>
     </section>
@@ -453,10 +434,10 @@
   <div class="drawer-body">
     <ul id="pasts"></ul>
     <p class="action-result" id="history-note" role="status"></p>
-    <p class="past-empty" id="history-empty" hidden>Your last 3 songs are here when their MIDI files are made.</p>
+    <p class="past-empty" id="history-empty" hidden>The last 3 songs that you convert stay here.</p>
     <dl class="past-total num" id="history-total">
       <dt>Storage for the history</dt><dd id="history-bytes"></dd>
-      <dt>Files in your folder</dt><dd id="history-files"></dd>
+      <dt class="past-files">Saved files</dt><dd class="past-files" id="history-files"></dd>
     </dl>
   </div>
 </dialog>
@@ -469,7 +450,7 @@
   <div class="drawer-body">
     <section aria-labelledby="yam-near-h">
       <h3 id="yam-near-h">Nearest to your song</h3>
-      <p class="field-help" id="yam-near-help"></p>
+      <p class="field-help" id="yam-near-help">The sounds of the keyboard itself are a little different.</p>
       <div class="picks" role="radiogroup" aria-labelledby="yam-near-h" aria-describedby="yam-near-help" id="yam-near"></div>
       <p class="action-result" id="yam-pick-note" role="status"></p>
     </section>
@@ -495,40 +476,63 @@
       <li>
         <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-file" /></svg></span>
         <div>
-          <h3>The style file is saved</h3>
+          <h3>Copy the style file to a USB flash drive</h3>
           <p id="yam-file"></p>
-          <button class="btn secondary" type="button" id="yam-folder"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Show in folder</button>
+          <button class="btn secondary" type="button" id="yam-folder">Show in folder</button>
         </div>
       </li>
       <li>
         <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-usb" /></svg></span>
         <div>
-          <h3>Copy it to a USB flash drive</h3>
-          <p>Then connect the drive to the keyboard.</p>
+          <h3>Connect the drive to the keyboard</h3>
+          <p>In the list of styles, choose the USB drive and select the style.</p>
         </div>
       </li>
       <li>
         <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg></span>
         <div>
-          <h3>Open it on the keyboard</h3>
-          <p>Open the list of styles, choose the USB drive, and select the style.</p>
+          <h3>Play</h3>
           <p>Turn on <b>ACMP</b>, press <b>MAIN A</b> and <b>START/STOP</b>, and <span id="to-keyboard-hold"></span>.</p>
           <p>Set <b>Style</b> and <b>Right 1</b> to the same volume.</p>
         </div>
       </li>
     </ol>
-    <details class="removed way-other">
-      <summary>Use Yamaha’s app</summary>
-      <p>MIDI Song to Style is a free app from Yamaha. It makes a style from a MIDI file. In that style, A to D stay on one chord, the one that you hold. So it sounds different from this page.</p>
-      <div class="buttons">
-        <button class="btn secondary" type="button" id="yam-app-file">Save file for the app</button>
-        <button class="btn secondary" type="button" id="yam-app">Get the app</button>
-      </div>
-      <p>In the app, first click <b>Setting</b>. This must be on:</p>
-      <p class="way-switch"><span class="switch" data-on aria-hidden="true"></span><b>Utilize Song Meta Events for assigning Sections/Parts</b></p>
-      <p>Then open the file with “(Yamaha)” in its name.</p>
-    </details>
     <p class="action-result" id="to-keyboard-note" role="status"></p>
+    <p class="hint">SongToMIDI is not a Yamaha product.</p>
+  </div>
+</dialog>
+
+<dialog class="drawer" id="to-app" aria-labelledby="to-app-h">
+  <div class="drawer-head">
+    <h2 id="to-app-h" tabindex="-1">Open it in Yamaha’s app</h2>
+    <button class="btn quiet" type="button" id="to-app-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
+  </div>
+  <div class="drawer-body">
+    <ol class="way">
+      <li>
+        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-app" /></svg></span>
+        <div>
+          <h3>Start MIDI Song to Style</h3>
+          <button class="btn secondary" type="button" id="app-get">Get the app</button>
+        </div>
+      </li>
+      <li>
+        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg></span>
+        <div>
+          <h3>Click Setting and turn this on</h3>
+          <p class="way-switch"><span class="switch" data-on aria-hidden="true"></span><b>Utilize Song Meta Events for assigning Sections/Parts</b></p>
+        </div>
+      </li>
+      <li>
+        <span class="way-icon"><svg class="icon" aria-hidden="true"><use href="#i-file" /></svg></span>
+        <div>
+          <h3>Open the file</h3>
+          <p id="app-file"></p>
+          <button class="btn secondary" type="button" id="app-folder">Show in folder</button>
+        </div>
+      </li>
+    </ol>
+    <p class="action-result" id="to-app-note" role="status"></p>
     <p class="hint">SongToMIDI is not a Yamaha product.</p>
   </div>
 </dialog>

@@ -1,12 +1,12 @@
 """The last songs: the notes, the edits and the sound of the last KEEP results stay on this computer, so that the user can open
-a result again, change its keyboard style, and save its files again.
+a result again, change its keyboard style, and save its files (saving.py).
 
 Each song is a folder in the cache folder (`history/<id>`):
 - `info.json`: the song, the date, the saved files and the choices on the keyboard style page. It is written last: a folder
   without it is not complete, and it is removed.
 - `result.json.gz`: what the window shows, and the data for the score sheet and the style (JSON only: nothing in it can run).
-- `song.mid`: a copy of the MIDI file.
-- `sound/`: the sound of each instrument (Ogg Vorbis), for the keyboard buttons on the style page.
+- `song.mid`: the MIDI file.
+- `sound/`: the sound of each instrument (Ogg Vorbis) and the recording, for the style page and for the files that the user saves.
 
 The files that the user saved are never deleted here. A removed song moves aside first (`removed-<id>`), so that the user can
 bring it back; `purge` deletes it.
@@ -32,7 +32,7 @@ log = logging.getLogger("songtomidi")
 KEEP = 3
 FORMAT = 1
 ID = re.compile(r"[0-9a-f]{12}")
-KEYS = ("env:song", "final:", "score", "score_raw", "yamaha_raw")       # the data that the window needs after a conversion
+KEYS = ("env:song", "final:", "score", "score_raw", "yamaha_raw", "kept")       # the data that the window needs after a conversion
 
 
 class SavedRun:
@@ -140,8 +140,8 @@ class History:
 
     # -- writing
     def add(self, run, song, job: dict) -> str:
-        """Keep a finished conversion. The sound of its instruments moves into the history. -> its id, or "" when it could
-        not be kept (the MIDI file is saved: this is no failure)."""
+        """Keep a finished conversion. Its folder (pipeline._keep) moves into the history. -> its id, or "" when it could not be kept: then
+        the result stays where it is, until the next song."""
         view, data = run.read()
         final = (view or {}).get("final") or {}
         if not final.get("path"):
@@ -149,31 +149,32 @@ class History:
         with self.lock:
             sid = uuid.uuid4().hex[:12]
             here = self.folder / sid
-            audio = (data.get("yamaha_raw") or {}).get("audio") or {}
-            sound = audio.get("folder") or ""
+            kept = data.get("kept") or {}
+            sound = kept.get("folder") or ""
             try:
                 here.mkdir(parents=True)
+                shutil.copyfile(final["path"], here / "song.mid")
                 if sound:
                     try:
-                        os.replace(audio["folder"], here / "sound")
+                        os.replace(sound, here / "sound")
                     except OSError:                                     # another disk, or a file that is still open
-                        shutil.copytree(audio["folder"], here / "sound", dirs_exist_ok=True)
-                    audio["folder"] = ""                                # from now on: History.sound
+                        shutil.copytree(sound, here / "sound", dirs_exist_ok=True)
+                    kept["folder"] = ""                                 # from now on: History.sound
                 keep = {k: v for k, v in data.items() if any(k == x or (x.endswith(":") and k.startswith(x)) for x in KEYS)}
                 with gzip.open(here / "result.json.gz", "wt", encoding="utf-8", compresslevel=5) as f:
                     json.dump({"view": view, "data": keep}, f, default=_encode, separators=(",", ":"))
-                shutil.copyfile(final["path"], here / "song.mid")
                 now = time.time()
                 self._write(here, {"format": FORMAT, "id": sid, "made": now, "used": now, "song": asdict(song), "job": job,
-                                   "yamaha_file": "", "yamaha_keyboard": "", "score_saved": "", "style": None})
+                                   "saved": {}, "style": None})
             except Exception as e:  # noqa: BLE001
                 log.warning("could not keep this song in the history: %s", e)
-                if sound and not os.path.isdir(sound):         # the style page still plays it, until the next song
+                if sound and not os.path.isdir(sound):
                     try:
                         os.replace(here / "sound", sound)
-                        audio["folder"] = sound
                     except OSError:
                         pass
+                if sound:
+                    kept["folder"] = sound
                 shutil.rmtree(here, ignore_errors=True)
                 return ""
             self._tidy(sid, song)

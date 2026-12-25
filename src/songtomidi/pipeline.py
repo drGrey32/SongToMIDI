@@ -21,7 +21,7 @@ from .merge import Part, build_midi, density, plan, stem_title
 from .search import Song, clock
 from .settings import Settings, cache_dir, models_folder, notes_rate
 from .state import UNEXPECTED, RunState, Status, Stem, Stopped
-from .system import WORK_PREFIX, free_bytes, memory_gb, replace_file, write_whole
+from .system import RESULTS, WORK_PREFIX, free_bytes, memory_gb, replace_file, write_whole
 
 log = logging.getLogger("songtomidi")
 
@@ -82,14 +82,13 @@ def roll_of(parts) -> np.ndarray:
 class Options:
     song: Song
     quality: str                     # "best", "balanced", "fast", "none"
-    out_dir: Path
+    out_dir: Path | None             # the terminal version saves its files here; None: the window, where the user saves later (_keep)
     file_name: str                   # "Artist - Title.mid"
-    keep: str = "midi"               # "midi", "mp3" (MIDI + MP3) or "all" (MIDI + MP3 + instrument tracks)
-    score: bool = False              # also save the score sheet as a MusicXML file (the window can change it in a run)
+    keep: str = "midi"               # the terminal version: "midi", "mp3" (MIDI + MP3) or "all" (MIDI + MP3 + instrument tracks)
     clean_up: bool = True
     split: bool = True               # split instruments into parts (lead/backing vocals, left/right guitar, melody/chords)
     device: str = "cpu"
-    style: bool = True               # also find the sections and keep the sound, for the keyboard style page of the window
+    style: bool = True               # also find the sections, for the keyboard style page of the window
 
 
 class FriendlyError(Exception):
@@ -116,9 +115,9 @@ def run(state: RunState, opts: Options, settings: Settings):
     """Runs every step. Errors end up in state.error (in plain words) and in the log file."""
     work: Path | None = None
     try:
-        # Now, not at the end: the user can choose another folder for the next song while this one runs
-        settings.last_output_dir = opts.out_dir
-        _save_settings(settings)
+        if opts.out_dir is not None:
+            settings.last_output_dir = opts.out_dir
+            _save_settings(settings)
         work = _work_folder()
         log.info("work folder %s, options %s", work, opts)
         A.ensure_ffmpeg_on_path()
@@ -132,7 +131,7 @@ def run(state: RunState, opts: Options, settings: Settings):
         state.check_stop()
         pm = _combine(state, opts, parts, settings, fade(), wav, stems)
         state.check_stop()
-        _save(state, opts, pm, stems)
+        _save(state, opts, pm, stems, wav)
         _save_settings(settings)      # the speeds that this run measured
         state.finished = True
     except Stopped:
@@ -238,6 +237,7 @@ def _download(state: RunState, opts: Options, work: Path) -> str:
         step.progress, step.detail = 0.8, f"source: {quality}"
         summary = f"Downloaded the best audio ({quality})" + note
 
+    state.original = original
     step.phase, step.sub, step.now = "Getting the audio ready for the next step", 2, {"key": "ready"}
     step.progress = 0.85 if step.progress is not None else None
     wav = str(work / "song.wav")
@@ -283,7 +283,7 @@ def _download(state: RunState, opts: Options, work: Path) -> str:
                 state.add_note("The MP3 file could not be made.")
     state.check_stop()
     _get_note_writer(state)
-    state.finish("download", f"{summary} · {clock(state.song_seconds)} long", f"{clock(state.song_seconds)} long")
+    state.finish("download", f"{summary} · {clock(state.song_seconds)} long")
     return wav
 
 
@@ -535,8 +535,7 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
             state.stems.pop(k, None)
     split_into = _split_parts(state, choice, work, settings, device, main_share) if opts.split else []
     state.finish("split", f"Separated {len(stems)} tracks; heard {', '.join(found) or 'nothing clear'}"
-                 + (f"; split {' and '.join(split_into)}" if split_into else ""),
-                 f"{len(found)} track{'s' if len(found) != 1 else ''}")
+                 + (f"; split {' and '.join(split_into)}" if split_into else ""))
     return stems
 
 
@@ -696,7 +695,6 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
             st.found += len(notes)
             if st.parts:
                 st.parts[turn["run"]].found += len(notes)
-        step.fact = f"{sum(state.stems[k].notes or state.stems[k].found for k in todo):,} notes"
 
     device = opts.device
 
@@ -804,8 +802,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
         state.add_note("The graphics card did not have enough free memory, so SongToMIDI wrote some notes on the processor.")
     if failed:
         state.add_note("SongToMIDI could not write the notes of these tracks: " + ", ".join(stem_title(k) for k in failed) + ".")
-    state.finish("notes", f"Wrote down {total:,} notes from {len(done)} track{'s' if len(done) != 1 else ''}",
-                 f"{total:,} notes")
+    state.finish("notes", f"Wrote down {total:,} notes from {len(done)} track{'s' if len(done) != 1 else ''}")
     return parts
 
 
@@ -861,7 +858,7 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
     state.score = _score(opts, planned, grid, song_chords)
     if grid is not None and state.score and opts.style:
         step.now = {"key": "sections"}
-        state.yamaha = _sections(state, opts, planned, grid, spec, song_chords, fade is not None, wav, stems)
+        state.yamaha = _sections(state, opts, planned, grid, spec, song_chords, fade is not None, stems)
     kept = sum(1 for line in state.merge_lines if line.kept)
     folded = [line for line in state.merge_lines if line.into]
     removed = [line for line in state.merge_lines if not line.kept and not line.into and line.notes]
@@ -870,7 +867,7 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
         msg += f"; moved {len(folded)} mislabeled part{'s' if len(folded) != 1 else ''} into the right track"
     if removed:
         msg += f"; removed {len(removed)} leak{'s' if len(removed) != 1 else ''} ({sum(r.notes for r in removed):,} notes)"
-    state.finish("combine", msg, f"{kept} track{'s' if kept != 1 else ''}")
+    state.finish("combine", msg)
     settings.learn_rate(COMBINE_RATE, time.monotonic() - started, state.song_seconds or 0)
     return pm
 
@@ -968,7 +965,7 @@ def _chords(planned, grid) -> list:
         return []
 
 
-def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords: list, fades: bool, wav: str, stems) -> dict | None:
+def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords: list, fades: bool, stems) -> dict | None:
     """What the Yamaha screen needs: the sections, the chords and the notes. It is extra: the MIDI file is saved without
     it, too."""
     from . import sections, yamaha
@@ -979,7 +976,6 @@ def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords:
             return None
         out = yamaha.prepare(planned, grid, found, found_chords, state.score["key"],
                              opts.song.title or "", opts.song.artist or "", state.song_seconds or 0.0, _loud(grid, stems))
-        out["audio"] = _listen_files(wav, stems) if (state.song_seconds or 0) <= LISTEN_MAX else {}
         log.info("sections: %s", ", ".join(f"{s['name']} {s['bar'] + 1}+{s['bars']}" for s in out["sections"]))
         return out
     except Stopped:
@@ -1014,39 +1010,6 @@ def _loud(grid, stems: dict[str, str]) -> dict:
         return {}
 
 
-def _listen_files(wav: str, stems: dict[str, str]) -> dict:
-    """The sound of each instrument (Ogg Vorbis, about 1 MB a minute), for the keyboard buttons on the style page: the page
-    plays them together and can switch each one off. -> {"folder", "files": {track: file name}}. The window process moves
-    the folder into the history (history.py)."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    import soundfile as sf
-
-    use = stems or {"song": wav}
-    folder = cache_dir() / "sections" / str(os.getpid())
-
-    def write(item):
-        key, path = item
-        with sf.SoundFile(path) as f, sf.SoundFile(str(folder / f"{key}.ogg"), "w", f.samplerate, f.channels, "VORBIS",
-                                                   format="OGG") as out:
-            loud = 0.0
-            for block in f.blocks(1 << 16, dtype="float32", always_2d=True):
-                loud = max(loud, float(np.abs(block).max(initial=0.0)))
-                out.write(np.clip(block, -1, 1))
-        return key if loud > 0.003 else ""                    # an instrument that is not in the song has no file
-
-    try:
-        shutil.rmtree(folder, ignore_errors=True)
-        folder.mkdir(parents=True)
-        with ThreadPoolExecutor(3) as pool:
-            done = [k for k in pool.map(write, use.items()) if k]
-        return {"folder": str(folder), "files": {k: f"{k}.ogg" for k in done}}
-    except Exception as e:  # noqa: BLE001  (the sections still work without the sound)
-        log.warning("could not keep the sound of the instruments: %s", e)
-        shutil.rmtree(folder, ignore_errors=True)
-        return {}
-
-
 def _score(opts: Options, planned, grid, song_chords: list) -> dict | None:
     """The score sheet. It is extra: when it cannot be written, the MIDI file is still saved."""
     from . import chords
@@ -1077,7 +1040,68 @@ def _copy_audio(src: str, dst: str, shift: float):
         shutil.copyfile(src, dst)
 
 
-def _save(state: RunState, opts: Options, pm, stems: dict[str, str]):
+def _keep(state: RunState, opts: Options, pm, stems: dict[str, str], wav: str) -> dict:
+    """The window: the result stays in the cache folder, and the user chooses which files to save (saving.py). The window process moves
+    the folder into the history. -> {"folder", "midi", "files": {instrument: file name}, "parts": {"Vocals - lead": file name}, "song": the
+    recording (a file name, or the path of the user's own file), "shift": seconds that the notes moved}."""
+    folder = cache_dir() / RESULTS / str(os.getpid())
+    try:
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        write_whole(folder / "song.mid", pm.write)
+    except OSError as e:
+        log.error("could not keep the result in %s: %s", folder, e)
+        if getattr(e, "errno", None) == 28:
+            raise FriendlyError("The disk is full, so the result could not be kept.", "Free up some space (a few GB) and try again.") from e
+        raise FriendlyError("SongToMIDI could not keep the result on this computer.", "Restart the computer, then try again.") from e
+    kept = {"folder": str(folder), "midi": "song.mid", "files": {}, "parts": {}, "song": opts.song.path or "", "shift": state.audio_shift}
+    if not kept["song"] and state.original:
+        name = "song" + os.path.splitext(state.original)[1].lower()
+        try:
+            shutil.move(state.original, folder / name)
+            kept["song"] = name
+        except OSError as e:          # the other files are there: no failure
+            log.warning("could not keep the recording: %s", e)
+    if (state.song_seconds or 0) <= LISTEN_MAX:
+        subs = {(k, group): sub for k, st in state.stems.items() for group, sub in st.subs if group and sub and os.path.exists(sub)}
+        use = {**{(k, ""): p for k, p in (stems or {"song": wav}).items()}, **subs}
+        for (k, group), name in _sounds(folder, use).items():
+            if group:
+                kept["parts"][f"{stem_title(k)} - {group}"] = name
+            else:
+                kept["files"][k] = name
+    return kept
+
+
+def _sounds(folder: Path, use: dict[tuple[str, str], str]) -> dict[tuple[str, str], str]:
+    """The sound of each instrument as Ogg Vorbis (about 1 MB a minute): for the buttons on the style page, and for the instrument tracks that the
+    user saves. An instrument that is not in the song has no file."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import soundfile as sf
+
+    def write(item):
+        key, path = item
+        name = "-".join(x for x in key if x) + ".ogg"
+        with sf.SoundFile(path) as f, sf.SoundFile(str(folder / name), "w", f.samplerate, f.channels, "VORBIS", format="OGG") as out:
+            loud = 0.0
+            for block in f.blocks(1 << 16, dtype="float32", always_2d=True):
+                loud = max(loud, float(np.abs(block).max(initial=0.0)))
+                out.write(np.clip(block, -1, 1))
+        if loud > 0.003:
+            return key, name
+        (folder / name).unlink()
+        return None
+
+    try:
+        with ThreadPoolExecutor(3) as pool:
+            return dict(x for x in pool.map(write, use.items()) if x)
+    except Exception as e:  # noqa: BLE001  (the MIDI file and the style work without the sound)
+        log.warning("could not keep the sound of the instruments: %s", e)
+        return {}
+
+
+def _save(state: RunState, opts: Options, pm, stems: dict[str, str], wav: str = ""):
     state.start("save", phase="Writing the MIDI file")
     state.step("save").now = {"key": "save"}
     if state.score:
@@ -1090,6 +1114,11 @@ def _save(state: RunState, opts: Options, pm, stems: dict[str, str]):
                 state.midi_tempo = (60.0 / (scales[0][1] * pm.resolution), len(scales) > 1)
         except Exception:  # the file still plays the same with the plain 120 BPM grid
             log.exception("could not write the beats into the MIDI file")
+    if opts.out_dir is None:
+        state.kept = _keep(state, opts, pm, stems, wav)
+        state.output_path = os.path.join(state.kept["folder"], state.kept["midi"])
+        state.finish("save", "Ready")
+        return
     out_dir = Path(opts.out_dir)
     name = A.safe_file_name(opts.file_name or "song.mid")
     try:
@@ -1129,16 +1158,6 @@ def _save(state: RunState, opts: Options, pm, stems: dict[str, str]):
         except OSError as e:          # the MIDI file is saved: a missing MP3 is no failure
             log.warning("could not save the MP3: %s", e)
             state.add_note(f"The MP3 file could not be saved ({e.strerror or e}).")
-    if opts.score and state.score:
-        from .score import to_musicxml
-
-        try:
-            dst = A.unique_path(base + ".musicxml")
-            write_whole(dst, to_musicxml(state.score))
-            state.extras.append(dst)
-            state.musicxml_path = dst
-        except Exception:
-            log.exception("could not save the score sheet")
     if opts.keep == "all" and "song" not in stems:
         folder = Path(A.unique_path(base + " - instrument tracks", folder=True))
         partial = Path(f"{folder}.{os.getpid()}.part")

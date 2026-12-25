@@ -54,7 +54,7 @@ def view_of(state, have: set) -> tuple[dict, dict]:
             steps.append({"key": s.key, "title": s.title, "doing": s.doing,
                           "status": s.status.value, "phase": s.phase, "detail": s.detail,
                           "fraction": round(s.fraction(), 4), "elapsed": round(s.elapsed, 1),
-                          "estimate": s.estimate, "now": s.now, "fact": s.fact})
+                          "estimate": s.estimate, "now": s.now})
             if s.status == Status.ACTIVE:
                 remaining = s.remaining()
             elif s.status == Status.WAITING:
@@ -86,19 +86,18 @@ def view_of(state, have: set) -> tuple[dict, dict]:
         final = None
         if state.finished and state.output_path:
             lines = state.merge_lines
-            final = {"file": os.path.basename(state.output_path), "folder": os.path.dirname(state.output_path),
-                     "path": state.output_path,
+            final = {"path": state.output_path,
                      "tracks": tracks,
                      "removed": [{"name": ln.name, "notes": ln.notes, "moved": bool(ln.into),
                                   "reason": (f"Added to the {ln.into} track: " if ln.into else "") + ln.reason}
                                  for ln in lines if not ln.kept and ln.notes],
-                     "extras": [{"name": os.path.basename(x), "kind": "folder" if os.path.isdir(x) else "file"}
-                                for x in state.extras],
                      "note": state.save_note,
                      "music": _music(state),
                      "score": state.score is not None,
-                     "yamaha": state.yamaha is not None,
-                     "musicxml": state.musicxml_path}
+                     "yamaha": state.yamaha is not None}
+            if "kept" not in have:
+                data["kept"] = state.kept               # for the window process: the sounds, for the files that the user saves
+                have.add("kept")
             if final["score"] and "score" not in have:
                 try:
                     from .score import to_view
@@ -205,8 +204,6 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
                 os._exit(3)
             if msg == "stop":
                 state.stop_requested = True
-            elif isinstance(msg, tuple) and msg[:1] == ("score",):
-                opts.score = bool(msg[1])     # "Show score sheet" changed in the run: the save step reads it
             elif isinstance(msg, tuple) and msg[:1] == ("split",):
                 opts.split = bool(msg[1])     # "Split instruments into parts": the steps not yet started read it
 
@@ -321,16 +318,12 @@ class ProcessRun:
         self._clean_up()
 
     def _clean_up(self):
-        """A process that was ended by force could not remove its work folder, and the file that it wrote at that moment."""
+        """A process that was ended by force could not remove its work folder."""
         from .settings import cache_dir
         from .system import WORK_PREFIX
 
-        for p in (*cache_dir().glob(f"{WORK_PREFIX}{self.pid}-*"), *Path(self.opts.out_dir).glob(f"*.{self.pid}.part")):
-            if p.is_dir():
-                shutil.rmtree(p, ignore_errors=True)
-            else:
-                with contextlib.suppress(OSError):
-                    p.unlink()
+        for p in cache_dir().glob(f"{WORK_PREFIX}{self.pid}-*"):
+            shutil.rmtree(p, ignore_errors=True)
 
     @property
     def alive(self) -> bool:
@@ -345,11 +338,6 @@ class ProcessRun:
     def read(self) -> tuple[dict | None, dict]:
         with self._lock:
             return self.view, dict(self.data)         # a copy: the next report can add to it at any moment
-
-    def set_score(self, on: bool):
-        """ "Show score sheet" changed in the run: the save step of the conversion saves the MusicXML file or not. (The
-        window process saves the file after the run when it is needed.)"""
-        self._tell(("score", bool(on)))
 
     def set_split(self, on: bool):
         """ "Split instruments into parts" changed in the run: the steps that did not start yet follow it."""

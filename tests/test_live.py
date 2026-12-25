@@ -40,7 +40,7 @@ def test_the_view_says_what_runs_and_what_was_found():
     assert split["now"]["key"] == "listen" and view["stems"][0]["found"] == 12
     state.finish("split", "Separated 6 tracks", "5 tracks")
     split = next(s for s in worker.view_of(state, set())[0]["steps"] if s["key"] == "split")
-    assert split["now"] == {} and split["fact"] == "5 tracks"
+    assert split["now"] == {}
 
 
 def test_draft_notes_come_in_a_limited_number_of_pieces():
@@ -201,7 +201,7 @@ def test_the_note_writer_reports_a_draft_and_measured_progress(tmp_path, monkeyp
     pipeline._notes(state, opts, {k: state.stems[k].path for k in state.stem_order}, Settings(tmp_path / "s.json"))
     draft = np.concatenate(_bits(state, "draft:bass"))
     assert np.allclose(np.sort(draft[:, 0]), np.arange(20) + 0.5)       # each second one time, at its place in the song
-    assert state.stems["bass"].found == 20 and step.fact == "2 notes"
+    assert state.stems["bass"].found == 20
     assert [f for f, _ in fractions] == sorted(f for f, _ in fractions) and fractions[-1][1] == 1.0
     assert len(seen) == 2
     # a long track goes to the note writer in pieces, and gives the same picture
