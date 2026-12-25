@@ -38,6 +38,7 @@ jobs:
           "$PY" -c "from songtomidi import notes; notes.prepare_weights(lambda *a: None)"
           "$PY" -c "import soundfile as sf; x, r = sf.read('song.wav'); sf.write('short.wav', x[4 * r:10 * r], r)"
           "$PY" tools/graphics_probe.py short.wav
+          "$PY" tools/graphics_probe.py short.wav repair
           "$PY" tools/graphics_probe.py song.wav
         env:
           PYTHONPATH: src

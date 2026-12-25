@@ -12,7 +12,7 @@ import soundfile as sf
 import torch
 import torch.nn.functional as F
 
-from songtomidi import notes, separate
+from songtomidi import audio, notes, separate
 from songtomidi.settings import models_folder
 
 CARD = os.environ.get("PROBE", "mps")
@@ -69,9 +69,13 @@ def operations():
 
 def main(song: str):
     print(f"macOS {platform.mac_ver()[0]}, PyTorch {torch.__version__}, mps {torch.backends.mps.is_available()}", flush=True)
-    print("operations", flush=True)
+    audio.ensure_ffmpeg_on_path()
+    if len(sys.argv) > 2:
+        plain = F.linear
+        F.linear = lambda x, weight, bias=None: plain(x, weight) if bias is None else plain(x, weight) + bias
+        print("the bias of each linear layer is added in a second step", flush=True)
     operations()
-    folder, sounds = Path("probe"), {}
+    folder, sounds = Path("probe" + "".join(sys.argv[2:])), {}
     for m in sorted((m for m in separate.MODELS if m.filename), key=lambda m: m.key != "fast"):
         for device, turn in (("cpu", 1), (CARD, 2), (CARD, 3)):
             t = time.monotonic()
