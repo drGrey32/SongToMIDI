@@ -96,6 +96,13 @@ def example_yamaha() -> dict:
     return json.loads(json.dumps({k: {**yamaha.view(raw, k), "volumes": volumes} for k in ("", "PSR-SX720")}))
 
 
+def example_sounds() -> dict:
+    """Every sound of the two keyboards, as the app sends them."""
+    from songtomidi import yamaha
+
+    return {k: yamaha.all_sounds(k) for k in ("", "PSR-SX720")}
+
+
 def data_uri(path: Path, mime: str) -> str:
     return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
 
@@ -111,6 +118,7 @@ def build() -> str:
     import json
 
     example = ("window.SONGTOMIDI_EXAMPLE_SCORE = " + json.dumps(example_score(), separators=(",", ":")) + ";\n"
+               + "window.SONGTOMIDI_EXAMPLE_SOUNDS = " + json.dumps(example_sounds(), separators=(",", ":")) + ";\n"
                + "window.SONGTOMIDI_EXAMPLE_YAMAHA = " + json.dumps(example_yamaha(), separators=(",", ":")) + ";\n"
                + example)
     vexflow = (STATIC / "vexflow" / "vexflow.js").read_text(encoding="utf-8")

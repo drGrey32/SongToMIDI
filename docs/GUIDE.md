@@ -86,8 +86,7 @@ keyboard from a MIDI file. SongToMIDI makes a file that is ready for this app: t
 are set. Yamaha's page has the list of keyboards that can use these styles. SongToMIDI is not a Yamaha product.
 
 1. When the MIDI file is ready, click **Make keyboard style**. A new page opens: step 4, **Keyboard style**.
-2. Choose your **Keyboard** (one time only). The PSR-SX720 and the PSR-SX600 get their own sounds. The other models get
-   the basic sounds, and you can choose better ones on the keyboard.
+2. Choose your **Keyboard** (one time only). Each model gets its own sounds.
 3. You see the buttons of your keyboard. Click a button to hear what it plays:
    - **Intro** plays one time, then **A** starts.
    - **A**, **B**, **C** and **D** repeat while you play. A is the quietest part of the song, and D is the loudest.
@@ -120,10 +119,15 @@ are set. Yamaha's page has the list of keyboards that can use these styles. Song
 **Print chords** opens a page with the chords of the whole song, and with the button to press for each part of it. You
 play these chords with your left hand.
 
-**Which sound does each instrument get?** SongToMIDI listens to the instrument in the song and chooses the nearest sound of your
-keyboard: a clean, overdriven or distorted guitar, nylon or steel strings, a real drum kit, a drum machine or brushes. It
-also sets the instrument to the left or to the right, as in the song. When it is not sure, it takes the most usual sound. To
-choose another sound, open **Sounds, volumes and key**: the nearest sound is the first one in the list.
+**Which sound does each instrument get?** SongToMIDI knows every sound of 16 Yamaha keyboards: about 2,000 for the PSR-SX720. It listens
+to the instrument in the song, compares it with 179 kinds of sound, and chooses the nearest sound of your keyboard. It also
+sets the instrument to the left or to the right, as in the song. To choose another sound:
+
+1. Open **Sounds, volumes and key**, and click the sound of the instrument.
+2. You see the 5 nearest sounds. Click **Listen** next to **Your song**, and then next to a sound, to compare them. Yamaha gives no
+   recordings of its sounds, so you hear an example of the same kind.
+3. Click the sound that you want. Below, you find all other sounds: type a part of the name, or choose the group as on the
+   keyboard.
 
 You hear the recording, without the instruments that are off. The keyboard plays the notes with its own sounds, so it is near
 the song, but not the same. A style

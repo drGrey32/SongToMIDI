@@ -58,9 +58,11 @@ change the window. These values override your own taste.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).
-- `sounds.py`: the General MIDI sound of each track that is nearest to the recording (`ced/`: the network and its weights, Apache 2.0,
-  no download; `sounds.npz`: the table, made by `tools/sound_match.py`) and its place between left and right. Not sure: the usual
-  sound. `yamaha.voices` puts the keyboard's own sound of the same kind first.
+- `sounds.py`: `rank` plays the notes of each part with every kind of sound that it can be (`library.py`, `library/sounds.ogg`, MIT, made
+  by `tools/sound_library.py`), and compares it with the recording (`ced/`: the network, Apache 2.0; `near.npz` and `sounds.npz`,
+  made by `tools/sound_match.py`). The result is `Part.near`, the kinds in order; the first one gives the General MIDI sound.
+  `keyboards.py`: every sound of 16 keyboards (`keyboards.json.gz`, from Yamaha's lists by `tools/keyboard_lists.py`); `kind_of` finds the
+  kind of a sound from its name and group, `nearest` gives the 5 sounds for the style page. All of it comes with the app: no download.
 - `beats.py`: the beats and bar lines from the recording (`beatthis/`: the network and its weights, MIT, no download), moved
   onto the notes; `score.build(..., grid)` and `sections.py` use them. `chords.py`, `sections.py` and `yamaha.py` make
   `RunState.yamaha`; the window process writes the file (`yamaha.midi`), so it needs no PyTorch. The texts and channels in

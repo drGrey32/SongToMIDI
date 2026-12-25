@@ -440,6 +440,30 @@
   </div>
 </dialog>
 
+<dialog class="drawer" id="yam-pick" aria-labelledby="yam-pick-h">
+  <div class="drawer-head">
+    <h2 id="yam-pick-h" tabindex="-1"></h2>
+    <button class="btn quiet" type="button" id="yam-pick-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
+  </div>
+  <div class="drawer-body">
+    <section aria-labelledby="yam-near-h">
+      <h3 id="yam-near-h">Nearest to your song</h3>
+      <p class="field-help" id="yam-near-help"></p>
+      <div class="picks" role="radiogroup" aria-labelledby="yam-near-h" aria-describedby="yam-near-help" id="yam-near"></div>
+      <p class="action-result" id="yam-pick-note" role="status"></p>
+    </section>
+    <section class="set-group" id="yam-all-part" aria-labelledby="yam-all-h">
+      <h3 id="yam-all-h"></h3>
+      <div class="pick-find">
+        <label><span class="field-label">Find a name</span><input class="text-field" type="search" id="yam-all-q" autocomplete="off" spellcheck="false"></label>
+        <label><span class="field-label">Group on the keyboard</span><select class="select" id="yam-all-group"></select></label>
+      </div>
+      <div class="picks" role="radiogroup" aria-labelledby="yam-all-h" id="yam-all"></div>
+      <p class="field-help" id="yam-all-more"></p>
+    </section>
+  </div>
+</dialog>
+
 <dialog class="drawer" id="to-keyboard" aria-labelledby="to-keyboard-h">
   <div class="drawer-head">
     <h2 id="to-keyboard-h" tabindex="-1">Put it on the keyboard</h2>

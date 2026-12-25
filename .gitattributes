@@ -5,3 +5,5 @@
 /release/** export-ignore
 *.safetensors binary
 *.npz binary
+*.ogg binary
+*.gz binary

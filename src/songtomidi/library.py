@@ -1,0 +1,172 @@
+"""A small library of sounds (library/sounds.ogg): about 170 kinds, for example a clean guitar with chorus or slow strings.
+
+SongToMIDI cannot have the sounds of a Yamaha keyboard. But it can play the notes of the song with each kind of sound, and compare the
+result with the recording: `rank`. And the user can hear an example of each kind with the notes of the song: `play`. keyboards.py
+knows the kind of each sound of the keyboard.
+
+The sounds come from two free sound sets, FluidR3 GM and MuseScore General (MIT licence, library/LICENSE.txt); tools/sound_library.py
+made the file.
+"""
+from __future__ import annotations
+
+import functools
+import json
+from pathlib import Path
+
+import numpy as np
+
+RATE = 32000
+HOLD, GAP = 1.2, 0.3                                    # s: each note is held so long, and then ends
+KIT_S = 0.7                                             # s: each hit of a drum kit
+HITS = (36, 38, 37, 39, 42, 46, 49, 51, 41, 45, 48)
+# the hits of a drum track that sound like one of HITS
+LIKE = {35: 36, 40: 38, 44: 42, 26: 46, 52: 49, 55: 49, 57: 49, 53: 51, 59: 51, 43: 41, 47: 45, 50: 48, 31: 37, 28: 39, 27: 39}
+FOLDER = Path(__file__).with_name("library")
+
+
+@functools.cache
+def index() -> dict[str, dict]:
+    """{kind: {"program": General MIDI sound, "pitches" or "kit", "at": where its sounds start (s)}}"""
+    return json.loads((FOLDER / "sounds.json").read_text(encoding="utf-8"))
+
+
+@functools.lru_cache(400)
+def notes_of(kind: str, which: int = 0) -> np.ndarray:
+    """The recorded notes of a sound: (note, samples)."""
+    import soundfile as sf
+
+    row = index()[kind]
+    n, size = (len(HITS), int(KIT_S * RATE)) if row.get("kit") else (len(row["pitches"]), int((HOLD + GAP) * RATE))
+    with sf.SoundFile(str(FOLDER / "sounds.ogg")) as f:
+        f.seek(int(round(row["at"][which] * RATE)))
+        return f.read(n * size, dtype="float32").reshape(n, size)
+
+
+def play(kind: str, notes, seconds: float, which: int = 0) -> np.ndarray:
+    """The notes (start s, end s, pitch, velocity) with a sound of the library, mono at RATE."""
+    row = index()[kind]
+    return render(notes_of(kind, which), None if row.get("kit") else row["pitches"], notes, seconds)
+
+
+def render(sound: np.ndarray, pitches, notes, seconds: float) -> np.ndarray:
+    """The same with recorded notes (note, samples at RATE) of these pitches. pitches None: the hits of a drum kit (HITS)."""
+    out = np.zeros(int((seconds + 2) * RATE), np.float32)
+    rows = np.asarray(notes, np.float64).reshape(-1, 4)
+    if pitches is None:
+        for a, _, p, v in rows:
+            p = LIKE.get(int(p), int(p))
+            if p in HITS and 0 <= a < seconds:
+                i = int(a * RATE)
+                x = sound[HITS.index(p)][: len(out) - i]
+                out[i: i + len(x)] += x * (v / 100) ** 1.5
+        return out[: int(seconds * RATE)]
+    pitches, fade = np.asarray(pitches), int(0.1 * RATE)
+    keep, turn = int(0.45 * RATE), int((HOLD - 0.05) * RATE)     # a longer note repeats the last part of the recorded one ...
+    fades: dict[int, float] = {}
+    for a, b, p, v in rows:
+        if not 0 <= a < seconds:
+            continue
+        j = int(np.argmin(np.abs(pitches - p)))
+        x, ratio, n = sound[j], 2 ** ((p - pitches[j]) / 12), int(min(b - a, seconds - a + 1.5) * RATE)
+        at = np.arange(max(n, 1) + fade) * ratio
+        where = np.where(at < turn, at, keep + (at - turn) % (turn - keep))
+        k = where.astype(np.int64)
+        y = x[k] + (x[np.minimum(k + 1, len(x) - 1)] - x[k]) * (where - k)
+        if at[-1] > turn:                                        # ... and dies away as before
+            if j not in fades:
+                loud = [np.sqrt(np.mean(np.square(x[s: s + 3200]))) + 1e-9 for s in (keep, turn - 3200)]
+                fades[j] = min(0.0, float(np.log(loud[1] / loud[0]))) / (turn - 3200 - keep)
+            y = y * np.exp(fades[j] * np.maximum(0, at - turn))
+        y[-fade:] *= np.linspace(1, 0, fade)
+        i = int(a * RATE)
+        y = y[: len(out) - i]
+        out[i: i + len(y)] += (y * (v / 100) ** 1.5).astype(np.float32)
+    return out[: int(seconds * RATE)]
+
+
+# What each kind is, for the user: "SeventiesChorus" is a "clean guitar with chorus". A kind whose name says it needs no words.
+WORDS = {
+    "grand": "grand piano", "brightpiano": "bright piano", "mellowpiano": "soft piano", "upright": "upright piano", "ambientpiano": "piano in a large room",
+    "egrand": "electric grand piano", "honky": "old, detuned piano", "pianostrings": "piano with strings", "rhodes": "electric piano",
+    "rhodeschorus": "electric piano with chorus", "rhodestremolo": "electric piano with tremolo", "rhodesphaser": "electric piano with phaser",
+    "rhodesdrive": "distorted electric piano", "wurli": "electric piano with reeds", "dx": "digital electric piano", "dxchorus": "soft digital electric piano",
+    "dxbright": "bright digital electric piano", "claviwah": "clavi with wah", "jazzorgan": "jazz organ", "rotaryorgan": "organ with a turning speaker",
+    "softorgan": "soft organ", "percorgan": "organ with a click", "comboorgan": "organ of the 60s", "rockorgan": "distorted organ", "pipeorgan": "church organ",
+    "theatreorgan": "theatre organ", "reedorgan": "harmonium", "musette": "French accordion", "bandoneon": "tango accordion",
+    "nylon": "nylon strings", "steel": "steel strings", "steel12": "12 strings", "steelmute": "steel strings, damped",
+    "nylonmute": "nylon strings, damped", "jazzguitar": "jazz guitar", "pedalsteel": "steel guitar with slides", "clean": "clean guitar", "cleanwarm": "warm, clean guitar",
+    "cleanchorus": "clean guitar with chorus", "cleantremolo": "clean guitar with tremolo", "cleanphaser": "clean guitar with phaser", "cleandelay": "clean guitar with echo",
+    "cleanwah": "clean guitar with wah", "mutedguitar": "guitar, damped", "funkguitar": "short funk guitar", "crunch": "guitar, a little distorted",
+    "overdrive": "overdriven lead guitar", "blueslead": "blues guitar", "distortion": "distorted guitar", "heavy": "heavy distorted guitar", "distortionwah": "distorted guitar with wah",
+    "uprightbass": "acoustic bass", "fingerbass": "electric bass, fingers", "mutedbass": "electric bass, damped", "pickbass": "electric bass, pick", "fretless": "fretless bass",
+    "slapbass": "slap bass", "synthbass1": "synthesizer bass", "synthbass2": "synthesizer bass", "resobass": "synthesizer bass with a filter", "sawbass": "bright synthesizer bass",
+    "squarebass": "hollow synthesizer bass", "subbass": "very low synthesizer bass", "fmbass": "digital bass", "tremolostrings": "trembling strings", "pizzicato": "plucked strings",
+    "strings": "strings", "slowstrings": "slow strings", "warmstrings": "warm strings", "violins": "violins", "cellos": "low strings", "spiccato": "short strings",
+    "synthstrings1": "synthesizer strings", "synthstrings2": "synthesizer strings", "synthstrings3": "synthesizer strings", "choiraah": "choir, “aah”", "choirooh": "choir, “ooh”",
+    "synthvoice": "synthesizer voices", "mutedtrumpet": "trumpet with a mute", "horn": "French horn", "brass": "brass section", "brassoctave": "brass section in octaves",
+    "orchestrabrass": "orchestra brass", "synthbrass1": "synthesizer brass", "synthbrass2": "soft synthesizer brass", "synthbrass3": "synthesizer brass",
+    "synthbrass4": "synthesizer brass", "saxsection": "saxophone section", "squarelead": "hollow synthesizer", "sinelead": "soft synthesizer", "sawlead": "bright synthesizer",
+    "supersaw": "wide dance synthesizer", "synthpluck": "short synthesizer", "fifths": "synthesizer in fifths", "fantasia": "bell pad", "warmpad": "warm pad", "polysynth": "synthesizer chords",
+    "voicepad": "pad with voices", "bowedpad": "glass pad", "metalpad": "metallic pad", "halopad": "heavenly pad", "sweeppad": "pad that opens slowly", "crystal": "bells",
+    "atmosphere": "pad with a plucked start", "brightness": "bright pad", "goblin": "dark pad", "echoes": "pad with echoes",
+    "kit": "for all music", "roomkit": "with a room", "rockkit": "loud, for rock", "jazzkit": "for jazz", "brushkit": "with brushes", "808kit": "808 drum machine",
+    "dancekit": "dance drum machine", "electrokit": "electronic drums of the 80s",
+}
+
+
+# ---- which kinds an instrument can be ----------------------------------------------------------------------------------
+
+ACOUSTIC = ("nylon", "ukulele", "steel", "steel12", "mandolin", "steelmute", "nylonmute")
+ELECTRIC = ("jazzguitar", "pedalsteel", "clean", "cleanwarm", "cleanchorus", "cleantremolo", "cleanphaser", "cleandelay", "cleanwah", "mutedguitar",
+            "funkguitar", "crunch", "overdrive", "blueslead", "distortion", "heavy", "distortionwah")
+PADS = ("fantasia", "warmpad", "polysynth", "voicepad", "bowedpad", "metalpad", "halopad", "sweeppad", "rain", "soundtrack", "crystal", "atmosphere",
+        "brightness", "goblin", "echoes", "startheme", "synthstrings1", "synthstrings2", "synthstrings3")
+# General MIDI sounds that the note writer gives: the kinds to compare
+CHOICES = {
+    range(0, 4): ("grand", "brightpiano", "mellowpiano", "upright", "ambientpiano", "egrand", "honky", "pianostrings"),
+    range(4, 6): ("rhodes", "rhodeschorus", "rhodestremolo", "rhodesphaser", "rhodesdrive", "wurli", "dx", "dxchorus", "dxbright"),
+    range(6, 7): ("harpsichord",), range(7, 8): ("clavi", "claviwah"), range(14, 15): ("tubular",),
+    range(16, 19): ("jazzorgan", "rotaryorgan", "softorgan", "percorgan", "comboorgan", "rockorgan", "theatreorgan"),
+    range(21, 22): ("accordion", "musette"), range(23, 24): ("bandoneon", "accordion", "musette"),
+    range(24, 32): ACOUSTIC + ELECTRIC,
+    range(32, 33): ("uprightbass", "fretless"), range(43, 44): ("contrabass", "uprightbass"),
+    range(33, 38): ("fingerbass", "mutedbass", "pickbass", "fretless", "slapbass"),
+    range(38, 40): ("synthbass1", "synthbass2", "resobass", "sawbass", "squarebass", "subbass", "fmbass"),
+    range(40, 41): ("violin", "fiddle"), range(110, 111): ("fiddle", "violin"),
+    range(44, 46): ("strings", "slowstrings", "warmstrings", "violins", "cellos", "tremolostrings", "pizzicato", "spiccato"),
+    range(48, 50): ("strings", "slowstrings", "warmstrings", "violins", "cellos", "tremolostrings", "pizzicato", "spiccato"),
+    range(50, 52): ("synthstrings1", "synthstrings2", "synthstrings3", "strings", "slowstrings"),
+    range(52, 55): ("choiraah", "choirooh", "synthvoice", "voicepad"),
+    range(56, 57): ("trumpet", "mutedtrumpet"), range(59, 60): ("mutedtrumpet", "trumpet"),
+    range(61, 62): ("brass", "brassoctave", "orchestrabrass", "synthbrass1", "synthbrass2", "synthbrass3"),
+    range(62, 64): ("synthbrass1", "synthbrass2", "synthbrass3", "synthbrass4", "brass"),
+    range(66, 67): ("tenorsax", "saxsection"),
+    range(80, 88): ("squarelead", "sinelead", "sawlead", "supersaw", "synthpluck", "calliope", "chifflead", "charang", "voxlead", "fifths", "basslead"),
+    range(88, 104): PADS,
+}
+
+
+@functools.cache
+def by_program() -> dict[int, str]:
+    """{General MIDI sound: the usual kind for it}"""
+    out: dict[int, str] = {}
+    for kind, row in index().items():
+        if not row.get("kit"):
+            out.setdefault(row["program"], kind)
+    return out
+
+
+# the kind that is by far the most frequent for an instrument, and kinds that are rare in songs (sounds.rank)
+USUAL = frozenset(("grand", "rhodes", "jazzorgan", "steel", "clean", "fingerbass", "strings", "sawlead", "warmpad", "synthbass1", "brass", "synthbrass1", "choiraah"))
+RARE = frozenset(("ukulele", "mandolin", "pedalsteel", "cleantremolo", "cleanphaser", "cleanwah", "distortionwah", "nylonmute", "steelmute", "steel12", "honky",
+                  "ambientpiano", "pianostrings", "egrand", "theatreorgan", "violins", "cellos", "spiccato", "calliope", "chifflead", "charang", "voxlead", "fifths",
+                  "basslead", "goblin", "echoes", "startheme", "rain", "mutedbass", "slapbass", "fretless", "fiddle", "musette"))
+
+
+def choices(program: int) -> tuple[str, ...]:
+    return next((kinds for programs, kinds in CHOICES.items() if program in programs), ()) or tuple(filter(None, [by_program().get(program)]))
+
+
+def usual(program: int) -> list[str]:
+    """The kinds for an instrument that could not be heard: the most frequent one first."""
+    return sorted(choices(program), key=lambda k: (k not in USUAL, k in RARE))

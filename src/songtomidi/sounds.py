@@ -1,11 +1,14 @@
-"""Which sound is nearest to each instrument in the recording?
+"""Which kinds of sound are nearest to each instrument in the recording?
 
-The note writer names an instrument ("electric guitar"), but not its sound: clean, overdriven or distorted. This module listens to
-the instrument track at the moments where the part plays alone. A small network (ced/) tells what that sounds like, as 192 numbers,
-and `sounds.npz` compares them with sounds that are known (tools/sound_match.py made it). The answer is a General MIDI sound: the MIDI
-file uses it, and `yamaha.voices` starts with the keyboard's own sound of that kind.
+The note writer names an instrument ("electric guitar"), but not its sound: clean, with chorus, or distorted. This module listens to the
+instrument track at the moments where the part plays alone. Then it plays the notes of the part with each kind of sound in the library
+(library.py), and compares: `rank`. A small network (ced/) tells what both sound like, as numbers. The separation of the instruments
+changes a sound, so a difference that the separation often makes counts little (near.npz). Two more questions have a table of their
+own, because it is better there (sounds.npz): is a guitar acoustic, clean or distorted, and are the drums a drummer or a machine?
+tools/sound_match.py makes both files.
 
-An answer that is not sure changes nothing: the part keeps the most usual sound of its instrument (USUAL).
+The result is a list of kinds, the nearest first. The first one gives the General MIDI sound of the track; keyboards.py finds the sounds
+of the user's keyboard for the list.
 """
 from __future__ import annotations
 
@@ -14,6 +17,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
+
+from . import library
 
 log = logging.getLogger("songtomidi")
 
@@ -24,71 +29,28 @@ LONGEST = 5.0                  # s: a longer moment is cut into pieces of this l
 EDGE = 0.005                   # s: each moment fades in and out, so that the joins do not click
 MIDDLE, NEAR_MIDDLE = 64, 10   # an instrument that is this near to the middle is in the middle
 SIDES = {"left": 16, "right": 112}                               # the two sides of a guitar track that was split (merge.plan)
-
-# the note writer gives each instrument the first General MIDI sound of its kind: a tremolo for all string sections, "Rain" for all
-# synthesizer effects, a jazz guitar for each electric guitar. The most usual sound is a better start.
-USUAL = {24: 25, 26: 27, 44: 48, 80: 81, 88: 89, 96: 99}
-SOUND = {"nylon": 24, "steel": 25, "jazz": 26, "clean": 27, "crunch": 29, "dist": 30,
-         "finger": 33, "pick": 34, "fretless": 35, "slap": 37,
-         "jazzorg": 16, "percorg": 17, "rockorg": 18, "honky": 3, "pizz": 45, "saw": 81, "square": 80,
-         "newage": 88, "warm": 89, "poly": 90, "choirpad": 91, "metal": 93, "sweep": 95, "crystal": 98, "atmos": 99, "bright2": 100}
-KITS = {"acoustic": 0, "electronic": 24, "808": 25, "brush": 40}
+WINDOW, WINDOWS = 10.0, 2      # s: the comparison uses this many windows of each part, the ones where it plays the most
+# how much a kind costs more or less, when the middle kind costs 10 (tuned with sounds that the training did not have)
+RARE, USUAL, OTHER_GUITAR, TABLE = 1.0, 0.7, 3.0, 0.7
+DRIVEN = frozenset(("crunch", "overdrive", "blueslead", "distortion", "heavy", "distortionwah"))
+ELECTRONIC = {"808": ("808kit", "dancekit", "electrokit"), "electronic": ("dancekit", "electrokit", "808kit")}
 
 
-# ---- the choice --------------------------------------------------------------------------------------------------------
+# ---- the drum kit ------------------------------------------------------------------------------------------------------
 
-def _guitar(p: dict[str, float], named: str) -> str:
-    acoustic = p["nylon"] + p["steel"]
-    # the note writer hears acoustic or electric well: the network corrects it only when it is very sure
-    is_acoustic = acoustic > {"acoustic": 0.1, "electric": 0.9}.get(named, 0.5)
-    if is_acoustic:
-        return "nylon" if p["nylon"] > 0.6 * acoustic else "steel"
-    if p["crunch"] + p["dist"] > 0.5 * (1 - acoustic):
-        return "dist" if p["dist"] > p["crunch"] else "crunch"
-    return "jazz" if p["jazz"] > 3 * p["clean"] else "clean"
-
-
-def _over(p: dict[str, float], least: float, *kinds: str) -> str:
-    best = max(kinds, key=lambda k: p[k])
-    return best if p[best] > least else ""
-
-
-def model_of(program: int, drums: bool) -> str:
-    """The name of the comparison in sounds.npz for a part, or "" when there is nothing to choose."""
-    if drums:
-        return "kit"
-    for name, programs in (("piano", (0, 1, 2, 3)), ("organ", (16, 17, 18)), ("guitar", range(24, 32)), ("bass", range(33, 38)),
-                           ("strings", (44, 45, 48, 49)), ("lead", range(80, 88)), ("pad", range(88, 104))):
-        if program in programs:
-            return name
-    return ""
-
-
-def pick(program: int, drums: bool, name: str, p: dict[str, float] | None) -> int:
-    """The General MIDI sound of a part. name: what the note writer calls it; p: how near each known sound is (0 to 1), or
-    None: not heard."""
-    if drums:
-        if p is None:
-            return 0
-        machine = p["808"] + p["electronic"]
-        # brushes in a rock song are a bad mistake, and sticks in a quiet song are a small one: only when it is very sure
-        kit = ("808" if p["808"] > p["electronic"] else "electronic") if machine > 0.6 else "brush" if p["brush"] > 0.93 else "acoustic"
-        return KITS[kit]
-    usual = USUAL.get(program, program)
+def kits(p: dict[str, float] | None, rock: bool = False) -> list[str]:
+    """The kinds of drum kit, the nearest first. p: how near the known kits are (0 to 1), or None: not heard. rock: a distorted guitar
+    plays in the song."""
+    drummer = ["kit", "rockkit", "roomkit", "jazzkit"] if rock else ["kit", "roomkit", "rockkit", "jazzkit"]
     if p is None:
-        return usual
-    kind = model_of(program, drums)
-    if kind == "guitar":
-        best = _guitar(p, name.split(" ")[0])
-    elif kind == "piano":
-        best = _over(p, 0.9, "honky")         # a separated piano can sound a little out of tune
-    elif kind == "bass":
-        best = _over(p, 0.75, "slap", "fretless") or _over(p, 0.6, "pick")
-    elif kind == "strings":
-        best = _over(p, 0.5, "pizz")
-    else:
-        best = _over(p, 0.7 if kind in ("organ", "pad") else 0.5, *p)
-    return SOUND[best] if best else usual
+        return drummer
+    machine = p["808"] + p["electronic"]
+    if machine > 0.6:
+        return [*ELECTRONIC["808" if p["808"] > p["electronic"] else "electronic"], *drummer]
+    # brushes in a rock song are a bad mistake, and sticks in a quiet song are a small one: only when it is very sure
+    if p["brush"] > 0.93:
+        return ["brushkit", "jazzkit", *drummer[:3]]
+    return [*drummer[:2], *(["brushkit"] if p["brush"] > 0.5 else []), *(["dancekit"] if machine > 0.3 else []), *drummer[2:]]
 
 
 # ---- listening ---------------------------------------------------------------------------------------------------------
@@ -162,6 +124,8 @@ class Ear:
         with np.load(Path(__file__).with_name("sounds.npz")) as f:
             self.known = {k[:-2]: (f[k].astype(np.float64), f[k[:-2] + "_b"].astype(np.float64), [str(n) for n in f[k[:-2] + "_n"]])
                           for k in f.files if k.endswith("_w")}
+        with np.load(Path(__file__).with_name("near.npz")) as f:
+            self.middle, self.matter = f["middle"].astype(np.float64), f["matter"].astype(np.float64)
 
     def describe(self, x: np.ndarray, rate: int) -> np.ndarray:
         """192 numbers for a sound (mono)."""
@@ -172,12 +136,42 @@ class Ear:
         with torch.inference_mode():
             return np.mean([self.net(torch.from_numpy(np.ascontiguousarray(p))[None])[0].numpy() for p in pieces], 0)
 
+    def profile(self, x: np.ndarray, rate: int) -> np.ndarray:
+        """222 numbers for 10 s of sound: what the network hears, the level of 24 bands, and how the loudness moves."""
+        return self.profiles([x], rate)[0]
+
+    def profiles(self, sounds: list[np.ndarray], rate: int) -> np.ndarray:
+        import torch
+
+        rows = [resample(x, rate, self.rate) for x in sounds]
+        rows = [x / (float(np.sqrt(np.mean(np.square(x)))) + 1e-9) * 0.1 for x in rows]
+        heard = []
+        with torch.inference_mode():
+            for i in range(0, len(rows), 8):
+                heard.append(self.net(torch.from_numpy(np.stack(rows[i: i + 8]).astype(np.float32))).numpy())
+        return np.concatenate([np.concatenate(heard), [spectrum(x, self.rate) for x in rows]], 1)
+
+    def differences(self, song: np.ndarray, rate: int, played: list[np.ndarray], played_rate: int) -> np.ndarray:
+        """How far each played sound is from the separated sound of the song. A silent one is infinitely far."""
+        loud = [np.abs(x).max(initial=0) > 1e-4 for x in played]
+        d = self.profiles(played, played_rate) - (self.profile(song, rate) - self.middle)
+        return np.where(loud, np.einsum("ij,jk,ik->i", d, self.matter, d), np.inf)
+
     def compare(self, model: str, h: np.ndarray) -> dict[str, float]:
         """{known sound: how near, 0 to 1}, together 1."""
         w, b, names = self.known[model]
         z = w @ h + b
         z = np.exp(z - z.max())
         return dict(zip(names, (z / z.sum()).tolist()))
+
+
+def spectrum(x: np.ndarray, rate: int) -> np.ndarray:
+    n = 1024
+    power = np.abs(np.fft.rfft(x[np.arange(0, len(x) - n, n // 2)[:, None] + np.arange(n)] * np.hanning(n), axis=1)) ** 2
+    at = np.digitize(np.fft.rfftfreq(n, 1 / rate), np.geomspace(60, 7500, 25))
+    bands = 10 * np.log10(np.array([power[:, at == i].sum(1).mean() for i in range(1, 25)]) + 1e-9)
+    level = 10 * np.log10(power.sum(1) + 1e-6)
+    return np.concatenate([bands - bands.mean(), np.percentile(level, [10, 30, 50, 70, 90]) - level.max(), [np.mean(np.abs(np.diff(level)))]])
 
 
 def resample(x: np.ndarray, rate: int, new: int) -> np.ndarray:
@@ -192,9 +186,77 @@ def resample(x: np.ndarray, rate: int, new: int) -> np.ndarray:
     return (np.fft.irfft(spectrum, n) * (n / len(x))).astype(np.float32)
 
 
+def windows(notes: np.ndarray, others: np.ndarray | None, seconds: float) -> list[float]:
+    """Where the windows for the comparison start: the part plays there as much as possible, and as much as possible alone."""
+    alone = np.zeros(int(seconds * 10) + 200)
+    for a, b in moments(notes, others, seconds):
+        alone[int(a * 10): int(b * 10)] = 1
+    whole = np.cumsum(alone)
+    size = int(WINDOW * 10)
+    found: list[tuple[float, float]] = []
+    for a in sorted({max(0.0, round(float(x) - 0.05, 2)) for x in notes[:, 0]}):
+        k = int(a * 10)
+        inside = (notes[:, 0] >= a) & (notes[:, 0] < a + WINDOW)
+        if a + WINDOW <= seconds + 0.5 and inside.sum() >= 4:
+            found.append((whole[k + size] - whole[k] + 0.02 * min(int(inside.sum()), 60), a))
+    out: list[float] = []
+    for value, a in sorted(found, reverse=True):
+        if value >= ENOUGH * 10 and all(abs(a - x) >= WINDOW for x in out):
+            out.append(a)
+            if len(out) == WINDOWS:
+                break
+    return out
+
+
+def rank(ear: Ear, path: str, notes: np.ndarray, others: np.ndarray | None, seconds: float, program: int, name: str,
+         stop=lambda: None) -> list[str]:
+    """The kinds of library.choices(program), the nearest to the recording first. [] when there is too little to hear."""
+    import soundfile as sf
+
+    kinds = library.choices(program)
+    sounds = [(kind, k) for kind in kinds for k in range(len(library.index()[kind]["at"]))]
+    where = windows(notes, others, seconds) if len(kinds) > 1 else []
+    total = np.zeros(len(sounds))
+    for a in where:
+        stop()
+        with sf.SoundFile(path) as f:
+            f.seek(min(int(a * f.samplerate), f.frames))
+            song, rate = f.read(int(WINDOW * f.samplerate), dtype="float32", always_2d=True).mean(1), f.samplerate
+        if len(song) < 0.9 * WINDOW * rate or np.abs(song).max() < 1e-4:
+            continue
+        here = notes[(notes[:, 0] >= a) & (notes[:, 0] < a + WINDOW)] - [a, a, 0, 0]
+        played = [library.play(kind, here, WINDOW, k) for kind, k in sounds]
+        near = ear.differences(np.pad(song, (0, max(0, int(WINDOW * rate) - len(song)))), rate, played, library.RATE)
+        total += 10 * near / np.median(near)
+    if not total.any():
+        return []
+    cost: dict[str, float] = {}
+    for (kind, _), v in zip(sounds, total / max(1, len(where))):
+        cost[kind] = min(v, cost.get(kind, np.inf))
+    guitars = set(kinds) >= {"nylon", "clean"}
+    table = ear.compare("guitar", ear.describe(*_from(path, notes, others, seconds))) if guitars and _from(path, notes, others, seconds) else None
+    for kind in cost:
+        cost[kind] += RARE * (kind in library.RARE) - USUAL * (kind in library.USUAL)
+        if guitars:
+            acoustic = kind in library.ACOUSTIC
+            wrong = acoustic if name.startswith("electric") else not acoustic if name.startswith("acoustic") else False
+            cost[kind] += (100.0 if others is not None else OTHER_GUITAR) * wrong         # two guitars in one track: the note writer knows which
+            if table:
+                group = ("nylon", "steel") if acoustic else ("crunch", "dist") if kind in DRIVEN else ("clean", "jazz")
+                cost[kind] -= TABLE * np.log(sum(table[g] for g in group) + 0.03)
+    best = min(cost, key=cost.get)
+    # an acoustic guitar: the other acoustic guitars are nearer than any electric one
+    return sorted(cost, key=lambda k: (guitars and (k in library.ACOUSTIC) != (best in library.ACOUSTIC), cost[k]))
+
+
+def _from(path, notes, others, seconds):
+    heard = collect(path, moments(notes, others, seconds))
+    return heard[:2] if heard else None
+
+
 def choose(planned, paths: dict, seconds: float, stop=lambda: None):
-    """The parts of the MIDI file with the sounds that are nearest to the recording, and their places between left and right.
-    paths: {(track, group): its sound file}."""
+    """The parts of the MIDI file with the sounds that are nearest to the recording (Part.program and Part.near), and their places
+    between left and right. paths: {(track, group): its sound file}."""
     def file_of(stem, p) -> str:
         return "" if stem == "song" else paths.get((stem, p.group)) or paths.get((stem, "")) or ""
 
@@ -202,32 +264,38 @@ def choose(planned, paths: dict, seconds: float, stop=lambda: None):
     for i, (stem, p, line) in enumerate(planned):
         if line.kept and len(p.notes):
             groups.setdefault((file_of(stem, p), p.is_drum, int(p.program), p.name), []).append(i)
-    out, ear = list(planned), None
-    for (path, drums, program, name), members in groups.items():
+    out, ear, driven = list(planned), None, False
+    for (path, drums, program, name), members in sorted(groups.items(), key=lambda g: g[0][1]):      # the drums last: they ask for the guitars
         stop()
-        near, at, model = None, MIDDLE, model_of(program, drums)
+        kinds, at = [], MIDDLE
         try:
             if path:
                 rows = lambda parts: np.concatenate([np.asarray(q.notes, np.float64).reshape(-1, 4) for q in parts])  # noqa: E731
                 same_file = [q for j, (stem, q, line) in enumerate(planned) if j not in members and line.kept and not q.is_drum
                              and len(q.notes) and file_of(stem, q) == path]
-                heard = collect(path, moments(rows(planned[i][1] for i in members), rows(same_file) if same_file else None,
-                                              seconds, drums))
+                notes, others = rows(planned[i][1] for i in members), rows(same_file) if same_file else None
+                heard = collect(path, moments(notes, others, seconds, drums))
                 if heard is not None:
                     at = MIDDLE if drums else heard[2]
-                    if model:
+                    if drums:
                         ear = ear or Ear()
-                        near = ear.compare(model, ear.describe(*heard[:2]))
+                        kinds = kits(ear.compare("kit", ear.describe(*heard[:2])), driven)
+                    elif len(library.choices(program)) > 1:
+                        ear = ear or Ear()
+                        kinds = rank(ear, path, notes[notes[:, 0].argsort()], others, seconds, program, name, stop)
         except Exception as e:  # noqa: BLE001  (the part keeps the usual sound)
+            if type(e).__name__ == "Stopped":
+                raise
             log.warning("could not listen to the sound of %s: %s", name, e)
-        best = pick(program, drums, name, near) if model else program
-        log.info("sound of %s: %d%s", name, best + 1,
-                 " (" + ", ".join(f"{k} {v:.2f}" for k, v in sorted(near.items(), key=lambda r: -r[1])[:3]) + ")" if near else "")
+        kinds = kinds or (kits(None, driven) if drums else library.usual(program))
+        best = library.index()[kinds[0]]["program"] if kinds else program
+        driven = driven or (bool(kinds) and kinds[0] in DRIVEN)
+        log.info("sound of %s: %s", name, ", ".join(kinds[:5]) or best + 1)
         right = name
         if name in ("acoustic guitar", "electric guitar"):
-            right = "acoustic guitar" if best in (24, 25) else "electric guitar"
+            right = "acoustic guitar" if kinds[0] in library.ACOUSTIC else "electric guitar"
         for i in members:
             stem, p, line = planned[i]
             line.name = line.name.replace(name, right)
-            out[i] = (stem, replace(p, program=best, name=right, pan=SIDES.get(p.group, at)), line)
+            out[i] = (stem, replace(p, program=best, name=right, pan=SIDES.get(p.group, at), near=tuple(kinds)), line)
     return out

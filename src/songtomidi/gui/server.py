@@ -915,11 +915,13 @@ class Backend:
         return {k: p for k, p in paths.items() if os.path.exists(p)}
 
     def yamaha(self) -> dict:
-        from ..yamaha import view
+        from ..yamaha import groups, view
 
         raw = self._yamaha()
         style = self.history.info(self.entry).get("style") if self.entry and self._kept() else None
-        return {**view(raw, self.prefs()["keyboard"], self._trims()), "audio": sorted(self._sounds(raw)),
+        kept = set((style or {}).get("voices", {}).values()) if isinstance((style or {}).get("voices"), dict) else set()
+        names = {v["id"]: v["name"] for drums in (False, True) for _, rows in groups(self.prefs()["keyboard"], drums) for v in rows if v["id"] in kept}
+        return {**view(raw, self.prefs()["keyboard"], self._trims()), "audio": sorted(self._sounds(raw)), "names": names,
                 "choice": style, "file": os.path.basename(self.yamaha_file)}
 
     def _kept(self) -> bool:
@@ -987,6 +989,26 @@ class Backend:
         if not 0 <= start < end or end - start > 300:
             raise ApiError("The request is not valid.")
         return sound(path, start, end)
+
+    def yamaha_sounds(self) -> dict:
+        """Every sound of the keyboard in Settings."""
+        from ..yamaha import all_sounds
+
+        return all_sounds(self.prefs()["keyboard"])
+
+    def yamaha_example(self, track: int, kind: str) -> bytes:
+        """The notes of a track with a kind of sound; kind "": as they are in the song."""
+        from .. import library
+        from ..yamaha import example
+
+        raw = self._yamaha()
+        t = next((t for t in raw["tracks"] if t["id"] == track), None)
+        if t is None or (kind and kind not in library.index()):
+            raise ApiError("The request is not valid.")
+        song = "" if kind else self._sounds(raw).get(t["stem"], "")
+        if not kind and not song:
+            raise ApiError("The sound of this song is not available any more.", "Convert the song again to listen to it.", status=404)
+        return example(raw, track, kind, song)
 
     def yamaha_save(self, choice) -> dict:
         """The MIDI file for MIDI Song to Style, next to the MIDI file of the song. Saved again: the same file."""
@@ -1367,8 +1389,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
             backend.last_seen = time.monotonic()
             if url.path == "/api/preview-audio" and method == "GET":
                 return self._preview_audio((query.get("id") or [""])[0])
-            if url.path == "/api/yamaha-sound" and method == "GET":
-                return self._yamaha_sound(query)
+            if url.path in ("/api/yamaha-sound", "/api/yamaha-example") and method == "GET":
+                return self._yamaha_sound(query, url.path.endswith("example"))
             try:
                 result = self._api(method, url.path[5:], query)
                 return self._json(200, result)
@@ -1400,6 +1422,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                     return backend.score()
                 if name == "yamaha":
                     return backend.yamaha()
+                if name == "yamaha-sounds":
+                    return backend.yamaha_sounds()
                 if name == "history":
                     return backend.history_list()
                 if name == "chord-sheet":
@@ -1440,9 +1464,11 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                     return actions[name]()
             raise ApiError("Unknown request.", status=404)
 
-        def _yamaha_sound(self, query: dict):
-            """The bars of one section as WAV: the page plays them as a loop."""
+        def _yamaha_sound(self, query: dict, example: bool = False):
+            """The bars of one section as WAV: the page plays them as a loop. Or an example of a sound for one instrument."""
             try:
+                if example:
+                    return self._send(200, backend.yamaha_example(int((query.get("track") or ["-1"])[0]), (query.get("kind") or [""])[0]), "audio/wav")
                 start, end = (float((query.get(k) or [""])[0]) for k in ("from", "to"))
                 return self._send(200, backend.yamaha_sound((query.get("stem") or [""])[0], start, end), "audio/wav")
             except ApiError as e:

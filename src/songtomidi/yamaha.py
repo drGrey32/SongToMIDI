@@ -13,13 +13,14 @@ SongToMIDI has no connection with Yamaha. This module writes standard MIDI only.
 """
 from __future__ import annotations
 
+import functools
 import io
 import logging
 from collections import defaultdict
 
 import numpy as np
 
-from . import balance
+from . import balance, keyboards, library
 from . import chords as C
 from .merge import chord_mask
 from .sections import NAMES, ONE_BAR
@@ -31,9 +32,9 @@ PPQ = 480
 PARTS = [("Rhy1", "Rhythm 1", 8), ("Rhy2", "Rhythm 2", 9), ("Bass", "Bass", 10), ("Chd1", "Chord 1", 11),
          ("Chd2", "Chord 2", 12), ("Pad", "Pad", 13), ("Phr1", "Phrase 1", 14), ("Phr2", "Phrase 2", 15)]
 DRUM_PARTS = ("Rhy1", "Rhy2")
-# The models that MIDI Song to Style 1.2.0 lists
-KEYBOARDS = ["PSR-SX720", "PSR-SX920", "PSR-SX620", "PSR-SX600", "Genos2", "PSR-A5000", "PSR-A700", "PSR-E583",
-             "PSR-E483", "PSR-E383", "PSR-EW320", "PSR-I300", "EZ-310"]
+# The models that MIDI Song to Style 1.2.0 lists, and the PSR-SX900, PSR-SX700 and Genos: Yamaha has a list of their sounds for the app
+KEYBOARDS = ["PSR-SX720", "PSR-SX920", "PSR-SX620", "PSR-SX900", "PSR-SX700", "PSR-SX600", "Genos2", "Genos", "PSR-A5000",
+             "PSR-A700", "PSR-E583", "PSR-E483", "PSR-E383", "PSR-EW320", "PSR-I300", "EZ-310"]
 NO_KEYBOARD = "none"
 # Drum sounds that are not part of a drum kit: a player can switch them off with Rhythm 1
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 82))
@@ -54,88 +55,71 @@ Brightness|Goblins|Echoes|Sci-Fi|Sitar|Banjo|Shamisen|Koto|Kalimba|Bagpipe|Fiddl
 Steel Drums|Woodblock|Taiko Drum|Melodic Tom|Synth Drum|Reverse Cymbal|Fret Noise|Breath Noise|Seashore|Bird Tweet|
 Telephone Ring|Helicopter|Applause|Gunshot""".replace("\n", "").split("|")
 
-# Sounds of the keyboard itself: (name, bank LSB, program 1 to 128), bank MSB 0. Only sounds that have the same number in
-# the Data Lists of four models (PSR-S775 2018, Genos 2019, PSR-SX700 2019, PSR-SX600 2020): they stay from model to model.
-# A keyboard that does not have one of them plays the basic sound of the same program.
-_OWN = {
-    "piano": [("ConcertGrand", 115, 1), ("GrandPiano", 113, 1), ("WarmGrand", 114, 1), ("BrightPiano", 112, 2),
-              ("HonkyTonk", 112, 4)],
-    "epiano": [("SuitcaseEP", 118, 5), ("ElectricPiano", 119, 5), ("GalaxyEP", 114, 5), ("PhaseEP", 120, 5),
-               ("DX Ballad", 124, 6), ("ModernEP", 115, 6)],
-    "clavi": [("ClaviBright", 112, 8), ("StereoClavi", 114, 8), ("WahClavi", 113, 8), ("Harpsichord", 112, 7)],
-    "bells": [("Vibraphone", 112, 12), ("Marimba", 112, 13), ("Xylophone", 112, 14), ("Glockenspiel", 112, 10),
-              ("Celesta", 112, 9), ("MusicBox", 112, 11), ("TubularBells", 112, 15)],
-    "organ": [("JazzOrgan1", 112, 17), ("RockOrgan1", 112, 19), ("RotaryOrgan", 117, 19), ("GospelOrgan", 119, 17),
-              ("60sOrgan", 116, 18), ("ChapelOrgan1", 113, 20)],
-    "accordion": [("Accordion", 116, 22), ("MusetteAccordion", 112, 22), ("Bandoneon", 113, 24), ("Harmonica", 112, 23)],
-    "nylon": [("DynamicNylonGtr", 116, 25), ("ClassicalGuitar", 115, 25), ("NylonMute", 119, 25)],
-    "steel": [("DynamicSteelGtr", 116, 26), ("SteelGuitar", 117, 26), ("FolkGuitar", 112, 26), ("CampfireGuitar", 115, 26),
-              ("12StringGuitar", 113, 26), ("SteelMute", 120, 26)],
-    "clean": [("CleanGuitar", 112, 28), ("SolidGuitar", 118, 28), ("ChorusGuitar", 124, 28), ("ElectricGuitar", 114, 29),
-              ("JazzGuitar", 115, 27), ("FunkGuitar", 116, 29), ("MutedGuitar", 119, 29), ("TremoloGuitar", 113, 28)],
-    "drive": [("OverdriveGuitar", 112, 30), ("RockGuitar", 116, 30), ("BluesGuitar", 117, 30),
-              ("DistortionGuitar", 112, 31), ("CrunchGuitar", 113, 31), ("HeavyStack", 114, 31), ("PowerLead", 115, 31)],
-    "bass": [("ElectricBass", 114, 34), ("MellowFinger", 112, 34), ("PickBass", 112, 35), ("PickDynoBass", 113, 35),
-             ("FretlessBass", 112, 36), ("FunkBass", 112, 38), ("AcousticBass3", 112, 33)],
-    "synthbass": [("AnalogBass", 112, 40), ("80sSynthBass", 115, 40), ("ResonanceBass", 112, 39), ("SubBass", 114, 40),
-                  ("PunchyBass", 117, 39), ("DrySynthBass", 116, 40)],
-    "strings": [("Strings mf", 118, 49), ("OrchStrings", 113, 49), ("ChamberStrings", 112, 50), ("SlowStrings", 113, 50),
-                ("Strings Pad", 117, 50), ("DiscoStrings1", 123, 50), ("SynthStrings1", 112, 51),
-                ("AnalogStrings", 112, 52), ("PizzicatoStrings", 113, 46), ("Harp", 112, 47)],
-    "voice": [("UuhChoir", 115, 53), ("Choir", 112, 53), ("HahChoir", 114, 53), ("GospelVoices", 116, 53),
-              ("AirChoir", 112, 55)],
-    "brass": [("PopBrass", 117, 63), ("BrassSection", 112, 62), ("BigBandBrass", 113, 62), ("SynthBrass", 112, 63),
-              ("80sBrass", 113, 63), ("FrenchHorns", 112, 61), ("Trumpet", 115, 57), ("Trombone", 116, 58)],
-    "sax": [("SaxSection", 116, 67), ("TenorSax", 117, 67), ("AltoSax", 114, 66), ("SopranoSax", 113, 65),
-            ("BaritoneSax2", 112, 68)],
-    "wind": [("ClassicalFlute", 115, 74), ("Clarinet", 112, 72), ("ClassicalOboe", 113, 69), ("PanPipes", 113, 76),
-             ("Recorder", 112, 75), ("Bassoon", 112, 71)],
-    "lead": [("SawLead", 112, 82), ("SquareLead", 112, 81), ("BigLead", 113, 82), ("MiniLead", 114, 81),
-             ("AeroLead", 112, 84)],
-    "pad": [("NeoWarmPad", 115, 90), ("AnalogPad", 120, 90), ("PopPad", 112, 91), ("XenonPad", 112, 92),
-            ("DarkPad", 118, 96), ("Fantasia", 112, 89), ("GlassPad", 114, 94)],
-}
+# the drum kits of a keyboard whose list SongToMIDI does not know (XG): (name, number, kind)
+_XG_KITS = [("Standard Kit", 1, "kit"), ("Room Kit", 9, "roomkit"), ("Rock Kit", 17, "rockkit"), ("Electro Kit", 25, "electrokit"),
+            ("Analog Kit", 26, "808kit"), ("Dance Kit", 28, "dancekit"), ("Jazz Kit", 33, "jazzkit"), ("Brush Kit", 41, "brushkit")]
 _FAMILY = [("piano", range(0, 4)), ("epiano", (4, 5)), ("clavi", (6, 7)), ("bells", range(8, 16)), ("organ", range(16, 21)),
            ("accordion", (21, 22, 23)), ("nylon", (24,)), ("steel", (25,)), ("clean", (26, 27, 28, 31)), ("drive", (29, 30)),
            ("bass", range(32, 38)), ("synthbass", (38, 39)), ("strings", range(40, 52)), ("voice", range(52, 55)),
            ("brass", range(55, 64)), ("sax", range(64, 68)), ("wind", range(68, 80)), ("lead", range(80, 88)),
            ("pad", range(88, 104)), ("clean", (104, 105, 106, 107)), ("bells", range(108, 120)), ("pad", range(120, 128))]
-_KITS = [("StandardKit1", 1), ("StudioKit", 87), ("PowerKit1", 88), ("AcousticKit", 90), ("RealDrumKit", 92), ("RockKit", 91),
-         ("RoomKit", 9), ("JazzKit", 33), ("BrushKit", 41), ("ElectroKit", 25), ("AnalogT8Kit", 59), ("DanceKit", 28),
-         ("HipHopKit", 57), ("HouseKit", 61)]
-_XG_KITS = [("Standard Kit", 1), ("Room Kit", 9), ("Rock Kit", 17), ("Electro Kit", 25), ("Analog Kit", 26), ("Jazz Kit", 33),
-            ("Brush Kit", 41), ("Symphony Kit", 49)]
-OWN_SOUNDS = ("PSR-SX720", "PSR-SX600")
-# the kit for each General MIDI kit that sounds.py hears (electronic, TR-808, brushes): (own sounds, basic sounds)
-_KIT_FOR = {24: (28, 25), 25: (59, 26), 40: (41, 41)}
+_BASIC = "Basic sounds"
 
 
 def family(program: int) -> str:
     return next(name for name, programs in _FAMILY if program in programs)
 
 
-def voices(keyboard: str, program: int, drums: bool) -> list[dict]:
-    """The sounds to choose from for a track, the best one first. id: "MSB/LSB/program (1 to 128)"."""
+def groups(keyboard: str, drums: bool) -> list[tuple[str, list[dict]]]:
+    """Every sound of the keyboard that a part can have: [(group, [{"id": "MSB/LSB/program (1 to 128)", "name"}])]."""
+    known = keyboards.groups(keyboard)
+    if not known:
+        return [("Drum kits", [{"id": f"127/0/{pc}", "name": name} for name, pc, _ in _XG_KITS])] if drums else [
+            (_BASIC, [{"id": f"0/0/{p + 1}", "name": name} for p, name in enumerate(GM)])]
+    return [(group, [{"id": keyboards.sound_id(row), "name": row[0]} for row in rows]) for group, rows in known
+            if (group == keyboards.KIT_GROUP) == drums]
+
+
+def voices(keyboard: str, track: dict) -> list[dict]:
+    """The sounds of the keyboard that are nearest to the song, the best one first: {"id", "name", "group", "kind"}. track: one of
+    raw["tracks"]."""
+    drums, program = track["drums"], track["program"]
+    kinds = list(track.get("near") or ()) or (sounds_kits(program) if drums else library.usual(program))
+    if keyboards.groups(keyboard):
+        where = {keyboards.sound_id(row): group for group, rows in keyboards.groups(keyboard) for row in rows}
+        out = [{"id": keyboards.sound_id(row), "name": row[0], "group": where[keyboards.sound_id(row)], "kind": kind}
+               for row, kind in keyboards.nearest(keyboard, kinds)]
+        if out:
+            return out
+        # a kind that this keyboard does not have: the basic sound with the same number, or the first kit
+        row = next((v for group, rows in groups(keyboard, drums) for v in rows if drums or v["id"] == f"0/0/{program + 1}"), None)
+        if row:
+            return [{**row, "group": where[row["id"]], "kind": kinds[0] if kinds else ""}]
     if drums:
-        own = keyboard in OWN_SOUNDS
-        first = _KIT_FOR.get(program, (1, 1))[0 if own else 1]
-        kits = sorted(_KITS if own else _XG_KITS, key=lambda k: k[1] != first)
-        return [{"id": f"127/0/{pc}", "name": name} for name, pc in kits]
-    same = {"id": f"0/0/{program + 1}", "name": GM[program]}
-    group = family(program)
-    if keyboard in OWN_SOUNDS:
-        own = [{"id": f"0/{lsb}/{pc}", "name": name} for name, lsb, pc in _OWN[group]]
-        own.sort(key=lambda v: int(v["id"].split("/")[2]) != program + 1)          # the same instrument first
-        return own + [{**same, "name": same["name"] + " (basic)"}]
-    rest = [p for name, programs in _FAMILY if name == group for p in programs if p != program]
-    return [same] + [{"id": f"0/0/{p + 1}", "name": GM[p]} for p in rest]
+        order = {kind: i for i, kind in enumerate(kinds)}
+        return [{"id": f"127/0/{pc}", "name": name, "group": "Drum kits", "kind": kind}
+                for name, pc, kind in sorted(_XG_KITS, key=lambda k: order.get(k[2], 99))][: keyboards.NEAREST]
+    programs = list(dict.fromkeys([library.index()[k]["program"] for k in kinds] or [program]))
+    return [{"id": f"0/0/{p + 1}", "name": GM[p], "group": _BASIC, "kind": library.by_program().get(p, "")} for p in programs[: keyboards.NEAREST]]
 
 
-def _voice(vid: str, keyboard: str, program: int, drums: bool) -> tuple[int, int, int]:
-    known = voices(keyboard, program, drums)
-    use = vid if any(v["id"] == vid for v in known) else known[0]["id"]
-    msb, lsb, pc = (int(x) for x in use.split("/"))
+def sounds_kits(program: int) -> list[str]:
+    """The kinds of kit for the number of a kit in the MIDI file (an older song in the history has no list of kinds)."""
+    first = next((k for k, row in library.index().items() if row.get("kit") and row["program"] == program), "kit")
+    return list(dict.fromkeys([first, "kit", "roomkit", "rockkit"]))
+
+
+def _voice(vid: str, keyboard: str, track: dict) -> tuple[int, int, int]:
+    """The sound of a track as (MSB, LSB, program 0 to 127): the one that the user chose, if the keyboard has it, or the nearest one."""
+    if vid not in _ids(keyboard, track["drums"]):
+        vid = voices(keyboard, track)[0]["id"]
+    msb, lsb, pc = (int(x) for x in vid.split("/"))
     return msb, lsb, pc - 1
+
+
+@functools.lru_cache(16)
+def _ids(keyboard: str, drums: bool) -> frozenset[str]:
+    return frozenset(v["id"] for _, rows in groups(keyboard, drums) for v in rows)
 
 
 # ---- the parts of the style ------------------------------------------------------------------------------------------
@@ -154,7 +138,7 @@ def tracks_of(planned) -> list[dict]:
                 rows = [(line.name, notes[~extra]), ("Percussion", notes[extra])]
         for name, x in rows:
             out.append({"id": len(out), "name": name, "stem": stem, "drums": bool(p.is_drum),
-                        "program": int(p.program), "pan": int(p.pan), "notes": x})
+                        "program": int(p.program), "pan": int(p.pan), "near": list(p.near), "notes": x})
     return out
 
 
@@ -360,7 +344,7 @@ def _arrange(raw: dict, c: dict) -> tuple[list[dict], dict[str, tuple[int, int, 
             if 0 <= p <= 127:
                 notes[part].append((float(a), float(a + n), int(p), int(max(1, min(127, round(v))))))
         if part not in sounds:                                   # two tracks in one part: the sound of the first
-            sounds[part] = _voice(c["voices"][t["id"]], c["keyboard"], t["program"], t["drums"])
+            sounds[part] = _voice(c["voices"][t["id"]], c["keyboard"], t)
             kinds[part] = "kit" if t["drums"] else family(t["program"])
     sections = []
     for s in c["sections"]:
@@ -571,8 +555,9 @@ def view(raw: dict, keyboard: str = "", trims: dict | None = None) -> dict:
         "chordTypes": [t[0] for t in C.TYPES], "names": list(NAMES), "oneBar": list(ONE_BAR),
         "parts": [[p, name] for p, name, _ in PARTS], "drumParts": list(DRUM_PARTS), "keyboards": KEYBOARDS,
         "keyboard": keyboard, "volumes": volumes(raw, {"keyboard": keyboard, "trims": trims}),
+        "words": library.WORDS,
         "tracks": [{"id": t["id"], "name": t["name"], "stem": t["stem"], "drums": t["drums"], "part": t["part"],
-                    "notes": len(t["notes"]), "voices": voices(keyboard, t["program"], t["drums"])} for t in raw["tracks"]],
+                    "notes": len(t["notes"]), "voices": voices(keyboard, t)} for t in raw["tracks"]],
     }
 
 
@@ -604,6 +589,51 @@ def chord_sheet(raw: dict, choice: dict) -> dict:
     key = next(k["name"] for k in keys(raw) if k["shift"] == shift) if -5 <= shift <= 6 else raw["key"]["name"]
     return {"title": raw["title"], "artist": raw["artist"], "key": key, "time": _time(raw), "tempo": round(raw["tempo"]),
             "meter": raw["meter"], "phrases": phrases_}
+
+
+EXAMPLE_S = 8.0                                                 # s: how long an example of a sound plays
+
+
+def example(raw: dict, track: int, kind: str = "", song: str = "") -> bytes:
+    """A part of a track as a WAV file: with a kind of sound of the library, or as it is in the song (song: the file with the sound of its
+    instrument). Always the same place: where the track plays the most."""
+    import soundfile as sf
+
+    t = next(t for t in raw["tracks"] if t["id"] == track)
+    notes = np.asarray(t["notes"], np.float64).reshape(-1, 4)
+    lines = [raw["beats"][x] for x in raw["lines"]] or [0.0]
+    start = max(lines, key=lambda a: (int(np.sum((notes[:, 0] >= a - 0.05) & (notes[:, 0] < a + EXAMPLE_S))), -a))
+    if kind:
+        near = notes[(notes[:, 0] >= start - 0.05) & (notes[:, 0] < start + EXAMPLE_S)] - [start, start, 0, 0]
+        x, rate = library.play(kind, np.maximum(near, [0, 0, 0, 1]), EXAMPLE_S), library.RATE
+    else:
+        with sf.SoundFile(song) as f:
+            rate = f.samplerate
+            f.seek(min(int(start * rate), f.frames))
+            x = f.read(int(EXAMPLE_S * rate), dtype="float32", always_2d=True).mean(1)
+    loud = float(np.sqrt(np.mean(np.square(x)))) if len(x) else 0.0
+    x = x * min(0.1 / max(loud, 1e-6), 0.95 / max(float(np.abs(x).max(initial=0)), 1e-6))          # all examples are equally loud
+    k = min(int(0.05 * rate), len(x) // 2)
+    if k:
+        x[:k] *= np.linspace(0, 1, k, dtype=x.dtype)
+        x[-k:] *= np.linspace(1, 0, k, dtype=x.dtype)
+    out = io.BytesIO()
+    sf.write(out, x, rate, format="WAV", subtype="PCM_16")
+    return out.getvalue()
+
+
+def all_sounds(keyboard: str) -> dict:
+    """Every sound of the keyboard for the window: {"notes" and "drums": [[group, [[id, name, kind]]]]}. A sound with no kind has no
+    example."""
+    out = {}
+    for key, drums in (("notes", False), ("drums", True)):
+        out[key] = []
+        for group, rows in groups(keyboard, drums):
+            kinds = {keyboards.sound_id(r): keyboards.kind_of(g, r[0], r[1], r[3]) for g, rs in keyboards.groups(keyboard) if g == group for r in rs}
+            if not kinds:                                        # the basic sounds
+                kinds = {f"127/0/{pc}": kind for _, pc, kind in _XG_KITS} if drums else {f"0/0/{p + 1}": k for p, k in library.by_program().items()}
+            out[key].append([group, [[v["id"], v["name"], kinds.get(v["id"], "")] for v in rows]])
+    return out
 
 
 def sound(path: str, start: float, end: float) -> bytes:

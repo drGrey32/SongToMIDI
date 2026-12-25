@@ -307,8 +307,11 @@ is for from what it does, not from a text. From the top:
 6. **Instruments**: one switch each, with the icon and the colour of the instrument. A switch works at once, in the middle of a
    bar. The line under the name shows how loud the instrument is now (not under reduced motion).
 7. **Sounds, volumes and key** (closed at first): for the instruments that are on, the part of the style, the sound of the
-   keyboard (the one that is nearest to the recording is first and chosen, `sounds.py`) and the volume; the key and beat 1. The volume is the number that the mixer of the keyboard shows. The user can type
-   another number: it stays for this sound in each new song. An empty field gives the calculated number again.
+   keyboard and the volume. The sound is a field that opens a drawer, "Sound for Guitar": "Your song" and the 5 nearest sounds
+   (the first one is chosen), each with **Listen**; then all sounds of the keyboard, with a name field and the groups of the
+   keyboard. Under each name is its group and what it is, in simple words ("E.Guitar: clean guitar with chorus"). An example
+   plays the same 8 s of the song each time; the text says that it is an example, because Yamaha gives no recordings. The key and
+   beat 1 are here too. The volume is the number that the mixer of the keyboard shows. The user can type another number: it stays for this sound in each new song. An empty field gives the calculated number again.
 
 **Save style** is the one accent fill, in the action bar with **Print chords**. The first save opens a drawer, "Put it on the
 keyboard", with the three steps to the keyboard, each with its icon; **Put it on the keyboard** opens it again. When fewer than
@@ -520,6 +523,7 @@ See `CLAUDE.md`.
 |---|---|---|
 | 2026-12-24 | The page behind Settings and the dialogs gets darker in 300 ms, and a theme change is one 300 ms fade | Owner report: both changes were instant and jarring. The scrim had no transition; the theme had none by rule (MOT-38) |
 | 2026-12-24 | "By Michael Lucena" under the version; **Repair SongToMIDI** is a group of its own, with one text | Owner request, and the owner's question what the button is for: its name alone did not say it, and one click closes the app |
+| 2026-12-25 | All sounds of 16 keyboards from Yamaha's own lists; the 5 nearest sounds with **Listen**, then the complete list (4.16). SongToMIDI finds the kind of each sound from its name, and compares the song with a library of 179 kinds | Owner answer: use all sounds of the selected keyboard, choose the nearest one by itself, show the 5 nearest with Listen. The owner did not want to record the keyboard. Before, the app had about 125 sounds, for two models only |
 | 2026-12-24 | Each track gets the sound that is nearest to the recording (`sounds.py`), with no new control: the choice is the first sound in the list of the style page. No text says "chosen by listening" | Owner request: the style must sound as near to the song as possible. Before, all electric guitars had the jazz guitar in the MIDI file and the clean guitar on the keyboard, and all songs had the same drum kit. Measured in docs/EXPERTS.md; an answer that is not sure keeps the usual sound |
 | 2026-12-24 | The keyboard style is a page of its own (step 4) that looks and behaves like the buttons of the keyboard; simple first, the details behind a click (4.16). Withdrawn: the flat list of 10 sections, the bar numbers, **Listen** for one section, the table of parts as the first thing | Owner report: the page "looks like a bunch of song info" and was confusing inside the MIDI file page. The user must see what each button is for and how to change it, with few words |
 | 2026-12-24 | **History**: the last 3 songs with their edits, sound, files and storage (4.17) | Owner request: go back up to 3 songs, edit them, get their files, and see the storage |

@@ -1,7 +1,7 @@
 """How loud are the sounds of a real keyboard? One time for each model:
 
-    python tools/keyboard_volumes.py make "volume test.mid"      a song that plays each sound of yamaha.voices one time
-    python tools/keyboard_volumes.py read recording.wav          the loudness of each sound, next to its kind (balance.SOUNDS)
+    python tools/keyboard_volumes.py make "volume test.mid" [keyboard]      a song that plays the best sound of each kind (keyboards.py)
+    python tools/keyboard_volumes.py read recording.wav [keyboard]          the loudness of each sound, next to its kind (balance.SOUNDS)
 
 Play the song on the keyboard with all volumes at their standard value, and record the sound of the keyboard as a WAV or FLAC file.
 The silence before the song and the level of the recording do not matter: `read` finds the start, and only the differences count.
@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from songtomidi import balance, yamaha  # noqa: E402
+from songtomidi import balance, keyboards, library, yamaha  # noqa: E402
 
 START, NOTE, STEP, HIT = 3.0, 0.5, 0.95, 0.55        # s: the first sound, its length, from sound to sound, from hit to hit
 VELOCITY = 90
@@ -25,22 +25,24 @@ EARLY = 1.8                                          # s: the keyboard gets the 
 RATE = 200                                           # steps in a second, to find the start of the song
 
 
-def events() -> list[dict]:
+def events(keyboard: str = "PSR-SX720") -> list[dict]:
     """Each note of the test song: {"key", "kind", "sound", "pitch", "at", "drums"}."""
     out, t = [], START
-    for kind, sounds in yamaha._OWN.items():
-        for _, lsb, program in sounds:
-            out.append({"key": f"0/{lsb}/{program}", "kind": kind, "sound": (0, lsb, program - 1), "drums": False,
-                        "pitch": 36 if "bass" in kind else 60, "at": t})
+    best = {kind: rows[0] for kind, rows in keyboards.by_kind(keyboard).items()}
+    for kind, (_, msb, lsb, program, _) in best.items():
+        if not library.index()[kind].get("kit"):
+            family = yamaha.family(library.index()[kind]["program"])
+            out.append({"key": f"{msb}/{lsb}/{program}", "kind": family, "sound": (msb, lsb, program - 1), "drums": False,
+                        "pitch": 36 if "bass" in family else 60, "at": t})
             t += STEP
-    for _, program in yamaha._KITS:
-        for pitch in HITS:
-            out.append({"key": f"127/0/{program}", "kind": "kit", "sound": (127, 0, program - 1), "drums": True, "pitch": pitch, "at": t})
+    for kind, (_, msb, lsb, program, _) in best.items():
+        for pitch in HITS if library.index()[kind].get("kit") else ():
+            out.append({"key": f"{msb}/{lsb}/{program}", "kind": "kit", "sound": (msb, lsb, program - 1), "drums": True, "pitch": pitch, "at": t})
             t += HIT
     return out
 
 
-def make() -> bytes:
+def make(keyboard: str = "PSR-SX720") -> bytes:
     import mido
 
     mid = mido.MidiFile(type=0, ticks_per_beat=480)
@@ -48,7 +50,7 @@ def make() -> bytes:
     rows = [(0, 0, mido.MetaMessage("track_name", name="SongToMIDI volume test")), (0, 0, mido.MetaMessage("set_tempo", tempo=500000)),
             (0, 0, mido.Message("sysex", data=[0x43, 0x10, 0x4C, 0x00, 0x00, 0x7E, 0x00]))]
     # the channels take turns, so that each one has the time to change its sound: 1 to 8 for notes, 10 for the kits
-    for i, e in enumerate(events()):
+    for i, e in enumerate(events(keyboard)):
         ch = 9 if e["drums"] else i % 8
         if not e["drums"] or e["pitch"] == HITS[0]:
             msb, lsb, program = e["sound"]
@@ -84,12 +86,12 @@ def start_of(x: np.ndarray, rate: int, rows: list[dict]) -> float:
     return (k - size if k > size // 2 else k) / RATE
 
 
-def read(path: str) -> dict[str, float]:
+def read(path: str, keyboard: str = "PSR-SX720") -> dict[str, float]:
     """{sound: dB louder than balance.SOUNDS says}, all sounds together 0 dB."""
     import soundfile as sf
 
     x, rate = sf.read(path, dtype="float32", always_2d=True)
-    rows = events()
+    rows = events(keyboard)
     late = start_of(x, rate, rows)
     if not -START < late < len(x) / rate - rows[-1]["at"]:
         raise SystemExit("The recording does not have the whole test song.")
@@ -108,10 +110,11 @@ def read(path: str) -> dict[str, float]:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in ("make", "read"):
+    if len(sys.argv) not in (3, 4) or sys.argv[1] not in ("make", "read"):
         raise SystemExit(__doc__)
+    model = sys.argv[3] if len(sys.argv) > 3 else "PSR-SX720"
     if sys.argv[1] == "make":
-        Path(sys.argv[2]).write_bytes(make())
-        print(f"{len(events())} notes, {events()[-1]['at'] + 2:.0f} s")
+        Path(sys.argv[2]).write_bytes(make(model))
+        print(f"{len(events(model))} notes, {events(model)[-1]['at'] + 2:.0f} s")
     else:
-        print(json.dumps(read(sys.argv[2]), indent=1))
+        print(json.dumps(read(sys.argv[2], model), indent=1))

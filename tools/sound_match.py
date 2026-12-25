@@ -1,4 +1,4 @@
-"""Make src/songtomidi/sounds.npz: what instruments sound like (sounds.py). Only needed to change or improve the choice.
+"""Make src/songtomidi/sounds.npz and near.npz: what instruments sound like (sounds.py). Only needed to change or improve the choice.
 
     python tools/sound_match.py <folder> [sounds.npz] [separation-models]     measures the sounds, tests the choice, writes the table
 
@@ -276,6 +276,9 @@ def jobs() -> list[tuple]:
     return out
 
 
+PLAYED: list[np.ndarray] = []                                   # the notes of the last job
+
+
 def make(job: tuple, rng) -> np.ndarray:
     """The sound of one job: 14 s, or nothing."""
     model, name, _, (how, what, more) = job
@@ -292,6 +295,7 @@ def make(job: tuple, rng) -> np.ndarray:
     notes = parts[rng.integers(len(parts))].copy()
     if model != "kit":
         notes[:, 2] = np.clip(notes[:, 2] + rng.integers(-3, 4), 24, 100)
+    PLAYED.append(notes)
     if how == "kit":
         return play_kit(what, notes, rng)
     x = play_real(what, notes, rng) if how == "real" else play(what, 27 if how == "amplifier" else more, notes, model == "kit")
@@ -306,7 +310,7 @@ def example(job):
 
 
 def band(k: int):
-    """A band of five known sounds: (its sound in stereo, [(track of the separation model, job)])."""
+    """A band of five known sounds: (its sound in stereo, [(track of the separation model, job, its notes)])."""
     rng = np.random.default_rng(10 ** 6 + k)
     all_jobs, mix, who = jobs(), np.zeros((BAND_S * SR, 2)), []
     other = ("strings", "lead", "organ", "pad")[rng.integers(4)]
@@ -316,49 +320,79 @@ def band(k: int):
         name, source = kinds[rng.integers(len(kinds))]            # each sound of each source is as frequent as the others
         mine = [j for j in mine if j[1] == name and j[2] == source]
         job = mine[rng.integers(len(mine))]
+        PLAYED.clear()
         x = make(job, rng)[: BAND_S * SR]
         if len(x) < BAND_S * SR or np.abs(x).max(initial=0) < 1e-4:
             continue
         side = np.pi / 4 * (1 + (rng.uniform(-0.8, 0.8) if track in ("guitar", "other") else 0))
         mix += as_recorded(x, rng, leaky=False)[:, None] * 10 ** ((db + rng.uniform(-4, 4)) / 20) * np.array([np.cos(side), np.sin(side)])
-        who.append((track, job))
+        who.append((track, job, PLAYED[0].copy() if PLAYED else None))
     return (mix / np.abs(mix).max(initial=1e-9) * 0.9).astype(np.float32), who
 
 
-def separated(models_dir: str) -> list[tuple]:
-    """The examples from the separation model (Good quality), 5 minutes of bands at a time."""
-    import logging
-    import tempfile
-
+def separated(models_dir: str) -> tuple[list[tuple], list[tuple]]:
+    """The examples from the separation model (Good quality), 5 minutes of bands at a time, and pairs for sounds.rank: (source, what a
+    sound is like after the separation, what it is like when library.render plays it)."""
     import soundfile as sf
-    from audio_separator.separator import Separator
 
     from songtomidi.separate import model, stem_key
 
-    out, size = [], 300 // BAND_S
-    with tempfile.TemporaryDirectory() as folder:
-        members = []
-        with cf.ProcessPoolExecutor(4) as pool:                  # before the model loads: its threads do not like a fork
-            for k, (x, who) in enumerate(pool.map(band, range(BANDS))):
-                if k % size == 0:
-                    f = sf.SoundFile(f"{folder}/bands{k // size}.wav", "w", SR, 2)
-                f.write(x)
-                members.append(who)
-                if k % size == size - 1 or k == BANDS - 1:
-                    f.close()
-        print(BANDS, "bands", flush=True)
-        sep = Separator(log_level=logging.ERROR, model_file_dir=models_dir, output_dir=folder, output_format="WAV", use_soundfile=True,
+    folder, size, members = FOLDER / "bands", 300 // BAND_S, []
+    folder.mkdir(exist_ok=True)
+    files = [folder / f"bands{n}.wav" for n in range((BANDS + size - 1) // size)]
+    with cf.ProcessPoolExecutor(4) as pool:                      # before the model loads: its threads do not like a fork
+        for k, (x, who) in enumerate(pool.map(band, range(BANDS))):
+            members.append(who)
+            if k % size == 0:
+                whole = []
+            whole.append(x)
+            if (k % size == size - 1 or k == BANDS - 1) and not files[k // size].exists():
+                sf.write(str(files[k // size]), np.concatenate(whole), SR)
+    print(BANDS, "bands", flush=True)
+    tracks_of = lambda f: {stem_key(str(t)): t for t in folder.glob(f"{f.stem}_(*)*.wav")}  # noqa: E731
+    if any(len(tracks_of(f)) < 6 for f in files):
+        import logging
+
+        from audio_separator.separator import Separator
+
+        sep = Separator(log_level=logging.ERROR, model_file_dir=models_dir, output_dir=str(folder), output_format="WAV", use_soundfile=True,
                         demucs_params={"segment_size": "Default", "shifts": 1, "overlap": 0.25, "segments_enabled": True})
         sep.load_model(model_filename=model("balanced").filename)
-        for n in range((BANDS + size - 1) // size):
-            tracks = {stem_key(str(f)): read(Path(folder) / f) for f in sep.separate(f"{folder}/bands{n}.wav")}
-            for i, who in enumerate(members[n * size: (n + 1) * size]):
-                for track, job in who:
-                    x = tracks[track][i * BAND_S * SR: (i + 1) * BAND_S * SR]
-                    level = float(np.sqrt(np.mean(np.square(x)))) if len(x) else 0.0
-                    if level > 0.004:
-                        out.append((*job[:3], ear().describe(x / level * 0.1, SR), True))
-            print(f"separated {min(BANDS, (n + 1) * size)} of {BANDS} bands", flush=True)
+        for f in files:
+            if len(tracks_of(f)) < 6:
+                sep.separate(str(f))
+                print("separated", f.name, flush=True)
+    out = []
+    todo = [(k, {t: str(p) for t, p in tracks_of(files[k // size]).items()}, k % size, members[k]) for k in range(BANDS)]
+    with cf.ProcessPoolExecutor(4) as pool:
+        for rows in pool.map(after_separation, todo):
+            out += rows
+    return [r[0] for r in out], [r[1] for r in out if r[1] is not None]
+
+
+def after_separation(job) -> list[tuple]:
+    import soundfile as sf
+
+    from songtomidi import library, sounds
+
+    _, tracks, place, who = job
+    out = []
+    for track, j, notes in who:
+        with sf.SoundFile(tracks[track]) as f:
+            f.seek(place * BAND_S * SR)
+            x = f.read(BAND_S * SR, dtype="float32", always_2d=True).mean(1)
+        level = float(np.sqrt(np.mean(np.square(x)))) if len(x) else 0.0
+        if level <= 0.004:
+            continue
+        pair, (model, _, source, (how, what, program)) = None, j
+        if how == "set" and model != "kit":
+            pitches = library.index()[library.by_program().get(program) or "clean"]["pitches"]
+            hold = np.array([[0.0, library.HOLD, 0, 96]])
+            known = [sounds.resample(play(what, program, hold + [[0, 0, p, 0]])[: int((library.HOLD + library.GAP) * SR)], SR, library.RATE) for p in pitches]
+            again = library.render(np.stack(known), pitches, notes, BAND_S)
+            if np.abs(again).max() > 1e-5:
+                pair = (source, ear().profile(x, SR), ear().profile(again, library.RATE))
+        out.append(((*j[:3], ear().describe(x / level * 0.1, SR), True), pair))
     return out
 
 
@@ -381,6 +415,7 @@ def keep(path: Path, rows: list[tuple]):
 
 
 def main():
+    target = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "src" / "songtomidi" / "sounds.npz"
     kept = FOLDER / "examples.npz"                               # delete this file to make the examples again
     if not kept.exists():
         todo = list(enumerate(jobs() * ROUNDS))
@@ -392,7 +427,14 @@ def main():
     if not after.exists():
         from songtomidi.settings import cache_dir
 
-        keep(after, separated(sys.argv[3] if len(sys.argv) > 3 else str(cache_dir() / "separation-models")))
+        examples, pairs = separated(sys.argv[3] if len(sys.argv) > 3 else str(cache_dir() / "separation-models"))
+        keep(after, examples)
+        # what the separation does to a sound: a change in these directions says little (sounds.rank)
+        change = np.array([a - b for _, a, b in pairs])
+        middle, spread = change.mean(0), change.std(0) + 1e-6
+        together = 0.6 * np.cov((change - middle).T) / np.outer(spread, spread) + 0.4 * np.eye(len(spread))
+        np.savez_compressed(target.with_name("near.npz"), middle=middle.astype(np.float32), matter=(np.linalg.inv(together) / np.outer(spread, spread)).astype(np.float32))
+        print(len(pairs), "pairs")
     rows = []
     for path in (kept, after):
         with np.load(path) as f:
@@ -422,8 +464,8 @@ def main():
                 print(f"    {text}: {np.mean(right[use & ~from_model]):.0%} correct, {np.mean(right[use & from_model]):.0%} after the separation")
         w, b, names = learn(x, y, weight)
         b = b - w @ middle
-        out |= {f"{model}_w": w.astype(np.float32), f"{model}_b": b.astype(np.float32), f"{model}_n": names.astype("U10")}
-    target = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "src" / "songtomidi" / "sounds.npz"
+        if model in ("guitar", "kit"):                           # the others are better in sounds.rank
+            out |= {f"{model}_w": w.astype(np.float32), f"{model}_b": b.astype(np.float32), f"{model}_n": names.astype("U10")}
     np.savez_compressed(target, **out)
     print("written:", target)
 

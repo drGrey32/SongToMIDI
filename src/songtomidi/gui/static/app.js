@@ -27,6 +27,12 @@
       if (!res.ok) throw new ApiError(data.message || "SongToMIDI could not do this (problem " + res.status + ").", data.hint || "", false, res.status, data.code);
       return data;
     }
+    async function sound(path) {
+      const res = await fetch(path, { headers: { "X-SongToMIDI": token } });
+      if (res.ok) return res.arrayBuffer();
+      const data = await res.json().catch(() => ({}));
+      throw new ApiError(data.message || "SongToMIDI cannot play this piece.", data.hint || "", false, res.status);
+    }
     return {
       hello: (page) => call("/api/hello?page=" + encodeURIComponent(page || "")),
       search: (q, wide, signal) => call("/api/search?q=" + encodeURIComponent(q) + (wide ? "&wide=1" : ""), undefined, null, signal),
@@ -52,17 +58,14 @@
       printChords: (choice) => call("/api/print-chords", choice),
       yamahaKeep: (choice) => call("/api/yamaha-choice", choice),
       yamahaApp: () => call("/api/yamaha-app", {}),
+      yamahaSounds: () => call("/api/yamaha-sounds"),
+      yamahaExample: (track, kind) => sound("/api/yamaha-example?track=" + track + "&kind=" + encodeURIComponent(kind)),
       history: () => call("/api/history"),
       historyOpen: (id) => call("/api/history-open", { id }),
       historyFiles: (id) => call("/api/history-files", { id }),
       historyRemove: (id) => call("/api/history-remove", { id }),
       historyBringBack: (id) => call("/api/history-bring-back", { id }),
-      yamahaSound: async (stem, from, to) => {
-        const res = await fetch("/api/yamaha-sound?stem=" + encodeURIComponent(stem) + "&from=" + from + "&to=" + to, { headers: { "X-SongToMIDI": token } });
-        if (res.ok) return res.arrayBuffer();
-        const data = await res.json().catch(() => ({}));
-        throw new ApiError(data.message || "SongToMIDI cannot play this piece.", data.hint || "", false, res.status);
-      },
+      yamahaSound: (stem, from, to) => sound("/api/yamaha-sound?stem=" + encodeURIComponent(stem) + "&from=" + from + "&to=" + to),
       ping: (page) => call("/api/ping", { page: page || "" }),
       update: () => call("/api/update"),
       checkUpdate: () => call("/api/update-check", { force: true }),
@@ -226,7 +229,7 @@
   /* Settings: a drawer on the right side (COMP-13), the one home of each setting (NAV-07). Each setting applies at
      once (COMP-28). The Quality view shows the save folder as a link row to it. */
   /* "Yamaha keyboard" (Settings, and the Yamaha screen): its sounds are in the file for Yamaha's app. */
-  const KEYBOARDS = ["PSR-SX720", "PSR-SX920", "PSR-SX620", "PSR-SX600", "Genos2", "PSR-A5000", "PSR-A700", "PSR-E583", "PSR-E483", "PSR-E383", "PSR-EW320", "PSR-I300", "EZ-310"];
+  const KEYBOARDS = ["PSR-SX720", "PSR-SX920", "PSR-SX620", "PSR-SX900", "PSR-SX700", "PSR-SX600", "Genos2", "Genos", "PSR-A5000", "PSR-A700", "PSR-E583", "PSR-E483", "PSR-E383", "PSR-EW320", "PSR-I300", "EZ-310"];
   function keyboardOptions(select, list, none) {
     select.replaceChildren(new Option("Another model", ""), ...list.map((k) => new Option(k, k)));
     if (none) select.prepend(new Option("I do not have one", "none"));

@@ -844,6 +844,20 @@ strong, b { font-weight: var(--weight-strong); }
 .way .way-switch { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
 .way-switch .switch { display: block; }
 
+/* ---- The sound of an instrument: the nearest ones, then all sounds of the keyboard ---------------------------- */
+.yam-sound { width: 100%; text-align: left; overflow: hidden; white-space: nowrap; cursor: default; }
+.picks { margin-top: var(--space-2); border-top: 1px solid var(--line); }
+.picks:empty { display: none; }
+.pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); min-height: 56px; border-bottom: 1px solid var(--line); }
+.pick .opt { padding-left: var(--space-1); }
+.pick-text { min-width: 0; padding: var(--space-1) 0; }
+.pick-name { display: block; overflow-wrap: anywhere; }
+.pick-group { display: block; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
+.pick-song { padding-left: var(--space-1); font-weight: var(--weight-strong); }
+.pick .listen[data-state="playing"] { color: var(--accent-text); }
+.pick-find { display: grid; gap: var(--space-3); margin-top: var(--space-2); }
+.pick-find .text-field, .pick-find .select { width: 100%; margin-top: var(--space-1); }
+
 /* ---- History drawer: the last songs --------------------------------------------------------------------------- */
 .past { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-4) 0; border-bottom: 1px solid var(--line); }
 .past .art { width: 56px; height: 56px; }

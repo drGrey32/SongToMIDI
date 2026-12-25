@@ -169,7 +169,7 @@ def test_the_test_song_measures_a_keyboard(tmp_path):
     kv = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(kv)
     rows, rng, rate = kv.events(), np.random.default_rng(4), 16000
-    assert rows[-1]["at"] < 160                                                    # a WAV file under 30 MB
+    assert rows[-1]["at"] < 220                                                    # a WAV file under 30 MB
     sounds = {k: float(rng.uniform(-8, 8)) for k in {e["key"] for e in rows}}
     x = rng.normal(0, 1e-5, int((rows[-1]["at"] + 6) * rate))                      # it starts 2.345 s late, with a little noise
     for e in rows:

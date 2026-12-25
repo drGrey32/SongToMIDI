@@ -464,6 +464,8 @@
     },
     async printScore() { return { ok: true }; },
     async yamaha() { await wait(60); return yamaha(); },
+    async yamahaSounds() { await wait(60); return window.SONGTOMIDI_EXAMPLE_SOUNDS[keyboard === "PSR-SX720" ? keyboard : ""]; },
+    async yamahaExample(track) { return this.yamahaSound(yamaha().tracks.find((t) => t.id === track).stem, 13.3, 21.3); },
     async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { ok: true }; },
     async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
     async yamahaSave() { await wait(200); yamahaFile = niceName(run.song).replace(/\.mid$/, " (Yamaha).mid"); return { file: yamahaFile, folder: run.folder }; },

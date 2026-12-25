@@ -7,6 +7,7 @@ import pytest
 
 from songtomidi import beats as B
 from songtomidi import chords as C
+from songtomidi import keyboards
 from songtomidi import sections as S
 from songtomidi import yamaha as Y
 from songtomidi.merge import MergeLine, Part
@@ -286,15 +287,45 @@ def test_the_sounds_of_the_keyboard():
         return cc[0], cc[32], next(e.program for e in t if e.type == "program_change") + 1
     assert bank("") == (0, 0, 34)                                                             # the basic sound
     assert bank("PSR-SX720") == (0, 114, 34)                                                  # ElectricBass
-    bass = next(t["id"] for t in raw["tracks"] if t["name"] == "Bass")
-    assert bank("PSR-SX720", {str(bass): "0/112/35"}) == (0, 112, 35)
-    assert bank("PSR-SX720", {str(bass): "99/99/99"}) == (0, 114, 34)                         # not in the list
-    for keyboard in ("", *Y.KEYBOARDS):
-        for program in range(128):
-            v = Y.voices(keyboard, program, False)
-            assert v and len({x["id"] for x in v}) == len(v)
-            assert v[0]["id"] == f"0/0/{program + 1}" or keyboard in Y.OWN_SOUNDS
+    bass = next(t for t in raw["tracks"] if t["name"] == "Bass")
+    number = str(bass["id"])
+    assert bank("PSR-SX720", {number: "0/112/35"}) == (0, 112, 35)
+    assert bank("PSR-SX720", {number: "104/10/88"}) == (104, 10, 88) or ("104/10/88" not in Y._ids("PSR-SX720", False))
+    assert bank("PSR-SX720", {number: "99/99/99"}) == (0, 114, 34)                            # the keyboard does not have it
+    assert bank("PSR-SX720", {number: "127/0/1"}) == (0, 114, 34)                             # a drum kit is not a bass
+    bass["near"] = ["slapbass", "pickbass"]
+    assert Y.voices("PSR-SX720", bass)[0]["kind"] == "slapbass" and bank("PSR-SX720") != (0, 114, 34)
     assert len(Y.GM) == 128
+
+
+def test_every_keyboard_has_a_sound_for_every_instrument():
+    for keyboard in ("", *Y.KEYBOARDS):
+        assert not keyboard or keyboards.groups(keyboard), keyboard
+        every = {drums: Y._ids(keyboard, drums) for drums in (False, True)}
+        for program in range(128):
+            v = Y.voices(keyboard, {"drums": False, "program": program})
+            assert 1 <= len(v) <= 5 and len({x["name"] for x in v}) == len(v) and {x["id"] for x in v} <= every[False], (keyboard, program)
+        for kind in ("kit", "808kit", "dancekit", "brushkit", "rockkit"):
+            v = Y.voices(keyboard, {"drums": True, "program": 0, "near": [kind, "kit", "roomkit"]})
+            assert 1 <= len(v) <= 5 and {x["id"] for x in v} <= every[True], (keyboard, kind)
+        sounds = Y.all_sounds(keyboard)
+        assert {x[0] for _, rows in sounds["notes"] for x in rows} == every[False] and all(rows for _, rows in sounds["drums"])
+
+
+def test_an_example_of_a_sound(tmp_path):
+    import soundfile as sf
+
+    raw, _, _ = raw_of()
+    piano = next(t for t in raw["tracks"] if t["name"] == "Piano")
+    drums = next(t for t in raw["tracks"] if t["drums"])
+    rate = 8000
+    sf.write(tmp_path / "piano.wav", 0.01 * np.sin(np.arange(rate * 100) / 5), rate)
+    loud = []
+    for track, kind in ((piano, "grand"), (piano, "honky"), (piano, ""), (drums, "808kit")):
+        x, r = sf.read(io.BytesIO(Y.example(raw, track["id"], kind, str(tmp_path / "piano.wav"))))
+        assert r == (rate if not kind else 32000) and len(x) == pytest.approx(8 * r, abs=2) and np.abs(x).max() < 1
+        loud.append(np.sqrt(np.mean(x ** 2)))
+    assert max(loud[:3]) / min(loud[:3]) < 1.3                                                # all are equally loud
 
 
 def test_a_choice_that_does_not_fit_the_song_is_not_used():

@@ -686,12 +686,14 @@ window.SongToMIDIYamaha = (function () {
         const row = el("div", "yam-track"), name = el("span", "lane-name"), sw = el("span", "swatch");
         sw.style.setProperty("--c", "var(" + app.toneOf(t.stem) + ")");
         name.append(sw, el("span", null, t.name));
-        const part = el("select", "select"), sound = el("select", "select"), volume = el("input", "text-field num");
+        const part = el("select", "select"), sound = el("button", "select yam-sound", soundOf(t).name), volume = el("input", "text-field num");
         const cell = el("label", "yam-volume");
         part.id = "yam-part-" + t.id;
         sound.id = "yam-sound-" + t.id;
         part.setAttribute("aria-label", "Part of the style for " + t.name);
-        sound.setAttribute("aria-label", "Sound for " + t.name);
+        sound.type = "button";
+        sound.setAttribute("aria-haspopup", "dialog");
+        sound.setAttribute("aria-label", "Sound for " + t.name + ": " + soundOf(t).name);
         volume.id = "yam-volume-" + t.id;
         volume.type = "number";
         volume.min = 1;
@@ -701,10 +703,8 @@ window.SongToMIDIYamaha = (function () {
         cell.append(el("span", null, "Volume"), volume);
         part.append(...v.parts.filter((p) => v.drumParts.includes(p[0]) === t.drums).map((p) => new Option(p[1], p[0])));
         part.value = parts[t.id];
-        sound.append(...t.voices.map((x) => new Option(x.name, x.id)));
-        if (sounds[t.id] && t.voices.some((x) => x.id === sounds[t.id])) sound.value = sounds[t.id];
         part.addEventListener("change", () => { parts[t.id] = part.value; changed(); });
-        sound.addEventListener("change", () => { sounds[t.id] = sound.value; changed(); });
+        sound.addEventListener("click", () => openPick(t));
         volume.addEventListener("change", () => {
           const value = volume.value.trim() === "" || !Number.isFinite(volume.valueAsNumber) ? null : Math.max(1, Math.min(127, Math.round(volume.valueAsNumber)));
           dirty = true;
@@ -719,6 +719,148 @@ window.SongToMIDIYamaha = (function () {
       // Two tracks in one part: say what the keyboard does with them
       const shared = v.parts.map(([id, name]) => [name, v.tracks.filter((t) => parts[t.id] === id).map((t) => t.name)]).filter((x) => x[1].length > 1);
       if (shared.length) setText($("yam-shared"), shared.map(([name, list]) => list.slice(0, -1).join(", ") + " and " + list[list.length - 1] + " are both in " + name + ". The keyboard plays them with one sound: " + list[0] + ".").join(" "));
+    }
+
+    // ---- The sound of one instrument: the 5 nearest ones, each with an example, then all sounds of the keyboard --------------------
+    const pick = $("yam-pick"), MOST = 60;
+    let picking = null, picked = null, all = null;                  // the instrument; every sound of the keyboard: {keyboard, notes, drums}
+    const tried = { asked: 0, source: null, button: null, loaded: new Map() };
+    /* The sound that an instrument has now: {id, name, group, kind} */
+    function soundOf(t) {
+      const id = sounds[t.id];
+      return (id && (t.voices.find((x) => x.id === id) || (v.names && v.names[id] && { id, name: v.names[id] }))) || t.voices[0];
+    }
+    function openPick(t) {
+      stop();
+      picking = t;
+      setText($("yam-pick-h"), "Sound for " + t.name);
+      setText($("yam-near-help"), "Listen plays your song’s notes with an example of this kind of sound. The keyboard itself sounds a little different.");
+      setText($("yam-pick-note"), "");
+      $("yam-near").replaceChildren(songRow(t), ...t.voices.map((x) => pickRow(t, x)));
+      $("yam-all-part").hidden = true;
+      app.openModal(pick, $("yam-pick-h"));
+      pick.querySelector(".drawer-body").scrollTop = 0;
+      showAll(t).catch((e) => setText($("yam-pick-note"), words(e)));
+    }
+    function closePick() {
+      hush();
+      app.closeModal(pick);
+      picked = picking;
+      picking = null;
+    }
+    pick.addEventListener("close", () => {            // the row is new when the sound changed: the browser cannot find the old button
+      const back = picked && $("yam-sound-" + picked.id);
+      if (back) back.focus({ preventScroll: true });
+    });
+    function listenButton(t, kind, what) {
+      const b = el("button", "btn quiet listen");
+      b.type = "button";
+      b.dataset.name = what;
+      paintListen(b, "");
+      b.addEventListener("click", () => listen(b, t, kind));
+      return b;
+    }
+    function paintListen(b, now) {
+      b.dataset.state = now;
+      b.replaceChildren(icon(now === "playing" ? "stop" : now ? "busy" : "play"), document.createTextNode(now ? "Stop" : "Listen"));
+      b.setAttribute("aria-label", (now ? "Stop " : "Listen to ") + b.dataset.name);
+    }
+    function songRow(t) {
+      const row = el("div", "pick");
+      row.append(el("span", "pick-song", "Your song"));
+      if (v.audio.includes(t.stem)) row.append(listenButton(t, "", "your song"));
+      return row;
+    }
+    function pickRow(t, x) {
+      const row = el("div", "pick"), label = el("label", "opt"), input = el("input"), text = el("span", "pick-text");
+      input.type = "radio";
+      input.name = "yam-pick";
+      input.value = x.id;
+      input.checked = soundOf(t).id === x.id;
+      const what = v.words[x.kind];                    // what the name means: "clean guitar with chorus"
+      text.append(el("span", "pick-name", x.name), el("span", "pick-group", x.group + (what && !x.group.toLowerCase().includes(what) ? ": " + what : "")));
+      label.append(input, text);
+      input.addEventListener("change", () => {
+        sounds[t.id] = x.id;
+        v.names = Object.assign({}, v.names, { [x.id]: x.name });
+        changed();
+      });
+      row.append(label);
+      if (x.kind) row.append(listenButton(t, x.kind, x.name));
+      return row;
+    }
+    async function showAll(t) {
+      if (!all || all.keyboard !== v.keyboard) all = Object.assign({ keyboard: v.keyboard }, await api.yamahaSounds());
+      if (picking !== t) return;
+      const groups = all[t.drums ? "drums" : "notes"], count = groups.reduce((a, g) => a + g[1].length, 0), choose = $("yam-all-group");
+      setText($("yam-all-h"), "All " + count.toLocaleString("en-US") + (t.drums ? " drum kits" : " sounds") + (v.keyboard ? " of the " + v.keyboard : ""));
+      choose.replaceChildren(...groups.map((g, i) => new Option(g[0], i)));
+      choose.closest("label").hidden = groups.length < 2;
+      const own = groups.findIndex((g) => g[0] === soundOf(t).group);
+      choose.value = own < 0 ? 0 : own;
+      $("yam-all-q").value = "";
+      $("yam-all-part").hidden = false;
+      listAll();
+    }
+    function listAll() {
+      const t = picking;
+      if (!t || !all) return;
+      const groups = all[t.drums ? "drums" : "notes"], asked = $("yam-all-q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const found = [];
+      groups.forEach(([group, rows], i) => {
+        if (asked.length || i === Number($("yam-all-group").value)) for (const [id, name, kind] of rows) {
+          const text = (name + " " + group).toLowerCase();
+          if (asked.every((x) => text.includes(x))) found.push({ id, name, kind, group });
+        }
+      });
+      const near = new Set(t.voices.map((x) => x.id)), shown = asked.length ? found.slice(0, MOST) : found;
+      $("yam-all").replaceChildren(...shown.map((x) => {
+        const row = pickRow(t, x);
+        if (near.has(x.id)) row.querySelector("input").checked = false;        // it is in the first list already
+        return row;
+      }));
+      const now = pick.querySelector('#yam-near input[value="' + soundOf(t).id + '"]');
+      if (now) now.checked = true;
+      setText($("yam-all-more"), found.length > shown.length ? "The first " + MOST + " of " + found.length + " sounds. Type more of the name." : found.length ? "" : "No sound has this name.");
+    }
+    $("yam-all-q").addEventListener("input", listAll);
+    $("yam-all-group").addEventListener("change", () => { $("yam-all-q").value = ""; listAll(); });
+    $("yam-pick-close").addEventListener("click", closePick);
+    pick.addEventListener("cancel", (e) => { e.preventDefault(); closePick(); });
+    pick.addEventListener("click", (e) => { if (e.target === pick) closePick(); });
+
+    async function listen(b, t, kind) {
+      const same = tried.button === b;
+      hush();
+      if (same) return;
+      const mine = tried.asked, key = [state.song && state.song.id, t.id, kind].join("|");
+      tried.button = b;
+      paintListen(b, "wait");
+      setText($("yam-pick-note"), "");
+      try {
+        const a = context();
+        if (!tried.loaded.has(key)) {
+          tried.loaded.set(key, api.yamahaExample(t.id, kind).then((x) => a.decodeAudioData(x)));
+          tried.loaded.get(key).catch(() => tried.loaded.delete(key));
+          if (tried.loaded.size > 24) tried.loaded.delete(tried.loaded.keys().next().value);
+        }
+        const buffer = await tried.loaded.get(key);
+        if (mine !== tried.asked) return;
+        const source = tried.source = a.createBufferSource();
+        source.buffer = buffer;
+        source.connect(a.destination);
+        source.addEventListener("ended", () => { if (tried.source === source) hush(); });
+        source.start();
+        paintListen(b, "playing");
+      } catch (e) {
+        if (mine === tried.asked) { hush(); setText($("yam-pick-note"), words(e) || "SongToMIDI cannot play this example."); }
+      }
+    }
+    function hush() {
+      tried.asked++;
+      if (tried.source) { const s = tried.source; tried.source = null; try { s.stop(); } catch (e) { /* it has ended */ } }
+      if (tried.button) paintListen(tried.button, "");
+      tried.button = null;
     }
 
     /* The volume of each part, as the mixer of the keyboard shows it. set: a volume that the user typed; an empty field gives the
