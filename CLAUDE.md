@@ -70,8 +70,8 @@ change the window. These values override your own taste.
   Measure a change on songs with known parts before you keep it (EXPERTS, Sections). `chords.py`, `sections.py` and `yamaha.py` make
   `RunState.yamaha`; the window process writes the file (`yamaha.midi`), so it needs no PyTorch. The texts and channels in
   `yamaha.py` come from Yamaha's manual, page 32: do not change them. `balance.py` sets the volumes and velocities of the
-  style (one controller 7 for each part, at the start); the user's corrections are `yamaha_volumes` in the settings, and the
-  sounds that the user prefers for a kind are `yamaha_sounds`. `yamaha.piece` is what the style page plays: the notes, volumes and
+  style (one controller 7 for each part, at the start); the user's corrections are `yamaha_volumes` in the settings. A chosen sound is
+  for its own song only: never start another song with it. `yamaha.piece` is what the style page plays: the notes, volumes and
   places of the file with an example of each chosen sound.
 - Safety and privacy (`SECURITY.md`, keep it true): signed updates (`sign.py`: Ed25519 and the file list;
   `update.PUBLIC_KEYS`; `.github/workflows/sign-release.yml` signs each new version on `main` with the environment

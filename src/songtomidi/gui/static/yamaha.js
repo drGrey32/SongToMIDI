@@ -849,7 +849,6 @@ window.SongToMIDIYamaha = (function () {
         sounds[t.id] = x.id;
         v.names = Object.assign({}, v.names, { [x.id]: x.name });
         changed();
-        api.yamahaKeep(Object.assign(choice(), { picked: t.id })).catch(() => {});       // the next songs start with this sound
       });
       row.append(label);
       if (x.kind) row.append(listenButton(t, x.kind, x.name));

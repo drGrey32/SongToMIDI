@@ -103,18 +103,6 @@ def voices(keyboard: str, track: dict) -> list[dict]:
     return [{"id": f"0/0/{p + 1}", "name": GM[p], "group": _BASIC, "kind": library.by_program().get(p, "")} for p in programs[: keyboards.NEAREST]]
 
 
-def preferred(rows: list[dict], own: dict[str, str], keyboard: str, track: dict) -> list[dict]:
-    """The nearest sounds (voices) with the user's own sound first. own: {kind of sound: the sound that the user chose for this kind in
-    another song}. The kind comes from the song; which sound of this kind is the best one, the user hears on the keyboard."""
-    kind = rows[0]["kind"]
-    vid = own.get(kind)
-    if not vid or vid == rows[0]["id"] or _kinds(keyboard).get(vid) != kind:
-        return rows
-    found = next(({"id": v["id"], "name": v["name"], "group": group, "kind": kind} for group, all_ in groups(keyboard, track["drums"])
-                  for v in all_ if v["id"] == vid), None)
-    return [found, *[r for r in rows if r["id"] != vid]][: keyboards.NEAREST] if found else rows
-
-
 def sounds_kits(program: int) -> list[str]:
     """The kinds of kit for the number of a kit in the MIDI file (an older song in the history has no list of kinds)."""
     first = next((k for k, row in library.index().items() if row.get("kit") and row["program"] == program), "kit")
@@ -558,19 +546,18 @@ def keys(raw: dict) -> list[dict]:
 
 # ---- for the window --------------------------------------------------------------------------------------------------
 
-def view(raw: dict, keyboard: str = "", trims: dict | None = None, own: dict | None = None) -> dict:
-    """What the page needs (no notes: it has the pictures of the tracks). own: the sounds that the user prefers (preferred)."""
-    rows = {t["id"]: preferred(voices(keyboard, t), own or {}, keyboard, t) for t in raw["tracks"]}
+def view(raw: dict, keyboard: str = "", trims: dict | None = None) -> dict:
+    """What the page needs (no notes: it has the pictures of the tracks)."""
     return {
         **{k: raw[k] for k in ("title", "artist", "seconds", "beats", "lines", "meter", "compound", "sure", "tempo",
                                "sections", "phrases", "chords")},
         "roles": raw.get("roles") or {}, "time": _time(raw), "keys": [{**k, "flats": flats(raw, k["shift"])} for k in keys(raw)],
         "chordTypes": [t[0] for t in C.TYPES], "names": list(NAMES), "oneBar": list(ONE_BAR),
         "parts": [[p, name] for p, name, _ in PARTS], "drumParts": list(DRUM_PARTS), "keyboards": KEYBOARDS,
-        "keyboard": keyboard, "volumes": volumes(raw, {"keyboard": keyboard, "trims": trims, "voices": {str(i): v[0]["id"] for i, v in rows.items()}}),
+        "keyboard": keyboard, "volumes": volumes(raw, {"keyboard": keyboard, "trims": trims}),
         "words": library.WORDS,
         "tracks": [{"id": t["id"], "name": t["name"], "stem": t["stem"], "drums": t["drums"], "part": t["part"],
-                    "notes": len(t["notes"]), "voices": rows[t["id"]]} for t in raw["tracks"]],
+                    "notes": len(t["notes"]), "voices": voices(keyboard, t)} for t in raw["tracks"]],
     }
 
 

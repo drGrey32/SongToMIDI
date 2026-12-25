@@ -921,7 +921,7 @@ class Backend:
         style = self.history.info(self.entry).get("style") if self.entry and self._kept() else None
         kept = set((style or {}).get("voices", {}).values()) if isinstance((style or {}).get("voices"), dict) else set()
         names = {v["id"]: v["name"] for drums in (False, True) for _, rows in groups(self.prefs()["keyboard"], drums) for v in rows if v["id"] in kept}
-        return {**view(raw, self.prefs()["keyboard"], self._trims(), self._own_sounds()), "audio": sorted(self._sounds(raw)), "names": names,
+        return {**view(raw, self.prefs()["keyboard"], self._trims()), "audio": sorted(self._sounds(raw)), "names": names,
                 "choice": style, "file": os.path.basename(self.yamaha_file)}
 
     def _kept(self) -> bool:
@@ -934,37 +934,7 @@ class Backend:
         """The user changed something on the style page: it is there again when the song is opened from the history."""
         if self.entry and isinstance(choice, dict):
             self.history.update(self.entry, style={k: choice[k] for k in ("sections", "shift", "beat", "parts", "voices", "keyboard") if k in choice})
-        if isinstance(choice, dict) and choice.get("picked") is not None:
-            self._prefer(choice)
         return {"ok": True}
-
-    def _own_sounds(self) -> dict[str, str]:
-        """{kind of sound: the sound that the user chose for it on this keyboard} (yamaha.preferred)."""
-        saved = self.settings.data.get("yamaha_sounds")
-        own = saved.get(self.prefs()["keyboard"] or "other") if isinstance(saved, dict) else None
-        return {k: v for k, v in own.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(own, dict) else {}
-
-    def _prefer(self, choice: dict):
-        """The user chose another sound of the same kind for an instrument: the next songs start with it."""
-        from ..yamaha import kind_of, voices
-
-        keyboard, raw = self.prefs()["keyboard"], self._yamaha()
-        track = next((t for t in raw["tracks"] if t["id"] == choice["picked"]), None)
-        vid = str((choice.get("voices") or {}).get(str(choice["picked"]), ""))
-        if track is None or not vid:
-            return
-        near, own = voices(keyboard, track)[0], self._own_sounds()
-        if kind_of(vid, keyboard, {**track, "near": []}) != near["kind"]:
-            return
-        own.pop(near["kind"], None)
-        if vid != near["id"]:
-            own[near["kind"]] = vid
-        saved = self.settings.data.get("yamaha_sounds")
-        self.settings.set("yamaha_sounds", {**(saved if isinstance(saved, dict) else {}), keyboard or "other": own})
-        try:
-            self.settings.save()
-        except OSError as e:
-            log.info("could not save the sounds: %s", e)
 
     def _trims(self) -> dict:
         """The volumes that the user corrected for the keyboard in Settings: {sound: dB} (yamaha.trim)."""

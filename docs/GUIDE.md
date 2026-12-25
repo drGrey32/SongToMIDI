@@ -131,8 +131,8 @@ sets the instrument to the left or to the right, as in the song. You do not have
 3. Click the sound that you want. Below, you find all other sounds: type a part of the name, or choose the group as on the
    keyboard.
 
-The style plays with the new sound at once, and **Save style** puts it into the file. If you chose another sound of the same
-kind (another clean guitar), your next songs with this kind of sound start with it.
+The style plays with the new sound at once, and **Save style** puts it into the file. Your choice
+is for this song only: the next song starts with the sounds that are nearest to that song.
 
 The sounds that you hear in SongToMIDI are examples. The keyboard plays the notes with its own sounds. A style
 repeats short pieces and follows your chords, so it does not play the song from start to end. A computer found the chords

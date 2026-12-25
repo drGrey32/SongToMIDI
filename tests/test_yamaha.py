@@ -377,30 +377,18 @@ def test_percussion_can_be_heard():
         assert np.abs(library.play("rockkit", [[0.1, 0.2, pitch, 100]], 1.0)).max() > 0.02, pitch
 
 
-def test_a_sound_that_the_user_chose_comes_first_in_the_next_song(tmp_path, monkeypatch):
+def test_a_chosen_sound_stays_with_its_song(tmp_path, monkeypatch):
+    """The next song starts with the sounds that are nearest to that song, not with the choice for another song."""
     raw, _, _ = raw_of()
     b = backend(tmp_path, monkeypatch, raw)
     b.save_prefs({"keyboard": "PSR-SX720"})
-    t = next(t for t in b.yamaha()["tracks"] if t["name"] == "Bass")
-    kind = t["voices"][0]["kind"]
-    same = next(v for g, rows in b.yamaha_sounds()["notes"] for v in rows if v[2] == kind and v[0] not in {x["id"] for x in t["voices"]})
-    other = next(v for g, rows in b.yamaha_sounds()["notes"] for v in rows if v[2] == "tuba")
-    first = lambda: next(q for q in b.yamaha()["tracks"] if q["name"] == "Bass")["voices"]  # noqa: E731
-    b.yamaha_choice_keep({"voices": {str(t["id"]): other[0]}, "picked": t["id"]})             # another kind: only for this song
-    assert first() == t["voices"]
-    b.yamaha_choice_keep({"voices": {str(t["id"]): same[0]}, "picked": t["id"]})
-    assert first()[0]["name"] == same[1] and len(first()) == 5 and first()[1] == t["voices"][0]
-    assert b.yamaha()["volumes"]["Bass"]["key"] == same[0]
-    b.save_prefs({"keyboard": "PSR-SX920"})
-    assert "PSR-SX920" not in b.settings.data["yamaha_sounds"] and b._own_sounds() == {}      # another keyboard has its own choices
-    b.save_prefs({"keyboard": "PSR-SX720"})
-    b.yamaha_choice_keep({"voices": {str(t["id"]): t["voices"][0]["id"]}, "picked": t["id"]})                 # back to the nearest one
-    assert first() == t["voices"]
-    for damaged in ("x", {"PSR-SX720": 3}, {"PSR-SX720": {kind: 5, 7: "a"}}, {"PSR-SX720": {kind: "9/9/9"}}):
-        b.settings.data["yamaha_sounds"] = damaged
-        assert first() == t["voices"]
-    b.yamaha_choice_keep({"picked": 99})
-    b.yamaha_choice_keep({"voices": 3, "picked": None})
+    before = b.yamaha()
+    bass = next(t for t in before["tracks"] if t["name"] == "Bass")
+    b.yamaha_choice_keep({"voices": {str(bass["id"]): bass["voices"][1]["id"]}, "keyboard": "PSR-SX720"})
+    assert bass["voices"][1]["kind"] == bass["voices"][0]["kind"]
+    again = backend(tmp_path, monkeypatch, raw)
+    after = again.yamaha()
+    assert after["keyboard"] == "PSR-SX720" and after["tracks"] == before["tracks"] and after["volumes"] == before["volumes"]
 
 
 def test_a_choice_that_does_not_fit_the_song_is_not_used():

@@ -315,8 +315,8 @@ is for from what it does, not from a text. From the top:
    keyboard. Under each name is its group and what it is, in simple words ("E.Guitar: clean guitar with chorus"). An example
    plays the same 8 s of the song each time; the text says that it is an example, because Yamaha gives no recordings. The key and
    beat 1 are here too. The volume is the number that the mixer of the keyboard shows. The user can type another number: it stays for this sound in each new song. An empty field gives the calculated number again. The user does not have
-   to choose anything here: a line under the table and the drawer say so. A sound of the same kind that the user chose is the first
-   one in the next songs (`yamaha_sounds` in the settings).
+   to choose anything here: a line under the table and the drawer say so. A chosen sound is for this song only: the next song
+   starts with its own nearest sounds (owner, 2026-12-25).
 
 **Save style** is the one accent fill, in the action bar with **Print chords**. The first save opens a drawer, "Put it on the
 keyboard", with the three steps to the keyboard, each with its icon; **Put it on the keyboard** opens it again. When fewer than
