@@ -19,9 +19,17 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
 - [ ] Only if the owner wants it: a recording of all sounds of a keyboard (45 minutes, one time). SongToMIDI can then compare the
       song with the real sounds. In a test with free sound sets as the keyboard, the exact sound out of 48 was in the first 3 for
       89 % of the parts, and for 44 % after the separation. The owner did not want to record (2026-12-24).
-- [ ] Open a file in MIDI Song to Style with "Utilize Song Meta Events for assigning Sections/Parts" on. Check that each
-      section and each part is at the correct place.
+- [x] Save the style file with the MIDI file, with no question, when the keyboard is known (0.19.0).
+- [ ] Open a file in MIDI Song to Style with "Utilize Song Meta Events for assigning Sections/Parts" on. Nobody has done this yet
+      with a file of SongToMIDI. Look at:
+  - each section and each part is at the correct place (Intro I, Main A to D, Fills, Ending I);
+  - the app still has this setting after a restart;
+  - the "Section Key" of Intro I and Ending I is the key of the song;
+  - the notes of a Main follow other chords correctly. If not: write each Main over one chord (CM7), as the Reference Manual of the
+    PSR-SX720 says on page 25 for a style that a person records.
 - [ ] Load the style on the PSR-SX720. Play each section with different chords. Check the sounds.
+- [ ] Toms: the note writer hears only one tom in four, and writes the others as a snare or a bass drum. A drum model that knows toms better
+      (ADT_STR, 289 MB, CC BY-SA) can correct the fills, if its licence allows it.
 
 ## Later: the song's own sounds on the keyboard
 

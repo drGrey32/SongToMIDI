@@ -231,7 +231,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    have one", which hides **Make keyboard style**. The style page repeats the list, because it changes the sounds there.
 6. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-7. **Version**: "SongToMIDI 0.18.0", "By Michael Lucena" under it, **Check for updates** or **Install update**, and the
+7. **Version**: "SongToMIDI 0.19.0", "By Michael Lucena" under it, **Check for updates** or **Install update**, and the
    update line.
 8. **Repair SongToMIDI** (installed copy only), the last group: one text says when to use it and what it does, because it
    closes the app. A problem that a repair can fix also shows this button at the problem.
@@ -411,7 +411,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One row: one sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Make it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.18.0", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.19.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.

@@ -1,3 +1,3 @@
 """SongToMIDI: find a song, download it, separate the instruments, write the notes, save one multi-track MIDI file."""
 
-__version__ = "0.18.0"
+__version__ = "0.19.0"

@@ -258,6 +258,8 @@ def test_a_note_that_is_held_into_a_section_is_played_again():
 def test_two_tracks_in_one_part_do_not_give_a_note_two_times():
     out = Y._cut([(0.0, 1.0, 60, 70), (0.0, 2.0, 60, 90), (1.5, 2.0, 60, 80)], 0, 4, drums=False)
     assert out == [(0.0, 1.49, 60, 90), (1.5, 2.0, 60, 80)]
+    # a triplet and a 32nd note next to each other: they are too near for two notes of one pitch
+    assert Y._cut([(1 / 3, 0.5, 60, 70), (0.375, 0.5, 60, 90)], 0, 4, drums=False) == [(1 / 3, 0.5, 60, 90)]
 
 
 def test_the_rhythm_keeps_a_swing_and_a_straight_fill_in_it():
@@ -451,6 +453,39 @@ def test_more_than_eight_tracks_still_fit():
     given = [p for p in use.values() if p]
     assert len(given) == len(set(given)) <= 8 and use[0] == "" and use[9] == "" and use[10] == ""        # no voices, one bass
     assert use[1] == "Rhy2" and use[2] == "Bass" and use[3] == "Chd1" and use[4] == "Chd2" and use[5] == "Pad"
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_random_songs_keep_the_rules_of_a_style_file(seed):
+    """Songs in 4/4, 3/4 and 6/8 with short bars, missing instruments, key changes and odd notes."""
+    r = np.random.default_rng(seed)
+    meter, bars = [4, 3, 2][seed % 3], int(r.integers(1, 40))
+    numbers = np.concatenate([np.arange(meter if r.random() > 0.05 or meter == 2 else meter - 1) for _ in range(bars)] + [np.zeros(1, int)])
+    g = B.Grid(r.uniform(0, 2) + 0.5 * np.arange(len(numbers)), numbers, meter, 0.9, meter == 2)
+    planned = []
+    for stem, program, name in (("drums", 0, "Drums"), ("bass", 33, "Bass"), ("guitar", 27, "Guitar"), ("piano", 0, "Piano"),
+                                ("other", 38, "Synth bass"), ("other", 61, "Brass"), ("other", 48, "Strings"), ("vocals", 52, "Vocals")):
+        n = int(r.integers(1, 200))
+        if r.random() < 0.3:
+            continue
+        on = g.times[0] + np.sort(np.round(r.uniform(-1, len(numbers) + 1, n) * 12) / 12) * 0.5
+        pitch = r.choice([36, 38, 40, 42, 46, 49, 54, 69], n) if stem == "drums" else 48 + r.choice([0, 1, 4, 7, 12], n)
+        notes = np.stack([on, on + r.exponential(0.5, n) + 0.02, pitch, r.integers(1, 128, n)], 1)
+        planned.append((stem, Part(name.lower(), program, notes, stem == "drums"), MergeLine(stem, name, n, True)))
+    parts = [PartIn(line.name, stem, p.is_drum, p.notes, p.program) for stem, p, line in planned]
+    song_chords = C.find(parts, g.times, g.numbers, meter)
+    assert len(song_chords) == len(g.times) - 1
+    found = S.choose(r.random((int(g.times[-1] * 50) + 50, 128)), g, parts, song_chords)
+    assert all(s["bar"] >= 0 and 1 <= s["bars"] <= S.EDGE_BARS + S.RING and s["bar"] + s["bars"] <= bars for s in found["sections"])
+    if not found["sections"]:
+        return
+    key = build(parts, "", "", g, C.song_key(song_chords, g.bars)[0])["key"]
+    raw = Y.prepare(planned, g, found, song_chords, key, "Song", "", g.times[-1])
+    raw["lift"] = [int(x) for x in r.choice([0, 0, 1, -2], bars)]
+    for choice in ({}, {"beat": 1, "shift": -3}, {"parts": {str(t["id"]): "Rhy1" if t["drums"] else "Chd1" for t in raw["tracks"]}}):
+        _, marks, _ = read(Y.midi(raw, choice))                                    # read: no note sounds two times
+        assert marks[-1][0] == "End of Section" and all(t % (Y.PPQ // 2) == 0 for _, t in marks)
+        assert all(p["bars"] for p in Y.chord_sheet(raw, choice)["phrases"])
 
 
 def test_the_chord_sheet():

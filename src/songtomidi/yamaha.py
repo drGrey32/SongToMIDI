@@ -418,14 +418,15 @@ def _arrange(raw: dict, c: dict) -> tuple[list[dict], dict[str, tuple[int, int, 
         if part not in sounds:                                   # two tracks in one part: the sound of the first
             sounds[part] = _voice(c["voices"][t["id"]], c["keyboard"], t)
             kinds[part] = "kit" if t["drums"] else family(t["program"])
-    in_order = {part: sorted(rows) for part, rows in notes.items()}
-    lift = raw.get("lift") or []
+    # all in the key of the song: a last chorus that is higher comes down
+    lift = [*(raw.get("lift") or []), *[0] * len(lines)]
+    away = lambda x: lift[max(0, int(np.searchsorted(lines, x + 1e-6, "right")) - 1)]
+    in_order = {part: sorted(rows if part in DRUM_PARTS else [(x, y, p - away(x), v) for x, y, p, v in rows]) for part, rows in notes.items()}
 
     def bars(first: int, count: int, parts) -> tuple[list[int], list[int], dict[str, np.ndarray]]:
         """(bar lines, lift of each bar, the notes of these parts) of some bars of the song."""
         own = lines[first: first + count + 1]
         starts = np.asarray(own) - own[0]
-        up = [lift[b] if b < len(lift) else 0 for b in range(first, first + count)]
         here = {}
         for part in parts:
             x = np.array(_cut(in_order[part], own[0], own[-1], drums=part in DRUM_PARTS), np.float64).reshape(-1, 4)
@@ -433,12 +434,10 @@ def _arrange(raw: dict, c: dict) -> tuple[list[dict], dict[str, tuple[int, int, 
             a, b = bar_of(x[:, 0] + 1e-6), bar_of(x[:, 1] - 1e-6)
             x[:, 0] += a * raw["meter"] - starts[a]
             x[:, 1] += b * raw["meter"] - starts[b]
-            if part not in DRUM_PARTS:
-                x[:, 2] -= np.asarray(up)[a]
             x = x[(x[:, 2] >= 0) & (x[:, 2] <= 127)]
             if len(x):
                 here[part] = x
-        return own, up, here
+        return own, lift[first: first + count], here
 
     sections, at = [], {s["name"]: s for s in c["sections"]}
     for s in c["sections"]:
@@ -492,7 +491,7 @@ def _no_crash(drums: np.ndarray) -> np.ndarray:
     if len(keeps) and not (keeps[:, 0] < 0.1).any():
         usual = float(np.bincount(keeps[:, 2].astype(int)).argmax())
         same = keeps[keeps[:, 2] == usual]
-        out = np.concatenate([[[0.0, float(np.median(same[:, 1] - same[:, 0])), usual, float(np.median(same[:, 3]))]], out])
+        out = np.concatenate([[[0.0, 0.05, usual, float(np.median(same[:, 3]))]], out])
     return out
 
 
@@ -640,7 +639,7 @@ def _cut(rows, a: int, b: int, drums: bool) -> list[tuple[float, float, int, int
         list_.sort()
         kept: list = []
         for x, y, v in list_:
-            if kept and x - kept[-1][0] < 0.02:                 # the same note two times at one place: one note
+            if kept and x - kept[-1][0] < 0.06:                 # the same note two times at (nearly) one place: one note
                 kept[-1][1], kept[-1][2] = max(kept[-1][1], y), max(kept[-1][2], v)
                 continue
             if kept:
