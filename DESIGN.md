@@ -309,7 +309,8 @@ is for from what it does, not from a text. From the top:
    again, plays its fill; an ending stops the style. All changes are exact to the sample (Web Audio, each piece is started
    ahead of time).
 3. **The song**: its sound, with the letter of the button over each phrase (a click plays that button). The piece of the
-   chosen button is in the accent colour, and a line goes from the button to it.
+   chosen button is in the accent colour, and a line goes from the button to it. The bars of the other buttons are strong (`--text-2`), and
+   the rest of the song is faint (`--line`): only a few bars of the song are in the style.
 4. **One sentence** says what the chosen button does ("A, the verse, repeats until you press another button.").
 5. **Change this piece** opens the editor: **Part of the song** (a list of all parts with their names and times; the parts in the
    picture of the song do the same), **Earlier / Later**, **Shorter / Longer**, the frame with two handles over the notes,

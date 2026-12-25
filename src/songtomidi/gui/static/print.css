@@ -28,9 +28,10 @@ h1 { margin: 0; font-size: var(--type-title-2); line-height: var(--lh-title-2); 
 .facts { margin: 0 0 var(--space-5); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .phrase { margin-bottom: var(--space-4); break-inside: avoid; }
 .phrase h2 { margin: 0 0 var(--space-1); font-size: var(--type-label); line-height: var(--lh-label); font-weight: var(--weight-strong); }
+.phrase .hold { margin: 0 0 var(--space-2); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .bars { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-left: 1px solid var(--text); }
 .bar-cell { position: relative; padding: var(--space-4) var(--space-2) var(--space-2); border-right: 1px solid var(--text); border-bottom: 1px solid var(--line); }
 .bar-n { position: absolute; top: 0; left: var(--space-1); font-size: var(--type-caption); line-height: var(--lh-caption); color: var(--text-2); }
 .beats { display: grid; }
-.chord { font-weight: var(--weight-strong); white-space: nowrap; }
+.chord { position: relative; z-index: 1; justify-self: start; padding-right: var(--space-1); background: var(--page); font-weight: var(--weight-strong); white-space: nowrap; }
 .beat { color: var(--text-2); }

@@ -112,8 +112,8 @@ A new page opens: step 4, **Keyboard style**.
    - **Ending** plays one time, then the style stops.
 
    You hear **Your style**: the notes of the style, with the sounds and volumes that the file gets. Choose **The recording** to
-   compare it with the song. The green line shows where in the song the button comes from. The letters over the song show which button to press
-   when you play the whole song.
+   compare it with the song. The green line shows where in the song the button comes from. The strong bars of the song are in the style, the faint
+   ones are not. The letters over the song show which button to press when you play the whole song.
 2. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. You
    hear the change at once.
 3. Is a button wrong? Click it, then **Change this piece**. You hear each change at once:

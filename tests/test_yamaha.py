@@ -635,6 +635,16 @@ def test_a_guitar_with_no_thirds_gets_the_chords_of_the_key():
     assert [c.name() for c in found[:16:4]] == ["Em", "C", "G", "D"]
 
 
+def test_the_names_of_the_chords_fit_the_key():
+    names = lambda fifths, mode="major", shift=0: " ".join(Y.spelling({"key": {"fifths": fifths, "mode": mode}}, shift))
+    assert names(0) == "C C# D Eb E F F# G Ab A Bb B" and names(4) == "C C# D D# E F F# G G# A A# B"
+    assert names(-3) == "C Db D Eb E F Gb G Ab A Bb B" and names(0, "minor").split()[8] == "G#" and names(0, shift=1) == names(-5)
+    assert all(len(set(names(k, m).split())) == 12 for k in range(-6, 7) for m in ("major", "minor"))
+    key = names(0).split()                                                   # a bass note belongs to its chord: E/G#, not E/Ab
+    assert [C.Chord(*c).name(key) for c in ((8, 3), (4, 0, 8), (5, 1, 8), (10, 0, 2), (6, 7, 0))] == ["Abmaj7", "E/G#", "Fm/Ab", "Bb/D", "F#dim/C"]
+    assert C.xf_event(C.Chord(4, 0, 8))[3:6] == [0x33, 0x00, 0x45] and tuple(C.xf_event(C.Chord(8, 0))) == (0x43, 0x7B, 0x01, 0x26, 0x00, 0x7F, 0x7F)
+
+
 def test_the_chord_sheet_says_hold_only_where_the_section_plays():
     raw, _, _ = raw_of()
     end = next(s for s in raw["sections"] if s["name"] == "Ending 1")

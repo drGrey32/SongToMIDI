@@ -22,8 +22,7 @@ TYPES = [
 ]
 MAJ, MIN, BARE = 0, 1, 10      # BARE: a chord with no third (None: the path does not look for it); the key then gives the third
 NO_THIRD = 0.1                 # both thirds together sound less than this in a beat, also in the bars that are the same: the chord has none
-SHARP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-FLAT = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+NOTES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")     # the names of the roots in C major; other keys: yamaha.spelling
 # What a note says for a chord, from the root up: a note of the chord counts CHORD_NOTE, any other one this
 UPPER = (2.2, -1.6, -0.3, -1.6, -1.6, -1.0, -1.6, -1.6, -1.6, -1.0, -0.6, -1.6)
 CHORD_NOTE = 1.6
@@ -43,10 +42,22 @@ class Chord:
     kind: int                  # number in TYPES
     bass: int = -1             # the note in the bass when it is not the root
 
-    def name(self, flats: bool = False, shift: int = 0) -> str:
-        names = FLAT if flats else SHARP
-        text = names[(self.root + shift) % 12] + TYPES[self.kind][0]
-        return text + ("/" + names[(self.bass + shift) % 12] if self.bass >= 0 else "")
+    def name(self, names=NOTES, shift: int = 0) -> str:
+        """names: the 12 notes as roots in the key (yamaha.spelling)."""
+        root = names[(self.root + shift) % 12]
+        return root + TYPES[self.kind][0] + ("/" + _above(root, (self.bass - self.root) % 12, names) if self.bass >= 0 else "")
+
+
+PITCH = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+STEPS = (0, 1, 1, 2, 2, 3, 4, 4, 4, 5, 6, 6)      # how many letters a note of a chord is over the root: a third is always 2 letters
+
+
+def _above(root: str, semitones: int, names) -> str:
+    """The name of the note this many semitones over the root: G sharp over E, not A flat."""
+    letter = "CDEFGAB"[("CDEFGAB".index(root[0]) + STEPS[semitones]) % 7]
+    pitch = (PITCH[root[0]] + root.count("#") - root.count("b") + semitones) % 12
+    alter = (pitch - PITCH[letter] + 6) % 12 - 6
+    return letter + ("#" * alter if alter > 0 else "b" * -alter) if abs(alter) < 2 else names[pitch]
 
 
 def activity(parts, beats: np.ndarray) -> np.ndarray:
@@ -212,12 +223,12 @@ def song_key(chords, lines) -> tuple[np.ndarray | None, list[int]]:
     return scales(chords, lines)[bars == home].mean(0), [x if abs(x) <= LIFT else 0 for x in away]
 
 
-def xf_event(c: Chord, shift: int = 0, flats: bool = False) -> list[int]:
+def xf_event(c: Chord, shift: int = 0, names=NOTES) -> list[int]:
     """The chord as Yamaha's XF "Chord Name" event: the bytes after FF 7F 07 (XF Format Specifications 2.01, page 19)."""
-    def note(pc: int) -> int:
-        name = (FLAT if flats else SHARP)[(pc + shift) % 12]
+    def note(name: str) -> int:
         step = "CDEFGAB".index(name[0]) + 1
         return ({"b": 2, "#": 4}.get(name[1:], 3) << 4) | step
 
-    root, kind = note(c.root), TYPES[c.kind][3]
-    return [0x43, 0x7B, 0x01, root, kind, note(c.bass) if c.bass >= 0 else 0x7F, kind if c.bass >= 0 else 0x7F]
+    root, kind = names[(c.root + shift) % 12], TYPES[c.kind][3]
+    low = [note(_above(root, (c.bass - c.root) % 12, names)), kind] if c.bass >= 0 else [0x7F, 0x7F]
+    return [0x43, 0x7B, 0x01, note(root), kind, *low]

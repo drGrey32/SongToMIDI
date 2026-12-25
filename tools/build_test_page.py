@@ -79,7 +79,8 @@ def example_yamaha() -> dict:
              ("Bass", "bass", 33, "Bass"), ("Guitar · melody", "guitar", 27, "Phr1"), ("Guitar · chords", "guitar", 25, "Chd1"),
              ("Other", "other", 48, "Pad")]
     raw = {"title": "", "artist": "", "seconds": 0, "beats": [], "lines": [], "meter": 4, "compound": False, "sure": 0.98,
-           "tempo": 96, "key": {"fifths": 1, "mode": "major", "name": "G major"}, "sections": [], "phrases": [], "chords": [], "places": [0.0],
+           "tempo": 96, "key": {"fifths": 1, "mode": "major", "name": "G major"}, "sections": [], "phrases": [], "places": [0.0],
+           "chords": [[7, 0, -1], [2, 0, -1], [4, 1, -1], [0, 0, -1]],
            "tracks": [{"id": i, "name": n, "stem": s, "drums": s == "drums", "program": p, "part": part,
                        "notes": np.zeros((9, 4)).tolist()} for i, (n, s, p, part) in enumerate(names)]}
     volumes = {"Rhy2": 74, "Bass": 69, "Chd1": 78, "Phr1": 71, "Pad": 58}           # example values

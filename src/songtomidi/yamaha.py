@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import functools
 import io
+import re
 from collections import defaultdict
 from itertools import pairwise
 
@@ -342,8 +343,14 @@ def lines_of(raw: dict, beat: int) -> list[int]:
     return [x + beat for x in raw["lines"] if x + beat < len(raw["beats"])]
 
 
-def flats(raw: dict, shift: int) -> bool:
-    return _fifths(raw["key"]["fifths"], shift) < 0
+def spelling(raw: dict, shift: int) -> list[str]:
+    """The names of the 12 notes as roots of chords in the key of the style: A flat in C major, G sharp in E major. No B sharp or C flat."""
+    from .score import spell
+
+    roots = [spell(60 + pc, _fifths(raw["key"]["fifths"], shift), raw["key"]["mode"])[:2] for pc in range(12)]
+    usual = {*"ABCDEFG", "F#", "C#", "G#", "D#", "A#", "Bb", "Eb", "Ab", "Db", "Gb"}
+    names = [letter + ("#" * alter if alter > 0 else "b" * -alter) for letter, alter in roots]
+    return [name if name in usual else C.NOTES[pc] for pc, name in enumerate(names)]
 
 
 def _fifths(fifths: int, shift: int) -> int:
@@ -584,7 +591,7 @@ def midi(raw: dict, choice: dict) -> bytes:
             (0, mido.MetaMessage("key_signature", key=_key(raw["key"], shift))),
             (0, mido.MetaMessage("set_tempo", tempo=int(round(60e6 / raw["tempo"])))),
             (0, mido.Message("sysex", data=[0x43, 0x10, 0x4C, 0x00, 0x00, 0x7E, 0x00]))]            # XG System On
-    flat = flats(raw, shift)
+    names = spelling(raw, shift)
     for s in sections:
         head.append((s["at"], mido.MetaMessage("marker", text=s["name"])))
         before = None
@@ -593,7 +600,7 @@ def midi(raw: dict, choice: dict) -> bytes:
                 v = raw["chords"][i] if i < len(raw["chords"]) else None
                 if v and [*v, up] != before:
                     head.append((s["at"] + (bar * meter + i - x) * beat_ticks,
-                                 mido.MetaMessage("sequencer_specific", data=C.xf_event(C.Chord(*v), shift - up, flat))))
+                                 mido.MetaMessage("sequencer_specific", data=C.xf_event(C.Chord(*v), shift - up, names))))
                     before = [*v, up]
     head.append((end_tick, mido.MetaMessage("marker", text="End of Section")))
     mid.tracks.append(_track(head, end_tick))
@@ -673,6 +680,11 @@ def _key(key: dict, shift: int) -> str:
     return (_MAJOR if key["mode"] == "major" else _MINOR)[_fifths(key["fifths"], shift)]
 
 
+def _pretty(text: str) -> str:
+    """A note or a chord with the real signs: "Abmaj7" -> "A♭maj7"."""
+    return re.sub(r"([A-G])b", "\\1\u266d", text).replace("#", "\u266f")
+
+
 def keys(raw: dict) -> list[dict]:
     """The keys to choose from: [{"shift": -5 to 6, "name": "C major"}], the key of the song first."""
     order = sorted(range(-5, 7), key=lambda s: (s != 0, s))
@@ -680,7 +692,7 @@ def keys(raw: dict) -> list[dict]:
     for s in order:
         name = _key(raw["key"], s)
         text = name.rstrip("m") if raw["key"]["mode"] == "minor" else name
-        out.append({"shift": s, "name": text.replace("#", "\u266f").replace("b", "\u266d") + " " + raw["key"]["mode"],
+        out.append({"shift": s, "name": _pretty(text) + " " + raw["key"]["mode"],
                     "easy": name in ("C", "Am")})
     return out
 
@@ -691,14 +703,20 @@ def view(raw: dict, keyboard: str, trims: dict) -> dict:
     """What the page needs (no notes: it has the pictures of the tracks)."""
     return {
         **{k: raw[k] for k in ("title", "seconds", "beats", "lines", "meter", "compound", "sure", "tempo", "sections", "phrases", "chords")},
-        "roles": raw.get("roles") or {}, "keys": [{**k, "flats": flats(raw, k["shift"])} for k in keys(raw)],
-        "chordTypes": [t[0] for t in C.TYPES], "names": list(NAMES), "oneBar": list(ONE_BAR),
+        "roles": raw.get("roles") or {}, "keys": keys(raw), "chordNames": _chord_names(raw),
+        "names": list(NAMES), "oneBar": list(ONE_BAR),
         "parts": [[p, name] for p, name, _ in PARTS], "drumParts": list(DRUM_PARTS), "keyboards": KEYBOARDS,
         "keyboard": keyboard, "volumes": volumes(raw, {"keyboard": keyboard, "trims": trims}),
         "words": library.WORDS,
         "tracks": [{"id": t["id"], "name": t["name"], "stem": t["stem"], "drums": t["drums"], "part": t["part"],
                     "notes": len(t["notes"]), "voices": voices(keyboard, t)} for t in raw["tracks"]],
     }
+
+
+def _chord_names(raw: dict) -> dict[int, dict[str, str]]:
+    """{key (semitones): {"root,kind,bass": the name}} of each chord of the song."""
+    used = {tuple(c) for c in raw["chords"] if c}
+    return {k["shift"]: {",".join(map(str, c)): _pretty(C.Chord(*c).name(spelling(raw, k["shift"]), k["shift"])) for c in used} for k in keys(raw)}
 
 
 def _time(raw: dict) -> str:
@@ -710,7 +728,7 @@ def chord_sheet(raw: dict, choice: dict) -> dict:
     chords by themselves while the player holds one chord, the first chord of the key ("hold")."""
     c = check(raw, choice)
     lines, lift = lines_of(raw, c["beat"]), raw.get("lift") or []
-    flat, shift = flats(raw, c["shift"]), c["shift"]
+    roots, shift = spelling(raw, c["shift"]), c["shift"]
     has = {s["name"]: s for s in c["sections"]}
     names = {"intro": "Intro 1", "ending": "Ending 1", **{x: "Main " + x for x in "ABCD"}}
     minor = raw["key"]["mode"] == "minor"
@@ -720,7 +738,7 @@ def chord_sheet(raw: dict, choice: dict) -> dict:
         out, before = [], None
         for i in range(x, y):
             v = raw["chords"][i] if i < len(raw["chords"]) else None
-            name = C.Chord(*v).name(flat, shift) if v else ""
+            name = _pretty(C.Chord(*v).name(roots, shift)) if v else ""
             out.append(name if name != before else "")
             before = name
         return out
@@ -737,7 +755,7 @@ def chord_sheet(raw: dict, choice: dict) -> dict:
                 continue
             rows, hold = [cells(p, q) for p, q in spans], ""
             if inside:
-                hold = C.Chord((tonic + (lift[first] if first < len(lift) else 0)) % 12, int(minor)).name(flat, shift)
+                hold = _pretty(C.Chord((tonic + (lift[first] if first < len(lift) else 0)) % 12, int(minor)).name(roots, shift))
                 rows = [[hold if i == j == 0 else "" for j in range(len(row))] for i, row in enumerate(rows)]
             name = section["name"] if section and (inside or tag not in ("intro", "ending")) else ""
             phrases_.append({"section": name, "bar": first + 1, "bars": rows, "hold": hold})

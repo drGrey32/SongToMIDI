@@ -6,8 +6,6 @@
 "use strict";
 
 window.SongToMIDIYamaha = (function () {
-  const SHARP = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-  const FLAT = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"];
   const MAINS = ["Main A", "Main B", "Main C", "Main D"];
   const LENGTHS = [1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32];
   const START = ["Intro 1", "Intro 2", "Intro 3"], END = ["Ending 1", "Ending 2", "Ending 3"];
@@ -297,10 +295,7 @@ window.SongToMIDIYamaha = (function () {
       const from = Math.max(0, Math.min(s.bar - side, bars() - Math.min(bars(), s.bars + 2 * side)));
       return [from, Math.min(bars(), from + s.bars + 2 * side)];
     }
-    function chordName(c) {
-      const key = v.keys.find((k) => k.shift === shift), names = key && key.flats ? FLAT : SHARP;
-      return names[(c[0] + shift + 12) % 12] + v.chordTypes[c[1]] + (c[2] >= 0 ? "/" + names[(c[2] + shift + 12) % 12] : "");
-    }
+    const chordName = (c) => v.chordNames[shift][c.join()];
     /* The chords of a bar: [{ name, at: 0 to 1 }], only where the chord changes. */
     function chordsIn(bar) {
       const l = lines(), out = [];
@@ -482,9 +477,11 @@ window.SongToMIDIYamaha = (function () {
     function draw() {
       if (v && state.view === "done") drawOffer();
       if (!v || state.view !== "yamaha") return;
-      const s = current(), strong = colour("--accent"), soft = colour("--line-strong");
-      const a = s ? timeOf(s.bar) : 0, b = s ? timeOf(s.bar + s.bars) : 0;
-      wave($("yam-wave"), 0, v.seconds, (t) => (s && t >= a && t < b ? strong : soft));
+      const s = current(), strong = colour("--accent"), soft = colour("--line-strong"), used = colour("--text-2"), rest = colour("--line");
+      const span = (q) => [timeOf(q.bar), timeOf(q.bar + q.bars)], inside = ([a, b], t) => t >= a && t < b;
+      // only the bars of the buttons are in the style: the rest of the song is light
+      const here = s ? span(s) : [0, 0], all = sections.map(span);
+      wave($("yam-wave"), 0, v.seconds, (t) => (inside(here, t) ? strong : all.some((x) => inside(x, t)) ? used : rest));
       for (const [name, tile] of tiles) {
         const q = find(name), on = name === active;
         wave(tile.querySelector("canvas"), timeOf(q.bar), timeOf(q.bar + q.bars), () => (on ? strong : soft));
