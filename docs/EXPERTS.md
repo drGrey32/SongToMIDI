@@ -143,7 +143,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
     song give all notes of the song back. The form follows the real files: the set-up bar of 4 quarter notes, Main A first, the texts, the
     order of the messages. A public style course names the usual faults (www.jososoft.dk, Style Creation Course, part 12): for example, a bar
     with no event can stop a keyboard, so each bar has one. **Not tested: a real keyboard.**
-- **Yamaha file** (`yamaha.midi`), the second way: the sections one after another at one tempo, each from a bar line, with the texts of the
+- **Yamaha file** (`yamaha.midi`), the second way: the whole song at one tempo, each bar from a bar line, and the sections at their places in the song.
+  A section goes from its marker to the next one, and "End of Section" stands before the bars that are in none. Two sections with the same bars: the second one
+  is a copy after the song. The app limits a style to 128 KB at first (manual, page 13); the styles here are smaller. The file has the texts of the
   MIDI Song to Style manual, page 32 (markers "Intro 1", "Main A", "Fill A", ..., "End of Section"; track names "Rhy1",
   "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2"), the channels of a style (9 to 16), bank and program
   numbers, and the chords as XF events. One bar comes before the first marker: GM System On, XG System On, then the sounds, with more than
@@ -155,7 +157,13 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   bass fills the gaps of the first one. A fill has the pitched instruments of its Main: a player also presses the button of the Main that
   already plays. A crash that opens a part of the song is not on the first beat of a Main, because it would come back in each round. All
   sections are in the key of the song. In the intro and the ending, the player holds one chord (PSR-SX720 Reference Manual, page 25).
-- **Yamaha's own analysis** takes even fewer bars than SongToMIDI: in the screenshots of its manual, 2 or 4 bars for each Main, 1 for each
+- **Whole parts** (`yamaha.whole`, 0.20): `sections.choose` finds the best 4 or 8 bars, and the button gets the whole part of the song around them:
+  the phrase, and its neighbours with the same letter, up to 32 bars (the longest section of the Style Creator). So the chords of a button are the
+  chords of the song to the end of the verse. In 6 real songs, the sections had 28 to 51 bars before, and 44 to 73 now; the song itself has 86 to 158,
+  because a style has one button for all verses. The style files have 17 to 35 KB (left hand: 28 to 57 KB). A part of more than 32 bars: another part with
+  the same letter that is complete, or its first 32 bars. A short bar (2/4 in 4/4) plays its beats again, so that there is no silence. A song of an older
+  version gets whole parts when it opens, but not where the user changed a section (`yamaha.newer`).
+- **Yamaha's own analysis** takes fewer bars than SongToMIDI: in the screenshots of its manual, 2 or 4 bars for each Main, 1 for each
   fill, 2 to 6 for an intro and 4 or 5 for an ending. It never fills Intro I, Break and Ending I (page 29), and the setting for the texts
   of the file is off at first (page 13). It converts the notes of the Mains and fills with its own chord analysis. The manual does not
   say that it uses the XF chords, so the notes must make the chord clear.

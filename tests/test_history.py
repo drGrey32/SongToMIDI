@@ -108,7 +108,7 @@ def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, 
     assert snap["status"] == "finished" and snap["song"]["title"] == "Dreams" and snap["style"] and snap["final"]["file"] == "Song.mid"
     assert snap["data"]["final:0"] == [0.0, 1.0, 40.0] and "env:drums" not in snap["data"] and "yamaha_raw" not in snap["data"]
     page = again.yamaha()
-    assert page["choice"] == edit and page["file"] == name and page["audio"] == ["bass", "drums"]
+    assert page["choice"] == {**edit, "whole": True} and page["file"] == name and page["audio"] == ["bass", "drums"]
     before = (tmp_path / "Music" / name).read_bytes()
     assert again.yamaha_save(edit)["file"] == name and (tmp_path / "Music" / name).read_bytes() == before
     assert not list((tmp_path / "cache" / "sections").glob("*"))                   # the sound moved into the history
@@ -258,7 +258,7 @@ def test_the_window_asks_for_the_history(tmp_path, monkeypatch, raw):
         assert call("history-open", {"id": "../.."})[0] == 404 and call("history-remove", {})[0] == 404
         assert call("yamaha-sound?stem=bass&from=0&to=1")[1][:4] == b"RIFF"
         assert call("yamaha-sound?stem=../../info&from=0&to=1")[0] == 404 and call("yamaha-sound?stem=bass&from=x&to=1")[0] == 400
-        assert call("yamaha-choice", {"shift": 1})[0] == 200 and b.yamaha()["choice"] == {"shift": 1}
+        assert call("yamaha-choice", {"shift": 1})[0] == 200 and b.yamaha()["choice"] == {"shift": 1, "whole": True}
         assert call("yamaha-app", {})[0] == 200 and opened == [server.YAMAHA_APP]
     finally:
         srv.shutdown()

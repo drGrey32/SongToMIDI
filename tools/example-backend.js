@@ -315,12 +315,14 @@
     for (let i = 0; i <= count * 4; i++) { beats.push(0.8 + i * beat); if (i % 4 === 0) lines.push(i); }
     for (let i = 0; i < count * 4; i++) chords.push([[7, 0, -1], [2, 0, -1], [4, 1, -1], [0, 0, -1]][Math.floor(i / 4) % 4]);
     const order = ["intro", "A", "A", "C", "A", "C", "B", "C"];
-    for (let b = 0, i = 0; b < count; i++) { const n = i ? Math.min(8, count - b) : 4; const tag = b + n >= count ? "ending" : order[i] || "D"; phrases.push([b, b + n, tag, { intro: "intro", ending: "ending", A: "verse", B: "bridge", C: "chorus" }[tag] || "solo", b, Math.min(4, n), Math.max(0, b - 1)]); b += n; }
+    for (let b = 0, i = 0; b < count; i++) { const n = i ? Math.min(8, count - b) : 4; const tag = b + n >= count ? "ending" : order[i] || "D"; phrases.push([b, b + n, tag, { intro: "intro", ending: "ending", A: "verse", B: "bridge", C: "chorus" }[tag] || "solo", b, n, Math.max(0, b - 1)]); b += n; }
+    // the whole part for a button: with the neighbours of the same letter, up to 32 bars
+    phrases.forEach((p, i) => { for (let k = i + 1; k < phrases.length && phrases[k][2] === p[2] && phrases[k][1] - p[0] <= 32; k++) p[5] = phrases[k][1] - p[0]; });
     const at = (tag) => (phrases.find((p) => p[2] === tag) || phrases[1]);
     const mine = Object.values((kept && kept.chosen) || {}), every = SOUNDS[keyboard === "PSR-SX720" ? keyboard : ""];
     const names = Object.fromEntries([...every.notes, ...every.drums].flatMap((g) => g[1]).filter((x) => mine.includes(x[0])).map((x) => [x[0], x[1]]));
     const sections = [{ name: "Intro 1", bar: 0, bars: 4 }];
-    for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[0], bars: 4 }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
+    for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[4], bars: at(x)[5] }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
     sections.push({ name: "Ending 1", bar: count - 4, bars: 4 });
     return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept,
       audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), file: yamahaFile, fileKeyboard, follow });

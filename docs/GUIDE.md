@@ -107,11 +107,13 @@ You do not have to check or change anything. SongToMIDI chooses the bars, the in
 file. Use it if your keyboard cannot open the style file from a USB flash drive. In its styles, **A** to **D** always stay on one chord, the one
 that you hold. So the app sounds different from SongToMIDI: in 6 test songs, 70 % of the notes in these buttons had another pitch. To make the file for
 the app, click **Put it on the keyboard**, **Use Yamaha's app**, **Save file for the app**. Then start the app and click **Setting** first:
-**Utilize Song Meta Events for assigning Sections/Parts** must be on. Now open the file with "(Yamaha)" in its name.
+**Utilize Song Meta Events for assigning Sections/Parts** must be on. Now open the file with "(Yamaha)" in its name. It has the whole song, and the app
+shows each section at its place in the song. If two sections have the same bar, for example a fill at the end of a verse, a copy comes after the song.
 
-**Why is only a small part of the song in the style?** A style does not play the song from start to end. Each button of the keyboard
-has a few bars, and **A**, **B**, **C** and **D** repeat them while you play. SongToMIDI listens to the whole song to find the best
-bars: 4 or 8 for each letter, 1 for each fill, and up to 8 for the intro and the ending (and the bars where the last chord rings).
+**Which bars of the song are in the style?** Each button of the keyboard has one part of the song: **A**, **B**, **C** and **D** have a whole verse,
+chorus and so on, up to 32 bars, and they repeat while you play. A fill has 1 bar. The intro and the ending are complete too. The strong bars in the
+picture of the song are on the buttons. The faint bars are the other verses and choruses: a part has only one button. For them, press the
+button of that part again.
 
 **To hear or change the style**, click **Open keyboard style** (**Make keyboard style** when you did not choose a keyboard yet).
 A new page opens: step 4, **Keyboard style**.
@@ -132,12 +134,12 @@ A new page opens: step 4, **Keyboard style**.
    - **Wrong part of the song:** choose the correct one in **Part of the song**, or click it in the picture of the song. The
      fill of the button goes with it.
    - **Wrong bars:** click **Earlier** or **Later**, or drag the green frame.
-   - **Wrong length:** click **Shorter** or **Longer**, or drag one end of the frame. A fill is always one bar.
+   - **Too long or too short:** click **Shorter** or **Longer**, or drag one end of the frame. A fill is always one bar.
    - **Not in your song:** click **Remove**. A **+** adds a button.
    - **Restore** puts the button back where SongToMIDI found it.
 
-   Two buttons can use the same bars: each one is complete in the file. But a fill inside **A**, **B**, **C** or **D** comes back
-   each time the button repeats. Then you see a note, and **Shorter** takes the fill out.
+   Two buttons can use the same bars: each one is complete in the file. When you make **A**, **B**, **C** or **D** shorter and a fill is still inside,
+   you hear it each time the button repeats. Then you see a note.
 4. After a change, click **Save style**. The style file then has the change.
 
 **Sounds, volumes and key** has the details:
@@ -168,7 +170,7 @@ The style plays with the new sound at once, and **Save style** puts it into the 
 is for this song only: the next song starts with the sounds that are nearest to that song.
 
 The sounds that you hear in SongToMIDI are examples. The keyboard plays the notes with its own sounds. A style
-repeats short pieces, so it does not play the song from start to end. A computer found the chords
+repeats one part of the song on each button, so it does not play the song from start to end. A computer found the chords
 and the pieces: listen, and correct what is wrong.
 
 ## History

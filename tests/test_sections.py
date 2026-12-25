@@ -96,13 +96,13 @@ def test_a_main_has_no_fill_ending_or_break_inside():
         assert {at["Fill A"][0], at["Fill B"][0], at["Fill C"][0]} <= toms | {3}
 
 
-def test_each_part_of_the_song_has_its_best_bars():
+def test_each_part_of_the_song_has_its_fill():
     """The user can put each part on another button."""
     grid, parts, heard = heard_song()
-    for x, y, _, _, at, bars, fill in S.choose(None, grid, parts, heard=heard)["phrases"]:
-        assert x <= at and at + bars <= y and bars in (4, 8) and 0 <= fill < y
+    for _, y, _, _, fill in S.choose(None, grid, parts, heard=heard)["phrases"]:
+        assert 0 <= fill < y
     chorus = S.choose(None, grid, parts, heard=heard)["phrases"][3]
-    assert chorus[:2] == [16, 24] and chorus[6] == 15                                 # the bar with the toms before it
+    assert chorus[:2] == [16, 24] and chorus[4] == 15                                 # the bar with the toms before it
 
 
 def test_an_instrumental_part_is_no_chorus_and_the_intro_ends_where_the_singer_starts():

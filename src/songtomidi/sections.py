@@ -411,8 +411,8 @@ def fill(odd: np.ndarray, drums: np.ndarray | None, whole: np.ndarray, spans, ta
 
 def choose(spec: np.ndarray, grid: Grid, parts=(), chords=None, fades: bool = False, heard: dict | None = None) -> dict:
     """The sections and the parts of a song. parts: the notes (score.PartIn); chords: one for each beat; heard: `hear`.
-    -> {"sections": [...], "phrases": [[first bar, bar after the last, letter, "intro" or "ending", role, the best bars of this part to
-    repeat: first bar, how many, the bar of its fill]], "roles": {Main: role}}"""
+    -> {"sections": [...], "phrases": [[first bar, bar after the last, letter, "intro" or "ending", role, the bar of
+    its fill]], "roles": {Main: role}}. The sections are the best bars to repeat; `yamaha.whole` makes whole parts of the song from them."""
     lines = grid.bars
     n = len(lines) - 1
     bars = look(np.concatenate(list(heard["tracks"]), 1), grid, HEARD_FPS) if heard else look(spec, grid)
@@ -468,10 +468,9 @@ def choose(spec: np.ndarray, grid: Grid, parts=(), chords=None, fades: bool = Fa
         if tag is None:                                        # a part with no Main of its own: the one with this name that is most alike
             same = [i for i, g in enumerate(groups) if g["role"] == role] or list(range(len(groups)))
             tag = MAINS[max(same, key=lambda i: np.mean([_match(a, (x, y), s) for s in groups[i]["spans"]]))][-1]
-        # the best bars of this part to repeat, and the fill that leads into it: when the user puts this part on another button
-        at, length = _window(a, odd, [(x, y)], chord_bars, new, whole, bad, agree)
-        own = fill(odd, drums, whole, [(x, y)], set(), set(range(at, at + length)))
-        spans.append([int(x), int(y), tag, role, int(at), int(length), int(own if own is not None else max(0, x - 1))])
+        # the fill that leads into this part: when the user puts it on another button
+        own = fill(odd, drums, whole, [(x, y)], set(), set(range(x, y)))
+        spans.append([int(x), int(y), tag, role, int(own if own is not None else max(0, x - 1))])
     roles = {name: g["role"] for name, g in zip(MAINS, groups)} if heard else {}
     return {"sections": [s.as_dict() for s in out], "phrases": spans, "roles": roles}
 

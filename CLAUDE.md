@@ -72,8 +72,8 @@ change the window. These values override your own taste.
 - `beats.py`: the beats and bar lines from the recording (`beatthis/`: the network and its weights, MIT, no download), moved
   onto the notes; `score.build(..., grid)` and `sections.py` use them. `sections.hear` listens to
   the separated instruments with `allin1/` (All-In-One, weights MIT, no download, made by `tools/section_weights.py`): the parts of the
-  song; `sections.choose` makes Intro, Main A to D (verse, "lift", chorus, bridge), fills that lead into their Main, and Ending. A section
-  has a few bars only (4 or 8; intro and ending 8 at most), never the whole song.
+  song; `sections.choose` makes Intro, Main A to D (verse, "lift", chorus, bridge), fills that lead into their Main, and Ending. It finds the best
+  bars; `yamaha.whole` gives each button the whole part of the song (32 bars at most; owner, 2026-12-25).
   Measure a change on songs with known parts before you keep it (EXPERTS, Sections). `chords.py`, `sections.py` and `yamaha.py` make
   `RunState.yamaha`; the window process writes the file, so it needs no PyTorch: `stylefile.style` makes the style file (the chords of the song, or
   `follow`: the chords of the left hand), and `yamaha.midi` the file for Yamaha's app, where a Main always stays on one chord. The texts and channels in

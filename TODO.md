@@ -28,6 +28,8 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
   - the keyboard opens it, and each button (Intro, A to D, fills, Ending) plays what the window plays, with a held chord;
   - **Chords**, **From your left hand**: the band follows other chords correctly;
   - the sounds and the volumes.
+- [ ] Open the new "(Yamaha)" file in MIDI Song to Style: it has the whole song, with each section at its place. Look at: the app takes the sections
+      from the markers (also after "End of Section"), and it shows all bars.
 - [ ] If the keyboard refuses the file: compare it with a style that the keyboard saved itself (Style Creator).
 - [ ] Toms: the note writer hears only one tom in four, and writes the others as a snare or a bass drum. A drum model that knows toms better
       (ADT_STR, 289 MB, CC BY-SA) can correct the fills, if its licence allows it.

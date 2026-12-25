@@ -184,8 +184,9 @@ def targets(shares: dict[str, float | None]) -> dict[str, float]:
     return {p: v + move for p, v in out.items()}
 
 
-def level(sections: list[dict], kinds: dict[str, str], shares: dict[str, float | None], beat_s: float) -> dict[str, int]:
-    """Sets the velocities in `sections` and gives the volume (controller 7) of each part.
+def level(sections: list[dict], kinds: dict[str, str], shares: dict[str, float | None], beat_s: float, others=()) -> dict[str, int]:
+    """Sets the velocities in `sections` and gives the volume (controller 7) of each part. others: pieces that get their velocities in the
+    same way, but do not count: the bars of the song that are in no section.
     sections: [{"name", "seconds", "notes": {part: array of (start, end, pitch, velocity)}}], start and end in beats of beat_s;
     the arrays are changed. kinds: the kind of sound of each part (a name in SOUNDS or "kit")."""
     plays = lambda s, p: len(s["notes"].get(p, ())) > 0
@@ -195,7 +196,7 @@ def level(sections: list[dict], kinds: dict[str, str], shares: dict[str, float |
     for p in parts:
         rows = [s["notes"][p] for s in sections if plays(s, p)]
         everywhere = float(np.median(np.concatenate([r[:, 3] for r in rows])))
-        for r in rows:
+        for r in rows + [s["notes"][p] for s in others if plays(s, p)]:
             r[:, 3] = velocities(r[:, 3], float(np.median(r[:, 3])), everywhere, KIT_ACCENTS if kinds[p] == "kit" else ACCENTS)
 
     def mean(where, use, gain) -> float:             # the parts `use` together, over the sections where one of them plays

@@ -216,7 +216,8 @@ window.SongToMIDIYamaha = (function () {
       if (!s) {
         const l = letter(name), count = v.oneBar.includes(name) ? 1 : 4, near = find("Main " + l) || current();
         const phrase = v.phrases.find((p) => p[2] === l) || (END.includes(name) && v.phrases[v.phrases.length - 1]) || (START.includes(name) && v.phrases[0]);
-        s = { name, bars: count, bar: phrase ? (MAINS.includes(name) || START.includes(name) ? phrase[0] : phrase[1] - count) : near ? near.bar : 0 };
+        s = { name, bars: phrase && MAINS.includes(name) ? phrase[5] : count,
+          bar: phrase ? (MAINS.includes(name) ? phrase[4] : START.includes(name) ? phrase[0] : phrase[1] - count) : near ? near.bar : 0 };
       }
       sections.push(fit(Object.assign({}, s)));
       sections.sort((a, b) => v.names.indexOf(a.name) - v.names.indexOf(b.name));
@@ -366,17 +367,19 @@ window.SongToMIDIYamaha = (function () {
       $("yam-plot").setAttribute("aria-label", spoken(s.name) + ", bars " + (s.bar + 1) + " to " + (s.bar + s.bars) + ". Chords: " + chords.join(", "));
     }
 
-    /* Two pieces with the same bars are no problem in the file. But a fill inside a piece that repeats comes back each time. */
+    /* Two pieces with the same bars are no problem in the file. But a fill inside a piece that repeats comes back each time. The whole part
+       that SongToMIDI found has the fills of the song: they belong there. */
+    const asFound = (s) => { const f = found(s.name); return !!f && f.bar === s.bar && f.bars === s.bars; };
     function overlap(s) {
       const inside = (q, m) => q.bar >= m.bar && q.bar < m.bar + m.bars, one = (q) => v.oneBar.includes(q.name);
       const what = (q) => (isFill(q.name) ? "the fill to " + letter(q.name) : "the break");
       if (one(s)) {
-        const m = sections.find((q) => MAINS.includes(q.name) && inside(s, q));
+        const m = sections.find((q) => MAINS.includes(q.name) && inside(s, q) && !asFound(q));
         return m ? "This bar is also in " + face(m.name) + ". " + face(m.name) + " repeats, so you hear it each time. Move this bar, or make " + face(m.name) + " shorter." : "";
       }
       if (!MAINS.includes(s.name)) return "";
       const f = sections.find((q) => one(q) && inside(q, s)), me = face(s.name);
-      if (f) return me + " includes " + what(f) + ". " + me + " repeats, so you hear it each time. Click Shorter, or choose another part.";
+      if (f && !asFound(s)) return me + " includes " + what(f) + ". " + me + " repeats, so you hear it each time. Click Shorter, or choose another part.";
       const twin = sections.find((q) => q !== s && MAINS.includes(q.name) && Math.min(q.bar + q.bars, s.bar + s.bars) - Math.max(q.bar, s.bar) >= Math.min(q.bars, s.bars) / 2);
       return twin ? me + " and " + face(twin.name) + " have the same bars, so they sound the same." : "";
     }
@@ -387,15 +390,11 @@ window.SongToMIDIYamaha = (function () {
       const auto = found(f.name), old = partAt(find(name).bar);
       if ((auto && f.bar === auto.bar) || (old && f.bar === old[6])) f.bar = Math.max(0, Math.min(bars() - 1, to));
     }
-    /* This piece plays another part of the song: a letter its best bars, a fill the bar that leads into the part, an intro or an
-       ending the whole part */
+    /* This piece plays another part of the song: the whole part, or a fill the bar that leads into the part */
     function take(p) {
-      const s = current(), all = p[1] - p[0], fill = p[6] === undefined ? Math.max(0, p[0] - 1) : p[6];
-      let bar = p[4] === undefined ? p[0] : p[4], count = p[5] || Math.min(8, all);
-      if (v.oneBar.includes(s.name)) { bar = fill; count = 1; }
-      else if (!MAINS.includes(s.name)) { count = all > 16 ? 8 : all; bar = p[1] - count; }
-      carryFill(s.name, fill);
-      put(bar, count);
+      const s = current(), one = v.oneBar.includes(s.name);
+      carryFill(s.name, p[6]);
+      put(one ? p[6] : p[4], one ? 1 : p[5]);
     }
     /* The active piece gets these bars, and plays from its new place at once. */
     function put(bar, count) {
@@ -612,12 +611,21 @@ window.SongToMIDIYamaha = (function () {
     /* The sound of a piece, one buffer for each instrument: [[key, buffer]] */
     function fetched(key, get) {
       if (!player.loaded.has(key)) {
-        const one = get().then((x) => context().decodeAudioData(x));
+        const one = get().then((x) => context().decodeAudioData(x)).then((x) => { weigh(one, x); return x; });
         player.loaded.set(key, one);
         one.catch(() => player.loaded.delete(key));
-        if (player.loaded.size > 200) player.loaded.delete(player.loaded.keys().next().value);
       }
-      return player.loaded.get(key);
+      const got = player.loaded.get(key);               // the last used one comes last
+      player.loaded.delete(key);
+      player.loaded.set(key, got);
+      return got;
+    }
+    /* A whole verse of 6 instruments has about 80 MB: the pieces that were not used for the longest time go away. */
+    const MOST_MB = 400, sizes = new WeakMap();
+    function weigh(one, x) {
+      sizes.set(one, x.length * x.numberOfChannels * 4 / 1e6);
+      let sum = 0;
+      for (const [key, p] of [...player.loaded].reverse()) if ((sum += sizes.get(p) || 0) > MOST_MB) player.loaded.delete(key);
     }
     function fetchPiece(name) {
       const s = find(name), here = [state.song.id, s.bar, s.bars, beat].join("|");
@@ -636,7 +644,7 @@ window.SongToMIDIYamaha = (function () {
     /* Start a piece at an exact time of the sound card. skip: s, from this place in the piece. at: when its start is (or was) */
     function launch(name, buffers, begins, skip = 0) {
       const a = player.audio, s = find(name), l = lines(), from = timeOf(s.bar), to = timeOf(s.bar + s.bars), out = [], song = hear() === "song";
-      // In the style each bar is a whole bar: a short bar of the song has a rest at its end
+      // In the style each bar is a whole bar: a short bar of the song plays its beats again
       const seconds = buffers.length ? buffers[0][1].duration : song ? to - from : s.bars * v.meter * beatS();
       const p = { name, begins, at: begins - skip, seconds, loop: repeats(name), from, scale: (to - from) / seconds, out, bars: [] };
       for (let b = s.bar; b <= s.bar + s.bars; b++) p.bars.push(song ? v.beats[l[b]] - from : ((b - s.bar) / s.bars) * seconds);

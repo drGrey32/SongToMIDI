@@ -312,15 +312,15 @@ is for from what it does, not from a text. From the top:
    ahead of time).
 3. **The song**: its sound, with the letter of the button over each phrase (a click plays that button). The piece of the
    chosen button is in the accent colour, and a line goes from the button to it. The bars of the other buttons are strong (`--text-2`), and
-   the rest of the song is faint (`--line`): only a few bars of the song are in the style.
+   the rest of the song is faint (`--line`): the other verses and choruses, which have the same button.
 4. **One sentence** says what the chosen button does ("A, the verse, repeats until you press another button."), and what the left hand does
    ("Hold any chord with your left hand.", "Play the chords of the song with your left hand.", or "Hold G" in the intro and the ending).
 5. **Change this piece** opens the editor: **Part of the song** (a list of all parts with their names and times; the parts in the
    picture of the song do the same), **Earlier / Later**, **Shorter / Longer**, the frame with two handles over the notes,
-   **Restore A** (only after a change) and **Remove A**. Another part gives a letter the best bars of that part, and its fill goes
+   **Restore A** (only after a change) and **Remove A**. Another part gives a letter that whole part, and its fill goes
    with it if the user did not move the fill; a fill gets the bar that leads into the part; an intro or ending gets the whole
    part. The piece then plays as a loop, and each change plays at once. Only now, the panel shows a dashed button with a plus
-   for each piece that the song does not have. A caution line shows when a fill or the break is inside a letter (it repeats), or
+   for each piece that the song does not have. A caution line shows when a fill or the break is inside a letter that the user changed (it repeats), or
    when two letters have the same bars. There is no mark "probably wrong": the doubt of the network does not predict the errors
    (13 marks on 108 Mains, 7 of them on correct ones, and 11 of 17 errors without a mark).
 6. **Instruments**: one switch each, with the icon and the colour of the instrument. Off works at once, in the middle of a
@@ -548,9 +548,10 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-25 | A to D have the whole verse, chorus and so on (up to 32 bars), and the intro and the ending are complete. The file for Yamaha's app has the whole song. Withdrawn: sections of 4 or 8 bars | Owner: "Make yamaha's app use all the bars, just like in SongToMIDI". A button now plays the chords of the song, so a half verse has the wrong chords for the second half |
 | 2026-12-25 | SongToMIDI writes the style file (`.sty`) itself, with the chords of the song in each button; the player can also choose **From your left hand**. Yamaha's app is the second way (4.16) | Owner report, with the page and Yamaha's app next to each other: "completely different". In a style from the app, a Main stays on one chord: 70 % of its notes had another pitch in 6 test songs (EXPERTS, The style file) |
 | 2026-12-25 | The style file is saved with the MIDI file when the keyboard is known; the style page is for changes only | The owner: "I shouldn't have to verify, confirm, adjust, or edit anything" |
-| 2026-12-25 | An intro and an ending have 8 bars at most (and up to 2 bars where the last chord rings) | The owner: Yamaha's app takes only a few bars for each section. Its own examples have 2 to 6 bars, a style course says 1 to 8 |
+| 2026-12-25 | Withdrawn in 0.20: an intro and an ending have 8 bars at most (and up to 2 bars where the last chord rings) | The owner: Yamaha's app takes only a few bars for each section. Its own examples have 2 to 6 bars, a style course says 1 to 8 |
 | 2026-12-25 | A fill has the instruments of its Main; a Main has no crash on its first beat; all sections are in the key of the song | A Main repeats, and its fill also plays inside it; Yamaha's app has one key for the intro and the ending |
 | 2026-12-25 | The Quality view fills itself for the song that the window shows, also for a song from the history. A start that waits for the downloader ends when the user goes to another view. A volume that the user types is not written over. The last of two quick choices counts (the keyboard, a song, a file) | Audit of all functions: before, step 2 was empty or had the wrong song after **History**, and a late answer could replace a newer choice. Each case has a test (`tools/page_test.cjs`) |
 | 2026-12-25 | Withdrawn: the tokens for a popover, for 48 px of space and for label tracking, and the second copy of the reduced-motion values | No rule used them. `data-motion-effective` alone says which motion applies (index.html sets it before the first paint) |

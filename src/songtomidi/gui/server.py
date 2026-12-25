@@ -815,6 +815,7 @@ class Backend:
     def history_open(self, sid) -> dict:
         """Show a song of the history: the result page, the style page and the score sheet work as after its conversion."""
         from ..search import Song
+        from ..yamaha import renew
 
         with self.lock:
             if self.running:
@@ -824,6 +825,9 @@ class Backend:
                 run, info = self.history.open(sid)
             except KeyError as e:
                 raise ApiError("SongToMIDI cannot read this song. Convert it again.", status=500) from e
+            data = run.read()[1]
+            if data.get("yamaha_raw"):
+                data["yamaha_raw"] = renew(data["yamaha_raw"])
             song = Song(**{k: v for k, v in info["song"].items() if k in Song.__dataclass_fields__})
             mid = next(iter(self._saved_files(info)), "")
             if mid:                             # the files can be in another folder now (history_files)
@@ -904,7 +908,7 @@ class Backend:
         from ..yamaha import groups, view
 
         raw = self._yamaha()
-        style = self.history.info(self.entry).get("style") if self.entry and self._kept() else None
+        style = self._kept_style(raw)
         chosen = (style or {}).get("chosen")
         kept = set(chosen.values()) if isinstance(chosen, dict) else set()
         keyboard = self.prefs()["keyboard"]
@@ -919,10 +923,18 @@ class Backend:
         except KeyError:
             return False
 
+    def _kept_style(self, raw: dict) -> dict | None:
+        """The user's changes on the style page of this song."""
+        from ..yamaha import newer
+
+        style = self.history.info(self.entry).get("style") if self.entry and self._kept() else None
+        return newer(raw, style) if style else style
+
     def yamaha_choice_keep(self, choice) -> dict:
         """The user changed something on the style page: it is there again when the song is opened from the history."""
         if self.entry and isinstance(choice, dict):
-            kept = ("sections", "shift", "beat", "parts", "chosen", "follow", "keyboard", "unsaved")
+            choice = {**choice, "whole": True}                       # yamaha.newer: the sections are the ones that the user saw
+            kept = ("whole", "sections", "shift", "beat", "parts", "chosen", "follow", "keyboard", "unsaved")
             self.history.update(self.entry, style={k: choice[k] for k in kept if k in choice})
         return {"ok": True}
 
@@ -1032,8 +1044,7 @@ class Backend:
         if self.prefs()["keyboard"] not in KEYBOARDS:
             return
         try:
-            style = self.history.info(self.entry).get("style") if self.entry and self._kept() else None
-            self.yamaha_save({"follow": self._follow(), **(style or {})})
+            self.yamaha_save({"follow": self._follow(), **(self._kept_style(self._yamaha()) or {})})
         except ApiError as e:                 # the song has no sections, or the folder is full: the page can save it later
             log.info("no style file yet: %s", e)
 
