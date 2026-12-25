@@ -18,6 +18,17 @@ sys.path.insert(0, str(ROOT / "src"))
 import installer  # noqa: E402
 
 
+REAL_OLD_MAC = installer.old_mac
+
+
+@pytest.fixture(autouse=True)
+def usual_parts():
+    """The tests also run on an old Mac: there, the usual parts are not the ones that it gets."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(installer, "old_mac", lambda: "")
+        yield
+
+
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
     home = tmp_path / "Programs" / "SongToMIDI"
@@ -513,7 +524,9 @@ def on_a_mac(monkeypatch, chip, version):
 def test_an_old_mac_gets_its_own_list_of_parts(env, monkeypatch, tmp_path):
     home, _, _ = env
     monkeypatch.undo()
-    assert installer.old_mac() == ""                                   # not a Mac
+    monkeypatch.setattr(installer, "old_mac", REAL_OLD_MAC)
+    monkeypatch.setattr(installer, "MAC", False)
+    assert installer.old_mac() == ""
     for chip, version, name in (("x86_64", "12.7.6", "old-mac-intel.txt"), ("x86_64", "15.1", "old-mac-intel.txt"),
                                 ("arm64", "13.6", "old-mac-apple.txt"), ("arm64", "14.0", ""), ("arm64", "26.1", "")):
         on_a_mac(monkeypatch, chip, version)
@@ -533,6 +546,7 @@ def test_an_old_mac_gets_its_own_list_of_parts(env, monkeypatch, tmp_path):
     venv.create(home / ".venv", with_pip=False, symlinks=True)
     (home / "install.json").write_text('{"mac": "old-mac-apple.txt"}', encoding="utf-8")
     pips, made = [], []
+    monkeypatch.setattr(installer, "log", lambda text: None)
     monkeypatch.setattr(installer, "pip", lambda py, *a, **kw: pips.append(a) or 0)
     monkeypatch.setattr(installer, "self_test", lambda py, src: {"ok": True, "gpu": "none"})
     monkeypatch.setattr(installer, "ensure_compiler", lambda py: None)

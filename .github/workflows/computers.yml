@@ -56,23 +56,28 @@ jobs:
           # The list for macOS 12 and 13 on a newer Mac: GitHub has no computer with these versions
           if [ -n "$PARTS" ]; then sed -i '' "s/^    return OLD_MAC\[\"apple\"\] if .*/    return \"$PARTS\"/" installer.py; grep -n "return \"$PARTS\"" installer.py; fi
           bash install.sh --no-launch
+          git checkout -q installer.py
           PY="$HOME/Library/Application Support/SongToMIDI/App/.venv/bin/python"
           echo "PY=$PY" >> "$GITHUB_ENV"
           "$PY" -m pip install -q "pytest>=8"
           "$PY" -m pip list 2>/dev/null | grep -i "^torch \|^numpy \|rtmidi\|separator\|onnxruntime\|pywebview"
       - name: The keyboard on the USB cable
+        if: ${{ !cancelled() && env.PY != '' }}
         working-directory: repo
         run: PYTHONPATH=src "$PY" -m pytest -q -s tests/test_usb_mac.py tests/test_usb.py
       - name: All tests
+        if: ${{ !cancelled() && env.PY != '' }}
         working-directory: repo
         run: PYTHONPATH=src "$PY" -m pytest -q
       - name: Convert a song
+        if: ${{ !cancelled() && env.PY != '' }}
         working-directory: repo
         run: |
           "$PY" tools/computer_test.py make song.wav
           PYTHONPATH=src "$PY" -m songtomidi.cli -y -q fast -o out song.wav
           "$PY" tools/computer_test.py check out
       - name: Open the window
+        if: ${{ !cancelled() && env.PY != '' }}
         working-directory: repo
         run: PYTHONPATH=src "$PY" tools/computer_test.py window
 
@@ -102,16 +107,19 @@ jobs:
           & $py -m pip install -q "pytest>=8"
           & $py -m pip list 2>$null | Select-String "^torch |^numpy |rtmidi|separator|onnxruntime|pywebview"
       - name: The MIDI ports
+        if: ${{ !cancelled() && env.PY != '' }}
         working-directory: repo
         run: |
           $env:PYTHONPATH = "src"
           & $env:PY -c "from songtomidi.usb import Ports; p = Ports(); print(p.names(), [s.get_ports() for s in p.sides])"
       - name: All tests
+        if: ${{ !cancelled() && env.PY != '' }}
         working-directory: repo
         run: |
           $env:PYTHONPATH = "src"
           & $env:PY -m pytest -q
       - name: Convert a song
+        if: ${{ !cancelled() && env.PY != '' }}
         working-directory: repo
         run: |
           $env:PYTHONPATH = "src"; $env:PYTHONUTF8 = "1"
@@ -120,6 +128,7 @@ jobs:
           & $env:PY tools/computer_test.py check out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Open the window
+        if: ${{ !cancelled() && env.PY != '' }}
         working-directory: repo
         run: |
           $env:PYTHONPATH = "src"

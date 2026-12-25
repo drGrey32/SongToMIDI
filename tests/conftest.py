@@ -15,7 +15,8 @@ WINDOWS = {"test_a_first_install", "test_an_update_replaces_the_program_files_on
            "test_a_first_install_tells_where_the_icon_is_and_an_update_does_not",
            "test_an_old_download_that_starts_two_times_repairs_the_installed_version",
            "test_the_log_does_not_have_the_name_of_the_user", "test_a_terminal_program_that_hands_over_is_not_a_failure",
-           "test_a_folder_name_that_is_not_possible"}
+           "test_an_unexpected_problem_is_tried_again_once", "test_a_folder_name_that_is_not_possible",
+           "test_a_large_request_that_is_refused_does_not_break_the_next_one"}
 
 
 def pytest_collection_modifyitems(items):
