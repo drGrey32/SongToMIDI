@@ -299,6 +299,13 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the processor build in all other cases. If no Python 3.11–3.13 is found, it
   installs a private Python with [uv](https://github.com/astral-sh/uv) in `.tools` (one pinned uv version, checked
   with SHA-256).
+- **Old Macs.** The newest PyTorch runs on Apple chips with macOS 14 or newer only. Two other lists have all parts in older versions that fit together:
+  `old-mac-intel.txt` (PyTorch 2.2.2, the last one for Intel processors, with NumPy 1.26) and `old-mac-apple.txt` (PyTorch 2.11, for macOS 12 and 13). Both are
+  for macOS 12 and newer (`installer.old_mac`). The installer installs such a list with `--no-deps`, because audio-separator asks for a newer PyTorch; it works
+  with the older one: all tests and real conversions. The lists were made with `uv pip compile` (macOS 12, Python 3.12). On these Macs, the processor does
+  the work: PyTorch uses the graphics part of an Apple chip from macOS 14 only. After an update to macOS 14, the installer makes the Python folder again.
+- **Real computers.** `.github/workflows/computers.yml` installs SongToMIDI as a user does it on Macs (Intel, Apple chip) and Windows (10, 11, ARM), runs all tests,
+  converts a short song (`tools/computer_test.py`) and opens the window. On the Macs, `tests/virtual_keyboard.py` puts the simulated keyboard behind real MIDI ports.
 - Safety: signed updates (`sign.py`, `tools/release.py`, signed on GitHub by `.github/workflows/sign-release.yml`), pinned model files (`notes.PINS`), links to public hosts only
   (`netguard.py`), a log with no user name (`system.private`). The details are in [SECURITY.md](../SECURITY.md).
 

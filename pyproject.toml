@@ -18,14 +18,15 @@ dependencies = [
     "yt-dlp[default]>=2025.11",
     # yt-dlp needs a JavaScript program for the full YouTube format list and full download speed (Deno has wheels
     # for these computers only; elsewhere yt-dlp uses Node.js when the computer has it)
-    "deno>=2.0; (sys_platform == 'win32' and platform_machine == 'AMD64') or sys_platform == 'darwin' or (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64'))",
+    "deno>=2.0; sys_platform == 'win32' or sys_platform == 'darwin' or (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64'))",
     "ytmusicapi>=1.8",
     "rich>=13.7",
     "prompt_toolkit>=3.0.52",
     "imageio-ffmpeg>=0.5",
     "platformdirs>=4",
-    # The keyboard on the USB cable (usb.py). It has files for these computers only; without it, all other functions work
-    "python-rtmidi>=1.5.8; python_version < '3.13' and ((sys_platform == 'win32' and platform_machine == 'AMD64') or sys_platform == 'darwin' or (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')))",
+    # The keyboard on the USB cable (usb.py). It has files for these computers only; without it, all other functions work. Windows: also a PC with
+    # an ARM processor, where SongToMIDI runs with a Python for Intel processors
+    "python-rtmidi>=1.5.8; python_version < '3.13' and (sys_platform == 'win32' or sys_platform == 'darwin' or (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')))",
     "pretty_midi>=0.2.10",
     "numpy>=2",
     "soundfile>=0.12",

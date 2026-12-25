@@ -682,7 +682,7 @@ def test_a_short_clip_keeps_its_few_notes(tmp_path, monkeypatch):
 def test_the_combine_bar_never_goes_back(tmp_path):
     state = _state_with_stems(["bass"])
     state.start("combine", 0.001)
-    time.sleep(0.01)
+    time.sleep(0.05)                                                # the clock of Windows moves in steps of 16 ms
     step = state.step("combine")
     assert step.fraction() == 0.95                                  # the time estimate is over already
     seen = []

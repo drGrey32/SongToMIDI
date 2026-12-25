@@ -52,7 +52,9 @@ change the window. These values override your own taste.
 
 - `installer.py` (standard library only) installs, updates and repairs into a per-user program folder
   (`installer.app_home()`). `install.ps1` and `install.sh` only find or get a Python, then run it. Settings and models
-  stay in the platformdirs folders (`settings.py`), so an update never moves or downloads them again.
+  stay in the platformdirs folders (`settings.py`), so an update never moves or downloads them again. Old Macs (Intel, macOS 12 and 13) get
+  their own lists of parts (`old-mac-*.txt`, `installer.old_mac`): when a dependency changes, make these lists again (EXPERTS).
+  `.github/workflows/computers.yml` tests an installation on real Macs and Windows computers: look at it before a push to `main`.
 - The conversion runs in a child process (`worker.ProcessRun`). The window process never imports torch. `worker.view_of` makes the
   data for the page; `gui/server.py` (`Backend`) passes it on. The tests use a thread (`tests/stand_ins.py`, `Backend(make_run=...)`).
 - Write each file of the user and each settings file with `system.write_whole` (a temporary name, then renamed).

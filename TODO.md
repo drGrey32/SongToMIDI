@@ -44,10 +44,12 @@ The owner (2026-12-25): connect the keyboard at any time, the app knows which on
   and copy files to the PC.
 - [x] The connection, the contents, the free space, the model, and **Send to** (0.22.0, `usb.py`). The messages are in EXPERTS.
 - [x] The owner's PSR-SX720 takes a style of 355 packets complete, sent from a test page with the same messages as `usb.py` (2026-12-25).
-- [ ] The same from the program itself, on the Mac and on Windows: it finds the keyboard when it is connected while SongToMIDI is open, shows the files, and sends
-      the style of a real song.
-- [ ] Record "delete a file", "copy a file to the computer" and "replace a file" with Yamaha's Musicsoft Downloader (Windows only). No public source has these
-      messages. **Never send an unknown number to a real keyboard: it can be "delete" or "format".** Then add **Delete** (with a question) and **Copy to the computer**.
+- [x] The program itself finds a keyboard that is connected later, reads it and sends a style: on a real Mac of GitHub with a simulated keyboard behind real MIDI
+      ports (0.23.0).
+- [ ] **One session for all the rest** (the owner, 2026-12-25: "just give all of the tests you could possibly want so it can be done all at once"): the page "Keyboard
+      session" on a Windows PC, with Yamaha's Musicsoft Downloader and loopMIDI. It records "copy a file to the computer", "replace a file" and "delete a file", and it
+      checks a USB flash drive and all folders. No public source has these messages. **Never send an unknown number to a real keyboard: it can be "delete" or
+      "format".** Then add **Delete** (with a question) and **Copy to the computer**. Do not ask the owner for more tests at the keyboard.
 - [ ] Python 3.13: `python-rtmidi` has no file for it yet, so the keyboard is not found there. The installer uses Python 3.12 when it can choose.
 - Do not use StylePlayer.io as a source: its terms forbid access by programs.
 

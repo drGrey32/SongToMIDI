@@ -139,6 +139,9 @@ For each release: change `__version__` in `src/songtomidi/__init__.py` and push 
 (`tools/sign-release.sh`, `tools/release.py sign`), and pushes the tag and `release/` to `main`. Installed copies then
 see the update. When the workflow fails (for example, no secret yet), fix the cause and click **Re-run jobs**.
 
+A second workflow, `computers.yml`, installs and tests SongToMIDI on the Macs and Windows computers of GitHub. It has no secret, it can only read the
+repository, and it uses no actions from other repositories.
+
 To sign by hand instead (the key stays on the computer only):
 
 ```bash

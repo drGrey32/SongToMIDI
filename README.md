@@ -6,8 +6,8 @@ You can also paste a link (YouTube, Spotify, Apple Music and more) or open an au
 
 ## Install
 
-You need Windows 10 or 11, a Mac with an Apple chip (M1 or newer), or Linux. You also need 8 GB of memory and 9 GB of
-free disk space. The installation takes 10 to 30 minutes. You do this one time only.
+You need Windows 10 or 11, a Mac with macOS 12 (Monterey) or newer, or Linux. Macs with an Intel processor work too, but a song takes
+longer. You also need 8 GB of memory and 9 GB of free disk space. The installation takes 10 to 30 minutes. You do this one time only.
 
 **Windows**
 
