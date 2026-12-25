@@ -252,7 +252,7 @@ python -m venv .venv && .venv/bin/python -m pip install -e ".[test]"
 The window is in `src/songtomidi/gui/`: a small local web server (`server.py`) and the page (`static/`). The design
 rules are in `DESIGN.md` (the [HighBar](https://github.com/drGrey32/HighBar) standard).
 `python tools/build_test_page.py` builds `dist/SongToMIDI-window-test.html`, the window with example data, to test it in
-a browser. `node tools/page_test.cjs` does this with 25 tests (it needs Playwright).
+a browser. `node tools/page_test.cjs` does this with 26 tests (it needs Playwright).
 
 The lint rules are in `pyproject.toml` and `eslint.config.mjs`. Both commands must find nothing:
 

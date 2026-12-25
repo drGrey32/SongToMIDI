@@ -797,7 +797,7 @@
     asking = song;
     let o;
     try { o = await api.options(song.id); } catch (e) { o = { error: e }; }
-    asking = null;
+    if (asking === song) asking = null;
     if (state.song !== song) return;
     if (o.error && o.error.status === 503) {  // PyTorch is still starting (the first start can take minutes): ask again
       setText($("hw-line"), words(o.error));

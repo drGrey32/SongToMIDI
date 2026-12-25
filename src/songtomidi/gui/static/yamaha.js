@@ -30,7 +30,7 @@ window.SongToMIDIYamaha = (function () {
     }
     async function fetchStyle(song) {
       let got;
-      try { got = await api.yamaha(); } finally { if (loading.song === song) loading = null; }
+      try { got = await api.yamaha(); } finally { if (loading && loading.song === song) loading = null; }
       if (state.song !== song) return;               // the window shows another song now
       const kept = got.choice || {};
       got.song = song;
@@ -860,6 +860,7 @@ window.SongToMIDIYamaha = (function () {
         part.addEventListener("change", () => { parts[t.id] = part.value; changed(); });
         sound.addEventListener("click", () => openPick(t));
         volume.addEventListener("input", () => { volume.dataset.typing = ""; });        // an answer that comes now does not write over it
+        volume.addEventListener("blur", () => { delete volume.dataset.typing; });
         volume.addEventListener("change", () => {
           delete volume.dataset.typing;
           const value = volume.value.trim() === "" || !Number.isFinite(volume.valueAsNumber) ? null : Math.max(1, Math.min(127, Math.round(volume.valueAsNumber)));

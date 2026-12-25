@@ -203,6 +203,18 @@ tests["the pictures of the Saved view are there after the style page"] = async (
   assert.ok(all.length >= 5 && all.every(Boolean));
 };
 
+tests["the song opened last shows, also when its answer comes first"] = async (p) => {
+  await patch(p, "yamaha", "() => { const wait = window.slow; window.slow = 0; return old().then((x) => new Promise((r) => { setTimeout(() => r(x), wait); })); }");
+  await p.evaluate(() => { window.slow = 1200; });
+  await openPast(p, "Africa");
+  await openPast(p, "Take It Easy");
+  await p.click("#to-yamaha");
+  await p.waitForSelector(VIEW("yamaha"));
+  await p.waitForTimeout(1300);
+  assert.equal(await text(p, "#yam-h"), "Take It Easy");
+  assert.equal(await p.locator(VIEW("yamaha")).count(), 1);
+};
+
 tests["two instruments in one part, and then not"] = async (p) => {
   await openStyle(p);
   await p.click("summary:has-text('Sounds, volumes and key')");
