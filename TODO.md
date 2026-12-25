@@ -31,6 +31,9 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
 - [ ] Toms: the note writer hears only one tom in four, and writes the others as a snare or a bass drum. A drum model that knows toms better
       (ADT_STR, 289 MB, CC BY-SA) can correct the fills, if its licence allows it.
 
+- [ ] Guitars: the note writer sometimes calls a clean electric guitar "acoustic", and one guitar gets both names. 80 % are correct now
+      (66 guitars in 45 real songs). Fast heavy metal gives weak notes (EXPERTS, How exact is the result?).
+
 ## Later: the song's own sounds on the keyboard
 
 The sounds of the keyboard are never the same as the sounds of the song. Yamaha Expansion Manager (free) can make new voices and
