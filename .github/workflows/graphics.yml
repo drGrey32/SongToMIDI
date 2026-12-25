@@ -1,0 +1,41 @@
+# Temporary: finds out when the graphics part of an Apple chip calculates wrong (tools/graphics_probe.py). It has no secrets and changes nothing.
+name: Graphics
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [.github/workflows/graphics.yml, tools/graphics_probe.py]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: graphics-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: ${{ matrix.os }}, PyTorch ${{ matrix.torch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-26, torch: "2.16.0" }
+          - { os: macos-26, torch: "2.13.0" }
+          - { os: macos-26, torch: "2.11.0" }
+          - { os: macos-15, torch: "2.16.0" }
+          - { os: macos-15, torch: "2.11.0" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - run: |
+          git init -q repo && cd repo
+          git fetch -q --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+          bash install.sh --no-launch > /dev/null
+          PY="$HOME/Library/Application Support/SongToMIDI/App/.venv/bin/python"
+          "$PY" -m pip install -q --no-deps "torch==${{ matrix.torch }}"
+          "$PY" tools/computer_test.py make song.wav
+          "$PY" -c "from songtomidi import notes; notes.prepare_weights(lambda *a: None)"
+          "$PY" tools/graphics_probe.py song.wav
+        env:
+          PYTHONPATH: src
