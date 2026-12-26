@@ -762,6 +762,14 @@ tests["the lyrics with chords"] = async (p) => {
   assert.equal(await p.locator("#score-show").isHidden(), true, "the score sheet is off: there is nothing to choose");
   const over = () => p.$eval(".lyric-line .lyric-chord", (x) => [x.textContent, x.getBoundingClientRect().bottom <= x.nextSibling.getBoundingClientRect().top + 1]);
   assert.deepEqual(await over(), ["G", true]);
+  assert.equal(await p.evaluate(() => {                          // a chord after the last word is as high as the others
+    const box = document.querySelector("#sheet-lyrics").cloneNode();
+    document.querySelector("#sheet-lyrics").after(box);
+    window.SongToMIDILyrics(box, { parts: [{ name: "Verse", lines: [{ cells: [["G", "down by the river"], ["D", ""]] }] }] });
+    const [a, b] = [...box.querySelectorAll(".lyric-chord")].map((c) => Math.round(c.getBoundingClientRect().top));
+    box.remove();
+    return a - b;
+  }), 0);
   // another key on the style page
   await p.click("#to-yamaha");
   await p.waitForSelector(VIEW("yamaha"));

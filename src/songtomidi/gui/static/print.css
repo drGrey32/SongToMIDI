@@ -37,5 +37,5 @@ h1 { margin: 0; font-size: var(--type-title-2); line-height: var(--lh-title-2); 
 .chord { position: relative; z-index: 1; justify-self: start; padding-right: var(--space-1); background: var(--page); font-weight: var(--weight-strong); white-space: nowrap; }
 .beat { color: var(--text-2); }
 
-/* The lyrics with chords: two columns of a smaller size, so that a song takes 2 to 4 pages */
+/* The lyrics with chords: two columns of a smaller size, so that a song takes fewer pages */
 #chords.lyrics { columns: 2; column-gap: var(--space-5); font-size: var(--type-label); line-height: var(--lh-label); }

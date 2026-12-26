@@ -10,7 +10,7 @@ window.SongToMIDILyrics = function (box, sheet) {
       if (line.bars) row.append(...line.bars.map((bar) => make("span", "lyric-chord", bar.join(" ") || "%")));
       else row.append(...line.cells.map(([chord, words]) => {
         const cell = make("span", "lyric-cell");
-        cell.append(make("span", "lyric-chord", chord), make("span", "", words));
+        cell.append(make("span", "lyric-chord", chord), make("span", "", words || "\u00a0"));         // a chord after the last word
         return cell;
       }));
       return row;
