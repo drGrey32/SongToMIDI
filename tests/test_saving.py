@@ -6,7 +6,7 @@ import mido
 import numpy as np
 import pytest
 import soundfile as sf
-from test_history import finished, show
+from test_history import finished, show, style_file
 from test_yamaha import backend, grid_of, raw_of, save, song
 
 from songtomidi import pipeline as P
@@ -128,7 +128,7 @@ def test_a_file_is_old_after_a_change(result):
     assert names() == {**everything, "score": False}
     b.save_prefs({"score": "off"})                                                      # no sheet on the screen: the file has all parts
     assert names() == everything
-    assert b.yamaha_choice_keep({"shift": 3})["saved"] == {"name": "Song - Band.sty", "old": True}
+    b.yamaha_choice_keep({"shift": 3})
     assert names() == {**everything, "style": False, "app": False}
     b.yamaha_choice_keep({"shift": 0})
     assert names() == everything                                                       # the change is taken back
@@ -185,7 +185,7 @@ def test_a_save_that_waits_belongs_to_its_own_song(result, raw, monkeypatch):
     assert answers[0]["files"] == [] and [p.name for p in folder.iterdir()] == ["Song - Band.sty"]
     assert b.saved == {} and b.style is None and not b.history.info(b.entry)["saved"]
     b.history_open(first)
-    assert b.yamaha()["choice"]["shift"] == 4 and b.yamaha()["saved"] == {"name": "Song - Band.sty", "old": False}
+    assert b.yamaha()["choice"]["shift"] == 4 and style_file(b) == "Song - Band.sty"
 
 
 def keep(state, opts, path, folder):

@@ -137,11 +137,11 @@ tests["a keyboard that comes later gets the style with one click"] = async (p) =
   assert.equal(await p.locator("#send-style").count(), 0);
   await p.click("#to-yamaha");
   await p.waitForSelector(VIEW("yamaha"));
-  assert.equal(await p.locator("#yam-send").isHidden(), true);
   await p.selectOption("#yam-key", "2");
-  await p.waitForSelector("#yam-send:not([hidden])");
-  await p.click("#yam-send");
-  await p.waitForFunction(() => document.querySelector("#yam-note").textContent.startsWith("Sent. "));
+  await p.click("#yam-done");                                                                    // sending has one place: "Save as"
+  await p.waitForSelector(VIEW("done"));
+  await p.click("#send-style");
+  await p.waitForFunction(() => document.querySelector("#save-note").textContent.startsWith("Sent. "));
   assert.equal(await p.evaluate(() => window.calls.keyboardSend[1][1].shift), 2);
   await plug(p, "");
   await p.waitForSelector("#plug-btn", { state: "hidden" });
@@ -167,15 +167,21 @@ tests["the first letter shows the 10 most-played songs, and a pasted link opens 
 /* The file manager of the keyboard: a tile, a folder that opens with a double click, a choice in the menu of a right click */
 const tile = (name) => `.tile:has(.tile-name:text-is("${name}"))`;
 const textsOf = (p, selector) => p.locator(selector).allTextContents();
+const place = (name) => `.side-place:has(span:text-is("${name}"))`;
 const noteIs = (p, words) => p.waitForFunction((w) => document.querySelector("#plug-note").textContent.includes(w), words);
+const folderIs = (p, name) => p.waitForSelector(`#files-path li:last-child:text-is("${name}")`);
 async function openFiles(p) {
   await plug(p, "PSR-SX720");
   await p.click("#plug-btn");
-  await p.waitForSelector(".tile");
+  await folderIs(p, "STYLE");
+}
+async function openPlace(p, name) {
+  await p.click(place(name));
+  await folderIs(p, name);
 }
 async function openFolder(p, name) {
   await p.dblclick(tile(name));
-  await p.waitForSelector(`.crumb[aria-current]:text-is("${name}")`);
+  await folderIs(p, name);
 }
 async function choice(p, name, what) {
   await p.click(tile(name), { button: "right" });
@@ -185,30 +191,24 @@ async function choice(p, name, what) {
 tests["the files of the keyboard are tiles in folders"] = async (p) => {
   await openFiles(p);
   assert.equal(await text(p, "#plug-h"), "PSR-SX720");
-  assert.deepEqual(await textsOf(p, ".tile-name"), ["Expansion", "MULTI PAD", "PLAYLIST", "REGIST", "SONG", "STYLE", "TEXT"]);
-  assert.equal(await text(p, "#plug-note"), "7 items");
+  assert.deepEqual(await textsOf(p, ".side-place"), ["Expansion", "MULTI PAD", "PLAYLIST", "REGIST", "SONG", "STYLE", "TEXT"]);
+  assert.deepEqual(await textsOf(p, ".tile-name"), ["60s Shuffle.sty", "Take It Easy - Eagles.sty"], "each folder shows in one place");
+  assert.equal(await text(p, "#plug-note"), "2 items");
   assert.match(await text(p, ".side-free"), /^1\.1.GB free$/);
-  await p.click(tile("SONG"));
-  assert.deepEqual(await textsOf(p, "#files-do .btn"), ["Open"], "the keyboard needs its own folders");
-  await openFolder(p, "SONG");
+  assert.ok(await p.isDisabled("#files-back"), "the places at the side are the top");
+  await openPlace(p, "SONG");
   await openFolder(p, "MISC_IMP");
   assert.deepEqual(await textsOf(p, ".tile-name"), ["Old demo.mid"]);
-  assert.equal((await textsOf(p, ".crumb")).join("/"), "USER/SONG/MISC_IMP");
-  await p.click(".side-place:has-text('MULTI PAD')");
-  await p.waitForSelector("#files-empty:not([hidden])");
+  assert.equal((await textsOf(p, "#files-path li")).join("/"), "SONG/MISC_IMP");
+  assert.equal(await text(p, ".side-place[aria-current]"), "SONG");
   await p.click("#files-back");                                  // Back goes to the folder above, not to the folder before
-  await p.waitForSelector(tile("SONG"));
-  assert.ok(await p.isDisabled("#files-back"), "the drive is the top");
-  await openFolder(p, "SONG");
-  await openFolder(p, "MISC_IMP");
-  await p.click("#files-back");
   await p.waitForSelector(tile("My waltz.mid"));
-  await p.click(".side-place:has-text('MULTI PAD')");
+  await openPlace(p, "MULTI PAD");
   await p.waitForSelector("#files-empty:not([hidden])");
   await patch(p, "keyboardFiles", '() => Promise.reject(Object.assign(new Error("The keyboard did not answer."), { hint: "" }))');
-  await p.click(".side-place:has-text('STYLE')");
+  await p.click(place("STYLE"));
   await noteIs(p, "did not answer");
-  assert.equal(await text(p, ".crumb[aria-current]"), "MULTI PAD", "a click tries it again");
+  assert.equal(await text(p, "#files-path li:last-child"), "MULTI PAD", "a click tries it again");
   await plug(p, "");
   await noteIs(p, "The keyboard is not connected.");
   await p.click("#plug-close");
@@ -217,15 +217,16 @@ tests["the files of the keyboard are tiles in folders"] = async (p) => {
 };
 
 tests["a right click on a tile copies, renames, moves and deletes files on the keyboard"] = async (p) => {
-  await plug(p, "PSR-SX720");
-  await p.click("#plug-btn");
-  await p.waitForSelector(".tile");
-  await openFolder(p, "STYLE");
+  await openFiles(p);
+  assert.match(await text(p, "#files-hint"), /^Right-click a file/);
   await p.click(tile("60s Shuffle.sty"), { button: "right" });
   assert.deepEqual(await textsOf(p, ".menu-item > span:first-child"), ["Copy to computer", "Rename", "Move", "Delete…"]);
   await p.keyboard.press("Escape");
   assert.ok(await p.locator("#files-menu").isHidden() && await p.locator("#plug").evaluate((d) => d.open), "Escape closes only the menu");
-  assert.deepEqual(await textsOf(p, "#files-do .btn"), ["Copy to computer", "Rename", "Move", "Delete…"], "the same with no right click");
+  assert.equal(await p.locator("#files-do .btn").count(), 0, "each function is in one place");
+  await p.locator(tile("60s Shuffle.sty")).press("Shift+F10");
+  await p.waitForSelector("#files-menu:not([hidden])");
+  await p.keyboard.press("Escape");
   await choice(p, "60s Shuffle.sty", "Copy to computer");
   await noteIs(p, "“60s Shuffle.sty” is in the folder “SongToMIDI”.");
   assert.equal(await p.locator("#plug-note .btn").textContent(), "Show in folder");
@@ -244,8 +245,9 @@ tests["a right click on a tile copies, renames, moves and deletes files on the k
   await p.keyboard.press("Enter");
   await noteIs(p, "“60s Shuffle.sty” is now “Shuffle.sty”.");
   assert.match(await p.evaluate(() => document.activeElement.textContent), /^Shuffle\.sty/);
-  await p.locator("#files-room").click({ button: "right", position: { x: 300, y: 300 } });
-  await p.click(".menu-item:has-text('New folder')");
+  const wide = await p.locator(".tile").first().evaluate((x) => x.offsetWidth);
+  await p.click("#files-new");
+  assert.deepEqual(await p.locator(".tile").evaluateAll((all) => [...new Set(all.map((x) => x.offsetWidth))]), [wide], "the new folder is as wide as the others");
   await p.fill("#file-name", "Mine");
   await p.locator("#files-room").click({ position: { x: 300, y: 300 } });            // a click next to it keeps the name
   await noteIs(p, "The folder “Mine” is on the keyboard.");
@@ -272,9 +274,31 @@ tests["a right click on a tile copies, renames, moves and deletes files on the k
   await closed(p, "#plug");
 };
 
+tests["a change on the keyboard itself shows when the user comes back to the mouse"] = async (p) => {
+  await openFiles(p);
+  await patch(p, "keyboardFiles", "(...a) => old(...a)");
+  const change = (path, bytes) => p.evaluate(([a, b]) => window.SONGTOMIDI_EXAMPLE.onKeyboard(a, b === "gone" ? undefined : b), [path, bytes]);
+  await p.click(tile("60s Shuffle.sty"));
+  await change("0:\\STYLE\\From the keyboard", null);
+  await change("0:\\STYLE\\Take It Easy - Eagles.sty", "gone");
+  await p.waitForTimeout(1200);
+  const before = await calls(p, "keyboardFiles");
+  await p.mouse.move(500, 300);
+  await p.mouse.move(520, 320);
+  await p.waitForSelector(tile("From the keyboard"));
+  assert.equal(await calls(p, "keyboardFiles"), before + 1, "one look for one pause");
+  assert.deepEqual(await textsOf(p, ".tile-name"), ["From the keyboard", "60s Shuffle.sty"]);
+  assert.deepEqual(await textsOf(p, '.tile[aria-selected="true"] .tile-name'), ["60s Shuffle.sty"], "the selection stays");
+  await openFolder(p, "From the keyboard");
+  await change("0:\\STYLE\\From the keyboard", "gone");
+  await p.waitForTimeout(1200);
+  await patch(p, "keyboardFiles", "(path, calm) => (calm ? Promise.reject(Object.assign(new Error('gone'), { hint: '' })) : old(path))");
+  await p.mouse.move(500, 300);
+  await folderIs(p, "STYLE");                                     // this folder is gone: the one above it
+};
+
 tests["several files at once, with the mouse and with the keys"] = async (p) => {
   await openFiles(p);
-  await openFolder(p, "STYLE");
   await p.keyboard.press("ArrowRight");
   await p.keyboard.press("Shift+ArrowLeft");
   assert.equal(await p.locator('.tile[aria-selected="true"]').count(), 2);
@@ -282,10 +306,10 @@ tests["several files at once, with the mouse and with the keys"] = async (p) => 
   await p.click(tile("60s Shuffle.sty"), { modifiers: ["Control"] });
   assert.deepEqual(await textsOf(p, '.tile[aria-selected="true"] .tile-name'), ["Take It Easy - Eagles.sty"]);
   await p.keyboard.press("Control+a");
-  await p.dragAndDrop(tile("60s Shuffle.sty"), ".side-place:has-text('SONG')");                // both go to the folder where they are dropped
+  await p.dragAndDrop(tile("60s Shuffle.sty"), place("SONG"));                                 // both go to the folder where they are dropped
   await noteIs(p, "2 files are in “SONG”.");
   assert.equal(await p.locator(".tile").count(), 0);
-  await p.click(".side-place:has-text('SONG')");
+  await openPlace(p, "SONG");
   await p.waitForSelector(tile("60s Shuffle.sty"));
   await p.click(tile("60s Shuffle.sty"));
   await p.click(tile("Take It Easy - Eagles.sty"), { modifiers: ["Shift"] });
@@ -299,10 +323,9 @@ tests["a keyboard that lets nobody change its files shows them, with no message"
   await plug(p, "PSR-SX720");
   await patch(p, "keyboardFiles", "async (path) => { const r = await old(path); return path ? r : Object.assign(r, { can: [] }); }");
   await p.click("#plug-btn");
-  await openFolder(p, "STYLE");
+  await folderIs(p, "STYLE");
   await p.click(tile("60s Shuffle.sty"), { button: "right" });
-  assert.ok(await p.locator("#files-menu").isHidden() && await p.locator("#files-new").isHidden());
-  assert.deepEqual(await textsOf(p, "#files-do .btn"), []);
+  assert.ok(await p.locator("#files-menu").isHidden() && await p.locator("#files-new").isHidden() && await p.locator("#files-hint").isHidden());
   assert.doesNotMatch(await text(p, "#plug-note"), /cannot/);
 };
 
@@ -723,7 +746,6 @@ tests["the notes stay when the lyrics come late"] = async (p) => {
   await closed(p, "#settings");
   await openPast(p);
   await patch(p, "lyrics", "async (...a) => { await new Promise((r) => setTimeout(r, 600)); return old(...a); }");
-  await p.click("#to-score");
   await p.locator("#show-lyrics").check({ force: true });
   await p.locator("#show-notes").check({ force: true });
   await p.waitForTimeout(1500);
@@ -732,25 +754,20 @@ tests["the notes stay when the lyrics come late"] = async (p) => {
 };
 
 tests["one change after the other on the keyboard, also when its window closes"] = async (p) => {
-  await p.evaluate(() => window.SONGTOMIDI_EXAMPLE.plug("PSR-SX720"));
-  await p.waitForSelector("#plug-btn:not([hidden])");
-  await p.click("#plug-btn");
-  await p.waitForFunction(() => document.querySelectorAll(".tile").length > 3);
-  await p.locator(".tile", { hasText: "STYLE" }).dblclick();
-  await p.waitForFunction(() => [...document.querySelectorAll(".tile")].some((x) => x.textContent.includes("Shuffle")));
+  await openFiles(p);
   await patch(p, "keyboardDo", "async (...a) => { await new Promise((r) => setTimeout(r, 700)); return old(...a); }");
   await p.locator(".tile").first().click();
   await p.locator(".tile").last().click({ modifiers: ["Shift"] });
-  await p.locator("#files-do button", { hasText: "Copy to computer" }).click();
+  await p.locator(".tile").last().click({ button: "right" });
+  await p.click(".menu-item:has-text('Copy to computer')");
   await p.waitForTimeout(100);
-  assert.equal(await p.locator("#files-do button").count(), 0, "no button that does nothing");
   assert.equal(await p.locator(".side-place:not(:disabled)").count(), 0);
   await p.click("#plug-close");
   await closed(p, "#plug");
   await p.click("#plug-btn");
   await p.waitForFunction(() => document.querySelector("#plug-note").textContent.includes("are in the folder"));
   assert.equal(await calls(p, "keyboardDo"), 2);
-  assert.ok(await p.locator("#files-do button").count() > 1);
+  assert.ok(await p.locator("#files-hint").isVisible());
 };
 
 tests["each control changes under the pointer"] = async (p) => {
@@ -786,7 +803,11 @@ tests["only the user's own choice of a sound is kept"] = async (p) => {
   const row = p.locator("#yam-all .pick", { hasText: "50sVintageAmp" }).first();
   await row.locator("input").check();
   await p.click("#yam-pick-close");
-  await p.click("#yam-save");
+  await p.click("#yam-done");
+  await p.waitForSelector(VIEW("done"));
+  await p.uncheck("#save-midi");
+  await p.check("#save-style");
+  await p.click("#save");
   await p.waitForFunction(() => (window.calls.save || []).length === 1);
   assert.deepEqual(await p.evaluate(() => [window.calls.save[0][0].kinds, Object.values(window.calls.save[0][0].choice.chosen)]), [["style"], ["8/41/4"]]);
   await p.waitForTimeout(400);                                   // the choice is there again when the song opens again
@@ -844,7 +865,7 @@ tests["the files that the user chooses"] = async (p) => {
   for (const [button, drawer, file] of [["way-app", "to-app", /\(Yamaha\)\.mid$/], ["way-keyboard", "to-keyboard", /\.sty$/]]) {
     await p.click("#" + button);
     await p.waitForSelector(`#${drawer}[open]`);
-    assert.match(await text(p, drawer === "to-app" ? "#app-file" : "#yam-file"), file);
+    assert.match(await text(p, drawer === "to-app" ? "#app-file" : "#keyboard-file"), file);
     await p.click(`#${drawer}-close`);
     await closed(p, "#" + drawer);
     assert.equal(await p.evaluate(() => document.activeElement.id), button);
@@ -862,23 +883,19 @@ tests["the files that the user chooses"] = async (p) => {
 tests["a style that changed after the last save"] = async (p) => {
   await setKeyboard(p, "PSR-SX720");
   await openStyle(p);
-  assert.equal(await p.locator("#yam-steps").isHidden(), true);
-  await p.click("#yam-save");
-  await p.waitForFunction(() => document.querySelector("#yam-note").textContent.startsWith("Saved in "));
-  await p.click("#yam-steps");
-  await p.waitForSelector("#to-keyboard[open]");
-  await p.click("#to-keyboard-close");
-  await closed(p, "#to-keyboard");
-  await p.selectOption("#yam-key", { index: 1 });
-  await p.waitForFunction(() => document.querySelector("#yam-note").textContent === "Changed after the last save.");
-  await p.click("[data-step=making]");
+  await p.click("#yam-done");
   await p.waitForSelector(VIEW("done"));
-  assert.doesNotMatch(await fileRow(p, "style"), /Saved/);
-  await p.click("#save");                                        // both files, the style with the change
+  await p.click("#save");
   await p.waitForSelector("#show-folder:not([hidden])");
+  assert.match(await fileRow(p, "style"), /Saved/);
   await p.click("#to-yamaha");
   await p.waitForSelector(VIEW("yamaha"));
-  assert.equal(await text(p, "#yam-note"), "");
+  await p.selectOption("#yam-key", { index: 1 });
+  await p.click("#yam-done");
+  await p.waitForSelector("#save:not([hidden])");
+  assert.doesNotMatch(await fileRow(p, "style"), /Saved/);
+  await p.click("#save");                                        // the style with the change
+  await p.waitForSelector("#show-folder:not([hidden])");
 };
 
 tests["a failed save shows its problem also when the window gets the focus in the meantime"] = async (p) => {
@@ -888,15 +905,6 @@ tests["a failed save shows its problem also when the window gets the focus in th
   await p.evaluate(() => window.dispatchEvent(new Event("focus")));
   await p.waitForFunction(() => /disk is full/.test(document.querySelector("#save-note").textContent));
   assert.equal(await p.evaluate(() => document.activeElement.id), "save");
-};
-
-tests["a problem with the folder shows where the user can change it"] = async (p) => {
-  await openStyle(p);
-  await patch(p, "save", "async () => ({ files: [], folder: '', problem: 'Choose another folder, then save again.', elsewhere: true })");
-  await p.click("#yam-save");
-  await p.waitForSelector(VIEW("done"));
-  assert.match(await text(p, "#save-note"), /Choose another folder/);
-  assert.equal(await p.locator("#yam-save").isDisabled(), false);
 };
 
 tests["a double click removes one song"] = async (p) => {
@@ -950,7 +958,7 @@ tests["the steps to the keyboard name the file of this song"] = async (p) => {
     await p.click("#save");
     await p.click("#way-keyboard");
     await p.waitForSelector("#to-keyboard[open]");
-    assert.match(await text(p, "#yam-file"), new RegExp("^" + title + ".*\\.sty$"));
+    assert.match(await text(p, "#keyboard-file"), new RegExp("^" + title + ".*\\.sty$"));
     await p.click("#to-keyboard-close");
     await closed(p, "#to-keyboard");
   }
@@ -963,11 +971,6 @@ tests["a file that cannot be saved"] = async (p) => {
   await p.waitForFunction(() => document.querySelector("#save-note").textContent.includes("Permission denied"));
   assert.equal(await p.locator("#save").isEnabled(), true);
   assert.equal(await p.locator("#show-folder").isHidden(), true);
-  await p.click("#to-yamaha");
-  await p.waitForSelector(VIEW("yamaha"));
-  await p.click("#yam-save");
-  await p.waitForFunction(() => document.querySelector("#yam-note").textContent.includes("Permission denied"));
-  assert.equal(await p.locator("#yam-steps").isHidden(), true);
 };
 
 tests["a folder that the user types"] = async (p) => {
@@ -1131,6 +1134,7 @@ tests["the lyrics with chords"] = async (p) => {
   await p.click("#settings-close");
   await closed(p, "#settings");
   await p.waitForSelector("#score-show:not([hidden])");
+  assert.equal(await p.locator("#open-lyrics").count(), 0, "the score sheet has this choice");
   await p.check("#show-notes");
   await p.waitForSelector("#sheet-systems svg");
   assert.equal(await p.locator("#sheet-lyrics").isHidden(), true);
@@ -1152,10 +1156,10 @@ tests["the lyrics go to the keyboard"] = async (p) => {
   assert.equal(await p.locator("#send-lyrics").count(), 0);
   await p.click("#to-yamaha");
   await p.waitForSelector(VIEW("yamaha"));
-  assert.equal(await p.locator("#yam-send-lyrics").isHidden(), true);
   await p.selectOption("#yam-key", "2");                         // the chords are others now
-  await p.click("#yam-send-lyrics:not([hidden])");
-  await p.waitForFunction(() => /Text Viewer/.test(document.querySelector("#yam-note").textContent));
+  await p.click("#yam-done");
+  await p.click("#send-lyrics");
+  await p.waitForFunction(() => /Text Viewer/.test(document.querySelector("#save-note").textContent));
   assert.deepEqual(await p.evaluate(() => window.calls.keyboardSend.map((a) => a[0])), ["lyrics", "lyrics"]);
 };
 

@@ -378,8 +378,10 @@ def test_the_window_sends_the_style(tmp_path, monkeypatch, raw):  # noqa: F811
     style = next(f for f in r["files"] if f["kind"] == "style")
     assert style["sent"] and style["name"] == "" and not list(tmp_path.rglob("*.sty"))                 # it needs no file on the computer
     assert not b.history_list()["songs"][0]["unsaved"] and b._unsaved() is None
-    assert not b.yamaha_choice_keep({"shift": 3})["sent"] and not sent(b)                              # the user changed it after that
-    assert b.yamaha_choice_keep({"shift": 2})["sent"] and b.yamaha()["sent"]
+    b.yamaha_choice_keep({"shift": 3})
+    assert not sent(b)                                                                                 # the user changed it after that
+    b.yamaha_choice_keep({"shift": 2})
+    assert sent(b)
     assert b.keyboard_send({})["name"] != r["name"] and len([p for p in k.files if p.endswith(b".sty")]) == 2
     entry = b.entry
     show(b, finished(tmp_path, raw, "Other"), Song("Other", "", "", 3.0, "https://y"))
@@ -396,12 +398,12 @@ def test_the_window_knows_the_keyboard(tmp_path, monkeypatch, raw):  # noqa: F81
     assert r["can"] == list(usb.FUNCTIONS)
     (drive,) = r["drives"]
     assert drive["name"] == "USER" and drive["free"] == 1061703680
-    style = next(r for r in drive["rows"] if r["name"] == "STYLE")
+    style = next(r for r in drive["folders"] if r["name"] == "STYLE")
     assert style["folder"] and style["fixed"]
-    (mine,) = b.keyboard_files(style["path"])["rows"]
-    assert b.keyboard_files(mine["path"])["rows"] == [
-        {"name": "a.sty", "path": b"0:\\STYLE\\Mine\\a.sty".hex(), "folder": False, "bytes": 3, "fixed": False, "takes": False}]
-    assert style["takes"] and mine["takes"] and not next(r for r in drive["rows"] if r["name"] == "Expansion")["takes"]
+    (mine,) = b.keyboard_files(style["path"])["folders"][0]["rows"]
+    assert b.keyboard_files(mine["path"]) == {"files": [], "folders": [{"path": mine["path"], "free": 1061703680, "rows": [
+        {"name": "a.sty", "path": b"0:\\STYLE\\Mine\\a.sty".hex(), "folder": False, "bytes": 3, "fixed": False, "takes": False}]}]}
+    assert style["takes"] and mine["takes"] and not next(r for r in drive["folders"] if r["name"] == "Expansion")["takes"]
     for bad in ("zz", b"STYLE".hex(), b"0:\\STYLE\\".hex(), b"0:\\".hex(), b"0:\\A\nB".hex(), b"0:\\STYLE\\*.*".hex(), b"0:\\STYLE\\..\\SONG".hex()):
         with pytest.raises(ApiError, match="no such file or folder"):
             b.keyboard_files(bad)
@@ -476,6 +478,23 @@ def test_a_style_that_left_its_place_can_be_sent_again(tmp_path, monkeypatch, ra
     assert b.keyboard_do({"do": "rename", "path": path.hex(), "name": "New"})["files"] == []        # it is of another song
     b.history_open(entry)
     assert not sent(b)
+
+
+def test_a_change_on_the_keyboard_itself_shows_but_never_stops_the_music(tmp_path, monkeypatch, raw):  # noqa: F811
+    k = Instrument()
+    b = window(tmp_path, monkeypatch, raw, k)
+    path, style = STYLES + b.keyboard_send({})["name"].encode(), b"0:\\STYLE".hex()
+    assert b.keyboard_files(style, calm=True)["files"] == [] and sent(b)
+    del k.files[path]
+    k.files[STYLES + b"Mine"] = None
+    k.plays, heard = True, len(k.heard)
+    with pytest.raises(ApiError) as e:
+        b.keyboard_files(style, calm=True)
+    assert e.value.code == "playing" and len(k.heard) == heard and k.opens == 0 and sent(b)          # no message went to the keyboard
+    k.plays = False
+    r = b.keyboard_files(style, calm=True)
+    assert [x["name"] for x in r["folders"][0]["rows"]] == ["Mine"]
+    assert not next(f for f in r["files"] if f["kind"] == "style")["sent"] and not sent(b)            # the user deleted it: it can be sent again
 
 
 def test_no_keyboard_and_no_style(tmp_path, monkeypatch, raw):  # noqa: F811

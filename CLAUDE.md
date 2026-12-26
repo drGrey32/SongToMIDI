@@ -22,6 +22,8 @@ change the window. These values override your own taste.
 - Window: `gui/place.py` sets the size and the place inside the free part of the screen, at each display scale, before
   the window shows (DESIGN.md 4.7). Never give pywebview a fixed size: it multiplies it by the display scale.
 - Text: no text that repeats a heading, a label, an icon or a button. One progress bar per job.
+- Functions: each function has one place (owner, 2026-12-26: "There are a lot of duplicated functions in the app"). Before you add a button, look if the app has this function already. "Save as" is the only place that
+  saves and sends; the steps in the header are the way between the pages; the file manager has its functions in the menu of a right click only.
 - Radius: 4, 10 and 18 px only, and 999 px for the switches.
 - Motion: hover in at once, out 120 ms; state 150 ms; view 240 ms in, 160 ms out with
   24 px travel; dialog 220 ms. The page behind a drawer or dialog darkens in 300 ms; a theme change is one 300 ms fade
@@ -99,7 +101,7 @@ change the window. These values override your own taste.
   places of the file with an example of each chosen sound, and 2 s in which it rings out. A fill ends with the crash that lands on the Main (`_landing`).
 - `usb.py`: the Yamaha keyboard on a USB cable (DESIGN.md 4.19, EXPERTS). `Watcher` looks for it all the time and sets the model; `Keyboard` reads its
   folders, sends a file, and copies, renames, moves and deletes files (`static/keyboard.js`: a file manager with tiles and a right click
-  menu). Yamaha does not publish these messages: use only the ones that a recording of a real keyboard or of Yamaha's program has (EXPERTS). **Never send an unknown number: it can format the memory.** The changes of files are on only for
+  menu). It reads a folder again when the user comes back to the mouse, never by a clock, and never while the keyboard plays (`use(step, calm=True)`): each connection stops the screen and the music of the keyboard. Yamaha does not publish these messages: use only the ones that a recording of a real keyboard or of Yamaha's program has (EXPERTS). **Never send an unknown number: it can format the memory.** The changes of files are on only for
   the models in `PROVEN` (a real keyboard did them). Never test unproven messages on the user's keyboard by yourself. The keyboard has two outputs and only the first one answers: `usb.CHECK`. Read each list to its end, else the keyboard stops answering. `tests/usb_keyboard.py` is the simulated keyboard.
 - `lyrics.py`: the lyrics with the chords over the words, from LRCLIB (title and artist only, and only when the user wants the lyrics). Window, print page
   (`static/lyrics.js`, `lyrics.css`), text file, and the TEXT folder of the keyboard. Never put real lyrics into the repository, a test or the test page: invent words.

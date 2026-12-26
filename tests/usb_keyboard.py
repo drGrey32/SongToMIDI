@@ -41,6 +41,7 @@ class Instrument:
         self.starting = 0                              # how many lists it refuses first
         self.list = self.file = None
         self.heard, self.opens, self.refuse, self.lose = [], 0, None, False
+        self.plays = False                             # somebody plays it now
         self.boots = False                             # it was switched on a moment ago: it keeps the questions, and answers all of them later
         self.reading, self.damage = None, None         # damage: the number of the packet that arrives with an error
 
@@ -249,6 +250,9 @@ class _Port:
             return self.answers.get(timeout=wait if self.here and k and not k.silent else min(wait, 0.05))
         except queue.Empty:
             return None
+
+    def plays(self):
+        return self.here and self.ports.instrument.plays
 
     def close(self):
         if self.here and self.ports.instrument:

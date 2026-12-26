@@ -62,6 +62,13 @@ class Refused(UsbError):
         self.code = code
 
 
+class Playing(UsbError):
+    """Somebody plays the keyboard now: SongToMIDI does not stop the music for a step that can wait."""
+
+    def __init__(self):
+        super().__init__("The keyboard plays now.")
+
+
 NOT_THERE = "The keyboard is not connected."
 IN_USE = "Another program uses the keyboard. Close it, then try again."
 TOO_LARGE = "This file is too large for the USB cable. Copy it with a USB flash drive on the keyboard."
@@ -377,12 +384,14 @@ class Keyboard:
 
 class Port:
     """The two MIDI ports of a keyboard, open for one step."""
+    LISTEN_S = 0.4
 
     def __init__(self, source: str, target: str):
         import rtmidi
 
         self.answers: queue.Queue[bytes] = queue.Queue()
         self.piece = bytearray()                  # a message that is not complete yet
+        self.played = False                       # a note or another message of a channel arrived
         self.error = rtmidi.RtMidiError
         self.input, self.output = rtmidi.MidiIn(), rtmidi.MidiOut()
         try:
@@ -408,6 +417,7 @@ class Port:
                 continue
             if x >= 0x80 and x != 0xF7:
                 self.piece.clear()
+                self.played |= x < 0xF0
             if x == 0xF0 or self.piece:
                 self.piece.append(x)
             if x == 0xF7 and self.piece:
@@ -425,6 +435,11 @@ class Port:
             return self.answers.get(timeout=wait)
         except queue.Empty:
             return None
+
+    def plays(self) -> bool:
+        """Does somebody play the keyboard now, or does its style play? It sends each note to the computer."""
+        time.sleep(self.LISTEN_S)
+        return self.played
 
     def close(self):
         for side in (self.input, self.output):
@@ -546,16 +561,21 @@ class Watcher:
         with Keyboard(self.ports.open(*pair)) as k:
             return k.model()
 
-    def use(self, step):
+    def use(self, step, calm: bool = False):
         """Connect, do one step, and let the keyboard go again. step: a function of the Keyboard. When the keyboard does not answer correctly,
-        SongToMIDI looks for its ports again and does the step a second time, but only when the step did not write or change anything."""
+        SongToMIDI looks for its ports again and does the step a second time, but only when the step did not write or change anything.
+        calm: not while somebody plays the keyboard (Playing), because a connection stops the music."""
         with self.lock:
-            return self._try(step, again=True)
+            return self._try(step, calm, again=True)
 
-    def _try(self, step, again: bool):
+    def _try(self, step, calm: bool, again: bool):
         if self.at is None:
             raise UsbError(NOT_THERE)
-        k = Keyboard(self.ports.open(*self.at))
+        port = self.ports.open(*self.at)
+        if calm and port.plays():
+            port.close()
+            raise Playing
+        k = Keyboard(port)
         try:
             with k:
                 return step(k)
@@ -565,4 +585,4 @@ class Watcher:
             found = self._find(*self.seen, True)
             log.warning("%s Now a second try at %s, before it was %s", e, found, self.at)
             self.at, self.model = found or (self.at, self.model)
-        return self._try(step, again=False)
+        return self._try(step, calm, again=False)

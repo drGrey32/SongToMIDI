@@ -1,21 +1,24 @@
-/* The file manager of the keyboard on the USB cable (DESIGN.md 4.19): a window with its drives and folders at the side, the files as tiles, and
-   what the user can do with them in the menu of a right click and in the bar at the bottom. It works as each file manager does: a click selects,
-   Ctrl or ⌘ and Shift select more, a double click opens a folder, a tile goes into another folder when it is dragged there. Only the functions
-   that a real keyboard of this model did are there (`can`, usb.PROVEN). app.js gives this file its helpers (SongToMIDIKeyboard.start). */
+/* The file manager of the keyboard on the USB cable (DESIGN.md 4.19): the folders of the keyboard at the side, the contents of one folder as
+   tiles, and what the user can do with them in the menu of a right click. Each function is in one place. It works as each file manager does: a
+   click selects, Ctrl or ⌘ and Shift select more, a double click opens a folder, a tile goes into another folder when it is dragged there. Only
+   the functions that a real keyboard of this model did are there (`can`, usb.PROVEN). app.js gives this file its helpers (SongToMIDIKeyboard.start). */
 "use strict";
 
 window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, words, setText, setProblem, openModal, closeModal, closesWith, folderName, showFolder, filesOf }) {
   const box = $("plug"), button = $("plug-btn"), note = $("plug-note"), grid = $("files-grid"), side = $("files-side"), menu = $("files-menu"), erase = $("erase-dialog");
   const PICTURES = { sty: "keys", prs: "keys", mid: "note", mp3: "note", wav: "note" };
-  const MAC = /mac/i.test(navigator.userAgent);
+  const MAC = /mac/i.test(navigator.userAgent), PAUSE_MS = 1000;
   let asked = 0, can = [], drives = [], busy = false, copying = "";
   let known = new Map();        // the path of each file and folder that was read: its row
+  let tops = [];                // the places at the side: the folders of the keyboard itself, and its USB flash drives
   let here = "", rows = [];     // the folder that shows, and its contents
   let chosen = new Set(), first = "";        // the paths that are selected, and the tile where Shift starts
   let moving = null, naming = false, dragged = [];        // the rows that get a new place; a name is being typed; the rows under the pointer
+  let used = 0, pressed = false, looking = false;         // the time of the last move of the mouse or key here; a button of the mouse is down; look() runs
 
   const parentOf = (path) => { let i = path.length - 2; while (i > 0 && path.slice(i, i + 2) !== "5c") i -= 2; return path.slice(0, Math.max(0, i)); };
   const within = (path, folder) => (path + "5c").startsWith(folder + "5c");
+  const up = () => (tops.includes(here) ? "" : parentOf(here));        // the folder above this one
   const selected = () => rows.filter((r) => chosen.has(r.path));
   const tileOf = (path) => [...grid.children].find((x) => x.dataset.path === path);
   const named = (list) => (list.length === 1 ? "“" + list[0].name + "”" : amount(list.length, list.every((r) => r.folder) ? "folder" : list.some((r) => r.folder) ? "item" : "file"));
@@ -33,6 +36,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     const free = list.length > 0 && list.every((r) => !r.fixed), one = list.length === 1 && list[0], out = [];
     if (busy) return out;                                            // one change after the other: the line at the bottom says what runs
     if (one && one.folder) out.push(["Open", "Enter", () => open(one.path)]);
+    if (moving) return out;
     if (list.length && list.every((r) => !r.folder) && can.includes("copy")) out.push(["Copy to computer", "", () => copy(list)]);
     if (one && free && can.includes("rename")) out.push(["Rename", "F2", () => askName(one)]);
     if (free && can.includes("move")) out.push(["Move", "", () => startMove(list)]);
@@ -65,34 +69,27 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     grid.replaceChildren(...rows.map(tile));
     $("files-empty").hidden = rows.length > 0 || !here;
     const path = [];
-    for (let p = here; p; p = parentOf(p)) path.unshift(p);
-    $("files-path").replaceChildren(...path.map((p) => {
-      const li = el("li"), name = (known.get(p) || {}).name;
-      li.append(p === here ? el("span", "crumb", name) : place(p, "crumb", name));
-      if (p === here) li.firstChild.setAttribute("aria-current", "page");
-      return li;
-    }));
+    for (let p = here; p; p = tops.includes(p) ? "" : parentOf(p)) path.unshift(p);
+    $("files-path").replaceChildren(...path.map((p) => el("li", null, known.get(p).name)));
     side.replaceChildren(...drives.map((d) => {
       const part = el("div", "side-drive"), ul = el("ul");
-      part.append(place(d.path, "side-place", d.name, "keys"));
-      ul.append(...d.rows.filter((r) => r.folder).map((r) => { const li = el("li"); li.append(place(r.path, "side-place", r.name, "folder")); return li; }));
-      part.append(ul, el("p", "side-free num", size(d.free) + " free"));
+      ul.append(...d.folders.map((r) => { const li = el("li"); li.append(place(r, "folder")); return li; }));
+      part.append(...(d.folders.length ? [el("p", "side-name", d.name), ul] : [place(d, "keys")]), el("p", "side-free num", size(d.free) + " free"));
       return part;
     }));
     paint();
   }
-  /* A button that goes to a folder; a tile can be dropped on it */
-  function place(path, look, name, image) {
-    const b = el("button", look);
+  /* A button at the side that goes to a folder; a tile can be dropped on it */
+  function place(row, image) {
+    const b = el("button", "side-place");
     b.type = "button";
-    b.dataset.path = path;
-    if (image) b.append(icon(image));
-    b.append(el("span", null, name));
-    if (path === here) b.setAttribute("aria-current", "true");
-    b.addEventListener("click", () => open(path));
+    b.dataset.path = row.path;
+    b.append(icon(image), el("span", null, row.name));
+    if (within(here, row.path)) b.setAttribute("aria-current", "true");
+    b.addEventListener("click", () => open(row.path));
     return b;
   }
-  /* The selection, the bar at the bottom, and New folder */
+  /* The selection, the bottom of the window, and New folder */
   function paint() {
     const now = selected(), focus = tileOf(first) || grid.firstElementChild;
     for (const t of grid.children) {
@@ -101,14 +98,12 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
       t.toggleAttribute("data-moves", !!moving && moving.some((r) => r.path === t.dataset.path));
     }
     $("files-new").hidden = busy || !canMake() || !!moving;
-    $("files-back").disabled = busy || !parentOf(here);
-    for (const b of box.querySelectorAll(".side-place, button.crumb")) b.disabled = busy;
-    const bar = $("files-do");
-    if (moving) {
-      const go = press("Move here", "primary", () => move(moving, here));
-      go.disabled = !fits(here, moving);
-      bar.replaceChildren(press("Cancel", "quiet", () => { moving = null; count(); paint(); }), go);
-    } else bar.replaceChildren(...functions(now).map(([name, , act]) => press(name, "quiet", act)));
+    $("files-back").disabled = busy || !up();
+    for (const b of side.querySelectorAll("button")) b.disabled = busy;
+    $("files-hint").hidden = busy || !!moving || !can.length || rows.every((r) => r.fixed);
+    const go = press("Move here", "primary", () => move(moving, here));
+    go.disabled = !moving || !fits(here, moving);
+    $("files-do").replaceChildren(...(moving && !busy ? [press("Cancel", "quiet", () => { moving = null; count(); paint(); }), go] : []));
   }
   /* The line at the bottom when there is nothing else to say: what is selected, or what is here */
   function count() {
@@ -116,11 +111,14 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     setText(note, moving ? "Open the new folder for " + named(moving) + "." : !here ? "" : !now.length ? amount(rows.length, "item")
       : (now.length === 1 ? now[0].name : amount(now.length, "item") + " selected") + (files.length ? ", " + size(files.reduce((a, r) => a + r.bytes, 0)) : ""));
   }
-  function learn(path, list) {
-    for (const r of list) known.set(r.path, r);
-    const drive = drives.find((d) => d.path === path);
-    if (drive) drive.rows = list;
-    if (path === here) rows = list;
+  /* An answer of the keyboard: the contents of these folders now, the free space, and the files of this song when the sent style left its place */
+  function learn(answer) {
+    for (const f of answer.folders || []) {
+      for (const r of f.rows) known.set(r.path, r);
+      drives.find((d) => within(f.path, d.path)).free = f.free;
+      if (f.path === here) rows = f.rows;
+    }
+    if ((answer.files || []).length) filesOf(answer.files);
   }
   function select(paths, from = paths[paths.length - 1] || "") {
     chosen = new Set(paths);
@@ -133,24 +131,48 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     if (t) t.focus(); else $("plug-h").focus();
   }
 
-  /* Open a folder. It is read each time: the user can change it on the keyboard too. */
+  /* Open a folder. It is read each time. */
   async function open(path, from = "") {
     if (busy) return;
     const mine = ++asked;
     if (!moving) setText(note, "Reading “" + known.get(path).name + "”…");
-    let list;
-    try { list = (await api.keyboardFiles(path)).rows; } catch (e) { if (mine === asked) setProblem(note, words(e)); return; }
+    let got;
+    try { got = await api.keyboardFiles(path); } catch (e) { if (mine === asked) setProblem(note, words(e)); return; }
     if (mine !== asked) return;
     here = path;
     chosen.clear();
     first = from;                              // the folder that the user comes from has the focus
-    learn(path, list);
+    learn(got);
     render();
     count();
     focusOn(from);
   }
   /* Back: the folder that this one is in, not the place that the user saw before */
-  const goBack = () => { const up = parentOf(here); if (up) open(up, here); };
+  const goBack = () => { if (up()) open(up(), here); };
+
+  /* The user changes files on the keyboard too, and the keyboard does not say so: SongToMIDI must look. The screen and the keys of the keyboard stop
+     for each look. So it never looks while the user is at the keyboard, and looks at once when the user comes back to the computer: at the first
+     move of the mouse, or the first key, after a pause. It does not look while a style plays, because the music would stop: then at the next move. */
+  const quiet = () => box.open && !!here && !busy && !naming && !pressed && !dragged.length && menu.hidden && !erase.open;
+  async function look() {
+    if (looking || !quiet()) return;
+    const mine = asked, all = () => JSON.stringify([rows, drives.map((d) => d.free)]), before = all();
+    let got = null, problem = null;
+    looking = true;
+    try { got = await api.keyboardFiles(here, true); } catch (e) { problem = e; }
+    looking = false;
+    if (mine !== asked || !quiet() || (problem && problem.code === "playing")) { used = 0; return; }
+    if (problem) { goBack(); return; }                    // this folder is gone
+    learn(got);
+    if (all() === before) return;
+    const focus = grid.contains(document.activeElement);
+    render();
+    select([...chosen].filter((x) => rows.some((r) => r.path === x)), first);
+    if (focus) focusOn(first);
+  }
+  for (const x of ["pointermove", "keydown"]) box.addEventListener(x, () => { const now = performance.now(), back = now - used > PAUSE_MS; used = now; if (back) look(); }, true);
+  for (const x of ["pointerdown", "pointerup", "pointercancel"]) window.addEventListener(x, () => { pressed = x === "pointerdown"; }, true);
+  window.addEventListener("focus", look);
 
   // ---- Changes on the keyboard ----------------------------------------------------------------------------------------
   /* One step for each file or folder. -> the answers; it stops at a problem, and the line at the bottom says it */
@@ -166,8 +188,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
         setText(note, doing + " “" + row.name + "”" + (list.length > 1 ? ", " + (i + 1) + " of " + list.length : "") + "…");
         const r = await api.keyboardDo(body(row));
         if (mine !== asked) break;                                // another keyboard is on the cable
-        for (const f of r.folders || []) learn(f.path, f.rows);
-        if ((r.files || []).length) filesOf(r.files);           // the style of this song left its place: it can be sent again
+        learn(r);
         out.push(r);
       }
     } catch (e) { if (mine === asked) setProblem(note, words(e)); }
@@ -198,7 +219,6 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     if (fresh) grid.prepend(t);
     $("files-empty").hidden = true;
     t.draggable = false;
-    t.dataset.names = "";
     input.type = "text";
     input.id = "file-name";
     input.maxLength = 50 - end.length;
@@ -209,7 +229,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     t.querySelector(".tile-name").replaceWith(input);
     naming = true;
     setText(note, "Press Enter to keep the name, or Escape to cancel.");
-    $("files-do").replaceChildren();
+    $("files-hint").hidden = true;
     const cancel = () => { render(); count(); focusOn(fresh ? "" : row.path); };
     let refused = "";                            // a name that the keyboard did not take: a click next to it then cancels
     const keep = async (left) => {
@@ -305,16 +325,15 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
   menu.addEventListener("contextmenu", (e) => e.preventDefault());
   for (const x of ["scroll", "resize"]) window.addEventListener(x, () => { menu.hidden = true; }, true);
   box.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target)) menu.hidden = true; });
+  function menuOf(t, x, y) {
+    if (!chosen.has(t.dataset.path)) select([t.dataset.path]);
+    openMenu(x, y, functions(selected()));
+  }
   $("files-room").addEventListener("contextmenu", (e) => {
+    const t = e.target.closest(".tile");
     if (e.target.closest("input")) return;                       // the menu of the browser, for the text
     e.preventDefault();
-    if (busy || !here) return;
-    const t = e.target.closest(".tile"), r = (t || grid).getBoundingClientRect(), byKey = e.button !== 2;      // the menu key: under the tile that has the focus
-    if (t && !chosen.has(t.dataset.path)) select([t.dataset.path]);
-    if (!t) select([], first);
-    const into = moving && fits(here, moving) ? [["Move here", "", () => move(moving, here)]] : [];
-    openMenu(byKey ? r.left + r.width / 2 : e.clientX, byKey ? r.top + r.height / 2 : e.clientY, into.concat(t ? functions(selected())
-      : [...(canMake() ? [["New folder", "", () => askName(null)]] : []), ...(rows.length ? [["Select all", MAC ? "⌘ A" : "Ctrl+A", () => select(rows.map((x) => x.path))]] : [])]));
+    if (t) menuOf(t, e.clientX, e.clientY);
   });
 
   // ---- The mouse and the keys on the tiles ------------------------------------------------------------------------------------
@@ -347,6 +366,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
       if (next) { if (e.shiftKey) upTo(next.dataset.path); else select([next.dataset.path]); next.tabIndex = 0; next.focus(); }
     } else if (e.key === "Enter") does("Open");
     else if (e.key === " ") select(chosen.has(t.dataset.path) ? [...chosen].filter((x) => x !== t.dataset.path) : [...chosen, t.dataset.path], t.dataset.path);
+    else if (e.key === "F10" && e.shiftKey) { const r = t.getBoundingClientRect(); menuOf(t, r.left + r.width / 2, r.top + r.height / 2); }
     else if (e.key === "F2") does("Rename");
     else if (e.key === "Delete" || (e.key === "Backspace" && command)) does("Delete…");
     else if (e.key === "Backspace" || (e.key === "ArrowLeft" && e.altKey)) goBack();
@@ -362,7 +382,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
   $("files-back").addEventListener("click", goBack);
   $("files-new").addEventListener("click", () => askName(null));
 
-  // Drag tiles onto a folder: a tile, a place at the side, or a part of the path
+  // Drag tiles onto a folder: a tile, or a place at the side
   const over = (e) => { const t = e.target.closest("[data-path]"); return t && fits(t.dataset.path, dragged) ? t : null; };
   const calm = () => { for (const x of box.querySelectorAll("[data-over]")) x.removeAttribute("data-over"); };
   grid.addEventListener("dragstart", (e) => {
@@ -388,7 +408,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
   // ---- Open the window --------------------------------------------------------------------------------------------------------
   async function show() {
     const mine = ++asked;
-    [known, here, rows, chosen, first, moving, drives] = [new Map(), "", [], new Set(), "", null, []];
+    [known, here, rows, chosen, first, moving, drives, tops, can] = [new Map(), "", [], new Set(), "", null, [], [], []];
     if (state.plugged) setText($("plug-h"), state.plugged.model);
     render();
     setText(note, state.plugged ? "Reading the keyboard…" : "The keyboard is not connected.");
@@ -398,10 +418,13 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     if (mine !== asked) return;
     can = got.can;
     drives = got.drives;
-    for (const d of drives) { known.set(d.path, { name: d.name, path: d.path, folder: true, fixed: true, takes: false }); learn(d.path, d.rows); }
-    if (drives.length) [here, rows] = [drives[0].path, drives[0].rows];
+    const places = drives.flatMap((d) => (d.folders.length ? d.folders : [{ name: d.name, path: d.path, folder: true, fixed: true, takes: false }]));
+    for (const p of places) known.set(p.path, p);
+    tops = places.map((p) => p.path);
+    used = performance.now();
     render();
     count();
+    if (places.length) open((places.find((p) => p.name === "STYLE") || places[0]).path);
   }
   button.addEventListener("click", () => { if (!busy) show(); openModal(box, $("plug-h")); });       // a copy goes on while the window is closed
   closesWith(box, $("plug-close"), () => { menu.hidden = true; closeModal(box, button.hidden ? $("history-btn") : button); });

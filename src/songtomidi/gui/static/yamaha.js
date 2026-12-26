@@ -17,9 +17,7 @@ window.SongToMIDIYamaha = (function () {
     const { $, el, icon, api, state, colour, clock, words, setText, setProblem, amount, trackName, listenButton, paintListen } = app;
     let v = null;                 // /api/yamaha: the song as bars, pieces, chords and tracks
     let sections = [], active = "", shift = 0, beat = 0, parts = {}, sounds = {}, levels = {};      // levels: { instrument: dB next to the automatic level }
-    let saved = { name: "", old: false };                            // the style file that the user saved. old: the user changed the style after it
     let soundsOf = {}, removed = {};      // the sounds that the user chose for another keyboard, and the pieces that the user removed
-    let sent = false;             // the connected keyboard has this style, as it is now
     let editing = false, keepTimer = 0;
     let band = true, autoFill = true;      // the buttons ACMP and AUTO FILL IN
     let standby = false;                   // SYNC START is on: the keyboard waits for the first chord
@@ -56,8 +54,6 @@ window.SongToMIDIYamaha = (function () {
       band = autoFill = true;
       standby = false;
       for (const b of Object.values(only)) b.setAttribute("aria-pressed", "false");
-      saved = got.saved;
-      sent = got.sent;
       setEditing(false);
       setText($("yam-note"), "");
       paintLevels();                                 // the sound card still has the volumes of the song before it
@@ -108,11 +104,11 @@ window.SongToMIDIYamaha = (function () {
     /* The name that the keyboard has for it: "Main A", "Fill A", "Intro I", "Break" */
     const spoken = (name) => (START.includes(name) || END.includes(name) ? name.slice(0, -1) + ROMAN[letter(name)] : name);
 
-    /* The choices stay with the song (History). The answer says if the saved file is old now. */
+    /* The choices stay with the song (History). A file that the user saved or sent can be old now. */
     function keep() {
       const style = v;
       clearTimeout(keepTimer);
-      keepTimer = setTimeout(() => api.yamahaKeep(choice()).then((r) => { if (v === style) { saved = r.saved; sent = r.sent; renderSaved(); app.refreshDone(); } }, () => {}), 300);
+      keepTimer = setTimeout(() => api.yamahaKeep(choice()).then(() => { if (v === style) app.refreshDone(); }, () => {}), 300);
     }
     function changed() {
       setText($("yam-note"), "");
@@ -138,7 +134,6 @@ window.SongToMIDIYamaha = (function () {
       renderEditor();
       renderMixer();
       renderChoices();
-      renderSaved();
       draw();
     }
 
@@ -1301,50 +1296,6 @@ window.SongToMIDIYamaha = (function () {
       } catch (e) { setProblem($(state.view === "done" ? "save-note" : "yam-note"), words(e)); }
     }
 
-    // ---- Save, print, and the way to the keyboard -----------------------------------------------------------------------------
-    function renderSaved() {
-      renderSend();
-      const note = $("yam-note"), late = "Changed after the last save.";
-      if (saved.name && saved.old) setText(note, late);
-      else if (note.textContent === late) setText(note, "");
-    }
-    /* The way to the keyboard: through the cable when it is connected, else the steps with a USB flash drive */
-    function renderSend() {
-      const b = $("yam-send");
-      $("yam-steps").hidden = !!state.plugged || !saved.name;
-      b.hidden = !state.plugged || sent;
-      b.disabled = !!state.sending;
-      if (state.plugged) setText(b, app.sendWords("style"));
-      const lyrics = $("yam-send-lyrics"), file = ((state.run && state.run.final) || { files: [] }).files.find((f) => f.kind === "lyrics");
-      lyrics.hidden = !state.plugged || !file || file.sent;
-      lyrics.disabled = !!state.sending;
-      setText(lyrics, state.sending === "lyrics" ? "Sending…" : "Send lyrics");
-    }
-    $("yam-send-lyrics").addEventListener("click", () => app.sendToKeyboard("lyrics", choice(), $("yam-note")));
-    $("yam-send").addEventListener("click", async () => {
-      app.sendToKeyboard("style", choice(), $("yam-note"));
-    });
-    const way = $("to-keyboard");
-    const showWay = () => { stop(); setText($("yam-file"), saved.name); setText($("to-keyboard-note"), ""); app.openModal(way, $("to-keyboard-h")); way.querySelector(".drawer-body").scrollTop = 0; };
-    $("yam-steps").addEventListener("click", showWay);
-    app.closesWith(way, $("to-keyboard-close"), () => app.closeModal(way));          // the button that opened it gets the focus back
-    $("yam-folder").addEventListener("click", () => app.showFolder("style", $("to-keyboard-note")));
-
-    $("yam-save").addEventListener("click", async () => {
-      const b = $("yam-save");
-      b.disabled = true;
-      setText($("yam-note"), "");
-      const style = v, { problem, elsewhere } = await app.saveFiles(["style"], choice());
-      b.disabled = false;
-      if (v !== style) return;               // the window shows another song now
-      if (elsewhere) {                       // the folder is in the step before
-        app.show("done");
-        setProblem($("save-note"), problem);
-        return;
-      }
-      if (problem) setProblem($("yam-note"), problem); else setText($("yam-note"), "Saved in " + state.choice.folder + ".");
-      b.focus();
-    });
     /* The window shows another song, or a new conversion starts: this style belongs to the song before it */
     function forget() {
       stop();
@@ -1353,17 +1304,7 @@ window.SongToMIDIYamaha = (function () {
       player.loaded.clear();
     }
     const here = () => !!v && !!state.run && v.song === state.song;
-    /* The user saved these files, or sent the style */
-    function filesSaved(files) {
-      const f = files.find((x) => x.kind === "style");
-      if (!here()) return;
-      if (f) sent = f.sent;
-      if (f && f.name) saved = { name: f.name, old: false };
-      renderSaved();
-    }
-    /* "Show in folder" did not find a file: the page says "Saved" only for a file that is there */
-    const fileGone = () => { if (here() && saved.name) keep(); };
-    return { stop, draw, open, renderSend, filesSaved, fileGone, forget, keyboardChanged, showWay: () => load().then(showWay, () => {}), choices: () => (here() && state.styleOpen ? choice() : null), ready: here };
+    return { stop, draw, open, forget, keyboardChanged, choices: () => (here() && state.styleOpen ? choice() : null), ready: here };
   }
 
   return { start };

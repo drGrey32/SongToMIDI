@@ -205,7 +205,7 @@ def test_no_lyrics_for_a_song(tmp_path, monkeypatch, raw):  # noqa: F811
         b.lyrics_sheet({})
     assert e.value.code == "lyrics"
     got = b.save({"kinds": ["lyrics", "app"], "folder": str(tmp_path)})
-    assert got["problem"] == L.NONE and not got["elsewhere"]                        # the other files are saved
+    assert got["problem"] == L.NONE                                                # the other files are saved
     assert [f["kind"] for f in got["files"] if f["name"]] == ["app"]
 
 

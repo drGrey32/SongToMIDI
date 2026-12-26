@@ -129,7 +129,6 @@
         <h1 id="set-title" tabindex="-1"></h1>
         <p class="artist" id="set-source"></p>
       </div>
-      <button class="btn quiet head-end" type="button" data-go="song"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>Choose another song</button>
     </div>
 
     <section class="group" aria-labelledby="g-quality">
@@ -234,7 +233,6 @@
           <summary id="removed-summary"></summary>
           <ul id="removed-list"></ul>
         </details>
-        <button class="btn quiet" type="button" id="to-score" hidden><svg class="icon" aria-hidden="true"><use href="#i-note" /></svg>Go to score sheet</button>
       </section>
     </div>
 
@@ -383,10 +381,7 @@
     </section>
 
     <div class="action-bar" id="yam-bar">
-      <button class="btn primary" type="button" id="yam-save">Save style</button>
-      <button class="btn secondary" type="button" id="yam-send" hidden></button>
-      <button class="btn secondary" type="button" id="yam-send-lyrics" hidden>Send lyrics</button>
-      <button class="btn quiet" type="button" id="yam-steps" aria-haspopup="dialog" hidden>Steps for the keyboard</button>
+      <button class="btn primary" type="button" id="yam-done" data-go="done">Save or send</button>
       <p class="action-note" id="yam-note" role="status"></p>
     </div>
   </section>
@@ -483,11 +478,11 @@
   </div>
   <div class="files-bar">
     <button class="btn quiet" type="button" id="files-back"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>Back</button>
-    <nav aria-label="Folder"><ol class="crumbs" id="files-path"></ol></nav>
+    <ol class="crumbs" id="files-path" aria-label="Folder"></ol>
     <button class="btn quiet" type="button" id="files-new" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>New folder</button>
   </div>
   <div class="files-body">
-    <nav class="files-side" id="files-side" aria-label="Drives and folders"></nav>
+    <nav class="files-side" id="files-side" aria-label="Folders of the keyboard"></nav>
     <div class="files-room" id="files-room">
       <div class="tiles" id="files-grid" role="listbox" aria-multiselectable="true" aria-label="Files and folders"></div>
       <p class="files-empty" id="files-empty" hidden>This folder is empty.</p>
@@ -495,6 +490,7 @@
   </div>
   <div class="files-foot">
     <p class="files-note" id="plug-note" role="status"></p>
+    <p class="files-hint" id="files-hint" hidden>Right-click a file to copy, rename, move or delete it.</p>
     <div class="buttons" id="files-do"></div>
   </div>
   <div class="menu" id="files-menu" role="menu" aria-label="What to do" hidden></div>
@@ -538,8 +534,8 @@
         <span class="way-n" aria-hidden="true">1</span>
         <div>
           <h3>Copy the style file to a USB flash drive</h3>
-          <p id="yam-file"></p>
-          <button class="btn secondary" type="button" id="yam-folder">Show in folder</button>
+          <p id="keyboard-file"></p>
+          <button class="btn secondary" type="button" id="keyboard-folder">Show in folder</button>
         </div>
       </li>
       <li>

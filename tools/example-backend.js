@@ -65,6 +65,7 @@
     const isFolder = onKeyboard[p] === null, pack = p.includes("Expansion");
     return { name: p.slice(path.length + 1), path: hex(p), folder: isFolder, bytes: isFolder ? 4096 : onKeyboard[p], fixed: pack || (isFolder && path === "0:"), takes: isFolder && !pack };
   }).sort((a, b) => b.folder - a.folder || a.name.localeCompare(b.name));
+  const FREE = 1061703680, folderNow = (path) => ({ path: hex(path), rows: inFolder(path), free: FREE });
   const kinds = () => chosen || (keyboard && keyboard !== "none" ? ["midi", "style"] : ["midi"]);
   let nextId = 1, firstUse = true, folder = "C:\\Users\\You\\Music\\SongToMIDI", run = null;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -331,7 +332,7 @@
     const shown = Object.keys(ENDS).filter((k) => (keyboard !== "none" || !["style", "app"].includes(k)) && (k !== "tracks" || R.model[5].length));
     return shown.map((kind) => { const f = R.saved[kind]; return Object.assign({ kind, name: "", folder: "" }, f && f.state === stateOf(kind) && { name: f.name, folder: f.folder }, ["style", "lyrics"].includes(kind) && { sent: isSent(R, kind) }); });
   }
-  const isSent = (R, kind = "style") => (R.sent || {})[kind] === stateOf(kind);
+  const isSent = (R, kind) => (R.sent || {})[kind] === stateOf(kind);
   /* Lyrics with chords (lyrics.py, sheet): invented words, with the chords of the example style */
   const LINES = [["These words are ", "only an example, ", "so read them as ", "a test"], ["The chords are ", "over the words ", "where the hand ", "comes to rest"],
     ["Sing the next ", "line of the song ", "when the bar ", "goes around"], ["And the chord ", "always changes ", "above its ", "own sound"]];
@@ -347,7 +348,6 @@
     }
     return { title: run.song.title, artist: run.song.artist, key: y.keys.find((k) => k.shift === shift).name, time: "4/4", tempo: 96, parts };
   }
-  const styleFile = () => { const f = run.saved.style; return { name: f ? f.name : "", old: !!f && f.state !== stateOf("style") }; };
   /* As yamaha.loud: all instruments are as loud as the others. The drums start in Main B, and the strings play from Main C on */
   const loudOf = (sections, parts) => Object.fromEntries(sections.map((s) => [s.name, Object.fromEntries(Object.values(parts)
     .filter((part) => part && !(part === "Pad" && /[AB]$/.test(s.name)) && !(part === "Rhy2" && s.name === "Main A")).map((part) => [part, 0]))]));
@@ -366,7 +366,7 @@
     sections.push({ name: "Ending 1", bar: count - 5, bars: 5 });
     return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "verse", "Main C": "chorus", "Main D": "solo" }, looks: { "Main A": "without drums", "Main B": "with drums" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept || {},
       loud: loudOf((kept && kept.sections) || sections, Object.fromEntries(base.tracks.map((t) => [t.id, kept && kept.parts && t.id in kept.parts ? kept.parts[t.id] : t.part]))),
-      audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), saved: styleFile(), sent: isSent(run) });
+      audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)) });
   }
 
   function newRun(song, job, t0) {
@@ -521,7 +521,7 @@
       if (slow !== null) return this.yamahaSound(t.stem, from, end + 2, end, 0, slow, more);
       return line === null ? this.yamahaSound(t.stem, from, end + 2, end, 0, null, more) : this.yamahaSound(t.stem, end - beat, end + 2, end, beat, null, more);
     },
-    async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { saved: styleFile(), sent: isSent(run) }; },
+    async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { ok: true }; },
     async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
     async yamahaLoud(choice) { await wait(30); return { loud: loudOf(choice.sections, choice.parts) }; },
     /* end: no new notes after it. slow: it gets slower from here to its end (yamaha.slower). tone: the sound of the keyboard, 0 to 1. home: where
@@ -551,11 +551,13 @@
     async printLyrics() { fail("Example only: in the app, this opens the chords in the web browser."); },
     async ping() { return { ok: true, current: true, keyboard: plugged }; },
     plug,
+    /* The user changes something on the keyboard itself. bytes: null for a folder, undefined: it is deleted */
+    onKeyboard(path, bytes) { if (bytes === undefined) delete onKeyboard[path]; else onKeyboard[path] = bytes; },
     async keyboardFiles(path) {
       await wait(120);
       if (!plugged) fail("The keyboard is not connected.");
-      if (path) return { rows: inFolder(unhex(path)) };
-      return { drives: [{ name: "USER", free: 1061703680, path: hex("0:"), rows: inFolder("0:") }], can: FUNCTIONS };
+      if (path) return { folders: [folderNow(unhex(path))], files: [] };
+      return { drives: [{ name: "USER", free: FREE, path: hex("0:"), folders: inFolder("0:") }], can: FUNCTIONS };
     },
     async keyboardDo(body) {
       await wait(500);
@@ -570,7 +572,7 @@
         delete onKeyboard[p];
         if (body.do !== "delete") onKeyboard[named + p.slice(path.length)] = bytes;
       }
-      return { path: hex(named), folders: [...new Set(body.do === "move" ? [parent, to] : [to])].map((x) => ({ path: hex(x), rows: inFolder(x) })), files: [] };
+      return { path: hex(named), folders: [...new Set(body.do === "move" ? [parent, to] : [to])].map(folderNow), files: [] };
     },
     async keyboardSend(kind, choice) {
       if (choice) await this.yamahaKeep(choice);

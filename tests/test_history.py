@@ -50,6 +50,11 @@ def raw():
     return raw_of()[0]
 
 
+def style_file(b):
+    """The name of the saved style file, "" when it is not as the style is now"""
+    return next(f["name"] for f in b.snapshot([])["final"]["files"] if f["kind"] == "style")
+
+
 def test_a_song_whose_style_nobody_changed_opens_on_the_result(tmp_path, monkeypatch, raw):
     b = backend(tmp_path, monkeypatch, raw)
     b.save_prefs({"keyboard": "PSR-SX720"})
@@ -58,9 +63,9 @@ def test_a_song_whose_style_nobody_changed_opens_on_the_result(tmp_path, monkeyp
     b.save_prefs({"keyboard": "Genos2"})
     snap = b.history_open(b.history_list()["songs"][0]["id"])
     assert not any(f["name"] for f in snap["final"]["files"] if f["kind"] == "style")           # the file is for the other keyboard
-    assert b.yamaha()["saved"] == {"name": name, "old": True}
+    assert style_file(b) == ""
     b.save_prefs({"keyboard": "PSR-SX720"})
-    assert b.yamaha()["saved"] == {"name": name, "old": False}
+    assert style_file(b) == name
 
 
 def test_the_files_of_an_older_version(tmp_path, monkeypatch, raw):
@@ -80,8 +85,8 @@ def test_the_files_of_an_older_version(tmp_path, monkeypatch, raw):
     snap = b.history_open(sid)
     assert {k: os.path.basename(x["path"]) for k, x in b.saved.items()} == {**names, "tracks": "Song - instrument tracks"}
     files = {f["kind"]: f["name"] for f in snap["final"]["files"]}
-    assert files["midi"] == "Song.mid" and files["style"] == "" and files["app"] == names["app"]
-    assert b.yamaha()["saved"] == {"name": "Song.sty", "old": True}             # it does not follow the chords of the player
+    assert files["midi"] == "Song.mid" and files["app"] == names["app"]
+    assert files["style"] == ""                                                 # it does not follow the chords of the player
     assert sorted(p.name for p in music.iterdir()) == sorted([*names.values(), "Song - instrument tracks"])      # nothing new
 
 
@@ -110,7 +115,7 @@ def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, 
     assert [f["name"] for f in snap["final"]["files"] if f["name"]] == ["Dreams - Band.mid", name]
     assert snap["data"]["final:0"] == [0.0, 1.0, 40.0] and "env:drums" not in snap["data"] and "yamaha_raw" not in snap["data"]
     page = again.yamaha()
-    assert page["choice"] == {**edit, "plan": PLAN} and page["saved"] == {"name": name, "old": False} and page["audio"] == ["bass", "drums"]
+    assert page["choice"] == {**edit, "plan": PLAN} and style_file(again) == name and page["audio"] == ["bass", "drums"]
     before = (out / name).read_bytes()
     assert save(again, out, "style", choice=edit)["style"] == name and (out / name).read_bytes() == before
     assert not list((tmp_path / "cache" / "results").glob("*"))                    # the result moved into the history
@@ -168,7 +173,7 @@ def test_a_style_without_a_change_is_not_a_change(tmp_path, monkeypatch, raw):
     b.yamaha_choice_keep({**same, "shift": 1})
     assert b.history.info(b.entry)["style"]["shift"] == 1
     b.yamaha_choice_keep(same)
-    assert b.history.info(b.entry)["style"] is None and b.yamaha()["saved"] == {"name": "A.sty", "old": False}
+    assert b.history.info(b.entry)["style"] is None and style_file(b) == "A.sty"
 
 
 def test_a_song_with_changes_of_the_style_stays_after_a_second_conversion(tmp_path, monkeypatch, raw):

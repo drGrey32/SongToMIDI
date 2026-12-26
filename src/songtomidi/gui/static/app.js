@@ -56,7 +56,7 @@
       yamahaLoud: (choice) => post("/api/yamaha-loud", choice),
       yamahaKeep: (choice) => post("/api/yamaha-choice", choice),
       yamahaApp: () => post("/api/yamaha-app"),
-      keyboardFiles: (folder) => get("/api/keyboard-files?folder=" + x(folder)),
+      keyboardFiles: (folder, calm) => get("/api/keyboard-files?folder=" + x(folder) + (calm ? "&calm=1" : "")),
       keyboardSend: (kind, choice) => post("/api/keyboard-send", { kind, choice }),
       keyboardDo: (body) => post("/api/keyboard-do", body),
       lyrics: (choice) => post("/api/lyrics", choice),
@@ -303,23 +303,20 @@
     }
     keyboard.changed();
     if (state.run && state.run.final) renderSave();
-    yamaha.renderSend();
   }
-  /* Send the style of this song, or its lyrics with chords, to the keyboard. note: where the result shows */
+  /* Send the style of this song, or its lyrics with chords, to the keyboard */
   const SENT = { style: "Sent. On the keyboard, it is in the styles, under USER.",
     lyrics: "Sent. On the keyboard, touch MENU and Text Viewer. The file is under USER." };
-  async function sendToKeyboard(kind, choice, note) {
-    const song = state.song;
+  async function sendToKeyboard(kind) {
+    const song = state.song, note = $("save-note");
     state.sending = kind;
     setText(note, "");
     renderSave();
-    yamaha.renderSend();
     let problem = "", files = [];
-    try { files = (await api.keyboardSend(kind, choice)).files; } catch (e) { problem = words(e); }
+    try { files = (await api.keyboardSend(kind, yamaha.choices())).files; } catch (e) { problem = words(e); }
     state.sending = "";
     if (state.song !== song) return;                // the window shows another song now
     if (files.length) state.run.final.files = files;
-    yamaha.filesSaved(files);
     renderSave();
     if (problem) setProblem(note, problem); else setText(note, SENT[kind]);
   }
@@ -996,7 +993,7 @@
     state.scoreOn = scoreOn.checked;
     await savePrefs();
     if (!(await refreshDone())) return;
-    renderScore(state.run.final);
+    renderScore();
     // The sheet is below the tracks: bring it into view, also behind the open drawer, so the change is seen at once.
     if (!$("score").hidden && state.view === "done") goToScore(false);
   });
@@ -1027,12 +1024,11 @@
     takeData(snap);
     state.run = snap;
     renderSave();
-    yamaha.renderSend();                       // another key: the lyrics on the keyboard are old
     if (state.lyrics && state.lyrics.key !== lyricsKey()) showLyrics();         // another key on the style page
     return true;
   }
 
-  /* The sheet is below the tracks, out of view at 1280 x 720: "Go to score sheet" and the switch bring it into view.
+  /* The sheet is below the tracks, out of view at 1280 x 720: "Show lyrics" and the switch bring it into view.
      renderScore draws in the next frame; scroll in the frame after it, when the page has the height of the sheet. */
   function goToScore(focus) {
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -1040,7 +1036,6 @@
       if (focus) $("score-h").focus({ preventScroll: true });
     }));
   }
-  $("to-score").addEventListener("click", () => goToScore(true));
 
   $("make").addEventListener("click", () => start());
 
@@ -1759,7 +1754,7 @@
     renderFolder();
     updateSteps();
     requestAnimationFrame(redrawAll);
-    renderScore(f);
+    renderScore();
   }
 
   /* "Save as": the kinds of file, what each one is for, and the folder. SongToMIDI saves nothing by itself.
@@ -1777,7 +1772,7 @@
   const folderName = (path) => path.split(/[\\/]/).filter(Boolean).pop() || path;
   const chosen = (f) => state.choice.save.includes(f.kind);
   function renderSave() {
-    const list = $("save-list"), now = JSON.stringify([state.run.final.files, state.choice.folder, state.sending, styleFor(), !!state.plugged, state.keyboard]);
+    const list = $("save-list"), now = JSON.stringify([state.run.final.files, state.choice.folder, state.sending, styleFor(), !!state.plugged, state.keyboard, !!sheetView()]);
     // Nothing changed: the rows stay. New ones between the press and the release of the mouse would lose the click with which the user comes back
     if (list.dataset.now === now) {
       for (const f of state.run.final.files) $("save-" + f.kind).checked = chosen(f);
@@ -1831,15 +1826,16 @@
   }
   function sendButton(f) {
     if (!state.plugged || f.sent) return [];
-    const send = el("button", "btn secondary", sendWords(f.kind));
+    const send = el("button", "btn secondary", state.sending === f.kind ? "Sending…" : "Send to " + state.plugged.model);
     send.type = "button";
     send.id = "send-" + f.kind;
     send.disabled = !!state.sending;
-    send.addEventListener("click", () => sendToKeyboard(f.kind, yamaha.choices(), $("save-note")));
+    send.addEventListener("click", () => sendToKeyboard(f.kind));
     return [send];
   }
-  const sendWords = (kind) => (state.sending === kind ? "Sending…" : "Send to " + state.plugged.model);
+  /* The lyrics: the score sheet, when it is there, has its own choice between the notes and the lyrics */
   function lyricTools(f) {
+    if (sheetView()) return sendButton(f);
     const open = el("button", "btn secondary", "Show lyrics");
     open.type = "button";
     open.id = "open-lyrics";
@@ -1862,20 +1858,18 @@
     $("way-app").hidden = !saved.some((f) => f.kind === "app");
     $("ways").hidden = $("way-keyboard").hidden && $("way-app").hidden;
   }
-  /* Save these kinds of file, also from the keyboard style page (choice: its choices). -> { problem: "" or words for the user, elsewhere: true
-     when another folder can help } */
-  async function saveFiles(kinds, choice) {
+  /* Save these kinds of file. -> "", or the problem in words for the user */
+  async function saveFiles(kinds) {
     const folder = state.choice.folder;
     let r;
-    try { r = await api.save({ kinds, folder, choice }); } catch (e) { return { problem: words(e), elsewhere: e.code === "folder" }; }
+    try { r = await api.save({ kinds, folder, choice: yamaha.choices() }); } catch (e) { return words(e); }
     if (state.run && state.run.final && r.files.length) {
       if (state.choice.folder === folder) state.choice.folder = r.folder;           // else the user chose another one in the meantime
       state.run.final.files = r.files;
-      yamaha.filesSaved(r.files);
       renderSave();
       renderFolder();
     }
-    return r;
+    return r.problem;
   }
   $("save").addEventListener("click", async () => {
     const b = $("save"), song = state.song, files = state.run.final.files, busy = icon("busy", "busy");
@@ -1883,7 +1877,7 @@
     b.setAttribute("aria-busy", "true");
     const late = setTimeout(() => b.prepend(busy), 1000);           // a short save shows no sign of work
     setText($("save-note"), "");
-    const { problem } = await saveFiles(files.filter((f) => chosen(f) && !isSaved(f)).map((f) => f.kind), yamaha.choices());
+    const problem = await saveFiles(files.filter((f) => chosen(f) && !isSaved(f)).map((f) => f.kind));
     saving = false;
     b.removeAttribute("aria-busy");
     clearTimeout(late);
@@ -1896,7 +1890,7 @@
     if (document.activeElement === document.body) (b.hidden ? $("show-folder") : b).focus();
   });
   /* A file that is not there any more: the list then has "Save file" again. */
-  const showFolder = (kind, note) => api.openFolder(kind).then((r) => setText(note, r.note || ""), (e) => { setProblem(note, words(e)); refreshDone(); yamaha.fileGone(); });
+  const showFolder = (kind, note) => api.openFolder(kind).then((r) => setText(note, r.note || ""), (e) => { setProblem(note, words(e)); refreshDone(); });
   window.addEventListener("focus", () => { if (state.view === "done") refreshDone(); });          // the user can have moved a file
   $("show-folder").addEventListener("click", () => showFolder("", $("save-note")));
 
@@ -1942,15 +1936,17 @@
   $("folder-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); useTypedFolder(); } });
 
   /* What to do with a file for the keyboard or for Yamaha's app, step by step */
-  const wayApp = $("to-app");
-  $("way-keyboard").addEventListener("click", () => yamaha.showWay());
-  $("way-app").addEventListener("click", () => {
-    setText($("app-file"), state.run.final.files.find((f) => f.kind === "app").name);
-    setText($("to-app-note"), "");
-    openModal(wayApp, $("to-app-h"));
-  });
-  closesWith(wayApp, $("to-app-close"), () => closeModal(wayApp));
-  $("app-folder").addEventListener("click", () => showFolder("app", $("to-app-note")));
+  for (const [name, kind] of [["keyboard", "style"], ["app", "app"]]) {
+    const way = $("to-" + name), note = $("to-" + name + "-note");
+    $("way-" + name).addEventListener("click", () => {
+      setText($(name + "-file"), state.run.final.files.find((f) => f.kind === kind).name);
+      setText(note, "");
+      openModal(way, $("to-" + name + "-h"));
+      way.querySelector(".drawer-body").scrollTop = 0;
+    });
+    closesWith(way, $("to-" + name + "-close"), () => closeModal(way));
+    $(name + "-folder").addEventListener("click", () => showFolder(kind, note));
+  }
   $("app-get").addEventListener("click", () => api.yamahaApp().catch((e) => setProblem($("to-app-note"), words(e))));
 
   // The parts that the score sheet shows: all but the parts left out (all, when that leaves none of this song).
@@ -2013,14 +2009,14 @@
 
   /* The score sheet, when "Show score sheet" is on: the notes, or the lyrics with the chords above the words. The lyrics can also show without the
      score sheet. */
-  function renderScore(f) {
-    const box = $("score"), view = f.score && state.data.score, sung = !!state.lyrics;
+  const sheetView = () => state.run.final.score && state.data.score;
+  function renderScore() {
+    const box = $("score"), view = sheetView(), sung = !!state.lyrics;
     if (state.sheet) { state.sheet.destroy(); state.sheet = null; }
     box.hidden = !view && !sung;
-    $("to-score").hidden = !view;
     setText($("score-note"), "");
     if (box.hidden) return;
-    $("score-show").hidden = !view || !f.files.some((x) => x.kind === "lyrics");
+    $("score-show").hidden = !view || !state.run.final.files.some((x) => x.kind === "lyrics");
     $("show-lyrics").checked = sung;
     $("show-notes").checked = !sung;
     setText($("score-h"), view ? "Score sheet" : "Lyrics with chords");
@@ -2046,20 +2042,20 @@
     try { sheet = await api.lyrics(yamaha.choices() || {}); } catch (e) {
       if (state.song !== song || mine !== lyricsAsked) return false;
       state.lyrics = null;
-      renderScore(state.run.final);                    // the notes again
+      renderScore();                                   // the notes again
       setProblem(note, words(e));
       return false;
     }
     if (state.song !== song || mine !== lyricsAsked || !state.run || (run !== state.run && !state.run.final)) return false;
     state.lyrics = { key: lyricsKey() };
     setText(note, "");
-    renderScore(state.run.final);
+    renderScore();
     setText($("sheet-facts"), [sheet.key, sheet.time + " time", sheet.tempo + " BPM"].join(", "));
     window.SongToMIDILyrics($("sheet-lyrics"), sheet);
     return true;
   }
   $("show-lyrics").addEventListener("change", showLyrics);
-  $("show-notes").addEventListener("change", () => { lyricsAsked++; state.lyrics = null; renderScore(state.run.final); });
+  $("show-notes").addEventListener("change", () => { lyricsAsked++; state.lyrics = null; renderScore(); });
 
   $("print-score").addEventListener("click", async () => {
     setText($("score-note"), "");
@@ -2088,7 +2084,7 @@
 
   // The keyboard style page (yamaha.js)
   const yamaha = window.SongToMIDIYamaha.start({ $, el, icon, api, state, colour, clock, words, setText, setProblem, amount, trackName, folderName, show, artNode, toneOf, swatch, listenButton, paintListen,
-    openModal, closeModal, closesWith, refreshDone, saveFiles, showFolder, sendToKeyboard, sendWords });
+    openModal, closeModal, closesWith, refreshDone });
 
   $("again").addEventListener("click", () => {
     state.run = null;
@@ -2181,7 +2177,7 @@
 
   // The files of the keyboard on the USB cable (keyboard.js)
   const keyboard = window.SongToMIDIKeyboard.start({ $, el, icon, api, state, size, amount, words, setText, setProblem, openModal, closeModal, closesWith, folderName, showFolder,
-    filesOf: (files) => { if (state.run && state.run.final) { state.run.final.files = files; yamaha.filesSaved(files); renderSave(); } } });
+    filesOf: (files) => { if (state.run && state.run.final) { state.run.final.files = files; renderSave(); } } });
   closesWith(past, $("history-close"), closeHistory);
 
   // ---- Version, updates, notices from the last session, closing --------------------------------------------------------

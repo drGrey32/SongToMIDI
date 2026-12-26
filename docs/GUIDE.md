@@ -104,7 +104,8 @@ is not a Yamaha product.
 4. Turn on **ACMP**, press **MAIN A** and **START/STOP**, and play chords with your left hand.
 
 Click the name of the keyboard at the top to see all its files, and its free space. On a PSR-SX720, you can copy a file to the
-computer, rename, move or delete it, and make folders: click the file with the right mouse button. On another model, use the keyboard itself. While SongToMIDI reads or sends, the keyboard does not play
+computer, rename, move or delete it: click the file with the right mouse button. **New folder** makes a folder. When you change files on the keyboard
+itself, move the mouse over the window: SongToMIDI then shows the change. On another model, use the keyboard itself. While SongToMIDI reads or sends, the keyboard does not play
 for a moment. SongToMIDI never replaces a file on the keyboard: a second style of the same song gets the number 2.
 
 **With a USB flash drive**
@@ -163,7 +164,7 @@ A new page opens: step 4, **Keyboard style**.
 
    Two buttons can use the same bars: each one is complete in the file. When you make **A**, **B**, **C** or **D** shorter and a fill is still inside,
    you hear it each time the button repeats. Then you see a note.
-4. After a change, click **Save style**. The style file then has the change.
+4. Click **Save or send**. You are now back at **Save as**: click **Send to** your keyboard, or save the file. The style has all your changes.
 
 Under the buttons is one row for each instrument:
 
@@ -174,7 +175,7 @@ Under the buttons is one row for each instrument:
   the automatic levels back.
 - **Key** moves the style and the chords to another key. "White keys" marks the key with no black keys.
 
-**The chords of the song:** under **Save as**, click **Show lyrics** next to **Lyrics with chords**. **Print chords** prints the words with the chords. In the
+**The chords of the song:** under **Save as**, click **Show lyrics** next to **Lyrics with chords** (if the score sheet shows, choose **Lyrics with chords** there). **Print chords** prints the words with the chords. In the
 intro and the ending, hold one chord, the first chord of the key: the style changes the chords itself.
 
 **Which sound does each instrument get?** SongToMIDI knows every sound of 16 Yamaha keyboards: about 2,000 for the PSR-SX720. It listens
@@ -187,7 +188,7 @@ sets the instrument to the left or to the right, as in the song. You do not have
 3. Click the sound that you want. Below, you find all other sounds: type a part of the name, or choose the group as on the
    keyboard.
 
-The style plays with the new sound at once, and **Save style** puts it into the file. Your choice
+The style plays with the new sound at once, and it is in the style that you save or send. Your choice
 is for this song only: the next song starts with the sounds that are nearest to that song.
 
 The sounds that you hear in SongToMIDI are examples. The keyboard plays the notes with its own sounds. A style
@@ -211,7 +212,7 @@ SongToMIDI can also show the notes as printed music. To use it, click **Settings
 SongToMIDI remembers this choice. You can also turn it on after a song is done: the score sheet of that song shows at
 once.
 
-When the song is ready, the score sheet shows below the tracks. Click **Go to score sheet** to go to it.
+When the song is ready, the score sheet shows below the tracks.
 
 Above the score sheet, choose the instruments that it shows. For example, clear **Drums** to get
 a score without the drum part. **Print score** and the **Score sheet** file have the same parts while the score sheet shows. SongToMIDI remembers this

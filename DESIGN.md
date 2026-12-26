@@ -55,12 +55,12 @@ persistent navigation is needed; a three-step indicator shows the place in the t
 | 2 | Convert an audio file | Drag the file into the window (or Open an audio file), Convert song, Save file |
 | 3 | Convert from a pasted link | Paste a link (YouTube, Spotify, Apple Music, Deezer, SoundCloud, ...), press Enter, Convert song, Save file |
 | 3a | Find a niche song | Type the words; when nothing matches well, the wide search starts by itself; or click Search more places |
-| 4 | Choose another song after a wrong pick | Quality view, Choose another song (next to the title), pick again |
+| 4 | Choose another song after a wrong pick | Step 1, Song, in the header, pick again |
 | 5 | Recover from a failure | The failed step shows the reason; Try again, or Choose another song |
 | 6 | Stop a long run | Stop (next to the title), confirm "Stop and discard", back on the Quality view with the same choices |
 | 7 | Make the text larger | Settings (top right), Large text |
 | 7a | Make a style for a Yamaha keyboard | In "Save as", check Keyboard style, Save files, Steps for the keyboard |
-| 7b | Change a style | Edit (or History, Open), Change this piece, Save style |
+| 7b | Change a style | Edit (or History, Open), Change this piece, Save or send, then Send to the keyboard or Save file |
 | 8 | Save another kind of file, or in another folder | Check it in "Save as", Change folder, Save file; a song that was closed: History, Open |
 
 ## 4. Foundations
@@ -245,8 +245,8 @@ the lanes.
 **Lyrics with chords** (owner, 2026-12-26: "like ultimate guitar tabs and chords"). The words of the song in lines, each chord over the word where it starts, in the
 accent colour and strong; the parts of the song as small headings ("Verse 1", "Chorus 1"); bars without words as bars of chords, 4 on a line. The key, the time
 and the tempo are over it, in the key of the style page. From 26 rem for a column it has two columns; a chord stays with its word when a line wraps.
-**Show lyrics** (secondary, in the row "Lyrics with chords" of "Save as") opens it under the tracks, also when the score sheet is off. With the score sheet, two
-radio buttons choose **Notes** or **Lyrics with chords**. The words come from LRCLIB only after this click (SECURITY.md): "Getting the lyrics…", or, when LRCLIB
+**Show lyrics** (secondary, in the row "Lyrics with chords" of "Save as") opens it under the tracks when the score sheet is off. With the score sheet, this button is not there: two
+radio buttons on the sheet choose **Notes** or **Lyrics with chords**. The words come from LRCLIB only after this click (SECURITY.md): "Getting the lyrics…", or, when LRCLIB
 has none, one line that says so, and the notes stay. **Print chords** opens the print page with two columns. The text file and the way to the keyboard: 4.18 and 4.19.
 
 **The notes**: an option for the user, off by default. Settings: one switch, "Show score sheet". The choice is kept with the display settings.
@@ -260,8 +260,7 @@ the choice applies at once and is kept for the next song (the stems that are lef
 be cleared: "Keep at least one part in the score." When none of the parts of a song is chosen, all are shown.
 
 The switch applies at once (COMP-28), also to a result that shows already: "on" scrolls the sheet into view behind the drawer. The sheet
-is below the tracks, so the result then also shows "Go to score sheet" (quiet, under the tracks); it scrolls to the sheet and moves the focus
-to its heading.
+is below the tracks.
 
 The sheet looks like an engraved score: the page colour (`--page`, paper white in Score, dark in Booth) with a 1 px
 `--line` border and `--radius-control`, title and artist centred above the first system, ink in `--text`. The
@@ -351,9 +350,7 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
    The user does not have to change anything here. A chosen sound and a level are for this song only: the next song
    starts with its own nearest sounds and equal levels (owner, 2026-12-25 and 26).
 
-**Save style** is the one accent fill, in the action bar. It saves the style file in the folder of the result (4.18). When the
-file is there, **Steps for the keyboard** opens a drawer with the three numbered steps to the keyboard. "Changed after the last save." shows
-after a change. The chords of the song to print are with the lyrics (4.15). When fewer than
+**Save or send** is the one button in the action bar, with the accent fill. It goes to "Save as" (4.18), the one place that saves and sends. The page keeps each change by itself. The chords of the song to print are with the lyrics (4.15). When fewer than
 85 % of the bar lines were heard clearly, a caution line says where to correct beat 1. No Yamaha logo; Settings says that SongToMIDI is
 not a Yamaha product.
 
@@ -414,29 +411,35 @@ to the keyboard only with a click. The app shows all files, not only styles.
   chose in Settings; when there was never one, the style gets sounds that all Yamaha keyboards have, and the style page says so. The sounds and the 5 nearest ones change at once, also in a list that is open, and one line
   says it. When the cable is out, the button goes away. There is no message and
   no setting.
-- **Send to PSR-SX720** (secondary) is in the row of the keyboard style in "Save as", and in the action bar of the style page. It
+- **Send to PSR-SX720** (secondary) is in the row of the keyboard style in "Save as". It
   needs no file on the computer. It says "Sending…" while it works (1 to 3 s). Then the row says "Sent", with a check mark, and one line says where the
   style is on the keyboard. After a change of the style, the button is there again. A style that was sent counts as saved in the history.
 - While a keyboard is connected, **Steps for the keyboard** (the way with a USB flash drive) does not show.
 - **The button in the header** opens the file manager of the keyboard (below).
-- **The lyrics with chords** go to the keyboard in the same way (owner, 2026-12-26): **Send to PSR-SX720** in their row, or **Send lyrics** on the style page. They are a text
+- **The lyrics with chords** go to the keyboard in the same way (owner, 2026-12-26): **Send to PSR-SX720** in their row. They are a text
   file in the folder TEXT, with at most 42 characters on a line and only simple letters. One line says where they are: "touch MENU and Text Viewer".
 - **The file manager (0.27, `keyboard.js`;** owner, 2026-12-26: "reminiscent to an actual file manager while maintaining the app's theme", "formatted as tiles and using
-  right click to bring up edit options"**).** A dialog of 960 × 680 px. From the top: the name of the keyboard and Close; **Back**, the path (each part is a button) and
-  **New folder**; at the side each drive with its folders and its free space (from 800 px); the tiles; at the bottom one line that says what is here, what is selected
-  or what happened, and the functions for the selection.
+  right click to bring up edit options"**).** A dialog of 960 × 680 px. From the top: the name of the keyboard and Close; **Back**, the path (text) and
+  **New folder**; at the side the folders of the keyboard, each USB flash drive, and their free space; the tiles; at the bottom one line that says what is here, what is selected
+  or what happened, and at its right end "Right-click a file to copy, rename, move or delete it."
+  - **One place for each function** (0.32; owner, 2026-12-26: "There are a lot of duplicated functions in the app, especially in the file manager"). The side has the folders of the
+    keyboard, the tiles have the contents of one of them, and nothing shows in both. The window opens at STYLE. Withdrawn: the buttons at the bottom with the same functions as the
+    menu, the menu on free space (New folder is a button, Ctrl+A selects all), the parts of the path as buttons, and the folders of the keyboard as tiles.
   - **A tile** (136 px or more) has a picture 56 px high, the name on 2 lines at most, and the size of a file. A folder is filled with `--accent-wash`; a file is a sheet
     with the sign of its kind (style, song). The selection is `--accent-wash` with a 1 px `--accent` line.
-  - **A right click** selects the tile and opens the menu: Open, Copy to computer, Rename, Move, and after a line Delete…, with their keys. On free space: New folder,
-    Select all. The same functions are buttons at the bottom, because a right click is a hidden way (COMP-05). The menu key opens the menu too.
+  - **A right click** selects the tile and opens the menu: Open, Copy to computer, Rename, Move, and after a line Delete…, with their keys. The menu key and Shift+F10 open the menu too.
   - **The selection** is the one of each file manager (COMP-58): click, Ctrl or ⌘, Shift, the arrow keys, Ctrl+A, Escape, and the first letter of a name. A double click or
     Enter opens a folder; **Back** and Backspace go to the folder above, never to the place that the user saw before; F2 renames; Delete deletes. The functions work for many files; the line says "2 of 5".
-  - **Rename and New folder** put a field in the tile, with the name selected and without the ending. Enter or a click next to it keeps the name; Escape does not.
-  - **Move**: drag the tiles onto a folder, a place at the side or a part of the path (it gets a 2 px line); or choose Move, open the new folder and click **Move here**, as
+  - **Rename and New folder** put a field in the tile, as wide as each other tile, with the name selected and without the ending. Enter or a click next to it keeps the name; Escape does not.
+  - **Move**: drag the tiles onto a folder or a place at the side (it gets a 2 px line); or choose Move, open the new folder and click **Move here**, as
     on the keyboard itself.
   - **Copy to computer** puts files in the folder for the files, and the line has **Show in folder**; it never replaces a file. **Delete** asks first, because the keyboard
-    cannot bring a file back. The keyboard's own folders and the Expansion Packs have only Open. A folder is read each time that it opens. The dates do not show: the
+    cannot bring a file back. The keyboard's own folders and the Expansion Packs have only Open. The dates do not show: the
     keyboard has no clock, so they are not true.
+  - **Changes on the keyboard itself** (0.32; owner, 2026-12-26: "doing something in the keyboard's file manager does not instantly reflect on SongToMIDI's file manager"). A folder is
+    read each time that it opens, and again when the user comes back to the computer: at the first move of the mouse, or the first key, after a pause of 1 s, and when the window
+    gets the focus. The selection stays. The keyboard does not say that something changed, and its screen and keys stop for each look (EXPERTS). So SongToMIDI does not look
+    while the user is at the keyboard, and not while the keyboard plays. A style that the user deleted there can be sent again.
 - **Only what a real keyboard did.** Copy, rename, move, delete and new folder show for the models in `usb.PROVEN`: the PSR-SX720 (the check of the owner's keyboard,
   2026-12-26). Another model shows its files only. Withdrawn in 0.28.3: the automatic test of these functions.
 - **Send to** never replaces a file: a second style with the same name gets a number. A style that the user renames, moves or deletes on the keyboard can be sent again.
@@ -539,9 +542,9 @@ The layout grid (LAYOUT-23). Page margin 24 px, 8 px unit, one column.
 | View | Width | Content, from the top |
 |---|---|---|
 | Song | 880 px | Title at the display size, label, one row with the search field and **Open an audio file**, results |
-| Quality | 880 px | Picture, title and **Choose another song**; 4 qualities; **Convert song** |
+| Quality | 880 px | Picture and title; 4 qualities; **Convert song** |
 | Making | 880 px; from a 1100 px window the full width to 1600 px | Picture, title and **Stop**; the time left at the display size and the time of day, what runs, the progress bar; lanes |
-| Keyboard style | as Making | Title and **Keyboard**; the panel; the song; what the button does and **Change this piece**; the editor (when it is open); instruments; sounds, volumes and key; **Save style** and **Print chords**, always in view |
+| Keyboard style | as Making | Title and **Keyboard**; the panel; the song; what the button does and **Change this piece**; the editor (when it is open); instruments; sounds, volumes and key; **Save or send**, always in view |
 | Result | as Making | Picture, title and **Convert another song**; Tracks with tempo, time and key, and the notes left out; on the right side "Save as" (4.18), in a window under 1100 px above the tracks; score |
 
 **Progress bar.** One bar in 5 parts (2 : 4 : 4 : 2 : 2, near the real share of the time), each with the word of its
@@ -573,13 +576,14 @@ Tested at 768 × 380, 960 × 490, 1093 × 555, 1120 × 760, 1160 × 780 (large t
 | Verb | Meaning | Not confused with |
 |---|---|---|
 | Convert song, Convert another song, Convert it again | Start a conversion, or go to the start of the next one | Save: a conversion writes no file of the user |
-| Save file, Save files, Save style | Write the chosen files in the folder of the result | Convert |
+| Save file, Save files | Write the chosen files in the folder of the result | Convert |
+| Save or send | Go from the style page to "Save as" | Save file |
 | Show in folder, Show files | Open the folder with the file selected | Open |
 | Open, Open it, Open an audio file, Open the log file | Show it in SongToMIDI, or in the program for it | Show in folder |
 | Change folder, Use this folder | Choose where the files go | Save file |
-| Choose another song | Go back to the search | Convert another song (from the result) |
-| Send to <keyboard> | Put the style on the connected keyboard | Save style: a file on the computer |
-| Steps for the keyboard, Steps for Yamaha's app, Get the app | Show the steps with a saved file; open Yamaha's page | Save style |
+| Choose another song | Go back to the search after a problem | Convert another song (from the result) |
+| Send to <keyboard> | Put the style on the connected keyboard | Save file: a file on the computer |
+| Steps for the keyboard, Steps for Yamaha's app, Get the app | Show the steps with a saved file; open Yamaha's page | Save file |
 | Stop, Stop and discard, Stop and close, Keep converting | End the conversion, or not | Close |
 | Try again, Search again, Check again | Do the same step again after a problem | Convert it again |
 | Search more places, Search for “<words>” | Search YouTube and SoundCloud, or with other words | Search again |
@@ -642,7 +646,8 @@ See `CLAUDE.md`.
   possible: the owner's words. All other controls stay flat.
 - COMP-05: the buttons of the panel act when they go down, as on the instrument (owner: "it should both look and feel like the real thing"). WCAG 2.5.2 allows it for
   the picture of a keyboard: the down event is essential. Nothing is lost by a wrong press. In the
-  file manager, a click selects a folder and a double click opens it, as in each file manager; **Open** is also a button.
+  file manager, a click selects a folder and a double click opens it, as in each file manager. Its functions are in the menu of a right click only (owner: "using right
+  click to bring up edit options", and no function in two places); a line at the bottom says so, and the keys do the same.
 - SPACE-11: the unit `--u` of the panel changes with its width, because the panel keeps the proportions of the instrument.
 - CALM-22: the lamp of a button that waits for the next bar flashes, as on the keyboard. Reduced: a steady light.
 - DATA-22: the notes in the editor have the colours of the instruments and no names: the picture shows where a piece starts and ends.
@@ -655,6 +660,8 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-26 | Each function has one place. Withdrawn: the buttons at the bottom of the file manager, the menu on its free space, the path as buttons and the folders of the keyboard as tiles (4.19); Save style, Send to, Send lyrics and Steps for the keyboard on the style page (4.16); Choose another song in the Quality view; Go to score sheet; Show lyrics when the score sheet shows | Owner: "There are a lot of duplicated functions in the app, especially in the file manager" |
+| 2026-12-26 | The file manager looks at the keyboard again when the user comes back to the mouse, never by a clock (4.19) | Owner: "doing something in the keyboard's file manager does not instantly reflect". A look every few seconds would stop the screen and the music of the keyboard each time |
 | 2026-12-26 | The original song is a new mix of its instruments: open only while they play, less echo and noise, equally loud (`remix.py`, 4.16). Withdrawn: the recording minus the voice (0.30) | Owner: "still sounds like dogshit, the style sounds more professional" |
 | 2026-12-26 | Each instrument of the song is in the style when there is a free part: also one with few notes, and a Main moves to the bars where it plays. An instrument that is off says why (4.16) | Owner: "Save page separated a lot more tracks than the edit page detects" |
 | 2026-12-26 | The original song is the recording without the voice, as a minus one (`audio.without_voice`, 4.16). Withdrawn: the recording with its voice (0.29) | Owner: "should not include the voice", "a clean, polished minus one" |

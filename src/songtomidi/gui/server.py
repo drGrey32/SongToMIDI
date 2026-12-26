@@ -846,7 +846,7 @@ class Backend:
                 out[-1]["sent"] = self._is_sent(result, kind)
         return out
 
-    def _is_sent(self, result, kind: str = "style") -> bool:
+    def _is_sent(self, result, kind: str) -> bool:
         try:
             return kind in self.sent and self.sent[kind].get("state") == self._state(kind, result)
         except (TypeError, ValueError, KeyError, AttributeError):             # a choice that is not usable
@@ -860,8 +860,8 @@ class Backend:
         self._save_settings()
         kinds = [k for k in result.kinds() if k in (body.get("kinds") or [])]
         with self.save_lock:
-            problem, elsewhere = self._save(kinds, folder, run, entry, result, song)
-        return {"files": self._files() if self.run is run else [], "folder": folder, "problem": problem, "elsewhere": elsewhere}
+            problem = self._save(kinds, folder, run, entry, result, song)
+        return {"files": self._files() if self.run is run else [], "folder": folder, "problem": problem}
 
     def _shown(self, body: dict) -> tuple:
         """What the window shows now, with the choices of the style page in this request: the window can show another song when the files are
@@ -889,33 +889,44 @@ class Backend:
 
         return list(FUNCTIONS) if self.usb.model in PROVEN else []
 
-    def _on_keyboard(self, step):
-        from ..usb import NOT_THERE, UsbError
+    def _on_keyboard(self, step, calm: bool = False):
+        """calm: not while somebody plays the keyboard"""
+        from ..usb import NOT_THERE, Playing, UsbError
 
         try:
             if self.usb is None:
                 raise UsbError(NOT_THERE)
-            return self.usb.use(step)
+            return self.usb.use(step, calm)
+        except Playing as e:
+            raise ApiError(str(e), status=409, code="playing") from e
         except UsbError as e:
             log.warning("the keyboard on the USB cable: %s", e.__cause__ or e)
             raise ApiError(str(e), status=409, code="keyboard") from e
 
-    def keyboard_files(self, folder: str) -> dict:
-        """The contents of a folder of the keyboard. folder: its path as hexadecimal digits (a name can have any bytes), "" for all drives."""
+    def keyboard_files(self, folder: str, calm: bool = False) -> dict:
+        """The contents of a folder of the keyboard. folder: its path as hexadecimal digits (a name can have any bytes), "" for the drives, with the
+        folders of the keyboard's own memory. calm: not while somebody plays the keyboard. A file that SongToMIDI sent and that is not there any
+        more can be sent again."""
         def drives(k) -> list[dict]:
             out = []
             for n in range(3):
                 name = k.drive(n)
                 if not name:
                     break
-                path = f"{n}:\\".encode("ascii")
-                out.append({"name": name, "free": k.free(n), "path": path[:-1].hex(), "rows": self._rows(path[:-1], k)})
+                path = b"%d:" % n
+                out.append({"name": name, "free": k.free(n), "path": path.hex(), "folders": [] if n else [r for r in self._rows(path, k) if r["folder"]]})
             return out
 
-        if folder:
-            path = _on_drive(folder)
-            return {"rows": self._on_keyboard(lambda k: self._rows(path, k))}
-        return {"drives": self._on_keyboard(drives), "can": self._abilities()}
+        if not folder:
+            return {"drives": self._on_keyboard(drives), "can": self._abilities()}
+        path = _on_drive(folder)
+        got = self._on_keyboard(lambda k: self._folder(path, k), calm)
+        there = {bytes.fromhex(r["path"]).lower() for r in got["rows"]}
+        gone = self._not_sent(lambda x: x.rpartition(b"\\")[0] == path.lower() and x not in there)
+        return {"folders": [got], "files": self._files() if gone else []}
+
+    def _folder(self, path: bytes, k) -> dict:
+        return {"path": path.hex(), "rows": self._rows(path, k), "free": k.free(int(path[:1]))}
 
     @staticmethod
     def _rows(path: bytes, k) -> list[dict]:
@@ -952,20 +963,22 @@ class Backend:
                 end = os.path.splitext(old)[1] if do == "rename" and e and not e.folder else b""
                 new = new[:len(to) + 51 - len(end)].rstrip() + end
                 (k.move if do == "move" else k.rename)(path, new)
-            return new, [{"path": x.hex(), "rows": self._rows(x, k)} for x in ({parent, to} if do == "move" else {to})]
+            return new, [self._folder(x, k) for x in ({parent, to} if do == "move" else {to})]
 
         with self.save_lock:                          # the window closes only when the keyboard is ready
             new, folders = self._on_keyboard(step)
-        return {"path": new.hex(), "folders": folders, "files": self._files() if do != "folder" and self._not_sent(path) else []}
+        gone = do != "folder" and self._not_sent(lambda x: (x + b"\\").startswith(path.lower() + b"\\"))
+        return {"path": new.hex(), "folders": folders, "files": self._files() if gone else []}
 
-    def _not_sent(self, path: bytes) -> bool:
-        """A file that SongToMIDI sent is not in its place any more: the user can send it again, also from the history. -> it is of this song"""
+    def _not_sent(self, gone) -> bool:
+        """A file that SongToMIDI sent is not in its place any more: the user can send it again, also from the history. gone: a function that gets the
+        path in small letters, and says if it is not there. -> it is of this song"""
         from ..usb import STYLES, TEXTS
 
-        places, gone = {"style": STYLES, "lyrics": TEXTS}, path.lower() + b"\\"
+        places = {"style": STYLES, "lyrics": TEXTS}
 
         def still(sent: dict) -> dict:
-            return {k: x for k, x in sent.items() if not (places[k] + x["name"].encode() + b"\\").lower().startswith(gone)}
+            return {k: x for k, x in sent.items() if not gone((places[k] + x["name"].encode()).lower())}
 
         with self.lock:
             for info in self.history.songs():
@@ -1071,8 +1084,8 @@ class Backend:
         self.lyrics_sheet(choice)
         return self._print_page("chords.html", "the chords")
 
-    def _save(self, kinds: list[str], folder: str, run, entry: str, result, name: str) -> tuple[str, bool]:
-        """-> the problem in words for the user ("": none), and True when another folder can help"""
+    def _save(self, kinds: list[str], folder: str, run, entry: str, result, name: str) -> str:
+        """-> the problem in words for the user ("": none)"""
         from ..audio import unique_path
         from ..system import free_bytes
 
@@ -1092,25 +1105,25 @@ class Backend:
             except OSError as e:
                 log.warning("could not save %s: %s", path, e)
                 if e.errno == errno.ENOSPC:
-                    return f"SongToMIDI could not save “{os.path.basename(path)}”. {full}", False
-                return f"SongToMIDI could not save “{os.path.basename(path)}”. Choose another folder, then save again.", True
+                    return f"SongToMIDI could not save “{os.path.basename(path)}”. {full}"
+                return f"SongToMIDI could not save “{os.path.basename(path)}”. Choose another folder, then save again."
             except RuntimeError as e:                              # ffmpeg
                 log.warning("could not make %s: %s", path, e)
                 left = free_bytes(Path(folder))
                 why = full if left is not None and left < FULL_BYTES else "Try again."
-                return f"SongToMIDI could not make “{os.path.basename(path)}”. {why}", False
+                return f"SongToMIDI could not make “{os.path.basename(path)}”. {why}"
             except ApiError as e:                                  # nobody knows the lyrics: the other files are saved
                 no_lyrics = str(e)
                 continue
             except (TypeError, ValueError, KeyError, AttributeError) as e:
                 log.warning("the choice for the style is not usable: %s", e)
-                return "The keyboard style has no buttons. Add one, then save again.", False
+                return "The keyboard style has no buttons. Add one, then save again."
             with self.lock:
                 if entry:
                     self.history.update(entry, saved=saved)
                 if self.run is run:                               # else the window shows another song now
                     self.saved, self.last_saved = saved, path
-        return no_lyrics, False
+        return no_lyrics
 
     def score(self) -> dict:
         """The score sheet of the last finished run, with the parts chosen: for the print page."""
@@ -1227,8 +1240,7 @@ class Backend:
         kept = set(chosen.values()) if isinstance(chosen, dict) else set()
         keyboard = self._model()
         names = {v["id"]: v["name"] for drums in (False, True) for _, rows in groups(keyboard, drums) for v in rows if v["id"] in kept}
-        return {**view(raw, self._yamaha_choice(style)), "audio": sorted(self._sounds(raw)), "soundNames": names,
-                "choice": style, "saved": self._style_file(), "sent": self._is_sent(self._result())}
+        return {**view(raw, self._yamaha_choice(style)), "audio": sorted(self._sounds(raw)), "soundNames": names, "choice": style}
 
     def _kept(self, sid: str) -> bool:
         try:
@@ -1245,13 +1257,6 @@ class Backend:
     def _first_style(self) -> dict:
         return (self.saved.get("style") or {}).get("choice") or {}
 
-    def _style_file(self) -> dict:
-        """The style file that the user saved: {"name", "old": the user changed the style after it}."""
-        path = (self.saved.get("style") or {}).get("path") or ""
-        if not path or not os.path.isfile(path):
-            return {"name": "", "old": False}
-        return {"name": os.path.basename(path), "old": not next((f["name"] for f in self._files() if f["kind"] == "style"), "")}
-
     def yamaha_choice_keep(self, choice) -> dict:
         """The user changed something on the style page: it is there again when the song is opened from the history."""
         from ..yamaha import PLAN, check
@@ -1267,7 +1272,7 @@ class Backend:
                 log.info("the choice for the style is not complete: %s", e)
             if self.entry:
                 self.history.update(self.entry, style=self.style)
-        return {"saved": self._style_file(), "sent": self._is_sent(self._result())}
+        return {"ok": True}
 
     def _model(self) -> str:
         """The keyboard whose sounds the style gets. "": the sounds that all models have."""
@@ -1748,7 +1753,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 if name == "history":
                     return backend.history_list()
                 if name == "keyboard-files":
-                    return backend.keyboard_files(q("folder"))
+                    return backend.keyboard_files(q("folder"), bool(q("calm")))
                 if name == "lyrics-sheet":
                     return backend.lyrics_sheet()
                 if name == "update":

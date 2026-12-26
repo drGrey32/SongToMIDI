@@ -257,6 +257,11 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   A connection and a new file also work while a style plays; the style stops. The keyboard sends each press of a style button as Section Control (`F0 43 7E 00 08 7F`:
   MAIN A), and the chord as `F0 43 7E 02`; it did not follow Section Control messages from the computer.
 
+  **Changes that the user makes on the keyboard itself.** In all recordings, the keyboard sends no message when a file changes, and no answer has a number that counts the changes. So SongToMIDI must read the
+  folder again. That needs a connection (15 to 45 ms for a folder): the screen of the keyboard shows it, the keys stop, and a style stops. `look` in `keyboard.js` therefore reads only when the user comes back to the computer, and
+  `Port.plays` listens for 0.4 s before that: the keyboard sends each note that it plays, also of the style, to the computer. When a note comes, SongToMIDI does not connect (`usb.Playing`). If a list works without a connection is
+  not known: no recording has it, so SongToMIDI does not try it.
+
   **"The keyboard did not answer" for each file** (0.28.0 to 0.28.3, 2026-12-26). The keyboard has one input and two outputs, and only the first output answers. A keyboard that
   was just switched on keeps the questions "who are you" for some seconds, and then answers all of them. When such an answer came while SongToMIDI asked the second output, SongToMIDI
   used the second output from then on (`test_a_keyboard_that_starts_does_not_get_the_wrong_output`). This was found with the simulated keyboard; that it was the cause on the owner's

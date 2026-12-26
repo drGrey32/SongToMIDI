@@ -993,13 +993,13 @@ def test_the_window_saves_the_yamaha_file(tmp_path, monkeypatch):
     out, name = tmp_path / "out", "Song - Band.sty"
     assert save(b, out, "style", choice={"shift": 0}) == {"midi": "", "style": name, "lyrics": "", "app": ""}
     first = (out / name).read_bytes()
-    assert first == F.style(raw, {"keyboard": "PSR-SX720"}) and b.yamaha()["saved"] == {"name": name, "old": False}
+    assert first == F.style(raw, {"keyboard": "PSR-SX720"})
     assert save(b, out, "style", choice={"shift": 2})["style"] == name                  # the same file again, not a second one
     assert (out / name).read_bytes() != first
     assert {"kind": "style", "name": name, "folder": str(out), "sent": False} in b.snapshot([])["final"]["files"]
     assert save(b, out, "app", choice={})["app"] == "Song - Band (Yamaha).mid"           # the second way: the file for Yamaha's app
     assert (out / "Song - Band (Yamaha).mid").read_bytes() == Y.midi(raw, {"keyboard": "PSR-SX720"})
-    assert b.yamaha()["saved"] == {"name": name, "old": True}                            # the choice changed after the style was saved
+    assert not any(f["name"] for f in b.snapshot([])["final"]["files"] if f["kind"] == "style")       # the choice changed after the style was saved
 
 
 def test_a_style_that_is_late_does_not_count_for_another_song(tmp_path, monkeypatch):
