@@ -53,7 +53,7 @@
   let plugged = null;
   const plug = (model) => { plugged = model ? { model, keyboard: model } : null; };
   if (window !== window.top) setTimeout(plug, 8000, "PSR-SX720");
-  const row = (name, bytes) => ({ name, folder: "", bytes }), dir = (name) => ({ name, folder: name, bytes: 4096, add: { SONG: ".mid,.mp3,.wav", MISC_IMP: ".mid,.mp3,.wav", STYLE: ".sty", TEXT: ".txt", "MULTI PAD": ".pad", REGIST: ".rgt" }[name] || "" });
+  const row = (name, bytes) => ({ name, folder: "", bytes }), dir = (name) => ({ name, folder: name, bytes: 4096 });
   const onKeyboard = { SONG: [dir("MISC_IMP"), row("My waltz.mid", 41200)], STYLE: [row("60s Shuffle.sty", 48211), row("Take It Easy - Eagles.sty", 39870)], REGIST: [row("Sunday.rgt", 212400)],
     "MULTI PAD": [], TEXT: [], PLAYLIST: [row("Band night.plt", 5200)], MISC_IMP: [row("Old demo.mid", 11841)] };
   const kinds = () => chosen || (keyboard && keyboard !== "none" ? ["midi", "style"] : ["midi"]);
@@ -533,14 +533,6 @@
       await wait(120);
       if (!plugged) fail("The keyboard is not connected.");
       return path ? { rows: onKeyboard[path] } : { drives: [{ name: "USER", free: 1061703680, rows: ["MULTI PAD", "PLAYLIST", "REGIST", "SONG", "STYLE", "TEXT"].map(dir) }] };
-    },
-    async keyboardAdd(path, file) {
-      await wait(600);
-      if (!plugged) fail("The keyboard is not connected.");
-      if (!dir(path).add.split(",").some((end) => file.name.toLowerCase().endsWith(end))) fail("This folder takes only files that end with " + dir(path).add.split(",").join(" or ") + ".");
-      onKeyboard[path].push(row(file.name, file.size));
-      onKeyboard[path].sort((a, b) => (a.folder ? 0 : 1) - (b.folder ? 0 : 1) || a.name.localeCompare(b.name));
-      return { name: file.name, rows: onKeyboard[path] };
     },
     async keyboardSend(kind, choice) {
       if (choice) await this.yamahaKeep(choice);

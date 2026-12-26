@@ -50,6 +50,7 @@ The owner (2026-12-25): connect the keyboard at any time, the app knows which on
       session" on a Windows PC, with Yamaha's Musicsoft Downloader and loopMIDI. It records "copy a file to the computer", "replace a file" and "delete a file", and it
       checks a USB flash drive and all folders. No public source has these messages. **Never send an unknown number to a real keyboard: it can be "delete" or
       "format".** Then add **Delete** (with a question) and **Copy to the computer**. Do not ask the owner for more tests at the keyboard.
+      No "Add files" in the list of the files (owner, 2026-12-26).
 - [ ] Python 3.13: `python-rtmidi` has no file for it yet, so the keyboard is not found there. The installer uses Python 3.12 when it can choose.
 - Do not use StylePlayer.io as a source: its terms forbid access by programs.
 

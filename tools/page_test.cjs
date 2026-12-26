@@ -164,28 +164,6 @@ tests["the files of the keyboard"] = async (p) => {
   assert.equal(await p.evaluate(() => document.activeElement.id), "history-btn");
 };
 
-tests["files of the computer go into a folder of the keyboard"] = async (p) => {
-  await plug(p, "PSR-SX720");
-  await p.click("#plug-btn");
-  await p.waitForSelector(".drive");
-  await p.click("summary:has-text('SONG')");
-  const add = p.locator("details[open] button:has-text('Add files')"), file = (name) => ({ name, mimeType: "audio/midi", buffer: globalThis.Buffer.from("MThd") });
-  await add.waitFor();
-  assert.equal(await p.locator("details[open] input[type=file]").getAttribute("accept"), ".mid,.mp3,.wav");
-  await p.setInputFiles("details[open] input[type=file]", [file("Two.mid"), file("One.mid")]);
-  assert.match(await text(p, "#plug-note"), /^Sending “Two\.mid”…$/);
-  assert.ok(await add.isDisabled());
-  await p.waitForFunction(() => document.querySelector("#plug-note").textContent === "Added: Two.mid, One.mid.");
-  assert.deepEqual(await p.locator("details[open] > ul > .file .file-name").allInnerTexts(), ["My waltz.mid", "One.mid", "Two.mid"]);
-  assert.equal(await add.evaluate((b) => b === document.activeElement && !b.disabled), true);
-  await p.setInputFiles("details[open] input[type=file]", [file("Three.mid"), file("notes.txt"), file("Four.mid")]);
-  await p.waitForFunction(() => /^“notes\.txt”: This folder takes only/.test(document.querySelector("#plug-note").textContent));
-  assert.equal(await p.locator(".file:has-text('Three.mid')").count(), 1);
-  await p.click("summary:has-text('PLAYLIST')");
-  await p.waitForSelector(".file:has-text('Band night')");
-  assert.equal(await p.locator("details:has(> summary:has-text('PLAYLIST')) button").count(), 0);
-};
-
 tests["a problem of the transfer shows, and the button is there again"] = async (p) => {
   await openPast(p);
   await plug(p, "PSR-SX720");

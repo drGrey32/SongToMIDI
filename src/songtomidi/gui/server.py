@@ -863,6 +863,9 @@ class Backend:
 
     def keyboard_files(self, folder: str) -> dict:
         """The contents of a folder of the keyboard. folder: its path as hexadecimal digits (a name can have any bytes), "" for all drives."""
+        def rows(path: bytes, entries) -> list[dict]:
+            return [{"name": e.title, "folder": (path + e.name + b"\\").hex() if e.folder else "", "bytes": e.size} for e in entries]
+
         def drives(k) -> list[dict]:
             out = []
             for n in range(3):
@@ -870,55 +873,18 @@ class Backend:
                 if not name:
                     break
                 path = f"{n}:\\".encode("ascii")
-                out.append({"name": name, "free": k.free(n), "rows": self._rows(path, k.folder(path))})
+                out.append({"name": name, "free": k.free(n), "rows": rows(path, k.folder(path))})
             return out
 
         if not folder:
             return {"drives": self._on_keyboard(drives)}
-        path = self._folder(folder)
-        return {"rows": self._rows(path, self._on_keyboard(lambda k: k.folder(path)))}
-
-    @staticmethod
-    def _folder(text: str) -> bytes:
         try:
-            path = bytes.fromhex(text)
+            path = bytes.fromhex(folder)
         except ValueError:
             path = b""
         if not re.fullmatch(rb"\d:\\([^\x00-\x1f\\]+\\)*", path):
             raise ApiError("There is no such folder.", status=404)
-        return path
-
-    @staticmethod
-    def _rows(path: bytes, entries) -> list[dict]:
-        """The rows of a folder for the window. "add": the endings of the files that the user can add to a folder, "": none."""
-        from ..usb import ADD
-
-        def row(e) -> dict:
-            inside = path + e.name + b"\\"
-            return {"name": e.title, "folder": inside.hex() if e.folder else "", "bytes": e.size,
-                    "add": ADD.get(inside.split(b"\\")[1].upper(), "") if e.folder else ""}
-        return [row(e) for e in entries]
-
-    def keyboard_add(self, folder: str, name: str, read, size: int) -> dict:
-        """Put a file of the computer in a folder of the keyboard. It never replaces a file: a name that is there already gets a number."""
-        from ..stylefile import file_name
-        from ..usb import ADD, LARGEST
-
-        path = self._folder(folder)
-        ends = ADD.get(path.split(b"\\")[1].upper(), "").split(",")
-        stem, end = os.path.splitext(re.split(r"[\\/]", name)[-1])
-        if not ends[0]:
-            raise ApiError("SongToMIDI does not add files to this folder.")
-        if end.lower() not in ends:
-            raise ApiError(f"This folder takes only files that end with {' or '.join(ends[:3])}.")
-        if not 0 < size <= LARGEST:
-            raise ApiError("This file is empty, or larger than 20 MB. Copy a large file with a USB flash drive.")
-        content = read(size)
-        if len(content) != size:
-            raise ApiError("The file did not arrive completely. Try again.")
-        with self.save_lock:                          # the window closes only when the file is complete
-            sent, entries = self._on_keyboard(lambda k: (k.send(path, file_name(stem).removesuffix(".sty") + end.lower(), content), k.folder(path)))
-        return {"name": sent, "rows": self._rows(path, entries)}
+        return {"rows": rows(path, self._on_keyboard(lambda k: k.folder(path)))}
 
     def keyboard_send(self, body: dict) -> dict:
         """Send the style of the result, or its lyrics with chords (body["kind"]), to the keyboard. It needs no file on this computer."""
@@ -1667,8 +1633,6 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                     return backend.lyrics_sheet()
                 if name == "update":
                     return backend.updater.info()
-            elif name == "keyboard-add":
-                return backend.keyboard_add(q("folder"), unquote(self.headers.get("X-File-Name") or ""), self.rfile.read, self._length())
             elif name == "upload":
                 return backend.upload(unquote(self.headers.get("X-File-Name") or ""), self.rfile.read, self._length())
             elif name == "bye":
