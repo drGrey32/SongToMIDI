@@ -327,9 +327,9 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
    its end (rit.); then the Main before it is chosen. ACMP off: only the drums play. SYNC START stops the style and waits; START/STOP starts it. All changes are exact to
    the sample (Web Audio, each piece is started ahead of time). At a change, held notes stop and cymbals ring out over the next piece (`yamaha.piece`, `ring`): nothing
    is cut. A click on a part of the song above plays it at once: the short way to hear it.
-5. **One sentence** under the panel says what the chosen button does: "Main A is the verse without drums. It repeats until you press another button.", "Break is one bar with a
-   short stop. Then Main A goes on." So the words of the song (verse, chorus) and the words of the keyboard (Main, fill, break) are together.
-   The intro and the ending have their own chords, so their sentence also says which chord to hold ("Hold G with your left hand.").
+5. **One sentence** under the panel says what the chosen button does: "Main A is the verse without drums. It repeats until you press another button.", "Intro II is one bar of drums. Then Main A
+   starts.", "Ending II is only the last chord. Then the style stops.", "Break is one bar with a short stop. Then Main A goes on." Each song fills all buttons (EXPERTS, Sections) So the words of the song (verse, chorus) and the words of the keyboard (Main, fill, break) are together.
+   The intros and the endings have their own chords, so their sentence also says which chord to hold ("Hold G with your left hand.").
 6. **Instruments**, the mixer: one row (64 px) for each instrument, with nothing behind a click. From the left:
    - **The switch**, the icon in the colour of the instrument, and the name. Off, on, and a new sound work at once, in the middle of a bar: only this instrument
      starts again, at the same place (`exchange`; owner, 2026-12-26). A row that is off has no sound and no level. The instruments of the style come first; the voice,
@@ -660,6 +660,7 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-26 | Each song fills all buttons: Intro II (one bar of drums), Intro III (another start), Break (the band stops, the drums go on), Ending II (the last chord) and Ending III (a longer way to it). The mixer names only the Mains where an instrument plays (4.16) | Owner: "I have never seen the app fill in intro II, III, break, ending II, III with any song". 57 of 62 real styles have all of them |
 | 2026-12-26 | Each function has one place. Withdrawn: the buttons at the bottom of the file manager, the menu on its free space, the path as buttons and the folders of the keyboard as tiles (4.19); Save style, Send to, Send lyrics and Steps for the keyboard on the style page (4.16); Choose another song in the Quality view; Go to score sheet; Show lyrics when the score sheet shows | Owner: "There are a lot of duplicated functions in the app, especially in the file manager" |
 | 2026-12-26 | The file manager looks at the keyboard again when the user comes back to the mouse, never by a clock (4.19) | Owner: "doing something in the keyboard's file manager does not instantly reflect". A look every few seconds would stop the screen and the music of the keyboard each time |
 | 2026-12-26 | The original song is a new mix of its instruments: open only while they play, less echo and noise, equally loud (`remix.py`, 4.16). Withdrawn: the recording minus the voice (0.30) | Owner: "still sounds like dogshit, the style sounds more professional" |

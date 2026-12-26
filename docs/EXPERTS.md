@@ -135,8 +135,22 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   A **fill** of the song stays when it starts with the groove of its Main and gets busier (40 of 103). Else the Main goes on with a short fill on the last beat: snare, then toms, a
   little louder each time (`fill_in`). A Main without drums has a fill without drums. An **ending** has 4 bars of the song (2 in a slow one) that lead to the chord of the key: in 22 of 27 songs from the V, IV
   or bVII. Then each instrument plays this chord near the place where its notes are (`last_chord`), the root at the bottom, the strings of a guitar one after the other. It rings for 1 bar, or 2 in a fast song,
-  and dies away in its second half (controller 11). An intro has 8 bars at most. A song that starts with the singer gets its intro from the bars without a voice that lead to a verse or a chorus. A Break is a bar
-  in which the drums stop and come back in the next bar.
+  and dies away in its second half (controller 11). An intro has 8 bars at most. A song that starts with the singer gets its intro from the bars without a voice that lead to a verse or a chorus.
+
+  **The other intros and endings, and the break** (0.33; owner, 2026-12-26: "I have never seen the app fill in intro II, III, break, ending II, III with any song"). Up to 0.32, Break was filled
+  only when the drums of the song stop for one bar, and the other four never. 57 of 62 real styles have all of them:
+
+  | Button | Real styles (57) | SongToMIDI |
+  |---|---|---|
+  | Intro I | 1 bar (49 styles) or 2; mostly drums | The intro of the song, 8 bars at most: the player expects the song here |
+  | Intro II | 4 bars (24) or 2 (18), with the band | One bar of drums: the fill that leads into Main A. When Main A has no drums, the side stick on each beat |
+  | Intro III | 4 bars (27) or 8 (18), the fullest one | Another start (`way_in`): 4 bars, or 8 where the band plays alone, that lead to a verse or a chorus and to the chord of the key |
+  | Break | 1 bar. The drums go on in 53, and in 34 the band has at most a tenth of its notes in the second half | The bar of the song where the drums stop. Else `stop`: the band plays beat 1 of a bar of the fullest Main and stops, the drums go on with a short fill |
+  | Ending I | 1 to 3 bars: the last chord | 4 bars of the song (2 in a slow one) and the last chord, as before |
+  | Ending II | 2 to 4 bars | Only the last chord |
+  | Ending III | 3 to 8 bars, the fullest one | As Ending I, with a way to the last chord that is two times as long |
+
+  All 28 songs of the measurement get all of them. The break, one bar of drums and the last chord alone have the volume of the Mains ("short" in `balance.level`): a few hits are no reason to turn an instrument up.
   Measured on 27 full pop songs with parts marked by people (RWC Popular Music Database with the AIST annotation, only for this test;
   the notes had 20 % errors on purpose; version 0.27 with whole parts in brackets):
 

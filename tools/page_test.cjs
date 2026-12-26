@@ -480,7 +480,7 @@ const waits = (p, name) => p.waitForSelector(`.key[data-waits][data-piece="${nam
 const plays = (p, name) => p.waitForSelector(`.key[data-plays][data-piece="${name}"]`, { timeout: 15000 });
 tests["the panel does what the keyboard does"] = async (p) => {
   await openStyle(p);
-  assert.equal(await p.locator('.key[data-piece="Intro 2"]').isDisabled(), true, "a button with no lamp has no content");
+  assert.equal(await p.locator(".key[data-piece]:disabled").count(), 0, "each song fills all buttons");
   await p.evaluate(() => {                                       // the line under the panel says it when a fill plays
     window.fills = 0;
     new MutationObserver(() => { if (document.querySelector("#yam-now").textContent.startsWith("This is the fill")) window.fills++; }).observe(document.querySelector("#yam-now"), { childList: true, characterData: true, subtree: true });
@@ -1080,7 +1080,16 @@ tests["the song is on top, the buttons of the keyboard under it, then the mixer"
   await openStyle(p);
   const top = await p.evaluate(() => ["yam-song", "panel", "yam-now", "yam-strips"].map((id) => document.getElementById(id).getBoundingClientRect().top));
   assert.deepEqual([...top].sort((a, b) => a - b), top);
-  // a button without content, and the buttons that need the keys of the instrument, say so; they do not play
+  for (const [name, words] of [["Intro 2", /^Intro II is one bar of drums\. Then Main A starts\.$/], ["Ending 2", /^Ending II is only the last chord\. Then the style stops\. Hold /],
+    ["Ending 3", /^Ending III plays 9 bars\. /]]) {
+    await p.click(`[data-piece="${name}"]`);
+    assert.match(await text(p, "#yam-now"), words);
+  }
+  // a button that the user removed, and the buttons that need the keys of the instrument, say so; they do not play
+  await p.click("#yam-edit");
+  await p.click('[data-piece="Intro 2"]');
+  await p.click("#yam-remove");
+  await p.click("#yam-edit");
   await p.click('[data-piece="Intro 2"]', { force: true });      // for a screen reader it is not available
   assert.match(await text(p, "#yam-now"), /^This style has no Intro II\./);
   for (const [key, word] of [['[data-only="ots"]', "OTS LINK"], ['[data-only="stop"]', "SYNC STOP"], ["#yam-sync", "SYNC START"]]) {

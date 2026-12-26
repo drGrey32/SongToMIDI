@@ -290,18 +290,18 @@ window.SongToMIDIYamaha = (function () {
     }
     /* What the button does on the keyboard, in one sentence */
     function purpose(name) {
-      const then = after(name), me = spoken(name);
+      const then = after(name), me = spoken(name), count = find(name).bars;
       if (isMain(name)) return me + (role(name) ? " is the " + role(name).toLowerCase() + ". It" : "") + " repeats until you press another button.";
-      if (START.includes(name) && then) return me + " plays one time. Then " + then + " starts.";
-      if (START.includes(name)) return me + " plays one time.";
-      if (END.includes(name)) return me + " plays one time. Then the style stops.";
+      if (START.includes(name)) return me + (drumsOnly(name) ? " is one bar of drums." : " plays " + barsText(count) + ".") + (then ? " Then " + then + " starts." : "");
+      if (END.includes(name)) return me + (count <= v.ring ? " is only the last chord." : " plays " + barsText(count) + ".") + " Then the style stops.";
       if (isFill(name)) return "This is the fill: one bar that leads to " + main("Main " + letter(name)) + ".";
       return "Break is one bar with a short stop. Then " + (then || "the style") + " goes on.";
     }
 
     /* The style follows the chords of the left hand. Only an intro and an ending have their own chords: they need the chord of the key. */
+    const drumsOnly = (name) => Object.keys(v.loud[name] || {}).every((part) => v.drumParts.includes(part));
     function leftHand(name) {
-      if (!START.includes(name) && !END.includes(name)) return "";
+      if ((!START.includes(name) && !END.includes(name)) || drumsOnly(name)) return "";
       return "Hold " + v.keys.find((k) => k.shift === shift).name.replace(" major", "").replace(" minor", "m") + " with your left hand.";
     }
 
@@ -406,15 +406,14 @@ window.SongToMIDIYamaha = (function () {
        that SongToMIDI found has the fills of the song: they belong there. */
     const asFound = (s) => { const f = found(s.name); return !!f && f.bar === s.bar && f.bars === s.bars; };
     function overlap(s) {
-      const inside = (q, m) => q.bar >= m.bar && q.bar < m.bar + m.bars, one = (q) => v.oneBar.includes(q.name);
-      const what = (q) => (isFill(q.name) ? q.name : "the break");
+      const inside = (q, m) => q.bar >= m.bar && q.bar < m.bar + m.bars, one = (q) => isFill(q.name);
       if (one(s)) {
         const m = sections.find((q) => MAINS.includes(q.name) && inside(s, q) && !asFound(q));
         return m ? "This bar is also in " + m.name + ". " + m.name + " repeats, so you hear it each time. Move this bar, or make " + m.name + " shorter." : "";
       }
       if (!MAINS.includes(s.name)) return "";
       const f = sections.find((q) => one(q) && inside(q, s)), me = s.name;
-      if (f && !asFound(s)) return me + " includes " + what(f) + ". " + me + " repeats, so you hear it each time. Click Shorter, or choose another part.";
+      if (f && !asFound(s)) return me + " includes " + f.name + ". " + me + " repeats, so you hear it each time. Click Shorter, or choose another part.";
       const twin = sections.find((q) => q !== s && MAINS.includes(q.name) && Math.min(q.bar + q.bars, s.bar + s.bars) - Math.max(q.bar, s.bar) >= Math.min(q.bars, s.bars) / 2);
       return twin ? me + " and " + twin.name + " have the same bars, so they sound the same." : "";
     }
@@ -1039,11 +1038,11 @@ window.SongToMIDIYamaha = (function () {
     /* How far the user moved the level of a part from the automatic one (dB), and where its slider is */
     const moved = (part) => { const t = v.tracks.find((x) => parts[x.id] === part); return (t && levels[t.id]) || 0; };
     const levelOf = (part) => Math.max(1, Math.min(127, Math.round(EQUAL * Math.pow(10, moved(part) / 40))));
-    /* Where an instrument that is on plays, when it is not in each Main: "Only in Main B, Main D" */
+    /* Where an instrument that is on plays, when it is not in each Main: "Only in Main B, Main D", or "Only in Intro I" */
     function where(part) {
-      const at = sections.map((s) => s.name).filter((name) => !isFill(name) && v.loud[name] && part in v.loud[name]);
+      const at = sections.map((s) => s.name).filter((name) => !isFill(name) && v.loud[name] && part in v.loud[name]), mains = at.filter(isMain);
       if (!at.length) return "Has no notes in this style";
-      return sections.every((s) => !isMain(s.name) || at.includes(s.name)) ? "" : "Only in " + at.map(spoken).join(", ");
+      return sections.every((s) => !isMain(s.name) || at.includes(s.name)) ? "" : "Only in " + (mains.length ? mains : at).map(spoken).join(", ");
     }
     function levelSlider(t) {
       const cell = el("div", "level"), slider = el("input"), id = parts[t.id];

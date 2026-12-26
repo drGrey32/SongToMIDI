@@ -1,4 +1,5 @@
-"""What each button of the keyboard plays: Intro, Main A to D, a Fill In for each, Break and Ending, from the parts of the song (sections.py).
+"""What each button of the keyboard plays: three intros, Main A to D, a Fill In for each, Break and three endings, from the parts of the song
+(sections.py). Each song fills all of them, as 57 of 62 real styles do (owner, 2026-12-26: "I have never seen the app fill in intro II, III, break").
 
 A style is no copy of the song. The player uses its buttons in any order, and holds any chord (owner, 2026-12-26). In 39 styles of Yamaha keyboards,
 a Main has 2 to 8 bars, and each next Main has more instruments and more drums; a fill has one bar; an ending goes to its last chord on beat 1 of its
@@ -9,9 +10,14 @@ last bar, and this chord rings for the whole bar. So:
 3. `groups` puts the parts together that have the same name and the same band: a verse without drums and a verse with drums are two.
 4. `pick` takes up to four groups that differ the most, first a verse and a chorus. Each gets the 4 or 8 bars in which the band stays the same,
    and `cover` moves them so that each instrument of the song is in one of them when that is possible.
-5. `ending` finds the bars that lead best to the chord of the key. `last_chord` writes this chord for each instrument.
+5. `ending` finds the bars that lead best to the chord of the key. `last_chord` writes this chord for each instrument. Ending I is that; II is the
+   last chord at once; III has a way to it that is two times as long.
 6. `fill` finds the bar with the clearest drum fill that leads into a Main. `fill_in` keeps it when it fits the Main; else the Main goes on, with
    a short fill on the last beat.
+7. Intro I is the intro of the song; II is one bar of drums: the fill of Main A, or `count_in`; III is another start, from a place where the song leads to
+   a verse or a chorus (`way_in`).
+8. The break is a bar of the song where the drums stop. Only few songs have one (`pause`). Else the band plays beat 1 and stops, and the drums go
+   on with a short fill (`stop`), as in real styles.
 
 It needs only the data that the history keeps (yamaha.prepare), so a song of an older version gets the new buttons too.
 """
@@ -298,15 +304,22 @@ def fill(band: Band, spans, sure: np.ndarray, odd: np.ndarray, taken=frozenset()
 
 
 def pause(band: Band, spans, taken) -> int | None:
-    """The break: a bar inside the song where the drums stop, and start again in the next bar."""
+    """A break of the song: a bar where the drums stop, and start again in the next bar."""
     if band.drums is None:
         return None
     hits = (band.drums > 0).sum((1, 2)).astype(float)
     usual = float(np.median(hits[hits > 0])) if hits.any() else 0.0
     inside = [b for x, y in spans for b in range(x + 1, min(y, band.n - 1))]
-    found = [b for b in inside if usual >= 4 and band.whole[b] and b not in taken and hits[b] <= 0.35 * usual
+    found = [b for b in inside if usual >= 4 and band.whole[b] and b not in taken and hits[b] <= QUIET * usual
              and min(hits[b - 1], hits[b + 1]) >= 0.7 * usual]
     return min(found, key=lambda b: hits[b]) if found else None
+
+
+def together(band: Band, chosen: list[dict]) -> int:
+    """The bar for a break (stop): in the fullest Main, the first bar where the most instruments start on beat 1."""
+    full = max(chosen, key=lambda g: float(band.look[g["bars"]].mean(0).sum()))
+    count = np.sum([np.isin(full["bars"], bar[place == 0]) for _, (bar, place, _) in band.tracks], axis=0) if band.tracks else np.zeros(1)
+    return int(full["bars"][int(np.argmax(count))])
 
 
 # ---- the intro and the ending ----------------------------------------------------------------------------------------------
@@ -326,15 +339,46 @@ def intro(parts, repeats: set[int]) -> tuple[int, int] | None:
     return max(a, b - EDGE_BARS), b
 
 
+def leads_home(band: Band, at: int, home: tuple[int, bool]) -> float:
+    """How well the bar before this one leads to the chord of the key, and this one has it."""
+    here = next((c for c in band.chords[at] if c), None) if at < band.n else None
+    before = next((c for c in reversed(band.chords[at - 1]) if c), None)
+    up = band.lift[min(at, band.n - 1)]
+    step = (before[0] - up - home[0]) % 12 if before else 0
+    return (2.0 * (here is not None and (here[0] - up) % 12 == home[0]) - 0.7 * (before is not None and step == 0)
+            + {7: 1.0, 5: 0.7, 10: 0.7, 2: 0.4}.get(step, 0.0))                          # V, IV, bVII and II lead home
+
+
+def way_in(band: Band, parts, home: tuple[int, bool], sure: np.ndarray, repeats: set[int], other=None) -> tuple[int, int] | None:
+    """Another start: (first bar, bar after the last) of 4 bars, or 8 when the band plays alone, that lead to a part of the song. A band on a stage starts
+    with the end of the chorus in the same way. other: the bars of the first intro."""
+    first = {a: role for a, _, role in parts if role not in ("intro", "ending")}
+    alone = lambda w: any(role in ("intro", "solo") and a <= w[0] and w[-1] < b for a, b, role in parts)
+    loud, best = band.energy >= np.median(band.energy) - 10, (-99.0, None)
+    for at in range(4, band.n):
+        for size in (8, 4) if at >= 8 else (4,):
+            w = np.arange(at - size, at)
+            if not band.whole[w].all() or (size == 8 and not alone(w)):
+                continue
+            v = leads_home(band, at, home) + 2.0 * float(loud[w].mean()) - 1.0 * (np.ptp(band.lift[w]) > 0) + 0.5 * float(sure[at - 1])
+            v += {"verse": 2.5, "chorus": 2.0}.get(first[at], 1.5) if at in first else 0.0
+            v += 0.7 * alone(w) + 0.3 * (size == 8) - 0.6 * float(np.mean([b in repeats for b in w]))          # bars that no Main has
+            v -= 3.0 * float(np.mean([other[0] <= b < other[1] for b in w])) if other else 0.0
+            v -= 0.5 * float(np.clip(band.apart(w[: size // 2], w[size // 2:]) - 0.3, 0, 1))
+            if v > best[0]:
+                best = (v, (at - size, at))
+    return best[1]
+
+
 def ring_bars(bar_s: float) -> int:
     """How many bars the last chord of an ending rings."""
     return 1 if bar_s >= RING_S else 2
 
 
-def ending(band: Band, parts, home: tuple[int, bool], bar_s: float) -> tuple[int, int]:
+def ending(band: Band, parts, home: tuple[int, bool], bar_s: float, times: int = 1) -> tuple[int, int]:
     """The bars of the ending: (first bar, how many). Its last chord is the chord of the key, on beat 1 of the bar where `ring_bars` start, and up
-    to 4 bars of the song lead to it: the best way to this chord in the last parts of the song."""
-    ring, longest = ring_bars(bar_s), 4 if 4 * bar_s <= LEAD_S else 2
+    to 4 bars of the song lead to it: the best way to this chord in the last parts of the song. times: 2 for a way that is two times as long."""
+    ring, longest = ring_bars(bar_s), (4 if 4 * bar_s <= LEAD_S else 2) * times
     if band.n <= ring + 1:
         return 0, band.n
     loud = band.energy >= np.median(band.energy) - 10
@@ -344,12 +388,7 @@ def ending(band: Band, parts, home: tuple[int, bool], bar_s: float) -> tuple[int
     for at in range(2, band.n - ring + 1):
         lead = min(longest, at)
         w = np.arange(at - lead, at)
-        here = next((c for c in band.chords[at] if c), None) if at < band.n else None
-        before = next((c for c in reversed(band.chords[at - 1]) if c), None)
-        up = band.lift[min(at, band.n - 1)]
-        step = (before[0] - up - home[0]) % 12 if before else 0
-        v = 2.0 * (here is not None and (here[0] - up) % 12 == home[0]) - 0.7 * (before is not None and step == 0)
-        v += {7: 1.0, 5: 0.7, 10: 0.7, 2: 0.4}.get(step, 0.0)                            # V, IV, bVII and II lead home
+        v = leads_home(band, at, home) - 0.5 * (longest - lead)
         v += 2.0 * float(loud[w].mean()) + 0.5 * float(band.whole[w].all()) - 1.0 * (np.ptp(band.lift[w]) > 0)
         v += 1.0 * (at > first) + 0.5 * (at >= last) - 0.04 * abs(last - at) - 0.3 * ((at - first) % 4 > 0)
         v -= 0.3 * float(np.clip(band.apart(w[:1], w) - 0.3, 0, 1))
@@ -366,6 +405,8 @@ FAST = 0.4                     # s: a beat of a fast song
 FADE = 24                      # the last value of the expression (controller 11) in the last chord: 29 dB softer
 LOOSE = 0.03                   # beats between the strings of the last chord of a guitar
 PLUCKED = ("nylon", "steel", "clean", "drive")
+STICK = 37                     # the side stick: it counts in when the next part has no drums
+QUIET = 0.35                   # a bar with less than this part of the usual drum hits is a break already
 
 
 def is_kit(drums: np.ndarray) -> bool:
@@ -417,6 +458,25 @@ def fill_in(own: np.ndarray, main: np.ndarray, meter: int, places, beat_s: float
     rest = typical[(typical[:, 0] < last - 1e-6) | np.isin(typical[:, 2], KICKS)]
     rows = np.concatenate([rest, np.array(roll)])
     return rows[np.argsort(rows[:, 0], kind="stable")]
+
+
+def count_in(meter: int) -> np.ndarray:
+    """The drums of an intro with one bar when the Main after it has no drums: the side stick on each beat."""
+    return np.array([[k, k + 0.1, STICK, 90] for k in range(meter)], np.float64)
+
+
+def stop(band: dict[str, np.ndarray], drums: dict[str, np.ndarray], meter: int, beat_s: float) -> dict[str, np.ndarray]:
+    """A break: the band plays beat 1 (2 beats in a fast song) and stops; the drums (fill_in) go on. In 53 of 57 real
+    styles the drums go on, and in 34 the band has at most a tenth of its notes in the second half of the bar. Without drums, the band comes back on
+    the last beat."""
+    until = 2 if beat_s < FAST and meter > 2 else 1
+    out = {}
+    for part, x in band.items():
+        x = x[(x[:, 0] < until - 0.1) | ((x[:, 0] >= meter - 1.02) & (not drums))]
+        x[:, 1] = np.where(x[:, 0] < until - 0.1, np.minimum(x[:, 1], until), x[:, 1])
+        if len(x):
+            out[part] = x
+    return {**out, **drums}
 
 
 def last_chord(lead: np.ndarray, part: str, kind: str, home: tuple[int, bool], at: float, end: float) -> np.ndarray:
@@ -483,13 +543,24 @@ def choose(raw: dict) -> dict:
         f = fill(band, g["spans"], sure, odd, taken)
         taken.add(f)
         out.append(("Fill " + name[-1], f, 1))
-    stop = pause(band, [s for g in chosen for s in g["spans"]], taken | repeats)
-    if stop is not None:
-        out.append(("Break", stop, 1))
-    start = intro(parts, repeats)
-    if start:
-        out.append(("Intro 1", start[0], start[1] - start[0]))
-    out.append(("Ending 1", *ending(band, parts, tonic(raw), 60.0 / raw["tempo"] * (1.5 if raw["compound"] else 1.0) * band.meter)))
+    bar = pause(band, [s for g in chosen for s in g["spans"]], taken | repeats)
+    out.append(("Break", together(band, chosen) if bar is None else bar, 1))
+    home, bar_s = tonic(raw), 60.0 / raw["tempo"] * (1.5 if raw["compound"] else 1.0) * band.meter
+    start = intro(parts, repeats) or way_in(band, parts, home, sure, repeats)
+    other = way_in(band, parts, home, sure, repeats, start)
+    for name, x in (("Intro 1", start), ("Intro 3", other)):
+        if x and (name == "Intro 1" or x != start):
+            out.append((name, x[0], x[1] - x[0]))
+    if band.drums is not None:                                   # the drums of the fill that leads into Main A, or the side stick
+        out.append(("Intro 2", next(f for name, f, _ in out if name == "Fill A"), 1))
+    elif start and start[1] - start[0] > 2:
+        out.append(("Intro 2", start[1] - 2, 2))
+    end = ending(band, parts, home, bar_s)
+    ring = min(end[1], ring_bars(bar_s))
+    out += [("Ending 1", *end), ("Ending 2", end[0] + end[1] - ring, ring)]
+    long = ending(band, parts, home, bar_s, 2)
+    if long[1] > end[1]:
+        out.append(("Ending 3", *long))
     phrases = []
     for a, b, role in parts:
         _, at, size = window(band, [(a, b)], np.arange(a, b), sure, odd, agree)

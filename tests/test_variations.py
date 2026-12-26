@@ -127,7 +127,31 @@ def test_an_intro_from_the_song():
     late = [("verse", 8, "dbg", 0, True), ("chorus", 8, "dbgs", 4, True), ("solo", 8, "dg", 0, False), ("verse", 8, "dbg", 0, True),
             ("chorus", 8, "dbgs", 4, False)]
     assert sum(by_name(V.choose(song(late)))["Intro 1"]) == 24                         # the solo that leads to the verse
-    assert "Intro 1" not in by_name(V.choose(song([p for p in late if p[0] != "solo"])))
+    a, n = by_name(V.choose(song([p for p in late if p[0] != "solo"])))["Intro 1"]
+    assert (a + n) in (8, 16, 24) and n == 4                                            # no bars without a voice: the end of a part that leads to the next one
+
+
+def test_each_song_fills_all_buttons():
+    """In 57 of 62 real styles, no button is empty (owner, 2026-12-26: "I have never seen the app fill in intro II, III, break, ending II, III")."""
+    at = by_name(V.choose(song()))
+    assert list(at) == list(V.NAMES)
+    assert at["Intro 2"] == (at["Fill A"][0], 1)                                        # one bar of drums
+    a, n = at["Intro 3"]
+    assert n in (4, 8) and a >= 4 and (a + n) % 4 == 0                                  # another start than the intro of the song
+    (a, n), (last, ring), (first, long) = (at[f"Ending {k}"] for k in (1, 2, 3))
+    assert last + ring == a + n and ring in (1, 2) and long - ring == 2 * (n - ring)
+    assert at["Break"] == (at["Main C"][0], 1)                                          # the fullest Main
+    without = by_name(V.choose(song([(role, n, who.replace("d", ""), louder, False) for role, n, who, louder, _ in SONG])))
+    assert without["Intro 2"][1] == 2 and set(without) == set(V.NAMES) - ({"Main D", "Fill D"} - set(without))      # no drums: the last 2 bars of the intro
+
+
+def test_a_break_stops_the_band_and_the_drums_go_on():
+    chord = np.array([[0, 3.9, 60, 80], [0.02, 0.5, 64, 80], [1, 2, 60, 80], [3, 4, 62, 80]], float)
+    drums = {"Rhy2": groove(1)}
+    out = V.stop({"Chd1": chord, "Pad": chord[2:3]}, drums, 4, 0.5)
+    assert out["Rhy2"] is drums["Rhy2"] and "Pad" not in out
+    assert out["Chd1"][:, :3].tolist() == [[0, 1, 60], [0.02, 0.5, 64]]
+    assert V.stop({"Chd1": chord}, {}, 4, 0.5)["Chd1"][:, 0].tolist() == [0, 0.02, 3]   # a song without drums: the band comes back on the last beat
 
 
 def test_a_break_is_a_bar_without_drums_and_the_drums_come_back():
@@ -137,7 +161,7 @@ def test_a_break_is_a_bar_without_drums_and_the_drums_come_back():
     drums["notes"] = [n for n in every if not 22 * 2 - 0.01 <= n[0] < 23 * 2 - 0.01]
     assert by_name(V.choose(raw))["Break"] == (22, 1)
     drums["notes"] = [n for n in every if not 21 * 2 - 0.01 <= n[0] < 24 * 2 - 0.01]     # a quiet part is no break
-    assert "Break" not in by_name(V.choose(raw))
+    assert by_name(V.choose(raw))["Break"][0] not in (21, 22, 23)
 
 
 def test_the_bars_with_notes_that_come_again_are_chosen():

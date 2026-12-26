@@ -350,7 +350,7 @@
   }
   /* As yamaha.loud: all instruments are as loud as the others. The drums start in Main B, and the strings play from Main C on */
   const loudOf = (sections, parts) => Object.fromEntries(sections.map((s) => [s.name, Object.fromEntries(Object.values(parts)
-    .filter((part) => part && !(part === "Pad" && /[AB]$/.test(s.name)) && !(part === "Rhy2" && s.name === "Main A")).map((part) => [part, 0]))]));
+    .filter((part) => part && !(s.name === "Intro 2" && !/^Rhy/.test(part)) && !(part === "Pad" && /[AB]$/.test(s.name)) && !(part === "Rhy2" && s.name === "Main A")).map((part) => [part, 0]))]));
   function yamaha() {
     const base = ofKeyboard(STYLE), secs = run.song.seconds, beat = 60 / 96;
     const count = Math.floor((secs - 1) / beat / 4), beats = [], lines = [], chords = [], phrases = [];
@@ -361,9 +361,9 @@
     const at = (tag) => (phrases.find((p) => p[2] === tag) || phrases[1]);
     const mine = Object.values((kept && kept.chosen) || {}), every = ofKeyboard(SOUNDS);
     const names = Object.fromEntries([...every.notes, ...every.drums].flatMap((g) => g[1]).filter((x) => mine.includes(x[0])).map((x) => [x[0], x[1]]));
-    const sections = [{ name: "Intro 1", bar: 0, bars: 4 }];
+    const sections = [{ name: "Intro 1", bar: 0, bars: 4 }, { name: "Intro 2", bar: 3, bars: 1 }, { name: "Intro 3", bar: at("B")[1] - 4, bars: 4 }];
     for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[4], bars: at(x)[5] }, { name: "Fill " + x, bar: at(x)[6], bars: 1 });
-    sections.push({ name: "Ending 1", bar: count - 5, bars: 5 });
+    sections.push({ name: "Break", bar: at("C")[4], bars: 1 }, { name: "Ending 1", bar: count - 5, bars: 5 }, { name: "Ending 2", bar: count - 1, bars: 1 }, { name: "Ending 3", bar: count - 9, bars: 9 });
     return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "verse", "Main C": "chorus", "Main D": "solo" }, looks: { "Main A": "without drums", "Main B": "with drums" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept || {},
       loud: loudOf((kept && kept.sections) || sections, Object.fromEntries(base.tracks.map((t) => [t.id, kept && kept.parts && t.id in kept.parts ? kept.parts[t.id] : t.part]))),
       audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)) });

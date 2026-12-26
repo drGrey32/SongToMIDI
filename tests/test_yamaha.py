@@ -500,7 +500,9 @@ def test_a_song_of_an_older_version_gets_the_new_buttons():
     mine = {"name": "Main B", "bar": best[0]["bar"], "bars": 4}
     kept = {"sections": [next(s for s in best if s["name"] == "Main A"), mine], "parts": parts, "shift": 1}
     first = next(s for s in now["sections"] if s["name"] == "Main A")
-    assert Y.newer(new, kept) == {"sections": [first, mine], "shift": 1}
+    assert Y.newer(new, kept) == {"sections": [first, mine], "shift": 1}                        # the buttons that the user removed stay away
+    empty = {**old, "sections": [s for s in best if s["name"] not in ("Intro 2", "Break")]}      # version 0.32 left these empty
+    assert [s["name"] for s in Y.newer(Y.renew(empty), kept)["sections"]] == ["Main A", "Main B", "Intro 2", "Break"]
     assert Y.newer(new, {**kept, "plan": Y.PLAN})["sections"] == kept["sections"]
     assert Y.newer(new, {"parts": {**parts, "0": ""}}) == {"parts": {**parts, "0": ""}} and Y.newer(now, kept) == kept
 
@@ -597,7 +599,7 @@ def test_random_songs_keep_the_rules_of_a_style_file(seed):
         return
     key = build(parts, "", "", g, C.song_key(song_chords, g.bars)[0])["key"]
     raw = Y.prepare(planned, g, found, song_chords, key, "Song", "", g.times[-1])
-    assert all(s["bar"] >= 0 and 1 <= s["bars"] <= 8 and s["bar"] + s["bars"] <= bars for s in raw["sections"])
+    assert all(s["bar"] >= 0 and 1 <= s["bars"] <= (10 if s["name"] == "Ending 3" else 8) and s["bar"] + s["bars"] <= bars for s in raw["sections"])
     raw["lift"] = [int(x) for x in r.choice([0, 0, 1, -2], bars)]
     for choice in ({}, {"beat": 1, "shift": -3}, {"parts": {str(t["id"]): "Rhy1" if t["drums"] else "Chd1" for t in raw["tracks"]}}):
         same_notes_on_the_keyboard(raw, choice)
@@ -817,7 +819,8 @@ def test_the_original_song_is_as_loud_as_the_style(tmp_path):
             assert 10 * np.log10(sum(10 ** (balance.measure(side, rate) / 10) for side in x.T)) == pytest.approx(balance.EACH + Y.PIECE_LOUD, abs=0.2)
     raw, _, _ = raw_of()
     loud = Y.loud(raw, {})
-    assert set(loud) == {s["name"] for s in raw["sections"]} and all(-12 < x < 4 for row in loud.values() for x in row.values())
+    assert set(loud) == {s["name"] for s in raw["sections"]}
+    assert all(-12 < x < 4 for name, row in loud.items() if name not in ("Intro 2", "Break", "Ending 2") for x in row.values())
 
 
 def test_an_instrument_with_few_notes_is_in_the_style():
@@ -836,6 +839,18 @@ def test_an_instrument_that_never_plays_is_off():
     sections = [{"name": "Intro 1", "bar": 0, "bars": 2}, {"name": "Main A", "bar": 2, "bars": 8}, {"name": "Ending 1", "bar": 12, "bars": 4}]
     notes = lambda *bars: np.array([[b * 2.0, b * 2.0 + 1.5, 60, 90] for b in bars])
     assert [Y._plays(notes(*x), beats, lines, sections) for x in ((13, 14), (4,), (4, 5, 6), (0,), (10,))] == [False, False, True, True, False]
+
+
+def test_the_drums_count_in_and_play_through_the_break():
+    raw, _, _ = raw_of()
+    at = {s["name"]: s for s in Y._arrange(raw, Y.check(raw, {}))[0]}
+    assert set(at["Intro 2"]["notes"]) == {"Rhy2"} and at["Intro 2"]["short"] and at["Break"]["short"] and at["Ending 2"]["home"] == 0
+    assert set(at["Break"]["notes"]) == {"Rhy2", "Bass", "Chd2"} and at["Break"]["notes"]["Rhy2"][:, 0].max() >= 3
+    assert all((x[:, 1] <= 1).all() for part, x in at["Break"]["notes"].items() if part != "Rhy2")
+    bare = {**raw, "tracks": [{**t, "notes": [n for n in t["notes"] if n[0] >= raw["beats"][raw["lines"][at["Main A"]["bars"][1]]]]} if t["drums"] else t
+                              for t in raw["tracks"]]}
+    sticks = next(s for s in Y._arrange(bare, Y.check(bare, {}))[0] if s["name"] == "Intro 2")["notes"]["Rhy2"]
+    assert sticks[:, 0].tolist() == [0, 1, 2, 3] and set(sticks[:, 2]) == {37}                 # Main A has no drums: the side stick on each beat
 
 
 def test_a_fill_keeps_the_instruments_of_its_main():

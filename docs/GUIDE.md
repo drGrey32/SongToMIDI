@@ -143,11 +143,13 @@ A new page opens: step 4, **Keyboard style**.
 
 1. You see the buttons of your keyboard, and they do what the real ones do: choose a button, then click **START/STOP**. To hear a part at once, click it in the
    picture of the song.
-   - **Intro** plays one time, then **A** starts.
+   - **Intro** plays one time, then **A** starts. **I** is the intro of the song. **II** is one bar of drums that counts in. **III** is another start from
+     the song.
    - **A**, **B**, **C** and **D** repeat while you play. The line under the buttons says which part of the song it is, for example "Main A is the verse
      without drums".
    - **Fill** is one bar that leads to its letter. When you go from A to C, you hear the fill of C first.
-   - **Ending** plays one time, then the style stops.
+   - **Break** is one bar: the band stops, and the drums go on. Then the button that played before goes on.
+   - **Ending** plays one time, then the style stops. **I** leads to the last chord. **II** is only the last chord. **III** is longer.
 
    You hear **The style**: the notes of the style, with the sounds and volumes that the file gets. Choose **The original song** to
    compare: these are the instruments of the recording without the voice, in a new mix with less echo. It is cleanest with **Best quality**. The green line shows where in the song the button comes from. The strong bars of the song are in the style, the faint
