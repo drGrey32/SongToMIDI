@@ -94,6 +94,9 @@ def test_a_graphics_part_that_stopped_gives_its_work_to_the_processor(monkeypatc
     odd, full = AssertionError(), RuntimeError("MPS backend out of memory")
     card.must_work("mps")
     assert not card.gave_up(odd, "mps") and card.gave_up(full, "mps") and card.gave_up(full, "cuda") and not card.gave_up(full, "cpu")
+    # it answers again, but it lost this work; a download that failed is no error of the graphics part
+    lost, download = RuntimeError("command buffer exited with error status"), RuntimeError("Failed to download one.ckpt from any source: http")
+    assert card.gave_up(lost, "mps") and not card.gave_up(download, "mps") and not card.gave_up(lost, "cpu")
     works[0] = False
     card.must_work("cpu")
     with pytest.raises(RuntimeError) as error:

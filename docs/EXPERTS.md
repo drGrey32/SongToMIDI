@@ -360,8 +360,8 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   PyTorch 2.13: 0 to -30 dB and 92 drum hits, not 18. The cause there: each `linear` layer with a bias is wrong (PyTorch 2.11, 2.13 and 2.16), and right
   without the bias. SongToMIDI adds the bias in a second step (`bias_in_a_second_step`): -73 dB or better. With this, macOS 26.7 and 27.0 with PyTorch 2.16
   give the notes of the processor, but 2 to 4 of 55 drum hits differ. macOS 15 with PyTorch 2.11: the same tracks, but no bass notes and no chords. When the
-  graphics part stops, PyTorch prints it and goes on with wrong numbers. So each long work ends with a small sum (`still_works`); if it is wrong, the
-  processor does the work again.
+  graphics part stops, PyTorch prints it and goes on with wrong numbers. So each long work ends with a small sum (`still_works`); if it is wrong, or if
+  PyTorch reports an error, the processor does the work again (`gave_up`).
 - **Real computers.** `.github/workflows/computers.yml` installs SongToMIDI as a user does it on Macs (Intel, Apple chip) and Windows (10, 11, ARM), runs all tests,
   converts a short song, compares the notes with the notes of the song (`tools/computer_test.py`) and opens the window. On the Macs, `tests/virtual_keyboard.py` puts the simulated keyboard behind real MIDI ports.
 - Safety: signed updates (`sign.py`, `tools/release.py`, signed on GitHub by `.github/workflows/sign-release.yml`), pinned model files (`notes.PINS`), links to public hosts only

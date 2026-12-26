@@ -76,12 +76,16 @@ def must_work(device: str):
 
 def gave_up(e: Exception, device: str) -> bool:
     """True when the processor must do this work again: the graphics card is full or has an error of its driver, or the graphics part of an Apple
-    chip stopped (any error can come after that)."""
+    chip stopped (any error can come after that) or had an error of PyTorch: it can answer again a moment later, but this work is lost."""
     from .notes import out_of_memory
 
     if isinstance(e, Stopped) or device == "cpu":
         return False
-    driver = device == "cuda" and any(x in str(e).lower() for x in ("cuda", "cudnn", "cublas", "cufft", "unable to find an engine"))
+    text = str(e).lower()
+    if device == "mps":
+        driver = isinstance(e, RuntimeError) and "download" not in text
+    else:
+        driver = any(x in text for x in ("cuda", "cudnn", "cublas", "cufft", "unable to find an engine"))
     return driver or out_of_memory(e) or (device == "mps" and not still_works())
 
 

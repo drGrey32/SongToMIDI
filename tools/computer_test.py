@@ -4,6 +4,7 @@
     python tools/computer_test.py make song.wav      a short song with drums, a bass and chords
     python tools/computer_test.py check <folder>     the MIDI file has the notes of this song, and few others
     python tools/computer_test.py window             the window opens, and its page runs
+    python tools/computer_test.py log                the end of the program log (after a conversion that failed)
 """
 from __future__ import annotations
 
@@ -38,6 +39,9 @@ def run_all(*qualities: str):
                 subprocess.run([sys.executable, "-m", "songtomidi.cli", "-y", "-q", quality, "-o", f"out-{quality}", "song.wav"], env=env, check=True)
                 subprocess.run([*me, "check", f"out-{quality}"], env=env, check=True)
                 clock(quality)
+        except subprocess.CalledProcessError:
+            subprocess.run([*me, "log"], env=env, check=False)
+            raise
         finally:
             failed = tests.wait()
             out.seek(0)
@@ -50,6 +54,14 @@ def run_all(*qualities: str):
     clock("the window")
     if failed:
         raise SystemExit("A test failed.")
+
+
+def show_log(letters: int = 6000):
+    """The end of the program log: the message on the screen does not tell the cause of a failure."""
+    from songtomidi.settings import cache_dir
+
+    log = cache_dir() / "songtomidi.log"
+    print(log.read_text(encoding="utf-8", errors="replace")[-letters:] if log.exists() else "no log", flush=True)
 
 
 def make(path: str):
@@ -125,10 +137,9 @@ def window():
                 continue
         raise SystemExit("The page of the window did not start.")
     finally:
-        log = cache_dir() / "songtomidi.log"
-        print(log.read_text(encoding="utf-8", errors="replace")[-3000:] if log.exists() else "no log")
+        show_log(3000)
         process.terminate()
 
 
 if __name__ == "__main__":
-    {"all": run_all, "make": make, "check": check, "window": window}[sys.argv[1]](*sys.argv[2:])
+    {"all": run_all, "make": make, "check": check, "window": window, "log": show_log}[sys.argv[1]](*sys.argv[2:])
