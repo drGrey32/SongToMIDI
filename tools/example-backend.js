@@ -41,8 +41,9 @@
     ["save", "Finish", "Writing the MIDI file"],
   ];
   const TITLES = { vocals: "Vocals", drums: "Drums", bass: "Bass", guitar: "Guitar", piano: "Piano", other: "Other", song: "Song" };
-  // Simulated durations of each step in seconds of real time (the time shown is scaled to the example estimate).
-  const SIM = { download: 4, split: 14, notePerStem: 4, combine: 1.2, save: 0.6 };
+  // Simulated durations of each step in seconds of real time: a conversion needs about 10 s, and each step shows (the time shown is scaled to the
+  // example estimate).
+  const SIM = { download: 1, split: 3.5, notePerStem: 0.9, combine: 0.5, save: 0.2 };
 
   const { VERSION, SCORE, SOUNDS, STYLE } = window.SONGTOMIDI_EXAMPLE_DATA;       // made by tools/build_test_page.py
   const update = { state: "idle" };
@@ -148,7 +149,7 @@
       return { key: d[0], title: d[1], doing: d[2], status, fraction, phase: "", detail: "", now: {}, _start: start, _len: len };
     });
     if (R.stopAt && now >= R.stopAt) R.status = "stopped";
-    if (R.fails && t >= 2.2) { R.status = "failed"; }
+    if (R.fails && t >= 0.1 + SIM.download / 2) { R.status = "failed"; }
     if (!R.status && t >= at) R.status = "finished";
     if (R.status === "failed") {
       const s = steps[1]; s.status = "failed";
