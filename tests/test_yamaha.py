@@ -793,6 +793,20 @@ def test_a_piece_rings_out_after_its_end():
     assert np.abs(drums[end: end + rate // 10]).max() > 0.01 and np.abs(drums[end + rate: end + rate + 3200]).max() > 1e-4         # the crash
 
 
+def test_an_ending_gets_slower():
+    """ENDING/rit.: the same sound up to the place where it starts, then each beat is longer, 1.7 times at the end."""
+    raw, _, _ = raw_of()
+    choice, rate, beat = {"keyboard": "PSR-SX720"}, 32000, 60 / raw["tempo"]
+    play = lambda slow: sf.read(io.BytesIO(Y.piece(raw, choice, "Ending 1", "Bass", None, slow)), always_2d=True)[0][:, 0]
+    even, rit = play(None), play(2 * beat)
+    long = len(even) / rate - Y.RING_S - 2 * beat
+    assert len(rit) - len(even) == pytest.approx(Y.RIT * long * rate, abs=3)
+    same = int(1.9 * beat * rate)
+    assert np.abs(even[:same] - rit[:same]).max() < 0.02 and np.abs(rit).max() > 0.05
+    times = Y.slower(np.arange(0.0, 9.0), 4.0, 8.0)
+    assert list(times[:5]) == [0, 1, 2, 3, 4] and (np.diff(times, 2)[3:7] > 0).all() and times[8] == pytest.approx(8 + 4 * Y.RIT)
+
+
 def test_the_original_song_is_as_loud_as_the_style():
     raw, _, _ = raw_of()
     bars = len(raw["lines"]) - 1

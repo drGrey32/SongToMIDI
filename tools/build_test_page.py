@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "src" / "songtomidi" / "gui" / "static"
 sys.path.insert(0, str(ROOT / "src"))
 
-from songtomidi import __version__, yamaha  # noqa: E402
+from songtomidi import __version__, popular, yamaha  # noqa: E402
 from songtomidi import score as sc  # noqa: E402
 
 SEARCH = ('<meta name="claude:search" content="A working copy of the SongToMIDI desktop window with example data. '
@@ -80,7 +80,7 @@ def example_score() -> dict:
 
 
 def example_yamaha() -> dict:
-    """The Yamaha screen of the test page: the same data as the app sends (src/songtomidi/yamaha.py) for two keyboards. The
+    """The Yamaha screen of the test page: the same data as the app sends (src/songtomidi/yamaha.py) for each keyboard. The
     example backend sets the beats and the bars for the length of each song."""
     names = [("Vocals · lead", "vocals", 52, ""), ("Vocals · backing", "vocals", 53, ""), ("Drums", "drums", 0, "Rhy2"),
              ("Bass", "bass", 33, "Bass"), ("Guitar · melody", "guitar", 27, "Phr1"), ("Guitar · chords", "guitar", 25, "Chd1"),
@@ -91,7 +91,12 @@ def example_yamaha() -> dict:
            "tracks": [{"id": i, "name": n, "stem": s, "drums": s == "drums", "program": p, "part": part,
                        "notes": np.zeros((9, 4)).tolist()} for i, (n, s, p, part) in enumerate(names)]}
     volumes = {"Rhy2": 74, "Bass": 69, "Chd1": 78, "Phr1": 71, "Pad": 58}           # example values
-    return {k: {**yamaha.view(raw, {"keyboard": k}), "volumes": volumes} for k in ("", "PSR-SX720")}
+    return {k: {**yamaha.view(raw, {"keyboard": k}), "volumes": volumes} for k in ("", *yamaha.KEYBOARDS)}
+
+
+def popular_songs() -> list[list]:
+    """[title, artist, album, seconds, plays in millions]: the first part of the list of the app (popular.py), for the search field."""
+    return [[c[3], c[4], c[5], int(c[2]), float(c[0]) * (popular.ABROAD if c[6] else 1)] for *_, c in popular._rows()[:6000]]
 
 
 def data_uri(path: Path, mime: str) -> str:
@@ -105,7 +110,7 @@ def build() -> str:
     html = text("index.html")
     tokens = re.sub(r'url\("(fonts/[^"]+)"\)', lambda m: f'url("{data_uri(STATIC / m[1], "font/woff2")}")', text("tokens.css"))
     data = {"VERSION": __version__, "SCORE": example_score(), "STYLE": example_yamaha(),
-            "SOUNDS": {k: yamaha.all_sounds(k) for k in ("", "PSR-SX720")}}
+            "SOUNDS": {k: yamaha.all_sounds(k) for k in ("", *yamaha.KEYBOARDS)}, "POPULAR": popular_songs()}
     example = ("window.SONGTOMIDI_EXAMPLE_DATA = " + json.dumps(data, separators=(",", ":")) + ";\n"
                + (ROOT / "tools" / "example-backend.js").read_text(encoding="utf-8"))
     html = html.replace('<link rel="icon" href="icon.svg" type="image/svg+xml">',

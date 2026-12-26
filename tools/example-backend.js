@@ -1,6 +1,6 @@
 /* Example backend for the SongToMIDI test page (tools/build_test_page.py). It answers like gui/server.py, with
    simulated songs, times, sounds and notes, so the navigation can be tested in a browser. Nothing is downloaded
-   or saved. A run takes about 45 s. Search for "fail" to get a song whose download fails. */
+   or saved. A run takes about 10 s. Search for "fail" to get a song whose download fails. */
 "use strict";
 
 (function () {
@@ -27,10 +27,10 @@
   ];
   const FAIL = ["Blocked recording (example of a failed download)", "Example artist", "", 200];
   const MODELS = [
-    ["best", "Best quality", "Six clean tracks: vocals, drums, bass, guitar, piano and the rest.", 700, 0.20, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
-    ["balanced", "Good quality", "The same six tracks, but the instruments mix more.", 0, 0.06, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
-    ["fast", "Quick", "Four tracks: vocals, drums, bass and the rest.", 0, 0.04, ["vocals", "drums", "bass", "other"]],
-    ["none", "Do not separate", "Notes from the whole song at once. The instruments are often mixed up.", 0, 0, []],
+    ["best", "Best quality", "The most accurate. Worth the wait.", 700, 0.20, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
+    ["balanced", "Good quality", "Some notes go to the wrong track.", 0, 0.06, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
+    ["fast", "Quick", "Rough. Guitar and piano share one track.", 0, 0.04, ["vocals", "drums", "bass", "other"]],
+    ["none", "Do not separate", "Poor for a band. Good for one instrument alone.", 0, 0, []],
   ];
   const STEPS = [
     ["find", "Find", "Finding the song"],
@@ -45,11 +45,12 @@
   // example estimate).
   const SIM = { download: 1, split: 3.5, notePerStem: 0.9, combine: 0.5, save: 0.2 };
 
-  const { VERSION, SCORE, SOUNDS, STYLE } = window.SONGTOMIDI_EXAMPLE_DATA;       // made by tools/build_test_page.py
+  const { VERSION, SCORE, SOUNDS, STYLE, POPULAR } = window.SONGTOMIDI_EXAMPLE_DATA;       // made by tools/build_test_page.py
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();
   let keyboard = "", hidden = [], chosen = null;        // the settings of the user
+  const ofKeyboard = (lists) => lists[keyboard] || lists[""];
   /* The keyboard on the USB cable. In the artifact (a page in a frame), one comes after 8 s. */
   let plugged = null;
   const plug = (model) => { plugged = model ? { model, keyboard: model, tested: false, copied: null } : null; };
@@ -69,6 +70,20 @@
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   let previewUrl = "";
+  /* The well-known songs for the words that are typed so far, the most-played one first: as search.strength and popular.find */
+  const fold = (text) => text.replace(/(?<=\p{L})['’](?=\p{L})/gu, "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("&", " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const LIST = POPULAR.concat(CATALOGUE.filter((s) => !POPULAR.some((x) => fold(x[0]) === fold(s[0]))).map((s) => [...s, 1]))
+    .map((s) => ({ song: s.slice(0, 4), plays: s[4], title: fold(s[0].replace(/\s*[([][^)\]]*(remaster|official|version)[^)\]]*[)\]]/i, "")), artist: fold(s[1]) }));
+  function strength(q, title, artist) {
+    const bare = (x) => x.replace(/^(the|a|an) /, ""), starts = (x) => x.startsWith(q) || bare(x).startsWith(q), each = q.split(" "), all = " " + title + " " + artist + " ";
+    if (!all.includes(" " + q)) return each.length < 2 || each.some((w) => !all.includes(" " + w)) ? 0 : each.length > 2 || each[each.length - 1].length > 2 ? 1 : 0.1;
+    if (title === q || bare(title) === q) return 3;
+    if (starts(title)) return 1;
+    if (starts(artist)) return q.length > 2 && q !== "the" ? 1 : 0.02;
+    if (q.length < 3) return 0;
+    return (" " + artist + " ").includes(" " + q + " ") || !(" " + title).includes(" " + q) && !(" " + artist).includes(" " + q) ? 1 : 0.1;
+  }
+  const best = (q) => LIST.map((x) => [x.plays * strength(fold(q), x.title, x.artist), x.song]).filter((x) => x[0]).sort((a, b) => b[0] - a[0]).slice(0, 10).map((x) => x[1]);
   function keep(s) {
     const id = "ex" + nextId++;
     const song = { id, title: s[0], artist: s[1], album: s[2], seconds: s[3], length: clock(s[3]), thumb: "", path: !!s[4], kind: s[5] || "Song" };
@@ -334,7 +349,7 @@
   }
   const styleFile = () => { const f = run.saved.style; return { name: f ? f.name : "", old: !!f && f.state !== stateOf("style") }; };
   function yamaha() {
-    const base = STYLE[keyboard === "PSR-SX720" ? keyboard : ""], secs = run.song.seconds, beat = 60 / 96;
+    const base = ofKeyboard(STYLE), secs = run.song.seconds, beat = 60 / 96;
     const count = Math.floor((secs - 1) / beat / 4), beats = [], lines = [], chords = [], phrases = [];
     for (let i = 0; i <= count * 4; i++) { beats.push(0.8 + i * beat); if (i % 4 === 0) lines.push(i); }
     for (let i = 0; i < count * 4; i++) chords.push([[7, 0, -1], [2, 0, -1], [4, 1, -1], [0, 0, -1]][Math.floor(i / 4) % 4]);
@@ -343,7 +358,7 @@
     // the whole part for a button: with the neighbours of the same letter, up to 32 bars
     phrases.forEach((p, i) => { for (let k = i + 1; k < phrases.length && phrases[k][2] === p[2] && phrases[k][1] - p[0] <= 32; k++) p[5] = phrases[k][1] - p[0]; });
     const at = (tag) => (phrases.find((p) => p[2] === tag) || phrases[1]);
-    const mine = Object.values((kept && kept.chosen) || {}), every = SOUNDS[keyboard === "PSR-SX720" ? keyboard : ""];
+    const mine = Object.values((kept && kept.chosen) || {}), every = ofKeyboard(SOUNDS);
     const names = Object.fromEntries([...every.notes, ...every.drums].flatMap((g) => g[1]).filter((x) => mine.includes(x[0])).map((x) => [x[0], x[1]]));
     const sections = [{ name: "Intro 1", bar: 0, bars: 4 }];
     for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[4], bars: at(x)[5] }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
@@ -395,26 +410,18 @@
   window.SONGTOMIDI_EXAMPLE = {
     async hello() { return { prefs: prefs(), folder, run: null, example: true, native: false, version: VERSION, update: updateInfo(), interrupted: null, updated: null, keyboard: plugged }; },
     async search(q, wide) {
-      // Like the real search: the quick search, then the wide search when nothing matches well. "jerma rats" is found
+      // Like the real search: the well-known songs, then the wide search when nothing matches well. "jerma rats" is found
       // only by the wide search (a video); words that match nothing give spelling suggestions.
       await wait(wide ? 900 + Math.random() * 600 : 250 + Math.random() * 300);
       const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-      const hit = (s) => words.every((w) => (s[0] + " " + s[1] + " " + s[2]).toLowerCase().includes(w));
-      const pool = wide ? CATALOGUE.concat(WIDE) : CATALOGUE;
-      let list = pool.filter(hit);
+      let list = best(q);
       const weak = !list.length;
-      if (!list.length) list = pool.filter((s) => words.some((w) => w.length > 2 && (s[0] + " " + s[1]).toLowerCase().includes(w)));
+      if (wide) list = list.concat(WIDE.filter((s) => words.some((w) => w.length > 2 && (s[0] + " " + s[1]).toLowerCase().includes(w))));
       if (/fail|error/.test(q.toLowerCase())) list = [FAIL, ...list];
       const suggestions = wide && !list.length ? ["hotel california eagles", "hotel california"] : [];
-      return { songs: list.slice(0, 8).map(keep), weak: weak && list.length > 0 || (!wide && !list.length), wide: !!wide, pending: false, suggestions };
+      return { songs: list.slice(0, 10).map(keep), weak: weak && list.length > 0 || (!wide && !list.length), wide: !!wide, pending: false, suggestions };
     },
-    async quick(q) {
-      // Like YouTube Music's list under its search field: at once, a few songs, no lengths
-      await wait(60 + Math.random() * 60);
-      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-      const list = CATALOGUE.filter((s) => words.every((w) => (s[0] + " " + s[1]).toLowerCase().includes(w))).slice(0, 4);
-      return { songs: list.map((s) => ({ ...keep(s), seconds: null, length: "" })) };
-    },
+    async quick(q) { return { songs: best(q).map(keep) }; },         // from the list in the app: at once
     async preview(id) {
       await wait(700);
       if (!songs.has(id)) fail("That song is no longer in the list. Search for it again.");
@@ -430,7 +437,7 @@
     },
     async resolve(text) {
       await wait(500);
-      if (/^https?:|^spotify:/i.test(text)) return { song: keep(CATALOGUE[0]) };
+      if (/https?:|^spotify:|^[\w-]+\.[\w.-]+\//i.test(text)) return { song: keep(CATALOGUE[0]) };
       fail("There is no audio file at that path.", "Check the path, or drag the file into the window.");
     },
     async upload(file) {
@@ -502,12 +509,13 @@
     },
     async printScore() { return { ok: true }; },
     async yamaha() { await wait(60); return yamaha(); },
-    async yamahaSounds() { await wait(60); return SOUNDS[keyboard === "PSR-SX720" ? keyboard : ""]; },
+    async yamahaSounds() { await wait(60); return ofKeyboard(SOUNDS); },
     async yamahaExample(track) { return this.yamahaSound(yamaha().tracks.find((t) => t.id === track).stem, 13.3, 21.3); },
-    async yamahaPiece(choice, name, part, line = null) {      // the same simple sounds, one tone for each part; then 2 s in which they ring out
+    async yamahaPiece(choice, name, part, line = null, slow = null) {      // the same simple sounds, one tone for each part; then 2 s in which they ring out
       const y = yamaha(), s = choice.sections.find((x) => x.name === name), at = (b) => y.beats[y.lines[b] + (choice.beat || 0)];
       const t = y.tracks.find((q) => choice.parts[q.id] === part);
       const from = at(s.bar), end = at(s.bar + (line === null ? s.bars : line)), beat = 60 / 96;
+      if (slow !== null) return this.yamahaSound(t.stem, from, end + 2, end, 0, slow);
       return line === null ? this.yamahaSound(t.stem, from, end + 2, end) : this.yamahaSound(t.stem, end - beat, end + 2, end, beat);
     },
     async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { saved: styleFile(), sent: isSent(run) }; },
@@ -517,13 +525,14 @@
       const base = STYLE[""].volumes;
       return { volumes: Object.fromEntries(Object.values(choice.parts).filter(Boolean).map((part) => [part, base[part] || 66])) };
     },
-    async yamahaSound(stem, from, to, end = to, skip = 0) {   // end: no new notes after it
+    async yamahaSound(stem, from, to, end = to, skip = 0, slow = null) {   // end: no new notes after it. slow: it gets slower from here to its end (yamaha.slower)
       // simple sounds, exact in time: drums, bass, chords and a tune over G D Em C, so that each piece and each switch can be heard
       await wait(40);
       const beat = 60 / 96, sin = (f, t) => Math.sin(2 * Math.PI * f * t), first = Math.round((from - 0.8) / beat);
       const chords = [[98, 1, 1.25, 1.5], [73.4, 1, 1.26, 1.5], [82.4, 1, 1.19, 1.5], [65.4, 1, 1.26, 1.5]];
-      return wave(to - from - skip, (time) => {
-        const t = time + skip, stops = Math.exp(-12 * Math.max(0, t + from - end));
+      const long = end - from - slow, back = (t) => (slow === null || t <= slow ? t : t >= slow + 1.35 * long ? t - 0.35 * long : slow + (long / 0.7) * (Math.sqrt(1 + (1.4 * (t - slow)) / long) - 1));
+      return wave(to - from - skip + (slow === null ? 0 : 0.35 * long), (time) => {
+        const t = back(time + skip), stops = Math.exp(-12 * Math.max(0, t + from - end));
         const k = Math.min(Math.floor(t / beat + 1e-6), Math.max(1, Math.round((end - from) / beat)) - 1), u = t - k * beat, h = u % (beat / 2), b = (first + k) % 16, c = chords[Math.floor(b / 4)];
         if (stem === "drums") return (b % 2 ? 0.5 * (Math.random() - 0.5) * Math.exp(-18 * u) : sin(55, u) * Math.exp(-9 * u)) + 0.12 * (Math.random() - 0.5) * Math.exp(-90 * h);
         if (stem === "bass") return 0.7 * sin(c[0], u) * Math.exp(-3 * u) * stops;

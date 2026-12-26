@@ -80,8 +80,8 @@
   --cap-light-edge: oklch(0.920 0.005 110);
   --cap-light-front: oklch(0.540 0.006 110);
   --cap-ink: oklch(0.150 0.004 260);
-  --lamp-now: oklch(0.770 0.160 62);
-  --lamp-ready: oklch(0.650 0.180 254);
+  --lamp-now: oklch(0.750 0.164 50);
+  --lamp-ready: oklch(0.670 0.178 252);
   --lamp-off: oklch(0.240 0.006 260);
 
   /* Series colours: one per instrument track, fixed (COL-50). Always next to the track's name. */
@@ -145,6 +145,8 @@
   --header-h: 64px;
   --header-h-short: 56px;     /* in a window lower than 640 px */
   --drawer-w: 480px;          /* the Settings drawer (COMP-13) */
+  --files-w: 960px;           /* the file manager of the keyboard (COMP-07) */
+  --files-h: 680px;
 
   /* ---- Radius by role: 4 marks, 10 controls and rows, 18 floating layers (18 − 8 padding = 10) ---- */
   --radius-mark: 4px;

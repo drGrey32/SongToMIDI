@@ -1010,11 +1010,19 @@ def _for_page(raw: dict, c: dict) -> tuple[list[dict], dict[str, int], dict]:
     return out
 
 
-def piece(raw: dict, choice: dict, name: str, part: str, line: int | None = None) -> bytes:
+RIT = 0.35                 # the end of an ending with "rit.": its last beat is 1.7 times as long
+
+
+def slower(t, first: float, end: float):
+    """The times of a section that gets slower from first to end (s): ENDING/rit. on the keyboard, and slowDown in static/yamaha.js."""
+    return t + RIT * np.maximum(0, t - first) ** 2 / (end - first)
+
+
+def piece(raw: dict, choice: dict, name: str, part: str, line: int | None = None, slow: float | None = None) -> bytes:
     """What one part of the style plays in a section, as a WAV file: the notes, velocities, automatic volume and place of the file, at the
     tempo of the style, with an example of the sound that the user chose. The page adds the user's correction of the volume. After its end, the
     file has RING_S more: a cymbal rings out, and a string stops as on the instrument. line: only what still sounds after this bar line of the
-    section, when the player changes to another section there."""
+    section, when the player changes to another section there. slow: the section gets slower from this place (s) to its end."""
     import soundfile as sf
 
     c = check(raw, choice)
@@ -1038,6 +1046,9 @@ def piece(raw: dict, choice: dict, name: str, part: str, line: int | None = None
         gains[name, part] = 10 ** ((want + PIECE_LOUD - balance.measure(play(0, s["seconds"], s["seconds"]), rate)) / 20)
     end = s["seconds"] if line is None else min(max(0, line), s["beats"] // raw["meter"]) * raw["meter"] * beat_s
     first = 0.0
+    if slow is not None and 0 <= slow < end:
+        near[:, :2] = slower(near[:, :2], slow, end)
+        end = float(slower(end, slow, end))
     if line is not None:                                        # from the first note that still sounds there
         sounds = near[(near[:, 0] < end - 1e-6) & ((near[:, 0] > end - RING_S) if track["drums"] else (near[:, 1] > end - 0.1))]
         first = int((sounds[:, 0].min() if len(sounds) else end) * rate) / rate

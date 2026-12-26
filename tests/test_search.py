@@ -1,13 +1,16 @@
 """The song search, link reading and download fallback, with fake services (no internet needed)."""
 from __future__ import annotations
 
+import json
 import os
+import re
 import threading
 import types
 from pathlib import Path
 
 import pytest
 
+from songtomidi import popular
 from songtomidi import search as S
 from songtomidi.search import Searcher, Song
 
@@ -45,6 +48,19 @@ class FakeYTM:
 
 def wide_none(prefix, q, n):
     return []
+
+
+@pytest.fixture(autouse=True)
+def the_list(monkeypatch):
+    """The list of popular songs in the app: empty, or what a test puts there."""
+    rows = []
+    monkeypatch.setattr(popular, "_rows", lambda: rows)
+    return rows
+
+
+def known(plays, title, artist, seconds=200, home=""):
+    vid = (title + artist).replace(" ", "")[:11].ljust(11, "0")
+    return plays * 1e6, S.typed(S.plain_title(title, artist)), S.typed(artist), [str(plays), vid, str(seconds), title, artist, "", home]
 
 
 def test_artist_name_that_is_also_a_song_title():
@@ -166,11 +182,18 @@ def test_spotify_apple_and_deezer_links(monkeypatch):
     ytm = FakeYTM(songs=[song("Hotel California - 2013 Remaster", "Eagles", 391, vid="eagles"),
                          song("Hotel California", "Cover Band", 391, vid="cover")])
     s = Searcher(ytm, wide_none)
-    spotify = ('<meta property="og:title" content="Hotel California - 2013 Remaster" />'
-               '<meta property="og:description" content="Eagles · Hotel California · Song · 1976" />'
-               '<meta name="music:duration" content="391" />')
+    def player(entity):                                 # the page of Spotify's small player
+        data = {"props": {"pageProps": {"state": {"data": {"entity": entity}}}}}
+        return Page(f'<html><script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script></html>')
+
     pages = {
-        "https://open.spotify.com/track/40riOy7x9W7GXjyGp4pjAv": Page(spotify),
+        "https://open.spotify.com/embed/track/40riOy7x9W7GXjyGp4pjAv": player(
+            {"type": "track", "title": "Hotel California - 2013 Remaster", "artists": [{"name": "Eagles"}], "duration": 391000}),
+        "https://open.spotify.com/embed/album/2widuo17g5CEC66IbzveRu": player(
+            {"type": "album", "title": "Hotel California", "trackList": [{"title": "Hotel California", "subtitle": "Eagles", "duration": 391000}]}),
+        "https://open.spotify.com/embed/track/other": Page("<html>another form</html>"),
+        "https://open.spotify.com/oembed?url=https://open.spotify.com/track/other": Page(data={"title": "Hotel California - 2013 Remaster"}),
+        "https://spoti.fi/xyz": Page('<a href="https://open.spotify.com/track/40riOy7x9W7GXjyGp4pjAv?si=1">open</a>', url="https://spoti.fi/xyz"),
         "https://itunes.apple.com/lookup?id=635770202": Page(data={"results": [
             {"wrapperType": "track", "trackName": "Hotel California", "artistName": "Eagles", "trackTimeMillis": 391000}]}),
         "https://api.deezer.com/track/3135556": Page(data={"title": "Hotel California", "duration": 391,
@@ -179,6 +202,12 @@ def test_spotify_apple_and_deezer_links(monkeypatch):
     }
     monkeypatch.setattr(S, "_get", lambda url, **kw: pages[url])
     for link in ("https://open.spotify.com/track/40riOy7x9W7GXjyGp4pjAv?si=x",
+                 "https://open.spotify.com/intl-de/track/40riOy7x9W7GXjyGp4pjAv?si=x",
+                 "open.spotify.com/track/40riOy7x9W7GXjyGp4pjAv",
+                 "Listen to this: https://open.spotify.com/track/40riOy7x9W7GXjyGp4pjAv?si=x",
+                 "https://open.spotify.com/album/2widuo17g5CEC66IbzveRu",
+                 "https://open.spotify.com/track/other",
+                 "https://spoti.fi/xyz",
                  "spotify:track:40riOy7x9W7GXjyGp4pjAv",
                  "https://spotify.link/abc",
                  "https://music.apple.com/us/album/hotel-california/635770080?i=635770202",
@@ -539,8 +568,7 @@ def test_an_unfinished_word_finds_the_song_that_people_mean():
     quick = s.quick("yell")
     assert [x.title for x in quick.songs] == ["Yellow", "Yellow Submarine"] and quick.artist == ""
     found = s.find("yell")
-    assert [x.title for x in found.songs] == ["Yellow", "Yellow Submarine", "Bodak Yellow", "Yell",
-                                               "Yellow (Sped Up Version)"]
+    assert [x.title for x in found.songs] == ["Yellow", "Yellow Submarine", "Bodak Yellow", "Yellow (Sped Up Version)"]
     # The quick rows in place, then more. A song that has exactly the typed title stays, below the known ones; a cover
     # with few plays goes.
     assert [x.length for x in found.songs[:2]] == ["4:27", "2:39"]
@@ -622,3 +650,60 @@ def test_a_link_to_a_channel_gives_a_song_or_a_message(monkeypatch):
     assert M._song_from_ydl("channel").title == "Hotel California"
     with pytest.raises(M.SongError, match="not a song"):
         M._song_from_ydl("loop")
+
+
+def test_the_first_letters_give_the_most_played_songs_at_once(the_list):
+    class Silent(FakeYTM):
+        def _send_request(self, *a):
+            raise AssertionError("one letter needs no request")
+
+    titles = ["Yellow", "Yesterday", "You", "Yes", "Yeah!", "Young", "Your Song", "YMCA", "Yours", "Yell"]
+    the_list += [known(5000, "Numb", "Young Band"), known(2500, "Hotel (Yard Version)", "Eagles")]
+    the_list += [known(2000 - 100 * i, t, "Somebody") for i, t in enumerate(titles)]
+    s = Searcher(Silent(fail=AssertionError("one letter needs no request")), wide_none)
+    assert [x.title for x in s.quick("y").songs] == titles                  # a title with the letter; the most-played one first
+    assert [x.title for x in s.find("Y").songs] == titles                   # the full search changes nothing
+    assert s.quick("y").songs[0].seconds == 200
+
+
+def test_the_order_is_the_number_of_plays(the_list):
+    the_list += [known(3200, "Take On Me", "a-ha"), known(900, "Take On Me", "Other Band"), known(1500, "Taken", "One"),
+                 known(700, "I Take Two", "Two"),
+                 known(2700, "The Boxer", "Simon & Garfunkel")]
+    s = Searcher(FakeYTM(), wide_none)
+    assert [(x.title, x.artist) for x in s.quick("take").songs] == [("Take On Me", "a-ha"), ("Taken", "One"), ("Take On Me", "Other Band"),
+                                                                     ("I Take Two", "Two")]
+    assert [x.artist for x in s.quick("take on other").songs] == ["Other Band"]
+    the_list += [known(1100, "Don't Stop Me Now", "Queen")]
+    assert s.quick("dont st").songs[0].title == s.quick("don't st").songs[0].title == "Don't Stop Me Now"
+    assert s.quick("boxer").songs[0].title == "The Boxer" and s.quick("garf").songs[0].title == "The Boxer"
+    # a song that the list does not have comes in at its place
+    ytm = TypingYTM(["take on me"], [], {"take on me": [song("Take It", "New", views="1.2B")], "take": []})
+    assert [x.title for x in Searcher(ytm, wide_none).find("take").songs][:3] == ["Take On Me", "Taken", "Take It"]
+
+
+def test_a_song_of_another_country_comes_lower(the_list, monkeypatch):
+    the_list += [known(1400, "Khairiyat", "Arijit Singh", home="hi"), known(1300, "Killing Me Softly", "Fugees"), known(300, "Kids", "MGMT")]
+    monkeypatch.setattr(popular, "_homes", lambda: {popular.WATCH + c[1]: c[6] for *_, c in the_list if c[6]})
+    s = Searcher(FakeYTM(), wide_none)
+    assert [x.title for x in s.quick("k").songs] == ["Killing Me Softly", "Kids", "Khairiyat"]
+    for locale in ("hi", "en-IN"):
+        s.locale = locale
+        assert s.quick("k").songs[0].title == "Khairiyat"
+    s.locale = "en-US"
+    assert s.quick("khai").songs[0].title == "Khairiyat"
+
+
+def test_the_list_in_the_app(monkeypatch):
+    monkeypatch.undo()
+    rows = popular._rows()
+    assert len(rows) > 10_000 and all(len(cells) == 7 and len(cells[1]) == 11 for *_, cells in rows)
+    assert [r[0] for r in rows] == sorted((r[0] for r in rows), reverse=True)
+    for letter in "abcdefghijklmnopqrstuvwxyz":
+        songs = popular.find(letter, 10)
+        assert len(songs) == 10 and songs[0].plays > 300e6, letter
+        assert all(re.sub("^(the|a|an) ", "", S.fold(x.title)).startswith(letter) or S.fold(x.title).startswith(letter) for x in songs[:3]), letter
+    for q, title, artist in (("yel", "Yellow", "Coldplay"), ("bohem", "Bohemian Rhapsody", "Queen"), ("hotel cal", "Hotel California", "Eagles"),
+                             ("take on", "Take on Me", "a-ha"), ("wonderw", "Wonderwall", "Oasis"), ("billie je", "Billie Jean", "Michael Jackson")):
+        best = popular.find(q, 1)[0]
+        assert (S.fold(best.title), best.artist) == (S.fold(title), artist)

@@ -24,7 +24,8 @@
 .panel-pair .key + .key { margin-top: calc(16 * var(--u) - var(--space-2)); }
 .panel-pair .panel-name:last-child { align-items: start; }
 
-/* A button: a black cut-out in the panel, and in it a moulded cap that goes down when it is pressed. Its lamp is a window in the top edge. */
+/* A button: a black cut-out in the panel, and in it a moulded cap. Pressed, the cap goes down into the cut-out: a gap opens behind it, and less of
+   its front shows. Its lamp is in a notch of the back edge, and moves with it. */
 .key {
   position: relative;
   width: calc(27 * var(--u));
@@ -37,6 +38,8 @@
   color: var(--cap-ink);
   font: inherit;
   cursor: default;
+  touch-action: manipulation;
+  user-select: none;
 }
 .key::before { content: ""; position: absolute; inset: -8px -7px; }      /* the target is larger than the button (48 px high) */
 .key-slim { width: calc(20 * var(--u)); }
@@ -52,7 +55,8 @@
   border-radius: var(--radius-mark);
   background: linear-gradient(var(--cap-top), var(--cap) 30%, var(--cap-low) 78%, var(--cap-edge) 82%, var(--cap-front) 86%, var(--cap-front));
   box-shadow: inset 1px 1px 0 var(--cap-side), inset -1px 0 0 var(--cap-front);
-  transition: transform var(--dur-press-out) var(--ease-out), filter var(--dur-press-out) var(--ease-out);
+  transition: transform var(--dur-press-out) var(--ease-out), clip-path var(--dur-press-out) var(--ease-out), filter var(--dur-press-out) var(--ease-out);
+  clip-path: inset(0 round var(--radius-mark));
 }
 .key-half .cap { background: linear-gradient(var(--cap-top), var(--cap-low) 62%, var(--cap-edge) 68%, var(--cap-front) 76%, var(--cap-front)); }
 .key-light {
@@ -72,24 +76,26 @@
   top: 0;
   left: 14%;
   right: 14%;
-  height: calc(5 * var(--u));
+  height: calc(6 * var(--u));
   border-radius: 0 0 var(--radius-mark) var(--radius-mark);
-  background: var(--lamp-off);
+  background: var(--panel-well);
 }
-.key-half .lamp { height: calc(4 * var(--u)); }
+.lamp::before { content: ""; position: absolute; inset: calc(1 * var(--u)); border-radius: var(--radius-mark); background: var(--lamp-off); }
+.key-half .lamp { height: calc(5 * var(--u)); }
 /* A lamp that is on also lights the top of its button */
 .key[data-has], .key[aria-pressed="true"], .key[data-on], .key[data-waits] { --light: var(--lamp-ready); }
 .key[aria-pressed="true"], .key[data-on], .key[data-waits] { --light: var(--lamp-now); }
-.key[data-has] .lamp, .key[aria-pressed="true"] .lamp, .key[data-on] .lamp, .key[data-waits] .lamp {
+.key[data-has] .lamp::before, .key[aria-pressed="true"] .lamp::before, .key[data-on] .lamp::before, .key[data-waits] .lamp::before {
   background: radial-gradient(ellipse at 50% 40%, color-mix(in oklab, var(--light), white 45%), var(--light) 75%);
   box-shadow: 0 0 calc(6 * var(--u)) calc(1 * var(--u)) color-mix(in oklab, var(--light), transparent 40%);
 }
-.key[data-waits] .lamp { animation: lamp 500ms steps(1) infinite; }
+.key[data-waits] .lamp::before { animation: lamp 500ms steps(1) infinite; }
 @keyframes lamp { 50% { background: var(--lamp-off); box-shadow: none; } }
-:root:not([data-motion-effective="full"]) .key[data-waits] .lamp { animation: none; opacity: 0.6; }
+:root:not([data-motion-effective="full"]) .key[data-waits] .lamp::before { animation: none; opacity: 0.6; }
 .panel :focus-visible { outline: 2px solid var(--panel-text); outline-offset: 5px; }
 @media (hover: hover) { .key:hover .cap { filter: brightness(1.08); transition-duration: 0ms; } }
-.key:active .cap { transform: translateY(3px); filter: brightness(0.86); transition-duration: 0ms; }
+.key[data-down] .cap { --deep: calc(4 * var(--u)); transform: translateY(var(--deep)); clip-path: inset(0 0 calc(var(--deep) - 2px) round var(--radius-mark)); filter: brightness(0.9); transition-duration: 0ms; }
+.key-half[data-down] .cap { --deep: calc(2.5 * var(--u)); }
 @container (max-width: 58rem) {
   .panel-row { --u: 1.3px; justify-content: space-between; }
   .panel-group { margin-left: 0; }
@@ -107,5 +113,5 @@
 }
 @media (forced-colors: active) {
   .key, .lamp { border: 1px solid CanvasText; }
-  .key[aria-pressed="true"] .lamp, .key[data-on] .lamp, .key[data-waits] .lamp { background: Highlight; forced-color-adjust: none; }
+  .key[aria-pressed="true"] .lamp::before, .key[data-on] .lamp::before, .key[data-waits] .lamp::before { background: Highlight; forced-color-adjust: none; }
 }

@@ -54,7 +54,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "songtomidi.gui" = ["static/*", "static/fonts/*", "static/vexflow/*"]
-"songtomidi" = ["*.npz", "*.json.gz", "library/*"]
+"songtomidi" = ["*.npz", "*.json.gz", "*.tsv.gz", "library/*"]
 "songtomidi.beatthis" = ["*.safetensors", "*.txt"]
 "songtomidi.ced" = ["*.safetensors", "*.txt"]
 "songtomidi.allin1" = ["*.safetensors", "*.txt"]

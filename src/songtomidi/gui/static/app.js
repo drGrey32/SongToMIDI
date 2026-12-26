@@ -31,11 +31,11 @@
     const post = (path, body = {}) => ask(path, asJson(body)).then((r) => r.json());
     const sound = (path, init = {}) => ask(path, init).then((r) => r.arrayBuffer());
     const sendFile = (path, file) => ask(path, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) }, body: file }).then((r) => r.json());
-    const x = encodeURIComponent;
+    const x = encodeURIComponent, HOME = "&locale=" + x(navigator.language || "");          // songs that only another country knows come lower
     return {
       hello: (page) => get("/api/hello?page=" + x(page)),
-      search: (q, wide, signal) => get("/api/search?q=" + x(q) + (wide ? "&wide=1" : ""), signal),
-      quick: (q) => get("/api/search?quick=1&q=" + x(q)),
+      search: (q, wide, signal) => get("/api/search?q=" + x(q) + (wide ? "&wide=1" : "") + HOME, signal),
+      quick: (q) => get("/api/search?quick=1&q=" + x(q) + HOME),
       preview: (song) => get("/api/preview?song=" + x(song)),
       previewSrc: (id) => "/api/preview-audio?id=" + x(id) + "&t=" + x(token),
       resolve: (text) => post("/api/resolve", { text }),
@@ -63,7 +63,7 @@
       lyrics: (choice) => post("/api/lyrics", choice),
       printLyrics: (choice) => post("/api/print-lyrics", choice),
       yamahaSounds: () => get("/api/yamaha-sounds"),
-      yamahaPiece: (choice, name, part, line = null) => sound("/api/yamaha-piece", asJson(Object.assign({ name, part, line }, choice))),
+      yamahaPiece: (choice, name, part, line = null, slow = null) => sound("/api/yamaha-piece", asJson(Object.assign({ name, part, line, slow }, choice))),
       yamahaExample: (track, kind) => sound("/api/yamaha-example?track=" + x(track) + "&kind=" + x(kind)),
       yamahaSound: (stem, from, to) => sound("/api/yamaha-sound?stem=" + x(stem) + "&from=" + from + "&to=" + to),
       history: () => get("/api/history"),
@@ -463,7 +463,8 @@
   const q = $("q"), results = $("results"), msg = $("search-message");
   let found = [], active = -1, stale = false, searchSeq = 0, searchTimer = 0, slowTimer = 0;
 
-  function looksLikeLink(t) { return /^https?:\/\//i.test(t.trim()) || /^spotify:/i.test(t.trim()); }
+  // As search.link_in: also a link with no "https://", or with words around it
+  const looksLikeLink = (t) => /https?:\/\/\S/i.test(t) || /^spotify:\w+:\w/i.test(t.trim()) || /^([a-z0-9-]+\.)+[a-z]{2,}\/\S+$/i.test(t.trim());
   // A path is never sent to the search on the internet (it has the user's name and folders in it). "AC/DC" is no path.
   function looksLikePath(t) {
     const s = t.trim().replace(/^["']|["']$/g, "");
@@ -734,7 +735,7 @@
     }
   }
 
-  q.addEventListener("input", () => {
+  q.addEventListener("input", (e) => {
     clearTimeout(searchTimer);
     fullFor = "";
     // The list on screen is for the old words: Enter must not pick from it unless the user moves to a row.
@@ -748,6 +749,8 @@
       clearTimeout(slowTimer);
       showResults([]);
       moreButton("");
+      // A pasted link is complete: open it at once
+      if (looksLikeLink(text) && ["insertFromPaste", "insertFromDrop"].includes(e.inputType)) { resolveText(text); return; }
       message("info", looksLikeLink(text) ? "Press Enter to open this link." : looksLikePath(text) ? "Press Enter to open this file." : "");
       return;
     }
@@ -2150,7 +2153,7 @@
   pastBtn.addEventListener("click", openHistory);
 
   // The files of the keyboard on the USB cable (keyboard.js)
-  const keyboard = window.SongToMIDIKeyboard.start({ $, el, api, state, size, words, setText, setProblem, openModal, closeModal, closesWith, folderName, showFolder,
+  const keyboard = window.SongToMIDIKeyboard.start({ $, el, icon, api, state, size, amount, words, setText, setProblem, openModal, closeModal, closesWith, folderName, showFolder,
     filesOf: (files) => { if (state.run && state.run.final) { state.run.final.files = files; yamaha.filesSaved(files); renderSave(); } } });
   closesWith(past, $("history-close"), closeHistory);
 

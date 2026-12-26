@@ -486,9 +486,9 @@ class Backend:
         self.history.update(info["id"], told=True)
         return {"id": info["id"], "title": (info.get("song") or {}).get("title") or ""}
 
-    def search(self, q: str, wide: bool = False, quick: bool = False) -> dict:
-        """The quick search (YouTube Music), or with wide the search of all of YouTube and SoundCloud too. quick: only
-        the songs that YouTube Music shows while the user types (about 0.1 s), with no lengths."""
+    def search(self, q: str, wide: bool = False, quick: bool = False, locale: str = "") -> dict:
+        """The full search (YouTube Music), or with wide the search of all of YouTube and SoundCloud too. quick: only the
+        most-played songs for the letters that are typed so far, at once. locale: of the window ("en-US"), stays on this computer."""
         from ..search import Found, is_network_error
 
         q = (q or "").strip()
@@ -496,17 +496,19 @@ class Backend:
             return {"songs": [], "weak": False, "wide": wide, "pending": False, "suggestions": []}
         if len(q) > 300:
             raise ApiError("That text is too long for a search. Type the song name and the artist.")
+        if re.fullmatch(r"[a-zA-Z]{2,3}(-\w+)*", locale or ""):
+            self.searcher.locale = locale[:2] + locale[-3:] if locale[-3:-2] == "-" else locale
         if quick:
             # Only a head start for the full search, which comes next: a problem here shows nothing
             try:
-                found = self.searcher.quick(q, 8)
+                found = self.searcher.quick(q)
             except Exception as e:  # noqa: BLE001
                 log.info("quick search failed: %s", e)
                 found = Found([])
             return {"songs": [self._keep_song(s) for s in found.songs]}
         try:
             # The window asks for the wide search itself when the quick search is weak, for the newest words only
-            found = self.searcher.find_wide(q, 8, patience=0.6) if wide else self.searcher.find(q, 8)
+            found = self.searcher.find_wide(q, patience=0.6) if wide else self.searcher.find(q)
         except Exception as e:
             log.warning("search failed: %s", e)
             self._refresh_downloader_later()
@@ -1352,8 +1354,9 @@ class Backend:
 
         raw = self._yamaha()
         try:
-            line = body.get("line")
-            return piece(raw, self._yamaha_choice(body), str(body.get("name")), str(body.get("part")), None if line is None else int(line))
+            line, slow = body.get("line"), body.get("slow")
+            return piece(raw, self._yamaha_choice(body), str(body.get("name")), str(body.get("part")), None if line is None else int(line),
+                         None if slow is None else float(slow))
         except (TypeError, ValueError, KeyError, AttributeError, StopIteration) as e:
             raise ApiError("The request is not valid.") from e
 
@@ -1745,7 +1748,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 if name == "hello":
                     return backend.hello(q("page"))
                 if name == "search":
-                    return backend.search(q("q"), wide=q("wide") == "1", quick=q("quick") == "1")
+                    return backend.search(q("q"), wide=q("wide") == "1", quick=q("quick") == "1", locale=q("locale"))
                 if name == "options":
                     return backend.options(q("song"))
                 if name == "preview":

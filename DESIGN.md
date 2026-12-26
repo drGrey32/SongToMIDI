@@ -312,17 +312,22 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
 3. **The panel** (`panel.css`): the buttons, their shape, order, distances and names come from the drawing in the Owner's Manual of the PSR-SX720 (page 16) and from
    Yamaha's photos: ACMP, OTS LINK over AUTO FILL IN, INTRO I to III, MAIN VARIATION A to D, BREAK, ENDING/rit. I to III, SYNC STOP, SYNC START, START/STOP.
    One unit of the drawing (`--u`) gives all sizes: a button is 27 × 44 units, ACMP 20, START/STOP 38. The panel is dark in both themes, as the instrument.
-   - **A button** is a moulded cap in a black cut-out: slate grey, and light grey for the last three; a front edge that catches the light; an engraved sign. While it is
-     pressed, the cap goes down 3 px at once and gets darker, and it comes back in 120 ms.
-   - **The lamp** is a window in the top edge of the cap, and it lights the cap around it. The colours are those of the manual (page 61): **orange** is chosen,
-     **orange and flashing** (on and off, 0.5 s, no fade: it is a lamp) comes next, or its fill plays; **blue** has content; **off** has none.
-   - A button with no content goes down too, and the line under the panel says "This style has no Intro II." OTS LINK, SYNC STOP and SYNC START need the keys of
-     the instrument: they say what they do there. A fill has no button, as on the keyboard: its Main plays it.
+   - **A button** is a moulded cap in a black cut-out: slate grey for the sections, light grey for the others (as in Yamaha's photos); a front edge that catches the light;
+     an engraved sign. While it is pressed, the cap goes 4 units down into the cut-out at once: a black gap opens behind it, and less of its front shows. It stays there
+     as long as the user holds it (90 ms at least), and comes back in 120 ms.
+   - **The lamp** is a small bar in a notch of the back edge, and it lights the cap around it. The colours are those of the manual (page 61): **orange** is chosen or plays,
+     **orange and flashing** (on and off, 0.5 s, no fade: it is a lamp) comes next, or its fill plays; **blue** has content; **off** has none. A section that waits
+     flashes, and the one that plays stays orange until it ends.
+   - A button with no content goes down too, and the line under the panel says "This style has no Intro II." OTS LINK, SYNC STOP and SYNC START switch
+     their lamps, and the line says what they do with the keys of the instrument. A fill has no button, as on the keyboard: its Main plays it.
    - Under 58 rem the buttons are smaller; under 50 rem they are in two or three rows, in the same order.
-4. **What a click does** is what the keyboard does (Reference Manual, page 14): an intro plays one time and goes to Main A; a Main repeats; the change
-   is at once within the first beat of a bar, else on the next bar line; with AUTO FILL IN the fill of the new Main plays first; the Main that plays,
-   pressed again, plays its fill; an ending stops the style. ACMP off: only the drums play. All changes are exact to the sample (Web Audio, each piece is
-   started ahead of time). At a change, held notes stop and cymbals ring out over the next piece (`yamaha.piece`, `ring`): nothing is cut.
+4. **What a button does** is what the real one does (Owner's Manual, pages 59 to 61; Reference Manual, page 14). It acts when it goes down. While the style stands still, a
+   section is only chosen, and **START/STOP** starts it; after an intro, the lamp of the Main that follows flashes. At the start Main A is chosen, as in Yamaha's photo.
+   While it plays: an intro plays one time and goes to the Main; a Main repeats; the change is at once within the first beat of a bar, else on the next bar line; with
+   AUTO FILL IN the fill of the new Main plays first; the Main that plays, pressed again, plays its fill; an ending stops the style, and pressed again it gets slower to
+   its end (rit.); then the Main before it is chosen. ACMP off: only the drums play. SYNC START stops the style and waits; START/STOP starts it. All changes are exact to
+   the sample (Web Audio, each piece is started ahead of time). At a change, held notes stop and cymbals ring out over the next piece (`yamaha.piece`, `ring`): nothing
+   is cut. A click on a part of the song above plays it at once: the short way to hear it.
 5. **One sentence** under the panel says what the chosen button does: "Main A is the verse. It repeats until you press another button.", "Break is one bar with a
    short stop. Then Main A goes on." So the words of the song (verse, chorus) and the words of the keyboard (Main, fill, break) are together.
    The intro and the ending have their own chords, so their sentence also says which chord to hold ("Hold G with your left hand.").
@@ -402,21 +407,32 @@ The owner (2026-12-25): connect the keyboard at any time; the app knows which on
 to the keyboard only with a click. The app shows all files, not only styles.
 
 - **Found by itself.** SongToMIDI looks every 2 seconds. When a keyboard is there, its name shows as a button in the header ("PSR-SX720", with the icon of a
-  keyboard), and it becomes the keyboard of the styles, in place of the one in Settings. When the cable is out, the button goes away. There is no message and
+  keyboard), and it becomes the keyboard of the styles, in place of the one in Settings. The sounds and the 5 nearest ones change at once, also in a list that is open, and one line
+  says it. When the cable is out, the button goes away. There is no message and
   no setting.
 - **Send to PSR-SX720** (secondary) is in the row of the keyboard style in "Save as", in the place of the Keyboard list, and in the action bar of the style page. It
   needs no file on the computer. It says "Sending…" while it works (1 to 3 s). Then the row says "Sent", with a check mark, and one line says where the
   style is on the keyboard. After a change of the style, the button is there again. A style that was sent counts as saved in the history.
 - While a keyboard is connected, **Steps for the keyboard** (the way with a USB flash drive) does not show.
-- **The button in the header** opens a drawer: each drive with its free space, its folders and its files with their sizes. A folder reads its contents when the
-  user opens it, because the keyboard cannot play while it is read. The dates do not show: the keyboard has no clock, so they are not true.
+- **The button in the header** opens the file manager of the keyboard (below).
 - **The lyrics with chords** go to the keyboard in the same way (owner, 2026-12-26): **Send to PSR-SX720** in their row, or **Send lyrics** on the style page. They are a text
   file in the folder TEXT, with at most 42 characters on a line and only simple letters. One line says where they are: "touch MENU and Text Viewer".
-- **The files of the keyboard (0.26, `keyboard.js`):** a click on a file shows its functions under it: **Copy to computer**, **Rename**, **Move**, **Delete**. One file
-  has them at a time. An open folder has its functions on top of its list: **New folder**, and for a folder of the user also Rename, Move and Delete. They are quiet
-  buttons: the list stays a list. A copy goes into the folder for the files, and the note has **Show in folder**; it never replaces a file. For **Move**, the user
-  opens the new folder and clicks **Move here**, as on the keyboard itself. **Delete** asks first, because the keyboard cannot bring a file back ("Keep file",
-  "Delete file"). The keyboard's own folders and the Expansion Packs have no Rename, Move and Delete. The note stays on top while the list scrolls.
+- **The file manager (0.27, `keyboard.js`;** owner, 2026-12-26: "reminiscent to an actual file manager while maintaining the app's theme", "formatted as tiles and using
+  right click to bring up edit options"**).** A dialog of 960 × 680 px. From the top: the name of the keyboard and Close; **Back**, the path (each part is a button) and
+  **New folder**; at the side each drive with its folders and its free space (from 800 px); the tiles; at the bottom one line that says what is here, what is selected
+  or what happened, and the functions for the selection.
+  - **A tile** (136 px or more) has a picture 56 px high, the name on 2 lines at most, and the size of a file. A folder is filled with `--accent-wash`; a file is a sheet
+    with the sign of its kind (style, song). The selection is `--accent-wash` with a 1 px `--accent` line.
+  - **A right click** selects the tile and opens the menu: Open, Copy to computer, Rename, Move, and after a line Delete…, with their keys. On free space: New folder,
+    Select all. The same functions are buttons at the bottom, because a right click is a hidden way (COMP-05). The menu key opens the menu too.
+  - **The selection** is the one of each file manager (COMP-58): click, Ctrl or ⌘, Shift, the arrow keys, Ctrl+A, Escape, and the first letter of a name. A double click or
+    Enter opens a folder; Backspace goes back; F2 renames; Delete deletes. The functions work for many files; the line says "2 of 5".
+  - **Rename and New folder** put a field in the tile, with the name selected and without the ending. Enter or a click next to it keeps the name; Escape does not.
+  - **Move**: drag the tiles onto a folder, a place at the side or a part of the path (it gets a 2 px line); or choose Move, open the new folder and click **Move here**, as
+    on the keyboard itself.
+  - **Copy to computer** puts files in the folder for the files, and the line has **Show in folder**; it never replaces a file. **Delete** asks first, because the keyboard
+    cannot bring a file back. The keyboard's own folders and the Expansion Packs have only Open. A folder is read each time that it opens. The dates do not show: the
+    keyboard has no clock, so they are not true.
 - **The test of the keyboard.** These messages were never on a real keyboard (EXPERTS). So the first time that the user opens the list, SongToMIDI tests each function
   with a small file and a folder of its own, and deletes them again. That needs 1 to 2 s, and the note says so. Only the functions that worked show. The user does
   nothing for it. A function that did not work: one line says which one, and SongToMIDI tests again after its next start.
@@ -495,8 +511,9 @@ Added for the search:
 
 - **Search states** (Song view, the message line above the results): nothing while results come in under 600 ms;
   "Searching…" after 600 ms; "The search takes longer than usual. SongToMIDI waits for the answer." after 7.6 s.
-  The quick list (YouTube Music's own list under its search field, about 0.1 s, no lengths) shows after each
-  key, from the first letter; the full search starts after a 180 ms pause, keeps these rows in place and adds more below. A new search cancels the request of the one before.
+  From the first letter, the 10 most-played songs show at once, the most-played one first (`popular.py`: a list in the app, no request; owner, 2026-12-26). The full
+  search starts after a 180 ms pause. It has the same order, so it only puts in songs that the list does not have. A new search cancels the request of the one before.
+- **A pasted link** opens at once, with no Enter: also with no "https://", or with words around it.
 - **Listen** (result row, last column; also next to each sound in 4.16): a quiet button, 120 × 48 px, play icon and "Listen"; "Loading" with the busy
   icon while yt-dlp finds the stream; "Stop" with the stop icon in `--accent-text` while it plays, and the length
   column shows "0:12 / 6:31". One song plays at a time. The sound stops at the end, on **Stop**, on a choice, when
@@ -620,6 +637,9 @@ See `CLAUDE.md`.
 - PROC-39, PLAT-41: the tokens are in one CSS file, with no DTCG source and no cascade layers. One page of one app uses them.
 - TELL-01, TELL-03: the panel of the keyboard has soft gradients and light around its lamps (`panel.css` only). It is the picture of a real instrument, as real as
   possible: the owner's words. All other controls stay flat.
+- COMP-05: the buttons of the panel act when they go down, as on the instrument (owner: "it should both look and feel like the real thing"). WCAG 2.5.2 allows it for
+  the picture of a keyboard: the down event is essential. Nothing is lost by a wrong press. In the
+  file manager, a click selects a folder and a double click opens it, as in each file manager; **Open** is also a button.
 - SPACE-11: the unit `--u` of the panel changes with its width, because the panel keeps the proportions of the instrument.
 - CALM-22: the lamp of a button that waits for the next bar flashes, as on the keyboard. Reduced: a steady light.
 - DATA-22: the notes in the editor have the colours of the instruments and no names: the picture shows where a piece starts and ends.
@@ -632,6 +652,10 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-26 | The 10 most-played songs from the first letter, from a list in the app, the most-played one first. Withdrawn: YouTube Music's own list under its search field as the first answer, and "never replaces the quick rows" (6) | Owner: "The suggested songs show weird songs. the suggestions should update instantly, even after the first letter. Top 10 songs based on popularity". Measured: for "y", YouTube Music gave songs of artists with "y" in the name |
+| 2026-12-26 | The panel acts as the real one: a section is only chosen while the style stands still, a button acts when it goes down and stays down, rit., SYNC START; light caps for ACMP, OTS LINK and AUTO FILL IN (4.16). Withdrawn: a click on a section starts the style | Owner: "The keyboard's style control buttons are not accurate when pressing, it should both look and feel like the real thing" |
+| 2026-12-26 | The files of the keyboard are tiles in a file manager with a right click menu (4.19). Withdrawn: the drawer with the list | Owner: "a panel reminiscent to an actual file manager while maintaining the app's theme … formatted as tiles and using right click to bring up edit options" |
+| 2026-12-26 | Quality: one blunt line for each choice | Owner: "have a blunt, concise, direct, short description of each quality" |
 | 2026-12-26 | The files of the keyboard: copy to the computer, rename, move, delete and new folder, after a test that SongToMIDI does by itself (4.19). Withdrawn: "No file is deleted" | Owner: "how to get the same level of control as the keyboard's file manager", "wat about delete and copy? can you make it automatic so it does everything by itself" |
 | 2026-12-26 | The style page: the song on top, the panel under it with real-looking buttons, then a mixer with a switch, a sound and a level slider for each instrument. Withdrawn: "Sounds, volumes and key" behind a click, the typed volume that stayed for a sound in each song, the names of the parts under A to D (4.16) | Owner: "waveform up top, buttons below", "as realistic as possible", "layout like daw without being complicated", "Level sliders, instrument selections and toggles" |
 | 2026-12-26 | All instruments of a style are equally loud while they play. Withdrawn: the balance of the recording | Owner: "Auto adjust levels to be relatively the same (no loud or quiet instruments)" |

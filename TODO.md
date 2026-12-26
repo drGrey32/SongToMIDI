@@ -46,7 +46,7 @@ The owner (2026-12-25): connect the keyboard at any time, the app knows which on
 - [x] The owner's PSR-SX720 takes a style of 355 packets complete, sent from a test page with the same messages as `usb.py` (2026-12-25).
 - [x] The program itself finds a keyboard that is connected later, reads it and sends a style: on a real Mac of GitHub with a simulated keyboard behind real MIDI
       ports (0.23.0).
-- [x] **The control of the keyboard's own file manager** (owner, 2026-12-26): copy to the computer, rename, move, new folder and delete (0.26.0). The messages come from
+- [x] **The control of the keyboard's own file manager** (owner, 2026-12-26): copy to the computer, rename, move, new folder and delete (0.26.0), in a file manager with tiles (0.27.0). The messages come from
       Yamaha's Musicsoft Downloader, which ran here with the simulated keyboard ("Record it here"). No "Add files" (owner, 2026-12-26). Do not ask the owner for tests at
       the keyboard: SongToMIDI tests the functions by itself the first time (`Watcher.learn`). **Never send an unknown number to a real keyboard: it can be "format".**
 - [ ] When the owner says that a function does not show on the PSR-SX720: the log has the answers of the keyboard ("change 1: the keyboard answered ...").

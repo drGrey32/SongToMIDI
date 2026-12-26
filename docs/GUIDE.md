@@ -4,10 +4,10 @@ The short version is in the [README](../README.md). This page tells everything.
 
 ## Make a MIDI file
 
-1. **Choose a song.** Type the name of the song, the artist, or both, and click the correct result. The first results
-   show while you type, and the lengths come about 1 second later. Click **Listen** on a result to hear it before
+1. **Choose a song.** Type the name of the song, the artist, or both, and click the correct result. From the first letter, you see the 10
+   songs that people played most, the most-played one first. Click **Listen** on a result to hear it before
    you choose it (for example, to find the studio recording and not a live version). Click **Stop** to stop it. Type
-   only an artist's name to see the best-known songs of that artist. You can also paste a link to the song, click
+   only an artist's name to see the best-known songs of that artist. You can also paste a link to the song (it opens at once), click
    **Open an audio file**, or drag an audio file into the window.
 2. **Quality.** SongToMIDI selects the best quality that your computer can do in about 5 times the length of the song
    (20 minutes for a 4-minute song). It marks this choice **Recommended**. You can choose another one. Each choice
@@ -106,9 +106,10 @@ is not a Yamaha product.
 Click the name of the keyboard at the top to see all its files, and its free space. While SongToMIDI reads or sends, the keyboard does not play
 for a moment. SongToMIDI never replaces a file on the keyboard: a second style of the same song gets the number 2.
 
-**Copy, rename, move or delete a file of the keyboard:** open the folder, and click the file. **Copy to computer** puts it in the folder for your
-files. For **Move**, open the new folder and click **Move here**. **Delete** asks first, because the keyboard cannot bring a file back. The first time,
-SongToMIDI tests these functions with its own small file. Your files do not change.
+**Copy, rename, move or delete a file of the keyboard:** open the folder with a double click. Click the file with the right mouse button, and choose what to do. The same
+functions are at the bottom of the window. **Copy to computer** puts the file in the folder for your files. To move a file, drag it onto a folder; or choose **Move**,
+open the new folder and click **Move here**. **Delete** asks first, because the keyboard cannot bring a file back. To select more files, hold Ctrl (Mac: ⌘) or Shift
+while you click. The first time, SongToMIDI tests these functions with its own small file. Your files do not change.
 
 **With a USB flash drive**
 
@@ -141,7 +142,8 @@ button of that part again.
 **To hear or change the style**, click **Listen and change**.
 A new page opens: step 4, **Keyboard style**.
 
-1. You see the buttons of your keyboard. Click a button to hear what it plays:
+1. You see the buttons of your keyboard, and they do what the real ones do: choose a button, then click **START/STOP**. To hear a part at once, click it in the
+   picture of the song.
    - **Intro** plays one time, then **A** starts.
    - **A**, **B**, **C** and **D** repeat while you play. The word under the letter says which part of the song it is: A is the
      verse, then come the part before the chorus, the chorus, and the bridge or an interlude.

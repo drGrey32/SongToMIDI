@@ -43,6 +43,8 @@
   <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.75" cy="8.75" r="5.5" /><path d="m13 13 4 4" /></symbol>
   <symbol id="i-file" viewBox="0 0 20 20"><path d="M11.5 2.75H5.75a1.5 1.5 0 0 0-1.5 1.5v11.5a1.5 1.5 0 0 0 1.5 1.5h8.5a1.5 1.5 0 0 0 1.5-1.5V7z" /><path d="M11.5 2.75V7h4.25" /></symbol>
   <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.75 5.75a1.5 1.5 0 0 1 1.5-1.5h3.5l1.75 2h6.25a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5H4.25a1.5 1.5 0 0 1-1.5-1.5z" /></symbol>
+  <symbol id="f-folder" viewBox="0 0 48 48"><path d="M5 13.5A3.5 3.5 0 0 1 8.5 10h9.6l4.4 5h17A3.5 3.5 0 0 1 43 18.5V36a3.5 3.5 0 0 1-3.5 3.5h-31A3.5 3.5 0 0 1 5 36z" /><path d="M5 21h38" /></symbol>
+  <symbol id="f-sheet" viewBox="0 0 48 48"><path d="M12 5.5h15.5L38 16v23a3.5 3.5 0 0 1-3.5 3.5H13A3.5 3.5 0 0 1 9.5 39V9A3.5 3.5 0 0 1 13 5.5z" /><path d="M27.5 5.5V16H38" /></symbol>
   <symbol id="i-back" viewBox="0 0 20 20"><path d="M12 4.5 6.5 10l5.5 5.5" /></symbol>
   <symbol id="i-check" viewBox="0 0 20 20"><path d="m4.5 10.5 3.5 3.5 7.5-8" /></symbol>
   <symbol id="i-play" viewBox="0 0 20 20"><path d="M6.5 4.25v11.5l9-5.75z" stroke-linejoin="round" /></symbol>
@@ -329,12 +331,12 @@
       <div class="panel-row">
         <div class="panel-group">
           <p class="panel-name" id="g-acmp">ACMP</p>
-          <button class="key key-slim" type="button" id="yam-acmp" aria-labelledby="g-acmp" aria-pressed="true"><span class="cap"><i class="lamp"></i></span></button>
+          <button class="key key-light key-slim" type="button" id="yam-acmp" aria-labelledby="g-acmp" aria-pressed="true"><span class="cap"><i class="lamp"></i></span></button>
         </div>
         <div class="panel-group panel-pair">
           <p class="panel-name" id="g-ots">OTS<br>LINK</p>
-          <button class="key key-slim key-half" type="button" data-only="ots" aria-labelledby="g-ots"><span class="cap"><i class="lamp"></i></span></button>
-          <button class="key key-slim key-half" type="button" id="yam-autofill" aria-labelledby="g-autofill" aria-pressed="true"><span class="cap"><i class="lamp"></i></span></button>
+          <button class="key key-light key-slim key-half" type="button" data-only="ots" aria-labelledby="g-ots" aria-pressed="false"><span class="cap"><i class="lamp"></i></span></button>
+          <button class="key key-light key-slim key-half" type="button" id="yam-autofill" aria-labelledby="g-autofill" aria-pressed="true"><span class="cap"><i class="lamp"></i></span></button>
           <p class="panel-name" id="g-autofill">AUTO<br>FILL IN</p>
         </div>
         <div class="panel-group panel-far" role="group" aria-labelledby="g-intro">
@@ -355,11 +357,11 @@
         </div>
         <div class="panel-group panel-farther">
           <p class="panel-name" id="g-sync-stop">SYNC<br>STOP</p>
-          <button class="key key-light" type="button" data-only="stop" aria-labelledby="g-sync-stop"><span class="cap"><i class="lamp"></i><svg class="sign" aria-hidden="true"><use href="#k-sync-stop" /></svg></span></button>
+          <button class="key key-light" type="button" data-only="stop" aria-labelledby="g-sync-stop" aria-pressed="false"><span class="cap"><i class="lamp"></i><svg class="sign" aria-hidden="true"><use href="#k-sync-stop" /></svg></span></button>
         </div>
         <div class="panel-group">
           <p class="panel-name" id="g-sync-start">SYNC<br>START</p>
-          <button class="key key-light" type="button" data-only="start" aria-labelledby="g-sync-start"><span class="cap"><i class="lamp"></i><svg class="sign" aria-hidden="true"><use href="#k-sync-start" /></svg></span></button>
+          <button class="key key-light" type="button" id="yam-sync" aria-labelledby="g-sync-start" aria-pressed="false"><span class="cap"><i class="lamp"></i><svg class="sign" aria-hidden="true"><use href="#k-sync-start" /></svg></span></button>
         </div>
         <div class="panel-group">
           <p class="panel-name" id="g-start" aria-hidden="true">START/<wbr>STOP</p>
@@ -473,15 +475,29 @@
   </div>
 </dialog>
 
-<dialog class="drawer" id="plug" aria-labelledby="plug-h">
+<!-- The files of the keyboard on the USB cable (keyboard.js) -->
+<dialog class="dialog files" id="plug" aria-labelledby="plug-h">
   <div class="drawer-head">
     <h2 id="plug-h" tabindex="-1"></h2>
     <button class="btn quiet" type="button" id="plug-close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>Close</button>
   </div>
-  <div class="drawer-body">
-    <p class="action-result" id="plug-note" role="status"></p>
-    <div id="drives"></div>
+  <div class="files-bar">
+    <button class="btn quiet" type="button" id="files-back"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>Back</button>
+    <nav aria-label="Folder"><ol class="crumbs" id="files-path"></ol></nav>
+    <button class="btn quiet" type="button" id="files-new" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>New folder</button>
   </div>
+  <div class="files-body">
+    <nav class="files-side" id="files-side" aria-label="Drives and folders"></nav>
+    <div class="files-room" id="files-room">
+      <div class="tiles" id="files-grid" role="listbox" aria-multiselectable="true" aria-label="Files and folders"></div>
+      <p class="files-empty" id="files-empty" hidden>This folder is empty.</p>
+    </div>
+  </div>
+  <div class="files-foot">
+    <p class="files-note" id="plug-note" role="status"></p>
+    <div class="buttons" id="files-do"></div>
+  </div>
+  <div class="menu" id="files-menu" role="menu" aria-label="What to do" hidden></div>
 </dialog>
 
 <dialog class="drawer" id="yam-pick" aria-labelledby="yam-pick-h">

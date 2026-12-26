@@ -31,7 +31,7 @@ class SplitModel:
     stars: int          # 1..5, how clean the separation is
     stems: tuple[str, ...]
     filename: str | None
-    blurb: str          # one sentence for the menu
+    blurb: str          # blunt and short: what the user gets
     download_mb: int    # one-time model download size (approximate)
     voices: str | None = None   # the model that splits the Vocals track into lead and backing vocals
     voices_mb: int = 0          # its one-time download size
@@ -46,17 +46,17 @@ class _Voices:
 
 MODELS = [
     SplitModel("best", "Best quality", 5, ("vocals", "drums", "bass", "guitar", "piano", "other"), "BS-Roformer-SW.ckpt",
-               "Six clean tracks: vocals, drums, bass, guitar, piano and the rest.", 700,
+               "The most accurate. Worth the wait.", 700,
                # lead vocals vs. the rest: median 8.4 dB SDR on audio-separator's test set (6_HP: 4.6 dB)
                "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt", 913),
     SplitModel("balanced", "Good quality", 3, ("vocals", "drums", "bass", "guitar", "piano", "other"), "htdemucs_6s.yaml",
-               "The same six tracks, but the instruments mix more.", 55,
+               "Some notes go to the wrong track.", 55,
                "6_HP-Karaoke-UVR.pth", 127),
     SplitModel("fast", "Quick", 3, ("vocals", "drums", "bass", "other"), "htdemucs.yaml",
-               "Four tracks: vocals, drums, bass and the rest.", 84,
+               "Rough. Guitar and piano share one track.", 84,
                "6_HP-Karaoke-UVR.pth", 127),
     SplitModel("none", "Do not separate", 1, (), None,
-               "Notes from the whole song at once. The instruments are often mixed up.", 0),
+               "Poor for a band. Good for one instrument alone.", 0),
 ]
 
 

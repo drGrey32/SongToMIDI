@@ -42,8 +42,8 @@ change the window. These values override your own taste.
   must play what the keyboard plays: test each change with the simulated keyboard (`tests/keyboard.py`). The user
   must not have to check or correct anything (owner, 2026-12-25). The page (step 4, `static/yamaha.js`, DESIGN.md 4.16) is for changes only:
   the song on top, then the panel STYLE CONTROL of the keyboard, as real as possible (`static/panel.css`, the only file with gradients: shape, places, names and lamps from
-  the manual and Yamaha's photos), which plays as the keyboard does, then the mixer: a switch, a sound and a level slider for each instrument (owner, 2026-12-26). All
-  positions are whole bars. No Yamaha logo; Settings says that SongToMIDI is not a Yamaha product.
+  the manual and Yamaha's photos), which does what the real buttons do (a press only chooses a section while the style stands still; owner, 2026-12-26), then
+  the mixer: a switch, a sound and a level slider for each instrument (owner, 2026-12-26). All positions are whole bars. No Yamaha logo; Settings says that SongToMIDI is not a Yamaha product.
 - History (`history.py`, DESIGN.md 4.17): the last 3 results in the cache folder (JSON, MIDI, the recording and Ogg Vorbis). It never deletes a file
   that the user saved.
 - MIDI file: bar 1 at 0 s and the song's tempo first (BandLab reads only the first tempo); see `score.apply_to_midi`.
@@ -63,10 +63,10 @@ change the window. These values override your own taste.
 - `card.py`: the graphics part of an Apple chip can calculate wrong with no error. SongToMIDI compares it with the processor before it uses a model there for
   the first time, and asks for a small sum after each long work. Never trust it because of a version number.
 - Write each file of the user and each settings file with `system.write_whole` (a temporary name, then renamed).
-- `search.py`: `Searcher.quick()` gives the songs under YouTube Music's own search field (about 0.1 s) while the user
-  types; `find()` searches for the completed words (`Hint.searches`), ranks by words and plays (`_rank`) and keeps the
-  quick rows in place; the wide search adds YouTube and SoundCloud through yt-dlp. `preview.py`: **Listen** on a result; yt-dlp finds the stream and
-  the window server passes it on (`/api/preview-audio`, HTTP Range). `download.py` picks the stream (`FORMAT`, `FORMAT_SORT`) and
+- `search.py`: `Searcher.quick()` gives the 10 most-played songs for the letters from a list in the app (`popular.py`, `popular.tsv.gz`, made by
+  `tools/popular_songs.py`: run it again one or two times a year) with no request, from the first letter (owner, 2026-12-26); `find()` searches for the completed
+  words (`Hint.searches`). Both have one order (`_rank`, `strength`): the number of plays first. The wide search adds YouTube and
+  SoundCloud through yt-dlp. `preview.py`: **Listen** on a result; yt-dlp finds the stream and the window server passes it on (`/api/preview-audio`, HTTP Range). `download.py` picks the stream (`FORMAT`, `FORMAT_SORT`) and
   classifies errors (`problem()`); `pipeline._download_some_copy` tries other copies after a failed download.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
@@ -91,8 +91,8 @@ change the window. These values override your own taste.
   for their own song only: never start another song with them. `yamaha.piece` is what the style page plays: the notes, volumes and
   places of the file with an example of each chosen sound, and 2 s in which it rings out. A fill ends with the crash that lands on the Main (`_landing`).
 - `usb.py`: the Yamaha keyboard on a USB cable (DESIGN.md 4.19, EXPERTS). `Watcher` looks for it all the time and sets the model; `Keyboard` reads its
-  folders, sends a file, and copies, renames, moves and deletes files (`static/keyboard.js`). Yamaha does not publish these messages: use only the ones that a recording
-  of a real keyboard or of Yamaha's program has (EXPERTS). **Never send an unknown number: it can format the memory.** `Watcher.learn` tests the changes with an own file
+  folders, sends a file, and copies, renames, moves and deletes files (`static/keyboard.js`: a file manager with tiles and a right click
+  menu). Yamaha does not publish these messages: use only the ones that a recording of a real keyboard or of Yamaha's program has (EXPERTS). **Never send an unknown number: it can format the memory.** `Watcher.learn` tests the changes with an own file
   before the user gets them. Read each list to its end, else the keyboard stops answering. `tests/usb_keyboard.py` is the simulated keyboard.
 - `lyrics.py`: the lyrics with the chords over the words, from LRCLIB (title and artist only, and only when the user wants the lyrics). Window, print page
   (`static/lyrics.js`, `lyrics.css`), text file, and the TEXT folder of the keyboard. Never put real lyrics into the repository, a test or the test page: invent words.

@@ -20,7 +20,7 @@ All connections use HTTPS with a certificate check. No code turns the certificat
 
 | When | Host | What SongToMIDI sends |
 |---|---|---|
-| The user types in the search field | `music.youtube.com` | The words, from the first letter. Text that looks like a file path is never sent. |
+| The user types in the search field | `music.youtube.com` | The words, from the third letter. For one or two letters, the list of songs in the app is enough: they are sent only when it has fewer than 10 songs for them. Text that looks like a file path is never sent. |
 | The window opens | `music.youtube.com` | A search for the letter "a", so that the first search is fast. |
 | A wider search (few good results) | `www.youtube.com`, `api-v2.soundcloud.com` | The words. |
 | **Listen**, or **Convert song** | `www.youtube.com`, `*.googlevideo.com`, SoundCloud hosts | The address of the chosen recording. `cookies.txt` only when the user put one in the settings folder. |
