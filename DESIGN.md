@@ -295,7 +295,7 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
 "waveform up top, buttons below", "as realistic as possible"). Then comes a mixer with one row for each instrument, as in a music program. From the top:
 
 0. **Play here** (two radio buttons): **The style** (the notes of the file with an example of each chosen sound, at one tempo,
-   with the volumes and places of the file and a little room) or **The original song** (the recording itself: the switches and levels are for the style). A change goes on at once
+   with the volumes and places of the file and a little room) or **The original song** (the recording without the voice: the switches and levels are for the style). A change goes on at once
    at the same place in the bar, and both are equally loud in each section. The page plays the style with the chords of the song. On the keyboard, the band follows
    the left hand of the player: there is no choice for this (owner, 2026-12-25).
 1. **The song** (96 px high): its sound, with the letter and the name over each part, "A · Verse" (a click plays that button). A part where the band
@@ -360,9 +360,9 @@ A select is a native list with the height of the controls (48 px) and an own arr
 
 ### 4.17 History
 
-**History** (quiet, in the header next to Settings, in every view) opens a drawer with the last 3 songs, the last used one
+**History** (quiet, in the header next to Settings, in every view) opens a drawer with the last 6 songs, the last used one
 first: picture, title, artist and the date of the conversion, "Not saved" when no file of the song was saved, its storage, **Open**, **Show files** and
-**Remove**. Under them, always: "SongToMIDI keeps the last 3 songs." The owner chose (2026-12-24): the button in the header, and to
+**Remove**. Under them, always: "SongToMIDI keeps the last 6 songs." (3 before 0.30.) The owner chose (2026-12-24): the button in the header, and to
 keep the notes, the edits and the sound (about 6 MB a minute), not the full WAV files.
 
 - **Open** shows the result, with all changes of the style.
@@ -393,8 +393,7 @@ follows the same order.
 
 - **What is checked**: the last choice of the user. The first time: the MIDI file, and the style when the keyboard is known. A file that this song
   cannot have is not in the list (no instrument sounds after "Do not separate", no file for a keyboard with "I do not have one").
-- **The Keyboard list** shows in the row of the style while the row is checked, for a song that was converted before the user chose a keyboard. It stays
-  after the choice, so that a wrong choice can be corrected.
+- **The keyboard** is not a choice here: the row says which one the style is for (4.19).
 - **Save file** is the one main action, with the folder and **Change folder** next to it. This row is always in view, also in a low window. In a browser window with no folder picker, the user types
   the path.
 - **After a save**, the row says "Saved", with a check mark. When all checked files are saved, **Show in folder** takes the place of Save. A saved style or
@@ -410,10 +409,11 @@ The owner (2026-12-25): connect the keyboard at any time; the app knows which on
 to the keyboard only with a click. The app shows all files, not only styles.
 
 - **Found by itself.** SongToMIDI looks every 2 seconds. When a keyboard is there, its name shows as a button in the header ("PSR-SX720", with the icon of a
-  keyboard), and it becomes the keyboard of the styles, in place of the one in Settings. The sounds and the 5 nearest ones change at once, also in a list that is open, and one line
+  keyboard), and it becomes the keyboard of the styles; Settings says "PSR-SX720 is connected." in place of the list. With no cable, the last connected keyboard stays, or the one that the user
+  chose in Settings; when there was never one, the style gets sounds that all Yamaha keyboards have, and the style page says so. The sounds and the 5 nearest ones change at once, also in a list that is open, and one line
   says it. When the cable is out, the button goes away. There is no message and
   no setting.
-- **Send to PSR-SX720** (secondary) is in the row of the keyboard style in "Save as", in the place of the Keyboard list, and in the action bar of the style page. It
+- **Send to PSR-SX720** (secondary) is in the row of the keyboard style in "Save as", and in the action bar of the style page. It
   needs no file on the computer. It says "Sending…" while it works (1 to 3 s). Then the row says "Sent", with a check mark, and one line says where the
   style is on the keyboard. After a change of the style, the button is there again. A style that was sent counts as saved in the history.
 - While a keyboard is connected, **Steps for the keyboard** (the way with a USB flash drive) does not show.
@@ -654,6 +654,10 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-26 | The original song is the recording without the voice, as a minus one (`audio.without_voice`, 4.16). Withdrawn: the recording with its voice (0.29) | Owner: "should not include the voice", "a clean, polished minus one" |
+| 2026-12-26 | No choice of the keyboard on the style page and in "Save as": it is found by itself (4.19). Withdrawn: the lists there | Owner: "the page should just automatically detect the keyboard" |
+| 2026-12-26 | The page, the drawers and the file manager keep the place of their scroll bar (`scrollbar-gutter`) | Owner: "every elements on the app moves when the scroll bar appears" |
+| 2026-12-26 | The BPM is one number when the song keeps its tempo within 8 %, else "92 to 118 BPM". Withdrawn: "at the start (the tempo changes in the song)" | Owner: "Why does a lot of the songs say the tempo changes" |
 | 2026-12-26 | Each instrument is as loud as the others in each section, and the switch of one changes no other one; all sliders start at 100. Withdrawn: one volume for the whole style, which depended on all instruments; the volume of the keyboard's mixer on the slider (4.16) | Owner: "the instruments should have the same relative volumes", "why when enabling an instrument changes every other instrument's volume?" |
 | 2026-12-26 | The original song is the recording itself (4.16). Withdrawn: the separated instruments that are on | Owner: "it sounds reverb-y, echoey, does not sound clean and professional" |
 | 2026-12-26 | An instrument that never plays is off at the start, and a line says where the other ones play (4.16) | Owner: "Why is there an enabled instrument but never plays?" |

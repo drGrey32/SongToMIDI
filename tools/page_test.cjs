@@ -122,8 +122,12 @@ tests["a keyboard that comes later gets the style with one click"] = async (p) =
   await plug(p, "PSR-SX720");
   await p.waitForSelector("#send-style");
   assert.equal(await text(p, "#plug-name"), "PSR-SX720");
-  assert.equal(await p.locator("#save-model").count(), 0, "SongToMIDI knows the keyboard: it does not ask");
   await p.waitForSelector("#save-style:checked");
+  await p.click("#settings-btn");
+  assert.equal(await text(p, "#set-plugged"), "PSR-SX720 is connected.");
+  assert.ok(await p.locator("#set-keyboard").isHidden(), "the connected keyboard needs no choice");
+  await p.click("#settings-close");
+  await closed(p, "#settings");
   await patch(p, "keyboardSend", "(...a) => old(...a)");
   await p.click("#send-style");
   assert.equal(await text(p, "#send-style"), "Sending…");
@@ -816,18 +820,16 @@ tests["the last keyboard of two quick changes counts, also from the Saved view"]
   assert.equal(await p.locator("#step-style").isHidden(), true, "no style was made yet");
   await p.click("#to-yamaha");
   await p.waitForSelector(VIEW("yamaha"));
-  assert.equal(await p.locator("#yam-keyboard").inputValue(), "Genos2");
+  assert.equal(await text(p, "#yam-for"), "With the sounds of the Genos2");
 };
 
 tests["the files that the user chooses"] = async (p) => {
   await openPast(p);
   await patch(p, "save", "(...a) => old(...a)");
   const saved = (kind) => p.waitForFunction((k) => /Saved/.test(document.querySelector("#save-" + k).closest(".save-row").textContent), kind);
-  assert.equal(await p.locator("#save-model").isHidden(), true);
+  await setKeyboard(p, "PSR-SX720");
   await p.check("#save-style");
-  await p.selectOption("#save-keyboard", "PSR-SX720");
   await p.waitForFunction(() => /The accompaniment for the PSR-SX720/.test(document.querySelector("#save-style").closest(".save-row").textContent));
-  assert.equal(await p.locator("#save-keyboard").inputValue(), "PSR-SX720", "the list stays, for another choice");
   assert.equal(await text(p, "#save"), "Save files");
   await p.click("#save");
   await saved("style");

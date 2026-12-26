@@ -131,8 +131,8 @@ window.SongToMIDIYamaha = (function () {
       app.artNode($("yam-art"), state.song);
       setText($("yam-h"), state.song.title);
       setText($("yam-artist"), state.song.artist);
-      const kb = $("yam-keyboard");
-      app.keyboardOptions(kb);
+      // the keyboard is found by itself: the one on the cable, or the last one
+      setText($("yam-for"), v.keyboard ? "With the sounds of the " + v.keyboard : "With sounds that all Yamaha keyboards have." + (state.plugged ? "" : " Connect your keyboard to use its own."));
       renderPanel();
       renderSong();
       renderEditor();
@@ -1285,7 +1285,6 @@ window.SongToMIDIYamaha = (function () {
       for (const s of sections) { s.bar = Math.min(s.bar, bars() - 1); s.bars = Math.min(s.bars, bars() - s.bar); }
       changed();
     });
-    $("yam-keyboard").addEventListener("change", (e) => app.setKeyboard(e.target.value));
     let keyboardAsked = 0;
     async function keyboardChanged() {              // also from Settings: the sounds of the other keyboard
       const mine = ++keyboardAsked, song = state.song;

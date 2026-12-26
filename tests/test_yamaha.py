@@ -812,11 +812,30 @@ def test_the_original_song_is_as_loud_as_the_style(tmp_path):
     t = np.arange(44100 * 4) / 44100
     for name, size in (("loud", 0.8), ("soft", 0.01)):
         sf.write(tmp_path / f"{name}.wav", np.stack([size * np.sin(2 * np.pi * 440 * t)] * 2, 1), 44100, subtype="FLOAT")
-        x, rate = sf.read(io.BytesIO(Y.sound([str(tmp_path / f"{name}.wav")], 0.5, 3.5, -24.0)), always_2d=True)
+        x, rate = sf.read(io.BytesIO(Y.sound(str(tmp_path / f"{name}.wav"), 0.5, 3.5, -24.0)), always_2d=True)
         assert 10 * np.log10(sum(10 ** (balance.measure(side, rate) / 10) for side in x.T)) == pytest.approx(-24, abs=0.2)
     raw, _, _ = raw_of()
     loud = Y.loud(raw, {})
     assert set(loud) == {s["name"] for s in raw["sections"]} and all(-12 < x < 4 for row in loud.values() for x in row.values())
+
+
+@pytest.mark.parametrize("end", [".wav", ".ogg"])
+def test_the_song_without_the_voice(tmp_path, end):
+    """The separation library turned the voice and the drums down: the voice gets its level back, else a soft copy of it stays in the song."""
+    import soundfile as sf
+
+    from songtomidi.audio import without_voice
+
+    t, rng = np.arange(44100 * 6) / 44100, np.random.default_rng(3)
+    voice, bass = 0.5 * np.sin(2 * np.pi * 440 * t) * (t % 1 < 0.6), 0.2 * np.sin(2 * np.pi * 80 * t)
+    drums, room = 0.2 * rng.normal(size=len(t)) * np.exp(-20 * (t % 0.5)), 0.01 * rng.normal(size=len(t))      # room: in no track
+    two = lambda x: np.stack([x, x], 1)
+    for name, x in (("song", voice + bass + drums + room), ("vocals", voice / 1.2), ("bass", bass), ("drums", drums / 1.4)):
+        sf.write(tmp_path / f"{name}.wav", two(x), 44100, subtype="FLOAT")
+    without_voice(str(tmp_path / "song.wav"), {k: str(tmp_path / f"{k}.wav") for k in ("bass", "drums", "vocals")}, str(tmp_path / f"minus{end}"))
+    got = sf.read(tmp_path / f"minus{end}", always_2d=True)[0][:, 0]
+    left = np.vdot(got, voice) / np.vdot(voice, voice)
+    assert abs(left) < 0.01 and np.sqrt(np.mean((got - bass - drums - room) ** 2)) < 0.02
 
 
 def test_an_instrument_that_never_plays_is_off():
@@ -924,9 +943,9 @@ def test_the_sound_of_a_section_is_exact(tmp_path):
     x = np.zeros((44100 * 3, 2), np.float32)
     x[44100 + 500] = 0.9
     sf.write(tmp_path / "a.flac", x, 44100)
-    y, rate = sf.read(io.BytesIO(Y.sound([str(tmp_path / "a.flac")], 1.0, 2.5)), always_2d=True)
+    y, rate = sf.read(io.BytesIO(Y.sound(str(tmp_path / "a.flac"), 1.0, 2.5)), always_2d=True)
     assert rate == 44100 and len(y) == 66150 and int(np.argmax(np.abs(y[:, 0]))) == 500
-    assert len(sf.read(io.BytesIO(Y.sound([str(tmp_path / "a.flac")], 2.5, 4.0)))[0]) == 66150            # past the end: silence
+    assert len(sf.read(io.BytesIO(Y.sound(str(tmp_path / "a.flac"), 2.5, 4.0)))[0]) == 66150            # past the end: silence
 
 
 # ---- the window process -----------------------------------------------------------------------------------------------------
@@ -1081,7 +1100,7 @@ def test_a_song_that_starts_before_its_first_bar_line(tmp_path):
     x = np.zeros((rate * 6, 1), np.float32)
     x[0] = 0.9                                                                    # the first sample of the recording
     sf.write(tmp_path / "bass.wav", x, rate)
-    got, r = sf.read(io.BytesIO(Y.sound([str(tmp_path / "bass.wav")], -0.5, 1.5)), always_2d=True)
+    got, r = sf.read(io.BytesIO(Y.sound(str(tmp_path / "bass.wav"), -0.5, 1.5)), always_2d=True)
     assert r == rate and len(got) == 2 * rate and int(np.argmax(np.abs(got[:, 0]))) == rate // 2
     raw = {"tracks": [{"id": 1, "notes": [[0.0, 0.4, 40, 90], [0.6, 0.9, 40, 90]], "stem": "bass"}], "beats": [-0.5, 1.5, 3.5], "lines": [0, 1, 2]}
     assert len(sf.read(io.BytesIO(Y.example(raw, 1, "", str(tmp_path / "bass.wav"))))[0]) == 8 * rate

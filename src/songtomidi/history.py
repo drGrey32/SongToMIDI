@@ -29,7 +29,7 @@ from .system import write_whole
 
 log = logging.getLogger("songtomidi")
 
-KEEP = 3
+KEEP = 6
 FORMAT = 1
 ID = re.compile(r"[0-9a-f]{12}")
 KEYS = ("env:song", "final:", "score", "score_raw", "yamaha_raw", "kept")       # the data that the window needs after a conversion
@@ -132,6 +132,8 @@ class History:
             with gzip.open(self._dir(sid) / "result.json.gz", "rt", encoding="utf-8") as f:
                 result = json.load(f, object_hook=_decode)
             run = SavedRun(result["view"], result["data"])
+            final = run.view.get("final") or {}          # versions before 0.30 said this for each small change of the tempo
+            final["music"] = final.get("music", "").replace(" at the start (the tempo changes in the song)", "")
         except (OSError, EOFError, ValueError, KeyError, TypeError) as e:
             log.warning("the song %s of the history cannot be read: %s", sid, e)
             raise KeyError(sid) from e

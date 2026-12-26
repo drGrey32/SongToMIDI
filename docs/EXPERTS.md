@@ -268,7 +268,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the keyboard has no clock, and most files are of 1 January 2024. When a list is left before its end, the keyboard gives no more answers until it is
   connected again. After packet 127, the count starts at 0 again. **Tested on the owner's PSR-SX720** (2026-12-25): a style of 74,346 bytes in 355 packets
   arrived complete in 0.9 s. SongToMIDI looks at the size of the new file in the folder afterwards. A new file with the name of an old one replaces it: SongToMIDI never does that.
-- **History** (`history.py`): the last 3 results in the cache folder, `history/<id>`: `info.json` (the song, the saved files,
+- **History** (`history.py`): the last 6 results in the cache folder, `history/<id>`: `info.json` (the song, the saved files,
   the choices on the style page), `result.json.gz` (the window's data, the score, the style), `song.mid`, and `sound/` (the recording as it was
   downloaded, and the sound of each instrument and part as Ogg Vorbis). The WAV files of **Instrument sounds** are made from these Ogg files;
   the MP3 file is made from the recording. Both move by the same time as the notes. A file that the user opened is not copied.
@@ -281,9 +281,14 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   right-hand melody at volume 100, as in records since 1975 (Gerdes and Siedenburg 2023). A sound of the keyboard can be 2 to 5 dB from the table: the level sliders of the
   style page are for that. A level is in dB next to the automatic one, so it stays correct with another sound.
   `tools/keyboard_volumes.py` makes a test song for a keyboard and measures a recording of it.
-- **The original song on the style page** is the recording (decoded one time to `results/original.wav` in the cache folder), as loud as the style in this section (`yamaha.loud`).
-  Before 0.29, the page played only the separated instruments that were on: without the voice, its echo stayed in the other tracks. When the recording is gone, all separated
-  tracks play together.
+- **The original song on the style page** is the recording without the voice (`audio.without_voice`), as loud as the style in this section (`yamaha.loud`). The conversion makes it
+  (`minus.ogg`, about 256 kbit/s); for a song of an older version, the page makes it from the recording and the kept tracks. The separated voice is taken out of the recording: what the
+  separation did not put into any track stays. The separation library turns a track down when its loudest sample is over 0.9 (in 6 songs: the voice by up to 1.4 dB, the drums by up to 3.4 dB),
+  and Best quality turns a loud song down first. Without a correction, a copy of the voice about 20 dB softer stays, so the voice gets its level from least squares over all tracks. Measured on 84 s with
+  a known instrumental and a voice with echo: Good 12.3 -> 13.2 dB, Best 14.3 -> 15.0 dB (SDR, next to all instrument tracks together); Quick 13.1 -> 13.1 dB. The rest of the voice is 19 to 21 dB under the
+  voice. A filter that turns down what sounds like the voice or its echo did not help (0.5 to 1.5 dB less voice, and more damage).
+- **The tempo in the window** (`score.tempo_range`): the file has each small change of the tempo, because no band is exact. The page says two numbers only when 80 % of the song is
+  over a range of more than 8 %.
 - **Instruments that never play** (`yamaha._plays`): a track gets a part of the style only when it plays in 30 % of the bars of a Main, or in an intro.
 - **Lyrics with chords** (`lyrics.py`, 0.25). The words come from LRCLIB (https://lrclib.net/docs), which is free, open and needs no account. `find` asks two times
   (title and artist, then all words) and takes the entry with the length of the recording. LRCLIB has the time of each line, and for many songs of each word

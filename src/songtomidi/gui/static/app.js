@@ -223,7 +223,6 @@
     scoreHide: new Set(), // the parts left out of the score sheet (part names: "Drums"), kept between sessions
     splitOn: true,       // "Split instruments into parts" (Settings), kept between sessions
     keyboard: "",        // the Yamaha keyboard (Settings): "" (not chosen yet), "none", "other" (not in the list), or a model
-    askKeyboard: false,
     plugged: null,       // the keyboard on the USB cable: { model: its own name, keyboard: its value in the list }
     sending: "",         // the kind of file that goes to the keyboard now: "style" or "lyrics"
     lyrics: null,        // the lyrics with chords that this result shows: { key: the key and first beat they are for }
@@ -266,16 +265,21 @@
     return api.savePrefs(prefs).catch(() => {});
   }
 
-  /* "Yamaha keyboard" (Settings, and the keyboard style page): its sounds are in the style file. */
+  /* The keyboards whose sounds SongToMIDI knows: the style file has the sounds of the user's keyboard. */
   const KEYBOARDS = ["PSR-SX720", "PSR-SX920", "PSR-SX620", "PSR-SX900", "PSR-SX700", "PSR-SX600", "Genos2", "Genos", "PSR-A5000", "PSR-A700", "PSR-E583", "PSR-E483", "PSR-E383", "PSR-EW320", "PSR-I300", "EZ-310"];
-  function keyboardOptions(select, none) {
-    select.replaceChildren(...KEYBOARDS.map((k) => new Option(k, k)), new Option("Another model", "other"));
-    if (none) select.append(new Option("I do not have one", "none"));
-    if (!state.keyboard) select.prepend(new Option("Choose your model", ""));
+  /* "Yamaha keyboard" in Settings: the one on the cable, with no choice; else the last one that was connected, or the user's own choice */
+  function paintKeyboard() {
+    const select = $("set-keyboard");
+    select.hidden = !!state.plugged;
+    $("set-plugged").hidden = !state.plugged;
+    setText($("set-plugged"), state.plugged ? state.plugged.model + " is connected." : "");
+    select.replaceChildren(...KEYBOARDS.map((k) => new Option(k, k)), new Option("Another model", "other"), new Option("I do not have one", "none"));
+    if (!state.keyboard) select.prepend(new Option("Automatic: connect your keyboard", ""));
     select.value = state.keyboard;
   }
   async function setKeyboard(value) {
     state.keyboard = value;
+    paintKeyboard();
     if (value === "none" && state.view === "yamaha") show("done");
     updateSteps();
     const kept = await api.savePrefs({ keyboard: value }).catch(() => null);
@@ -291,6 +295,7 @@
     keyboard.copied(now && now.copied);
     if ((now && now.model) === (was && was.model)) return;
     $("plug-btn").hidden = !now;
+    paintKeyboard();
     if (now) {
       setText($("plug-name"), now.model);
       say(now.model + " is connected");
@@ -331,8 +336,7 @@
     $("text-large").checked = root.dataset.text === "large";
     scoreOn.checked = state.scoreOn;
     splitOn.checked = state.splitOn;
-    keyboardOptions($("set-keyboard"), true);
-    $("set-keyboard").value = state.keyboard;
+    paintKeyboard();
   }
   function openSettings(focus) {
     syncSettings();
@@ -1721,7 +1725,6 @@
   function renderDone(snap) {
     const f = snap.final;
     state.lyrics = null;
-    state.askKeyboard = !state.keyboard;              // the row of the keyboard style has the list of keyboards, as long as this result shows
     artNode($("done-art"), state.song);
     setText($("done-h"), state.song.title);
     setText($("done-artist"), state.song.artist);
@@ -1774,7 +1777,7 @@
   const folderName = (path) => path.split(/[\\/]/).filter(Boolean).pop() || path;
   const chosen = (f) => state.choice.save.includes(f.kind);
   function renderSave() {
-    const list = $("save-list"), now = JSON.stringify([state.run.final.files, state.choice.folder, state.sending, styleFor(), !!state.plugged, state.keyboard, state.askKeyboard]);
+    const list = $("save-list"), now = JSON.stringify([state.run.final.files, state.choice.folder, state.sending, styleFor(), !!state.plugged, state.keyboard]);
     // Nothing changed: the rows stay. New ones between the press and the release of the mouse would lose the click with which the user comes back
     if (list.dataset.now === now) {
       for (const f of state.run.final.files) $("save-" + f.kind).checked = chosen(f);
@@ -1817,23 +1820,14 @@
   }
   /* The keyboard that the style is for: the one on the cable with its own name, or the one in Settings */
   const styleFor = () => (state.plugged ? state.plugged.model : KEYBOARDS.includes(state.keyboard) ? state.keyboard : "");
-  /* In the row of the keyboard style: the way to its page, and the way to the connected keyboard. With no keyboard: which one it is for, while
-     SongToMIDI does not know it. */
+  /* In the row of the keyboard style: the way to its page, and the way to the connected keyboard */
   function styleTools(f) {
     const open = el("button", "btn secondary", "Edit");
     open.setAttribute("aria-label", "Edit the keyboard style");
     open.type = "button";
     open.id = "to-yamaha";
     open.addEventListener("click", () => yamaha.open());
-    if (state.plugged) return [open, ...sendButton(f)];
-    if (!state.askKeyboard) return [open];
-    const label = el("label", "yam-model"), select = el("select", "select");
-    label.id = "save-model";
-    select.id = "save-keyboard";
-    keyboardOptions(select);
-    select.addEventListener("change", () => setKeyboard(select.value));
-    label.append(el("span", null, "Keyboard"), select);
-    return [open, label];
+    return [open, ...sendButton(f)];
   }
   function sendButton(f) {
     if (!state.plugged || f.sent) return [];
@@ -1864,7 +1858,6 @@
     else if ($("save-note").textContent === "Choose a file.") setText($("save-note"), "");
     // One main action (COMP-01): when all chosen files are saved, it is the way to them
     $("show-folder").hidden = !done;
-    if ($("save-model")) $("save-model").hidden = !state.choice.save.includes("style");
     $("way-keyboard").hidden = !!state.plugged || !saved.some((f) => f.kind === "style");
     $("way-app").hidden = !saved.some((f) => f.kind === "app");
     $("ways").hidden = $("way-keyboard").hidden && $("way-app").hidden;
@@ -2095,7 +2088,7 @@
 
   // The keyboard style page (yamaha.js)
   const yamaha = window.SongToMIDIYamaha.start({ $, el, icon, api, state, colour, clock, words, setText, setProblem, amount, trackName, folderName, show, artNode, toneOf, swatch, listenButton, paintListen,
-    keyboardOptions, setKeyboard, openModal, closeModal, closesWith, refreshDone, saveFiles, showFolder, sendToKeyboard, sendWords });
+    openModal, closeModal, closesWith, refreshDone, saveFiles, showFolder, sendToKeyboard, sendWords });
 
   $("again").addEventListener("click", () => {
     state.run = null;

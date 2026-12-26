@@ -37,7 +37,7 @@ opens. From then on, use this icon.
 **Yamaha keyboard:** connect it with a USB cable, and click **Send to** your keyboard. Click its name at the top to see its files. Or save **Keyboard style**, and use a USB flash drive.
 [How to do it](docs/GUIDE.md#yamaha-keyboard).
 
-**Your last 3 songs:** click **History** to open them again.
+**Your last 6 songs:** click **History** to open them again.
 
 **BandLab tip:** click **Go to start** before you import the file. If you do not, the song starts in the middle.
 

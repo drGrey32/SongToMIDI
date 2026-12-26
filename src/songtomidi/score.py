@@ -804,6 +804,22 @@ def apply_to_midi(pm, score: dict) -> float:
     return shift
 
 
+CHANGES = 1.08         # a song changes its tempo when it is this much faster in its fast parts than in its slow ones
+
+
+def tempo_range(pm) -> tuple[float, float]:
+    """The slow and the fast tempo of the song in quarter notes a minute: the ones between which 80 % of its time is. The same number two times when
+    the song keeps its tempo: no band is exact, and the file has each small change (apply_to_midi). A slow ending is no change of tempo."""
+    scales = pm._tick_scales
+    ends = [t for t, _ in scales[1:]] + [max(scales[-1][0] + 1, pm.time_to_tick(pm.get_end_time()))]
+    bpm = np.array([60.0 / (scale * pm.resolution) for _, scale in scales])
+    long = np.array([(b - a) * scale for (a, scale), b in zip(scales, ends)])
+    order = np.argsort(bpm)
+    at = (np.cumsum(long[order]) - long[order] / 2) / long.sum()
+    low, middle, high = np.interp((0.1, 0.5, 0.9), at, bpm[order])
+    return (float(low), float(high)) if high > CHANGES * low else (float(middle), float(middle))
+
+
 # ---- 8. for the window -------------------------------------------------------------------------------------------
 
 def _written(midi: int, octave: int) -> int:

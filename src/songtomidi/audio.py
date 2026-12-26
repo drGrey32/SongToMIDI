@@ -151,6 +151,38 @@ def write_channels(path: str, left_path: str, right_path: str):
         sf.write(dst, x[:, min(i, x.shape[1] - 1)], rate, subtype=info.subtype, format="WAV")
 
 
+def without_voice(song: str, tracks: dict[str, str], dst: str):
+    """The song with no singer, as a WAV or Ogg Vorbis file (dst). tracks: {instrument: its separated sound}, with "vocals". The voice is taken out of the
+    recording: so what the separation did not put into any track is still there. All separated instruments together lose it, and sound hollow.
+    The separation library turns each track down when its loudest sample is over 0.9, and some models turn the whole song down first. So the voice gets
+    its level in the song back (least squares over all tracks), else a soft copy of it stays."""
+    import soundfile as sf
+
+    names = ["vocals", *(k for k in tracks if k not in ("vocals", "song"))]
+    files = [sf.SoundFile(song), *(sf.SoundFile(tracks[k]) for k in names)]
+
+    def together():
+        for f in files:
+            f.seek(0)
+        while len((rows := [f.read(1 << 18, dtype="float32", always_2d=True) for f in files])[0]):
+            yield [np.pad(x, ((0, len(rows[0]) - min(len(x), len(rows[0]))), (0, 0)))[:len(rows[0])] for x in rows]
+
+    try:
+        own, both = np.zeros((len(names), len(names))), np.zeros(len(names))
+        for x, *rows in together():
+            flat = np.stack([r.ravel() for r in rows])
+            own += flat @ flat.T
+            both += flat @ x.ravel()
+        gain = float(np.clip(np.linalg.lstsq(own, both, rcond=None)[0][0], 1.0, 2.0))
+        kind = {"format": "OGG", "subtype": "VORBIS", "compression_level": 0.2} if dst.lower().endswith(".ogg") else {"format": "WAV", "subtype": "PCM_16"}
+        with sf.SoundFile(dst, "w", files[0].samplerate, files[0].channels, **kind) as out:
+            for x, voice, *_ in together():
+                out.write(np.clip(x - gain * voice, -1, 1))
+    finally:
+        for f in files:
+            f.close()
+
+
 class PitchLevels:
     """How loud one pitch is in a track's audio just after a time: the sum of the strongest bin near each of its first 4
     harmonics (within 3 %), from a Hann-windowed FFT that starts 10 ms after the onset. The files stay open, and each

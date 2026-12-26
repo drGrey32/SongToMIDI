@@ -124,12 +124,13 @@ def test_only_the_last_songs_stay_and_each_recording_one_time(tmp_path, monkeypa
         show(b, finished(tmp_path, raw, f"S{i}"), Song(f"S{i}", "", "", 30.0, f"https://youtu.be/{i}"))
         save(b, tmp_path / "Music", "midi")
     titles = lambda: [s["song"]["title"] for s in b.history_list()["songs"]]
-    assert titles() == ["S2", "S1", "S0"]
-    b.history_open(b.history_list()["songs"][2]["id"])                             # S0 is in use again: S1 is now the oldest
-    show(b, finished(tmp_path, raw, "S3"), Song("S3", "", "", 30.0, "https://youtu.be/3"))
-    assert titles() == ["S3", "S0", "S2"] and len(list((tmp_path / "cache" / "history").iterdir())) == KEEP
+    names = [f"S{i}" for i in reversed(range(KEEP))]
+    assert KEEP == 6 and titles() == names
+    b.history_open(b.history_list()["songs"][-1]["id"])                            # S0 is in use again: S1 is now the oldest
+    show(b, finished(tmp_path, raw, "New"), Song("New", "", "", 30.0, "https://youtu.be/new"))
+    assert titles() == ["New", "S0", *names[:-2]] and len(list((tmp_path / "cache" / "history").iterdir())) == KEEP
     show(b, finished(tmp_path, raw, "S0"), Song("S0", "", "", 30.0, "https://youtu.be/0"))
-    assert titles() == ["S0", "S3", "S2"]
+    assert titles() == ["S0", "New", *names[:-2]]
     assert all((tmp_path / "Music" / f"S{i}.mid").exists() for i in range(KEEP))   # the user's files are never deleted
 
 
@@ -141,7 +142,7 @@ def test_an_unsaved_song_stays_longer_than_a_saved_one(tmp_path, monkeypatch, ra
         show(b, finished(tmp_path, raw, f"S{i}"), Song(f"S{i}", "", "", 30.0, f"https://youtu.be/{i}"))
         if i == 1:
             save(b, tmp_path / "Music", "midi")
-    assert [s["song"]["title"] for s in b.history_list()["songs"]] == ["S3", "S2", "S0"]               # S1 is on the disk of the user
+    assert [s["song"]["title"] for s in b.history_list()["songs"]] == [f"S{i}" for i in reversed(range(KEEP + 1)) if i != 1]      # S1 is on the disk of the user
 
 
 def test_the_song_on_the_screen_can_be_saved_after_two_removals(tmp_path, monkeypatch, raw):

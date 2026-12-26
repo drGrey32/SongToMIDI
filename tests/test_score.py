@@ -359,3 +359,22 @@ def test_beats_that_are_smooth_already_stay_as_they_are():
     assert at(-1) < grid.times[0] and at(120) > grid.times[-1]
     line = S.beat_grid({"beat_times": (0.3 + 0.5 * k).tolist(), "smooth": True})
     assert abs(line[1] - 0.5) < 1e-9
+
+
+def test_small_changes_of_the_tempo_are_no_change():
+    """No band is exact: the page says "100 BPM", and "90 to 120 BPM" only when the song really changes its tempo."""
+    import pretty_midi
+
+    def song(*bpm):
+        pm = pretty_midi.PrettyMIDI(resolution=480)
+        pm._tick_scales = [(i * 480, 60.0 / (b * 480)) for i, b in enumerate(bpm)]
+        pm.instruments.append(pretty_midi.Instrument(0))
+        pm.instruments[0].notes.append(pretty_midi.Note(90, 60, 0.0, sum(60 / b for b in bpm)))
+        pm._update_tick_to_time(len(bpm) * 480 + 1)
+        return S.tempo_range(pm)
+    low, high = song(*[100 + (i % 5 - 2) for i in range(80)])
+    assert low == high == pytest.approx(100, abs=0.5)
+    low, high = song(*[100] * 80, 90, 80, 70, 60)                              # a slow ending
+    assert low == high == pytest.approx(100, abs=0.5)
+    low, high = song(*[90] * 40, *[120] * 40)
+    assert (round(low), round(high)) == (90, 120)

@@ -9,6 +9,7 @@ html {
   font-synthesis: none;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  scrollbar-gutter: stable;             /* the page keeps the place of its scroll bar: nothing moves when it comes or goes */
   scroll-padding: calc(var(--header-h) + var(--space-2)) 0 96px;          /* a control with the focus is not under the header or the action bar */
 }
 
@@ -548,7 +549,8 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 .done-cols { display: grid; align-items: start; gap: var(--space-6); margin-top: var(--space-5); }
 .save, .done-cols .tracks { min-width: 0; margin-top: 0; }
 .save-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--line); transition: background-color var(--dur-hover-out) var(--ease-out); }
-.save-row .choice { padding: var(--space-1) var(--space-3); border-bottom: 0; background: none; }
+.save-row .choice { padding: var(--space-1) var(--space-3); border-bottom: 0; }
+.save-row .choice, .save-row .choice:has(input:checked) { background: none; }          /* the colour is on the whole row, also behind its buttons */
 .save-row .choice-head { justify-content: flex-start; }
 .save-row > .btn { margin-right: var(--space-3); }
 .save-row:has(input[type="checkbox"]:checked) { background: var(--accent-wash); }
@@ -561,7 +563,6 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 .choice-saved .icon { color: var(--accent-text); }
 /* In line with the text of its row */
 .save-tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-2) calc(20px + var(--space-4) + var(--space-3)); }
-.save-tools .yam-model { margin: 0; }
 /* Always in view, also in a low window */
 .save-to { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) 0; background: var(--page); }
 .save-to .btn.primary { min-width: 10.5rem; padding-inline: var(--space-3); }
@@ -646,6 +647,7 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 /* ---- Keyboard style page: the buttons of the keyboard (DESIGN.md 4.16) ------------------------------------------- */
 .yam-model { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; }
 .yam-model > span { color: var(--text-2); }
+.yam-for { align-self: center; max-width: 22rem; margin-left: auto; color: var(--text-2); text-align: right; }
 .yam-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-4); margin-top: var(--space-3); }
 #yam-edit { margin-left: auto; }
 /* The line from the piece of the song to its button */
@@ -815,7 +817,7 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 .crumb { min-height: 36px; padding: 0 var(--space-2); overflow: hidden; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-2); font: inherit; line-height: 36px; text-overflow: ellipsis; white-space: nowrap; }
 .crumb[aria-current] { color: var(--text); font-weight: var(--weight-strong); }
 .files-body { display: flex; flex: 1; min-height: 0; }
-.files-side { flex: none; width: 208px; padding: var(--space-3) var(--space-2); overflow-y: auto; border-right: 1px solid var(--line); }
+.files-side { flex: none; width: 208px; padding: var(--space-3) var(--space-2); overflow-y: auto; scrollbar-gutter: stable; border-right: 1px solid var(--line); }
 .side-drive + .side-drive { margin-top: var(--space-4); }
 .side-drive ul { margin: 0; padding: 0; list-style: none; }
 .side-drive li .side-place { padding-left: var(--space-5); }
@@ -825,7 +827,7 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 .side-place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-place[aria-current] { background: var(--accent-wash); }
 .side-free { margin: var(--space-1) 0 0; padding: 0 var(--space-2); font-size: var(--type-caption); line-height: var(--lh-caption); }
-.files-room { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3); }
+.files-room { flex: 1; min-width: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: var(--space-3); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: var(--space-2); }
 .tile { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); min-width: 0; padding: var(--space-3) var(--space-2); border-radius: var(--radius-control); font-size: var(--type-label); line-height: var(--lh-caption);
   text-align: center; cursor: default; user-select: none; transition: background-color var(--dur-hover-out) var(--ease-out); }
@@ -896,7 +898,7 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 }
 @media (hover: hover) { .drawer .btn.quiet:hover:not(:disabled), .drawer .btn.secondary:hover:not(:disabled), .drawer .select:hover { background-color: var(--surface-3); } }
 .drawer-body > section:first-child { padding-top: var(--space-4); }
-.drawer-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--space-5) var(--space-6); }
+.drawer-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: 0 var(--space-5) var(--space-6); }
 .set-group { padding-top: var(--space-4); }
 .set-group + .set-group { margin-top: var(--space-4); border-top: 1px solid var(--line); }
 .set-group .switch-row { margin: var(--space-2) calc(-1 * var(--space-3)) 0; padding: var(--space-3); border: 0; border-radius: var(--radius-control); }

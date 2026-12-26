@@ -386,7 +386,7 @@
     const old = pasts.findIndex((p) => p.run.song.title === now.song.title);
     if (old >= 0) pasts.splice(old, 1);
     pasts.push({ id: "past" + Math.round(now.t0), run: now, choice: null, used: Date.now() / 1000 });
-    pasts.sort((a, b) => b.used - a.used).splice(3);
+    pasts.sort((a, b) => b.used - a.used).splice(6);
   }
   function pastList() {
     const list = pasts.slice().sort((a, b) => b.used - a.used).map((p) => ({ id: p.id, song: p.run.song, made: p.used, bytes: Math.round(p.run.song.seconds * 92e3), open: p.run === run, there: Object.keys(p.run.saved).length > 0, unsaved: !Object.keys(p.run.saved).length }));
@@ -480,7 +480,7 @@
       if (s.status === "finished") remember(run);
       return s;
     },
-    // the last 3 songs, in the memory of this page only
+    // the last 6 songs, in the memory of this page only
     async history() { await wait(30); return pastList(); },
     async historyOpen(id) {
       await wait(120);
@@ -532,7 +532,7 @@
       const beat = 60 / 96, sin = (f, t) => (Math.sin(2 * Math.PI * f * t) + 0.8 * tone * Math.sin(4 * Math.PI * f * t) + (tone > 0.5 ? 0.5 * Math.sin(6 * Math.PI * f * t) : 0)) / (1 + tone), first = Math.round((from - 0.8) / beat);
       const chords = [[98, 1, 1.25, 1.5], [73.4, 1, 1.26, 1.5], [82.4, 1, 1.19, 1.5], [65.4, 1, 1.26, 1.5]];
       const long = end - from - slow, back = (t) => (slow === null || t <= slow ? t : t >= slow + 1.35 * long ? t - 0.35 * long : slow + (long / 0.7) * (Math.sqrt(1 + (1.4 * (t - slow)) / long) - 1));
-      const all = stem === "song" ? ["drums", "bass", "guitar", "other", "vocals"] : [stem];
+      const all = stem === "song" ? ["drums", "bass", "guitar", "other"] : [stem];
       return wave(to - from - skip + (slow === null ? 0 : 0.35 * long), (time) => all.reduce((sum, stem) => sum + one(time, stem), 0) * (stem === "song" ? 0.4 : 1));
       function one(time, stem) {
         const t = back(time + skip), stops = Math.exp(-12 * Math.max(0, t + from - end));

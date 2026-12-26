@@ -76,7 +76,7 @@ internet.
 | `install.log` (the last installation, update or repair) | The folder `logs` in the cache folder | The home folder is written as `~`. |
 | A copy of an audio file that the user drags into the window (`dropped`) | The cache folder | Deleted at the next start. |
 | Work files of a conversion | A temporary folder (0700) | Deleted after the conversion, and at the next start after a crash. |
-| The last 3 songs (`history`): title, artist, link, notes, your changes, the paths of the saved files, the recording, and the sound of each instrument | The cache folder | It stays on this computer. **Remove** in **History** deletes it; the oldest song is deleted when a fourth one comes. The files are JSON, MIDI and sound only: nothing in them can run. |
+| The last 6 songs (`history`): title, artist, link, notes, your changes, the paths of the saved files, the recording, and the sound of each instrument | The cache folder | It stays on this computer. **Remove** in **History** deletes it; the oldest song is deleted when a fourth one comes. The files are JSON, MIDI and sound only: nothing in them can run. |
 | Models | The cache folder and the Hugging Face cache | Checked with SHA-256. |
 
 On macOS and Linux the settings folder, the cache folder and the program folder are 0700 (only this user). The

@@ -252,7 +252,7 @@ class Backend:
         self.sent: dict[str, dict] = {}       # {"style" or "lyrics": {"name", "state"}}: what the user sent to the keyboard
         self.lyrics: dict | None = None       # the words of this song from LRCLIB (lyrics.find), when the user asked for them
         self.usb = None                       # usb.Watcher: the keyboard on the USB cable (the program starts it, not the tests)
-        self.original: tuple | None = None    # the recording that "original.wav" has now: (its path, its date)
+        self.original: tuple | None = None    # what "original.wav" has now: (the recording, its date, the voice that was taken out)
         self.original_lock = threading.Lock()
         self.copied: int | None = None        # the per cent of a file that comes from the keyboard now
         self.from_keyboard = ""               # the last file that came from it
@@ -1296,29 +1296,33 @@ class Backend:
         except (TypeError, ValueError, KeyError, AttributeError) as e:
             raise ApiError("The request is not valid.") from e
 
-    def _original(self, sounds: dict[str, str]) -> list[str]:
-        """The song as it was recorded, as sound files that play together: the recording itself, or all separated instruments and the voice when the
-        recording is not there any more. Only some of them would sound hollow and with echo: the separation leaves a little of each
-        instrument in the others."""
-        from ..audio import to_wav
+    def _original(self, sounds: dict[str, str]) -> str:
+        """The song with no singer (audio.without_voice): the file of the conversion, or made again for a song of an older version. A song that was not
+        separated plays with its voice."""
+        from ..audio import to_wav, without_voice
         from ..settings import cache_dir
 
-        path = "" if "song" in sounds else self._result().recording()
-        if path:
-            try:
-                target, now = cache_dir() / RESULTS / "original.wav", (path, os.path.getmtime(path))
-                if self.original != now or not target.exists():
-                    self.original = None
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    to_wav(path, str(target), ORIGINAL_MAX_S)
-                    self.original = now
-                return [str(target)]
-            except (OSError, RuntimeError) as e:
-                log.warning("the recording cannot be played: %s", e)
-        return [sounds["song"]] if "song" in sounds else list(sounds.values())
+        result = self._result()
+        ready = result.folder / (result.kept.get("minus") or "-")
+        if ready.is_file():
+            return str(ready)
+        path = result.recording()
+        if not path:
+            raise ApiError("The recording of this song is not on this computer any more.", "Convert the song again to listen to it.", status=404)
+        target, now = cache_dir() / RESULTS / "original.wav", (path, os.path.getmtime(path), sounds.get("vocals"))
+        if self.original != now or not target.exists():
+            self.original = None
+            target.parent.mkdir(parents=True, exist_ok=True)
+            whole = target.with_name("whole.wav") if "vocals" in sounds else target
+            to_wav(path, str(whole), ORIGINAL_MAX_S)
+            if whole != target:
+                without_voice(str(whole), sounds, str(target))
+                whole.unlink()
+            self.original = now
+        return str(target)
 
     def yamaha_sound(self, stem: str, start: str, end: str) -> bytes:
-        """The recording of one instrument, or of the whole song (stem "song"), from start to end (seconds) as WAV."""
+        """The recording of one instrument, or of the song without the voice (stem "song"), from start to end (seconds) as WAV."""
         from ..balance import EACH
         from ..yamaha import PIECE_LOUD, sound
 
@@ -1334,9 +1338,13 @@ class Backend:
         if not -30 < a < b or b - a > 300:
             raise ApiError("The request is not valid.")
         if stem != "song":
-            return sound([sounds[stem]], a, b)
+            return sound(sounds[stem], a, b)
         with self.original_lock:                      # one file for all songs
-            return sound(self._original(sounds), a, b, EACH + PIECE_LOUD)              # the page makes it as loud as the style (yamaha.loud)
+            try:
+                return sound(self._original(sounds), a, b, EACH + PIECE_LOUD)          # the page makes it as loud as the style (yamaha.loud)
+            except (OSError, RuntimeError) as e:
+                log.warning("the song cannot be played: %s", e)
+                raise ApiError("SongToMIDI cannot play the recording of this song.", "Convert the song again to listen to it.") from e
 
     def yamaha_sounds(self) -> dict:
         """Every sound of the keyboard in Settings."""

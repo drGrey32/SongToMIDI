@@ -120,15 +120,15 @@ def view_of(state, have: set) -> tuple[dict, dict]:
 
 
 def _music(state) -> str:
-    """ "100 BPM, 4/4 time, F major": what a music program needs, as the MIDI file has it. BPM counts quarter notes,
-    as in every music program (a 6/8 song at 70 dotted quarter notes a minute is 105 BPM)."""
+    """ "100 BPM, 4/4 time, F major", or "92 to 118 BPM" for a song that changes its tempo: what a music program needs, as the MIDI
+    file has it. BPM counts quarter notes, as in every music program (a 6/8 song at 70 dotted quarter notes a minute is 105 BPM)."""
     sc = state.score
     if not sc:
         return ""
     words = []
     if state.midi_tempo:
-        bpm, changes = state.midi_tempo
-        words.append(f"{bpm:.1f}".removesuffix(".0") + " BPM" + (" at the start (the tempo changes in the song)" if changes else ""))
+        low, high = state.midi_tempo
+        words.append((f"{low:.0f} to {high:.0f}" if high > low else f"{low:.1f}".removesuffix(".0")) + " BPM")
     words.append(f"{sc['time'][0]}/{sc['time'][1]} time")
     words.append(sc["key"]["name"])
     return ", ".join(words)

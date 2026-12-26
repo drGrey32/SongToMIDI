@@ -1056,15 +1056,13 @@ def _read(f, start: float, end: float) -> np.ndarray:
     return np.pad(x, ((before, b - a - before - len(x)), (0, 0)))
 
 
-def sound(paths: list[str], start: float, end: float, level: float | None = None) -> bytes:
-    """A part of the song as a WAV file, exact to the sample. 2 ms of fade at both ends: a loop has no click. paths: these sounds together.
-    level: how loud it gets (dB, balance.measure); None: as it is."""
+def sound(path: str, start: float, end: float, level: float | None = None) -> bytes:
+    """A part of the song as a WAV file, exact to the sample. 2 ms of fade at both ends: a loop has no click. level: how loud it gets
+    (dB, balance.measure); None: as it is."""
     import soundfile as sf
 
-    x = 0.0
-    for path in paths:
-        with sf.SoundFile(path) as f:
-            x, rate = x + _read(f, start, end), f.samplerate
+    with sf.SoundFile(path) as f:
+        x, rate = _read(f, start, end), f.samplerate
     if level is not None:
         now = 10 * np.log10(sum(10 ** (balance.measure(side, rate) / 10) for side in x.T))
         x = x * 10 ** (min(level - now, 30.0) / 20)

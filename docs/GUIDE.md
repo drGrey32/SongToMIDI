@@ -83,7 +83,7 @@ When a song has two parts of one instrument, SongToMIDI makes a track for each p
 - **Split instruments into parts**: makes two tracks from one instrument when the song has two parts (see above). It
   is on at the start.
 - **Show score sheet**: shows the notes as printed music (see below).
-- **Yamaha keyboard**: your model. The file for the keyboard then has the correct sounds (see below).
+- **Yamaha keyboard**: SongToMIDI finds it when you connect it. If you never connect it, choose your model here: the style then has its sounds (see below).
 - **Display**: **Large text**, light or dark **Colours**, and less **Motion**.
 - **Version**: the version of SongToMIDI and **Check for updates**.
 - **Repair SongToMIDI**: only if SongToMIDI shows errors. It checks all parts and installs the broken ones again.
@@ -109,8 +109,8 @@ for a moment. SongToMIDI never replaces a file on the keyboard: a second style o
 
 **With a USB flash drive**
 
-1. When the song is converted, choose **Keyboard style** under **Save as**. The first time, choose your keyboard next to it: each model
-   gets its own sounds. SongToMIDI remembers both.
+1. When the song is converted, choose **Keyboard style** under **Save as**. If you never connected your keyboard with a cable, choose your model in
+   **Settings** first: each model gets its own sounds.
 2. Click **Save file**.
 3. Click **Steps for the keyboard** and do what the window shows:
    - Copy the file to a USB flash drive, and connect the drive to the keyboard.
@@ -149,7 +149,7 @@ A new page opens: step 4, **Keyboard style**.
    - **Ending** plays one time, then the style stops.
 
    You hear **The style**: the notes of the style, with the sounds and volumes that the file gets. Choose **The original song** to
-   compare: this is the recording, with all instruments and the voice. The green line shows where in the song the button comes from. The strong bars of the song are in the style, the faint
+   compare: this is the recording without the voice, to play along. A soft rest of the voice can stay; the least stays with **Best quality**. The green line shows where in the song the button comes from. The strong bars of the song are in the style, the faint
    ones are not. The letters over the song show which button to press when you play the whole song.
 2. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. You
    hear the change at once.
@@ -196,7 +196,7 @@ and the pieces: listen, and correct what is wrong.
 
 ## History
 
-Click **History** at the top to see your last 3 songs.
+Click **History** at the top to see your last 6 songs.
 
 - **Open** shows the song again, with your keyboard style and all your changes.
 - **Show files** opens the folder with its files.
