@@ -57,7 +57,7 @@ change the window. These values override your own taste.
   stay in the platformdirs folders (`settings.py`), so an update never moves or downloads them again. Old Macs (Intel, macOS 12 and 13) get
   their own lists of parts (`old-mac-*.txt`, `installer.old_mac`): when a dependency changes, make these lists again (EXPERTS).
   `.github/workflows/computers.yml` tests an installation on 4 real Macs and Windows computers after a push to a branch (about 6 minutes), and on all 8 each Sunday.
-  Look at its result before a push to `main`, but never let the owner wait for it: start it early and work on (owner, 2026-12-26).
+  Never wait for it before a push.
 - The conversion runs in a child process (`worker.ProcessRun`). The window process never imports torch. `worker.view_of` makes the
   data for the page; `gui/server.py` (`Backend`) passes it on. The tests use a thread (`tests/stand_ins.py`, `Backend(make_run=...)`).
 - `card.py`: the graphics part of an Apple chip can calculate wrong with no error. SongToMIDI compares it with the processor before it uses a model there for
@@ -115,6 +115,9 @@ change the window. These values override your own taste.
   the in-app update. The version is in `src/songtomidi/__init__.py` only.
 
 ## Checks
+
+**Test only when the owner tells you to test. "Push" means push at once: no test, no check and no wait before it (owner, 2026-12-26).** When work was not
+tested, say so in one line. The commands, for when the owner asks:
 
 - `python -m pytest`
 - `ruff check .` and `npx eslint .`: both must find nothing (rules in `pyproject.toml` and `eslint.config.mjs`). Correct the code; a
