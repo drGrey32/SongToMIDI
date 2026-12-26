@@ -89,8 +89,15 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   again (a double or an echo): when 50 % or more of the backing notes are like this, the two become one part;
   otherwise these notes leave the backing part unless they are louder there. The Guitar track is split by channel when the side signal is at least 0.5 of the mid signal (RMS); notes in
   both channels (same pitch, start within 60 ms) stay in the louder channel, and when 50 % or more of the notes of
-  the smaller side are in both, the two become one part. Melody and chords: 3 or more notes that start within 50 ms
-  are a chord; each side needs 20 % of the notes and at least 30 notes. Use `--no-split` to turn it off.
+  the smaller side are in both, the two become one part. Melody and chords
+  (`merge.tune_mask`, 0.24): a tune is 2 semitones or more above the chords around it (or 8 above the rest of its own chord), and in each 10 notes it goes on
+  mostly in small steps, does not ring into the next note, and does not come back all the time. A picked chord has none of this, so a guitar that only
+  accompanies stays one part. Each side needs 30 notes, and the melody 3 % of all notes. Use `--no-split` to turn it off.
+  **How reliable** (true notes of RWC Popular, only for this test): 42 pairs of a lead guitar with its accompaniment in one part: 90 % of the notes in the
+  melody part are the lead guitar (0.23: 25 %), and 14 % of all lead notes are found (0.23: 22 %): when it is not sure, the guitar stays one part. 237
+  accompaniments alone: 5 % are split without a reason (0.23: 18 %). Left and right guitar: in a song with two different guitars, 92 to 93 % of the
+  notes that only one of them plays are on its side. The Boxer (Simon & Garfunkel): 0.23 cut its picked guitar into 1,114 "melody" notes (76 % leaps of 5
+  semitones or more, 85 % still ringing in the next note) and 3,919 "chords" in the same range; it is one guitar now.
 - **Chords** (`chords.py`): the notes without the vocals, as 12 pitch classes for each beat, in the harmony and in the bass. Each of 14 chord
   types gets points for its notes and loses points for all others; the bass speaks for the root. Bars that come again in a phrase of 4 bars
   share what was heard (as in Mauch 2009), so a wrong note in one verse does not change its chord. A Viterbi path pays less for a new
@@ -154,7 +161,10 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 - **What a style needs that a song does not have** (`yamaha._arrange`, `yamaha.assign`): the instruments that play in the chosen bars get the
   parts, not the ones with the most notes in the song; two instruments of one family that never play together share a part; a second
   bass fills the gaps of the first one. A fill has the pitched instruments of its Main: a player also presses the button of the Main that
-  already plays. A crash that opens a part of the song is not on the first beat of a Main, because it would come back in each round. All
+  already plays, and in 66 fills of 22 real style files the band goes on (3.9 parts, 4.1 in the Mains). A crash that opens a part of the song is not on the
+  first beat of a Main, because it would come back in each round. It is the last moment of the fill (0.01 beat before its end), so it sounds on beat 1 of
+  the Main one time: 45 of the 66 real fills do this, with velocity 71 in the middle. The note writer misses this crash in 2 of 4 songs; in their true
+  notes 21 of 24 fills have it, so a fill of a drum kit gets a soft one (`yamaha._landing`). All
   sections are in the key of the song. In the intro and the ending, the player holds one chord (PSR-SX720 Reference Manual, page 25).
 - **Whole parts** (`yamaha.whole`, 0.20): `sections.choose` finds the best 4 or 8 bars, and the button gets the whole part of the song around them:
   the phrase, and its neighbours with the same letter, up to 32 bars (the longest section of the Style Creator). So the chords of a button are the
@@ -189,15 +199,16 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the PSR-SX720), without the ones that a style cannot use (Organ Flutes, MegaVoices, S.Art2). Yamaha gives no recordings of
   them. The name and the group of a sound tell its kind: "SeventiesChorus" in "E.Guitar" is a clean guitar with chorus. The
   5 nearest sounds of the keyboard come from the 3 nearest kinds.
-- **Only standard sounds are chosen** (`keyboards.is_standard`): bank 0 (drum kits: 127), and a number in the General MIDI group of the
+- **Which sounds are chosen** (0.24): for the style file, the nearest ones of all sounds of the keyboard (PSR-SX720: 2,069), its own new sounds first. The
+  model on the USB cable says which list is correct. SongToMIDI cannot see the sounds of an Expansion Pack: the keyboard gives the names of files only, not
+  the numbers of the sounds. For the file for Yamaha's app, only standard sounds (988 of them; `keyboards.is_standard`): bank 0 (drum kits: 127), and a number in the General MIDI group of the
   instrument. The newest sounds are in the banks 8, 12 and 104, and their numbers mean something only on the keyboard: 50sVintageAmp, a
   clean guitar, is 8/41/4, and number 4 is a piano in General MIDI. The channel list of MIDI Song to Style shows "S.Art" for bank 8
   (Yamaha's video), and "Guitar", "Bass" or "Ensemble" for a standard sound (its manual, pages 11 and 15). An XG tone generator plays
   nothing for an unknown bank from 1 to 126, and the basic sound for an unknown variation of bank 0 (MU80 manual, page 117). Up to
   0.18.0, 17 of 23 parts in 6 test songs had such a sound; the first user who opened a file in Yamaha's app found instruments that
   the app did not know. On each keyboard, 1 to 7 kinds have no standard sound, for example the
-  upright piano and the blues lead guitar: the next kind takes their place (`test_a_kind_without_a_standard_sound`). The
-  user can choose the others: they go into the style file, and the file for Yamaha's app gets the nearest standard sound.
+  upright piano and the blues lead guitar: the next kind takes their place (`test_a_kind_without_a_standard_sound`).
 - **The sound of the buttons:** "The style" is what the file has: `yamaha.piece` plays each part of a piece with the final notes, velocities,
   volume, place and tempo, and with an example of the chosen sound from the library. "The original song" is the instrument tracks of
   the song: the conversion keeps each one as Ogg Vorbis (exact to the sample, about 1 MB a minute for each track). The window

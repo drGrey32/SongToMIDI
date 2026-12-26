@@ -70,6 +70,7 @@ PAIRS = [
     ("text", "accent-wash", 7.0, 75),
     ("on-accent", "accent", 4.5, 60), ("on-accent", "accent-hover", 4.5, 60), ("on-danger", "danger", 4.5, 60),
     ("danger", "page", 4.5, 60), ("caution", "page", 4.5, 60),
+    ("panel-text", "panel-key-hover", 4.5, 60), ("panel-text", "panel", 7.0, 75), ("panel-text-2", "panel", 4.5, 60),
 ]
 
 
@@ -90,6 +91,9 @@ def test_lines_and_marks(theme):
     assert wcag(t["accent"], t["page"]) >= 3.0                   # the primary button against the page
     for k in ("vocals", "drums", "bass", "guitar", "piano", "other"):
         assert wcag(t[k], t["surface-1"]) >= 3.0, f"{theme}: --{k} on its lane"   # a mark that must be seen (WCAG 1.4.11)
+    assert wcag(t["panel-edge"], t["panel"]) >= 3.0
+    for k in ("lamp-now", "lamp-ready"):
+        assert wcag(t[k], t["panel-key"]) >= 3.0 and wcag(t[k], t["lamp-off"]) >= 3.0, k
 
 
 def test_chrome_is_quiet():

@@ -220,6 +220,21 @@ def test_melody_and_chords_of_one_part_become_two_parts():
     assert [line.name for _, _, line in only_chords] == ["Guitar"]   # nothing to split
 
 
+def test_a_picked_chord_is_no_melody():
+    """A guitar that picks its chords string by string, with a strum now and then (The Boxer): one part. A tune above the chords: two parts."""
+    shape = [48, 55, 60, 64, 60, 55, 52, 64]
+    picked = [[k * 0.18, k * 0.18 + 0.5, shape[k % 8] + (5 if k // 16 % 2 else 0), 70] for k in range(400)]
+    strums = _chords(40)
+    guitar = np.array(sorted(picked + (strums + [80, 80, 0, 0]).tolist()), np.float64)
+    assert [line.name for _, _, line in plan({"guitar": [Part("acoustic guitar", 25, guitar)]}, split=True) if line.kept] == ["Guitar"]
+    scale = [72, 74, 76, 77, 76, 74, 72, 71, 72, 74, 76, 79, 77, 76, 74, 76]
+    tune = np.array([[0.25 + k * 0.4, 0.55 + k * 0.4, scale[k % 16], 90] for k in range(64)])
+    both = plan({"guitar": [Part("acoustic guitar", 25, np.concatenate([_chords(60), tune]))]}, split=True)
+    kept = {line.name: p.notes for _, p, line in both if line.kept}
+    assert list(kept) == ["Guitar · melody", "Guitar · chords"]
+    assert np.mean(kept["Guitar · melody"][:, 2] >= 71) > 0.95 and len(kept["Guitar · melody"]) > 55
+
+
 def test_a_missed_string_is_still_part_of_the_strum_but_a_high_note_is_melody():
     strums = _chords(4)
     gap = np.array([[1.5, 1.8, 52, 70], [2.5, 2.8, 79, 90]], np.float64)  # a two-string strum, then a high note

@@ -258,7 +258,7 @@ def test_a_kind_without_a_standard_sound():
     for keyboard in Y.KEYBOARDS:
         for program in range(112):
             for first in library.choices(program):
-                v = Y.voices(keyboard, {"drums": False, "program": program, "near": [first]})[0]
+                v = Y.voices(keyboard, {"drums": False, "program": program, "near": [first]}, standard=True)[0]
                 row = next(r for _, rows in keyboards.groups(keyboard) for r in rows if keyboards.sound_id(r) == v["id"])
                 assert keyboards.is_standard(row, v["kind"]), (keyboard, first, row)
 
@@ -406,7 +406,7 @@ def test_the_style_plays_with_the_chosen_sounds(tmp_path):
     def play(part, name="Main A", **more):
         x, rate = sf.read(io.BytesIO(Y.piece(raw, {**choice, **more}, name, part)), always_2d=True)
         assert rate == 32000
-        return x
+        return x[: len(x) - int(Y.RING_S * rate)]                           # without the time in which it rings out
     x = play(piano["part"])
     assert len(x) == pytest.approx(main["bars"] * 4 * 60 / raw["tempo"] * 32000, abs=2) and 0.02 < np.abs(x).max() < 1
     # another sound, another key: another sound, as loud as before
@@ -756,6 +756,51 @@ def test_a_main_does_not_repeat_the_crash_that_opens_it():
     assert np.array_equal(Y._no_crash(ride), ride)
 
 
+def test_a_fill_lands_on_the_main_with_a_crash():
+    """As in real style files: the crash of beat 1 is the last moment of the fill, so it does not come again when the Main repeats."""
+    kit = [[float(k) / 2, k / 2 + 0.1, 42, 80] for k in range(40)] + [[k, k + 0.1, 38 if k % 2 else 36, 100] for k in range(20)]
+    rows = lambda more: {"Rhy2": sorted((float(a), float(b), int(p), int(v)) for a, b, p, v in kit + more)}
+    heard = Y._landing(rows([[8.0, 8.1, 57, 90]]), 8.0, 16.0)
+    assert heard[:2] == ("Rhy2", 57) and heard[2] == pytest.approx(90 / 80)
+    assert Y._landing(rows([[16.0, 16.1, 49, 90]]), 8.0, 16.0)[1] == 49      # the crash that opens the Main at its own place in the song
+    assert Y._landing(rows([]), 8.0, 16.0) == ("Rhy2", 49, 0.0)              # not heard between the other drums: a soft one
+    assert Y._landing({"Rhy2": [r for r in rows([])["Rhy2"] if r[2] == 42]}, 8.0, 16.0) is None              # only a hi-hat: no drum kit
+    assert Y._landing({}, 8.0, 16.0) is None
+    raw, _, _ = raw_of()
+    sections = {s["name"]: s for s in Y._levelled(raw, Y.check(raw, {}))[0]}
+    fill, main = sections["Fill A"], sections["Main A"]
+    last = fill["notes"]["Rhy2"][-1]
+    assert last[0] == pytest.approx(fill["beats"] - Y.LAST) and last[1] < fill["beats"] and last[2] == 49 and Y.CRASH[0] <= last[3] <= Y.CRASH[1]
+    assert not any(x[0] < 0.1 and x[2] == 49 for x in main["notes"]["Rhy2"])
+    k = Keyboard(F.style(raw, {}))                                          # it also ends before the Main starts
+    assert any(p == 49 and end - a < 60 for (_, a, _, p, _), end in ((n, k.sections["Fill In AA"]["end"]) for n in k.sections["Fill In AA"]["notes"]))
+
+
+def test_a_piece_rings_out_after_its_end():
+    """What the page plays: after a piece, the held notes stop and the cymbals ring; a change in the middle has the same sound as the piece."""
+    raw, _, _ = raw_of()
+    choice, rate = {"keyboard": "PSR-SX720"}, 32000
+    main = next(s for s in raw["sections"] if s["name"] == "Main A")
+    play = lambda name, part, line=None: sf.read(io.BytesIO(Y.piece(raw, choice, name, part, line)), always_2d=True)[0][:, 0]
+    whole, bar = play("Main A", "Bass"), 4 * 60 / raw["tempo"] * rate
+    assert len(whole) == pytest.approx(main["bars"] * bar + Y.RING_S * rate, abs=2)
+    ring = play("Main A", "Bass", 2)
+    assert len(ring) == pytest.approx(Y.RING_S * rate, abs=2)
+    at = int(round(2 * bar))
+    assert abs(ring[0] - whole[at - 1]) < 0.05 and np.abs(ring[: rate // 20]).max() > 0.01 and np.abs(ring[rate // 2:]).max() < 1e-3
+    drums = play("Fill A", "Rhy2")
+    end = int(round(bar))
+    assert np.abs(drums[end: end + rate // 10]).max() > 0.01 and np.abs(drums[end + rate: end + rate + 3200]).max() > 1e-4         # the crash
+
+
+def test_the_original_song_is_as_loud_as_the_style():
+    raw, _, _ = raw_of()
+    bars = len(raw["lines"]) - 1
+    assert Y._song_gain(dict(raw, loud={})) == 1.0
+    loud, soft = (Y._song_gain(dict(raw, loud={"drums": [db] * bars, "bass": [db] * bars})) for db in (-10.0, -30.0))
+    assert loud == pytest.approx(10 ** ((-16 + 10 - 10 * np.log10(2)) / 20), abs=0.01) and soft == pytest.approx(10 ** (6 / 20), abs=0.01)
+
+
 def test_a_fill_keeps_the_instruments_of_its_main():
     raw, _, _ = raw_of()
     choice = lambda r: next(s for s in Y._arrange(r, Y.check(r, {}))[0] if s["name"] == "Fill A")
@@ -1009,7 +1054,7 @@ def test_a_short_bar_inside_a_section_keeps_the_other_bars_in_time():
     marks = read(Y.midi(raw, choice))[1]
     assert marks == [("Ending 1", 0), ("End of Section", 16 * Y.PPQ)]
     page = sf.read(io.BytesIO(Y.piece(raw, choice, "Ending 1", "Rhy2")))[0]
-    assert abs(len(page) / 32000 - section["seconds"]) < 0.01
+    assert abs(len(page) / 32000 - section["seconds"] - Y.RING_S) < 0.01
 
 
 def test_a_song_that_starts_before_its_first_bar_line(tmp_path):

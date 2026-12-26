@@ -33,7 +33,8 @@ With "Split instruments into parts" on (the default), a track can become two par
 * left and right guitar: the guitars of the Guitar track were panned apart, and each channel got its own notes (group
   "left"/"right"). Notes that both channels have are the same guitar heard in both: they stay in the louder channel.
   When most notes are in both channels, it is one guitar (or one part played twice), and the two become one part again;
-* melody and chords: one Guitar or Piano part that plays chords and single notes becomes two parts.
+* melody and chords: one Guitar or Piano part that plays a tune over chords becomes two parts (tune_mask). A picked chord is no tune: a guitar
+  that plays only an accompaniment stays one part.
 """
 from __future__ import annotations
 
@@ -76,8 +77,18 @@ MIN_SIDE = 0.15         # a side with less than this part of the notes is crosst
 ECHO_S = 0.3            # s: a backing note that starts in a lead note of its pitch, or this soon after it, is the lead again
 CHORD_GAP = 0.05        # s: notes that start this close together are played together
 CHORD_NOTES = 3         # played together, this many notes make a chord
-MIN_SHARE = 0.2         # melody and chords each need this part of the notes...
-MIN_SPLIT_NOTES = 30    # ... and this many notes, or the part stays one part
+MIN_SPLIT_NOTES = 30    # melody and chords each need this many notes, or the part stays one part...
+MIN_TUNE = 0.03         # ... and a melody this part of all notes: a few notes are a voice that leaked into the track
+CHORDS_SHARE = 0.5      # this part of the other notes plays together with another note: chords, not a second tune
+TUNE_ABOVE = 2          # a note of a tune is this many semitones above the chords around it...
+TUNE_NEAR = 6.0         # ... which start this many seconds before or after it
+TUNE_APART = 8          # a note that is this far above the rest of its chord is a tune on top of the chord
+TUNE_PAUSE = 1.5        # s: a longer pause ends a phrase
+TUNE_NOTES = 10         # so many notes together show if they are a tune...
+TUNE_STEPS, TUNE_LEAPS = 0.25, 0.35      # ... this part of them at least goes on by 1 or 2 semitones, and this part at most by 5 or more
+TUNE_RINGS = 0.35       # ... this part of them at most still sounds in the next note, as the strings of a picked chord do
+TUNE_BACK = 0.7         # ... this part of them at most comes back within 4 notes, as in a pattern
+TUNE_KEYS = 4           # ... and they have this many different notes (C, D, ...)
 SPLIT_STEMS = ("guitar", "piano")
 LEAK_RATIO = 0.25       # the note's pitch in this track's audio at most this part of the louder track's: a leak (-12 dB)
 STRIKE_DB = 3.0         # dB: a real strike makes its pitch louder than this...
@@ -498,20 +509,76 @@ def chord_mask(notes: np.ndarray) -> np.ndarray:
     return mask
 
 
+def _together(notes: np.ndarray) -> list[np.ndarray]:
+    """The notes in groups that start together (CHORD_GAP), each group from low to high."""
+    order = np.lexsort((notes[:, 2], notes[:, 0]))
+    out, start = [], 0
+    for i in range(1, len(order) + 1):
+        if i == len(order) or notes[order[i], 0] - notes[order[start], 0] > CHORD_GAP:
+            group = order[start:i]
+            out.append(group[np.argsort(notes[group, 2], kind="stable")])
+            start = i
+    return out
+
+
+def _is_tune(x: np.ndarray) -> bool:
+    """Do these notes, one after the other, make a tune? (TUNE_NOTES of them, or a short phrase)"""
+    steps, pause = np.abs(np.diff(x[:, 2])), np.maximum(np.diff(x[:, 0]), 0.05)
+    rings = np.clip(x[:-1, 1] - x[1:, 0], 0, None) > 0.5 * pause
+    back = [x[k, 2] in x[max(0, k - 4): k - 1, 2] for k in range(2, len(x))]
+    return bool(np.mean((steps >= 1) & (steps <= 2)) >= TUNE_STEPS and np.mean(steps >= 5) <= TUNE_LEAPS and rings.mean() <= TUNE_RINGS
+                and np.mean(back) <= TUNE_BACK and len(np.unique(x[:, 2] % 12)) >= min(TUNE_KEYS, len(x) // 2))
+
+
+def tune_mask(notes: np.ndarray) -> np.ndarray:
+    """True for the notes of a tune over the chords. Measured with the true notes of 100 songs (EXPERTS): 90 % of these notes are the lead guitar; the
+    rule before it, "each single note", had 25 %."""
+    notes = np.asarray(notes, np.float64).reshape(-1, 4)
+    out = np.zeros(len(notes), bool)
+    groups = _together(notes)
+    if len(groups) < TUNE_NOTES:
+        return out
+    start = np.array([notes[g[0], 0] for g in groups])
+    tops = np.full(len(groups), np.nan)                              # the top note of each chord, without a tune on top of it
+    for k, g in enumerate(groups):
+        if len(g) > 1:
+            high, next_ = notes[g[-1], 2], notes[g[-2], 2]
+            tops[k] = next_ if high - next_ >= TUNE_APART else high
+    found = []
+    for k, g in enumerate(groups):
+        near = tops[np.searchsorted(start, start[k] - TUNE_NEAR): np.searchsorted(start, start[k] + TUNE_NEAR, "right")]
+        near = near[~np.isnan(near)]
+        chords = float(np.percentile(near, 75)) if len(near) > 1 else -np.inf
+        if notes[g[-1], 2] >= chords + TUNE_ABOVE and (len(g) <= 2 or len(near) > 1):
+            found.append(int(g[-1]))
+    line = np.array(found, int)
+    for phrase in np.split(line, np.flatnonzero(np.diff(notes[line, 0]) > TUNE_PAUSE) + 1):
+        if len(phrase) < 6:
+            continue
+        yes, all_ = np.zeros(len(phrase)), np.zeros(len(phrase))
+        for i in range(max(1, len(phrase) - TUNE_NOTES + 1)):
+            yes[i: i + TUNE_NOTES] += _is_tune(notes[phrase[i: i + TUNE_NOTES]])
+            all_[i: i + TUNE_NOTES] += 1
+        out[phrase if yes.sum() >= 0.35 * all_.sum() else phrase[yes >= 0.8 * all_]] = True
+    return out
+
+
 def _split_chords(stem: str, rows):
-    """One Guitar or Piano part that plays both chords and single notes -> a melody part and a chords part."""
+    """One Guitar or Piano part that plays a tune over chords -> a melody part and a chords part."""
     pitched = [r for r in rows if r[1].kept and not r[0].is_drum]
     if len(pitched) != 1 or pitched[0][0].group:
         return rows
     p, line = pitched[0]
     notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
-    mask = chord_mask(notes)
-    n_chords, n_melody = int(mask.sum()), int((~mask).sum())
-    if min(n_chords, n_melody) < max(MIN_SPLIT_NOTES, MIN_SHARE * len(notes)):
+    tune = tune_mask(notes)
+    n_chords, n_melody = int((~tune).sum()), int(tune.sum())
+    if min(n_chords, n_melody) < MIN_SPLIT_NOTES or n_melody < MIN_TUNE * len(notes):
+        return rows
+    if sum(len(g) for g in _together(notes[~tune]) if len(g) > 1) < CHORDS_SHARE * n_chords:
         return rows
     i = next(k for k, r in enumerate(rows) if r[1] is line)
-    melody = replace(p, notes=notes[~mask], group="melody")
-    chords = replace(p, notes=notes[mask], group="chords")
+    melody = replace(p, notes=notes[tune], group="melody")
+    chords = replace(p, notes=notes[~tune], group="chords")
     line.notes = n_melody
     extra = MergeLine(stem, "", n_chords, True)
     return rows[:i] + [(melody, line), (chords, extra)] + rows[i + 1:]

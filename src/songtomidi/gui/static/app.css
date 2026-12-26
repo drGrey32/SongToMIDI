@@ -639,67 +639,66 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 /* ---- Keyboard style page: the buttons of the keyboard (DESIGN.md 4.16) ------------------------------------------- */
 .yam-model { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; }
 .yam-model > span { color: var(--text-2); }
-/* The panel: the same order as the row of buttons on the keyboard. One group for each thing that a button does. */
+/* The panel "Style control" of the keyboard: the same buttons at the same places, with the same names. */
 #yam-hear { margin-top: var(--space-3); }
 #yam-hear:not([hidden]) + .panel { margin-top: var(--space-1); }
-.panel { display: flex; align-items: stretch; gap: var(--space-5); margin-top: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-4); border-radius: var(--radius-float); background: var(--surface-1); }
-.panel-group { flex: 1 1 0; display: grid; grid-template-rows: auto 1fr; gap: var(--space-2); min-width: 0; }
-.panel-repeat { flex: 4.6 1 0; }
-.panel-name { min-height: var(--lh-label); display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); white-space: nowrap; }
-.panel-keys { display: flex; align-items: stretch; gap: var(--space-2); min-width: 0; }
-.key-column { flex: 1 1 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.key-column.key-break { flex-grow: 0.7; }
-.panel-play, .key {
-  padding: var(--space-2);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-control);
-  background: var(--page);
-  color: var(--text);
+.panel { container-type: inline-size; margin-top: var(--space-4); border-radius: var(--radius-float); background: var(--panel); color: var(--panel-text); }
+.panel-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4) var(--space-3); padding: var(--space-3) var(--space-5) var(--space-4); }
+.panel-group { display: grid; grid-template-rows: auto auto 1fr; justify-items: center; gap: var(--space-2); }
+.panel-name { display: flex; align-items: end; justify-content: center; min-height: calc(2 * var(--lh-caption)); font-size: var(--type-caption); line-height: var(--lh-caption); letter-spacing: var(--track-caption); text-align: center; color: var(--panel-text); white-space: nowrap; }
+.panel-keys { display: flex; gap: var(--space-2); }
+.panel-mains { gap: 0; }
+.key-cell { display: grid; justify-items: center; align-content: start; gap: var(--space-2); min-width: 4.75rem; }
+.key {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 72px;
+  padding: var(--space-3) 0 0;
+  border: 1px solid var(--panel-edge);
+  border-radius: var(--radius-mark);
+  background: var(--panel-key);
+  color: var(--panel-text);
   font: inherit;
   cursor: default;
   transition: background-color var(--dur-hover-out) var(--ease-out), transform var(--dur-press-out) var(--ease-out);
 }
-.panel-play {
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: var(--space-1);
-  width: 96px;
-  flex: none;
-  font-weight: var(--weight-strong);
+.key-half { height: 28px; padding: 0; }
+.key-start { width: 72px; }
+.key-face { display: flex; align-items: center; font-size: var(--type-title-3); line-height: var(--lh-title-3); font-weight: var(--weight-strong); }
+.key .icon { width: 20px; height: 20px; margin: 0; }
+.key .icon.wide { width: 28px; }
+.key-lamp { position: absolute; top: var(--space-1); left: 50%; width: 24px; height: 8px; border-radius: var(--radius-mark); background: var(--lamp-off); transform: translateX(-50%); }
+.key[data-has] .key-lamp { background: var(--lamp-ready); }
+.key[aria-pressed="true"] .key-lamp, .key[data-on] .key-lamp { background: var(--lamp-now); }
+.key[data-waits] .key-lamp { background: var(--lamp-now); animation: lamp 500ms steps(2, jump-none) infinite; }
+@keyframes lamp { from { opacity: 1; } to { opacity: 0.2; } }
+:root:not([data-motion-effective="full"]) .key[data-waits] .key-lamp { animation: none; opacity: 0.6; }
+.key:disabled { color: var(--panel-edge); }
+.key-role { font-size: var(--type-caption); line-height: var(--lh-caption); letter-spacing: var(--track-caption); color: var(--panel-text-2); white-space: nowrap; }
+.panel :focus-visible { outline-color: var(--panel-text); }
+@media (hover: hover) { button.key:not(:disabled):hover { background: var(--panel-key-hover); transition-duration: 0ms; } }
+button.key:not(:disabled):active { background: var(--panel-key-press); box-shadow: var(--shadow-press); transform: scale(var(--scale-press)); transition-duration: 0ms; }
+/* Buttons that do nothing here: they are there so that the others have their places. A narrow window has no room for them. */
+.panel-idle { opacity: 0.55; }
+.panel-pair { grid-template-rows: auto 28px 28px auto; gap: var(--space-1); }
+.panel-pair .panel-name:last-child { align-items: start; }
+@container (max-width: 66rem) {
+  .panel-group.panel-idle { display: none; }
+  .panel-row { gap: var(--space-4) var(--space-2); padding-inline: var(--space-4); }
+  .panel-keys:not(.panel-mains) { gap: var(--space-1); }
+  .key { width: 44px; }
+  .key-start { width: 64px; }
+  .key-cell { min-width: 4.5rem; }
 }
-.panel-play .icon { width: 24px; height: 24px; }
-/* A button: a light that shows the place while it plays, its name, and the sound that it plays. */
-.key {
-  position: relative;
-  display: grid;
-  grid-template-rows: auto auto minmax(28px, 1fr);
-  justify-items: center;
-  align-items: center;
-  gap: var(--space-1);
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 104px;
+@container (max-width: 54rem) {
+  .panel-row { justify-content: flex-start; column-gap: var(--space-5); }
 }
-@media (hover: hover) { .key:hover, .panel-play:hover { background: var(--surface-2); transition-duration: 0ms; } }
-.key:active, .panel-play:active { background: var(--surface-3); box-shadow: var(--shadow-press); transform: scale(var(--scale-press)); transition-duration: 0ms; }
-.key-light { width: 100%; height: 4px; overflow: hidden; border-radius: var(--radius-mark); background: var(--line); }
-.key-light i { display: block; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left center; }
-.key-name { font-weight: var(--weight-strong); }
-.key-main .key-name { font-size: var(--type-title-2); line-height: var(--lh-title-2); letter-spacing: var(--track-title-2); }
-.key-role { display: block; font-size: var(--type-caption); line-height: var(--lh-caption); font-weight: var(--weight-text); letter-spacing: var(--track-caption); color: var(--text-2); white-space: nowrap; }
-.key-wave { width: 100%; height: 32px; }
-.key-small { flex: none; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 48px; padding: var(--space-1) var(--space-2); }
-.key-small .key-light { grid-column: 1 / -1; }
-.key-small .key-name { font-size: var(--type-label); line-height: var(--lh-label); font-weight: var(--weight-text); }
-.key-small .key-wave { height: 20px; }
-.key[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent); }
-.key[data-waits] .key-light { background: var(--accent); animation: wait 500ms steps(2, jump-none) infinite; }
-@keyframes wait { from { opacity: 1; } to { opacity: 0.25; } }
-:root:not([data-motion-effective="full"]) .key[data-waits] .key-light { animation: none; opacity: 0.6; }
-.key[data-empty] { grid-template-columns: auto; grid-template-rows: auto auto; align-content: center; border-style: dashed; background: var(--surface-1); color: var(--text-2); }
-.key-small[data-empty] { grid-template-columns: auto auto; grid-template-rows: auto; justify-content: center; }
-.key-small[data-empty] .key-name { font-size: var(--type-caption); line-height: var(--lh-caption); letter-spacing: var(--track-caption); white-space: nowrap; }
+@container (max-width: 34rem) {
+  .panel-row { padding-inline: var(--space-3); column-gap: var(--space-3); }
+  .key-cell { min-width: 4.25rem; }
+}
 
 /* The line from the button to its piece of the song */
 .yam-link { height: var(--space-5); }
@@ -1016,10 +1015,10 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
   .rail li { gap: var(--space-1); }
   .tracks { margin-top: var(--space-5); }
   #view-making .tracks { margin-top: var(--space-3); }
-  .panel { margin-top: var(--space-3); padding-block: var(--space-2) var(--space-3); }
+  .panel { margin-top: var(--space-3); }
+  .panel-row { padding-block: var(--space-2) var(--space-3); }
   .panel-group { gap: var(--space-1); }
-  .key:not(.key-small) { min-height: 76px; gap: 0; grid-template-rows: auto auto minmax(20px, 1fr); }
-  .key-wave { height: 20px; }
+  .key:not(.key-half) { height: 56px; }
   .yam-link { height: var(--space-4); }
   .yam-song { height: 60px; }
   .yam-instruments { margin-top: var(--space-4); }
@@ -1057,11 +1056,6 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
   .bar-end .btn { min-width: var(--control-h); padding: 0; }
   .bar-end .btn .icon { margin: 0; }
 }
-/* The panel of the keyboard on two rows */
-@media (max-width: 860px) {
-  .panel { flex-wrap: wrap; gap: var(--space-3) var(--space-4); }
-  .panel-repeat { order: 3; flex-basis: 100%; }
-}
 /* The page at 400 % zoom, or text at 200 %: the steps go under the name and Settings. */
 @media (max-width: 35em) {
   .bar { position: static; grid-template-columns: 1fr auto; }
@@ -1083,16 +1077,6 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
   .save-to { position: static; }
   .save-to .btn.quiet { margin-left: calc(-1 * var(--space-4)); }
   .step-word { white-space: normal; }
-  .panel { padding-inline: var(--space-2); gap: var(--space-3) var(--space-2); }
-  .panel-play { width: 72px; }
-  .panel-keys { gap: var(--space-1); }
-  .key-column.key-break { flex-grow: 1; }
-  .key[data-empty] .key-name { font-size: var(--type-caption); line-height: var(--lh-caption); font-weight: var(--weight-text); overflow-wrap: anywhere; }
-  .key-small[data-empty] { grid-template-columns: auto; justify-items: center; gap: 0; }
-  .key { padding: var(--space-2) var(--space-1); }
-  .key-small { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; }
-  .key-small .key-wave { display: none; }
-  .key-role { white-space: normal; overflow-wrap: anywhere; }
   .pair { flex: 1 1 auto; }
   .yam-from { flex: 1 1 100%; }
   .yam-from .select { flex: 1; min-width: 0; }
@@ -1108,8 +1092,9 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
   .select { appearance: auto; }
   .choice:has(input:checked) { outline: 2px solid Highlight; }
   .rail-bar { border: 1px solid CanvasText; }
-  .rail-bar i, .key-light i { background: Highlight; }
-  .key[aria-pressed="true"] { outline: 2px solid Highlight; }
+  .rail-bar i { background: Highlight; }
+  .key-lamp { border: 1px solid CanvasText; }
+  .key[aria-pressed="true"] .key-lamp, .key[data-on] .key-lamp, .key[data-waits] .key-lamp { background: Highlight; forced-color-adjust: none; }
   .switch::after { background: CanvasText; }
   input:checked ~ .switch { background: Highlight; forced-color-adjust: none; }
   input:checked ~ .switch::after { background: HighlightText; }

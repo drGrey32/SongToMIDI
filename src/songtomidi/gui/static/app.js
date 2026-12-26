@@ -60,7 +60,7 @@
       keyboardFiles: (folder) => get("/api/keyboard-files?folder=" + x(folder)),
       keyboardSend: (choice) => post("/api/keyboard-send", { choice }),
       yamahaSounds: () => get("/api/yamaha-sounds"),
-      yamahaPiece: (choice, name, part) => sound("/api/yamaha-piece", asJson(Object.assign({ name, part }, choice))),
+      yamahaPiece: (choice, name, part, line = null) => sound("/api/yamaha-piece", asJson(Object.assign({ name, part, line }, choice))),
       yamahaExample: (track, kind) => sound("/api/yamaha-example?track=" + x(track) + "&kind=" + x(kind)),
       yamahaSound: (stem, from, to) => sound("/api/yamaha-sound?stem=" + x(stem) + "&from=" + from + "&to=" + to),
       history: () => get("/api/history"),
@@ -1762,7 +1762,7 @@
         done.prepend(icon("check"));
         head.append(done);
       }
-      body.append(head, el("span", "choice-desc", use || "The accompaniment for " + (KEYBOARDS.includes(state.keyboard) ? "the " + state.keyboard : "a Yamaha keyboard")));
+      body.append(head, el("span", "choice-desc", use || "The accompaniment for " + (styleFor() ? "the " + styleFor() : "a Yamaha keyboard")));
       label.append(input, body);
       li.append(label);
       if (f.kind === "style") li.append(...styleTools(f));
@@ -1771,6 +1771,8 @@
     if (focus && $(focus)) $(focus).focus();
     paintSave();
   }
+  /* The keyboard that the style is for: the one on the cable with its own name, or the one in Settings */
+  const styleFor = () => (state.plugged ? state.plugged.model : KEYBOARDS.includes(state.keyboard) ? state.keyboard : "");
   /* In the row of the keyboard style: the way to its page, and the way to the connected keyboard. With no keyboard: which one it is for, while
      SongToMIDI does not know it. */
   function styleTools(f) {

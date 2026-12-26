@@ -31,7 +31,8 @@ change the window. These values override your own taste.
 - Tracks: the lanes show the waveform, then the notes as blocks. "Show score sheet" (a switch in Settings, off by
   default) adds an engraved score to the result, with the parts that the user chooses
   (DESIGN.md 4.15). "Split instruments into parts" (Settings, on by default) makes "Vocals · lead" / "Vocals · backing",
-  "Guitar · left" / "Guitar · right" and "Guitar · melody" / "Guitar · chords" (`merge.plan`, `pipeline._split_parts`).
+  "Guitar · left" / "Guitar · right" and "Guitar · melody" / "Guitar · chords" (`merge.plan`, `pipeline._split_parts`). Melody and chords only when there is
+  a real tune over the chords (`merge.tune_mask`): a picked chord is no melody. Measure a change with true notes (EXPERTS).
 - Waiting: `live.py` sends each partial result once (`RunState.bits`): the sound of each instrument from the separation
   model (`separate._hear`) and the first draft of the notes (`notes.NoteWriter._watch`). `Step.now` says what runs. The
   window draws only results that arrived (DESIGN.md 5); no loop and no decoration to fill the time.
@@ -40,7 +41,7 @@ change the window. These values override your own taste.
 - Keyboard style: the style file (`.sty`) is one of these files, and it is checked before the first save when the keyboard is known. The page
   must play what the keyboard plays: test each change with the simulated keyboard (`tests/keyboard.py`). The user
   must not have to check or correct anything (owner, 2026-12-25). The page (step 4, `static/yamaha.js`, DESIGN.md 4.16) is for changes only:
-  the buttons of a Yamaha keyboard, which play as the keyboard does. Simple first: the editor, the sounds and the volumes are behind a click. All
+  the panel STYLE CONTROL of the keyboard, with the names, places and lamps of its manual, which plays as the keyboard does. Simple first: the editor, the sounds and the volumes are behind a click. All
   positions are whole bars. No Yamaha logo; Settings says that SongToMIDI is not a Yamaha product.
 - History (`history.py`, DESIGN.md 4.17): the last 3 results in the cache folder (JSON, MIDI, the recording and Ogg Vorbis). It never deletes a file
   that the user saved.
@@ -73,8 +74,8 @@ change the window. These values override your own taste.
   made by `tools/sound_match.py`). The result is `Part.near`, the kinds in order; the first one gives the General MIDI sound. Guitars
   that never play alone are heard together (`_guitars`). `yamaha._copies`: a soft copy of the guitar in the Other track gets no part.
   `keyboards.py`: every sound of 16 keyboards (`keyboards.json.gz`, from Yamaha's lists by `tools/keyboard_lists.py`); `kind_of` finds the
-  kind of a sound from its name and group, `nearest` gives the 5 sounds for the style page: only standard ones (`is_standard`), because Yamaha's app does not know the
-  others (the user can choose them for the style file). All of it comes with the app: no download.
+  kind of a sound from its name and group, `nearest` gives the 5 sounds for the style page from all sounds of the keyboard; the file for Yamaha's app gets
+  standard ones only (`is_standard`), because the app does not know the others. All of it comes with the app: no download.
 - `beats.py`: the beats and bar lines from the recording (`beatthis/`: the network and its weights, MIT, no download), moved
   onto the notes; `score.build(..., grid)` and `sections.py` use them. `sections.hear` listens to
   the separated instruments with `allin1/` (All-In-One, weights MIT, no download, made by `tools/section_weights.py`): the parts of the
@@ -86,7 +87,7 @@ change the window. These values override your own taste.
   `yamaha.py` come from Yamaha's manual, page 32: do not change them. `balance.py` sets the volumes and velocities of the
   style (one controller 7 for each part, at the start); the user's corrections are `yamaha_volumes` in the settings. A chosen sound is
   for its own song only: never start another song with it. `yamaha.piece` is what the style page plays: the notes, volumes and
-  places of the file with an example of each chosen sound.
+  places of the file with an example of each chosen sound, and 2 s in which it rings out. A fill ends with the crash that lands on the Main (`_landing`).
 - `usb.py`: the Yamaha keyboard on a USB cable (DESIGN.md 4.19, EXPERTS). `Watcher` looks for it all the time and sets the model; `Keyboard` reads its
   folders and sends a style. Yamaha does not publish these messages: use only the ones that a recording of a real keyboard has. **Never send an unknown number:
   it can delete files.** Read each list to its end, else the keyboard stops answering. `tests/usb_keyboard.py` is the simulated keyboard.

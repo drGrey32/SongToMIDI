@@ -83,15 +83,15 @@ def groups(keyboard: str, drums: bool) -> list[tuple[str, list[dict]]]:
             if (group == keyboards.KIT_GROUP) == drums]
 
 
-def voices(keyboard: str, track: dict) -> list[dict]:
+def voices(keyboard: str, track: dict, standard: bool = False) -> list[dict]:
     """The sounds of the keyboard that are nearest to the song, the best one first: {"id", "name", "group", "kind"}. track: one of
-    raw["tracks"]."""
+    raw["tracks"]. standard: for Yamaha's app, which does not know all sounds of the keyboard."""
     drums, program = track["drums"], track["program"]
     kinds = _kinds_of(track)
     if keyboards.groups(keyboard):
         where = {keyboards.sound_id(row): group for group, rows in keyboards.groups(keyboard) for row in rows}
         out = [{"id": keyboards.sound_id(row), "name": row[0], "group": where[keyboards.sound_id(row)], "kind": kind}
-               for row, kind in keyboards.nearest(keyboard, kinds)]
+               for row, kind in keyboards.nearest(keyboard, kinds, standard)]
         if out:
             return out
         # a kind that this keyboard does not have: the basic sound with the same number, or the first kit
@@ -516,7 +516,7 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
     """The style as sections with notes. -> (sections, the sound of each part, the kind of sound of each part). A section:
     {"name", "bars" (its bars in the song), "lines" (the beats of the song where they start and the last one ends), "beats" (its
     length), "seconds", "notes": {part: array of (start, end in beats, pitch, velocity)}, "chords" (the beats of the song that have its
-    chords, bar by bar), "lift" (how many semitones each bar was moved down)}. A style has whole bars only: each bar of the
+    chords, bar by bar), "lift" (how many semitones each bar was moved down), "lands" (_landing)}. A style has whole bars only: each bar of the
     song starts on a bar line of the style, and a short bar (2/4 in 4/4) plays its beats again. All sections are in the key of the song:
     Yamaha's app has one key for the intro and the ending. song: also the other bars of the song, as pieces with the name "", in their own key."""
     beats = np.asarray(raw["beats"], np.float64)
@@ -577,21 +577,22 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
         own, up, here = bars(s["bar"], s["bars"], in_order)
         source = own
         main = at.get("Main " + s["name"][-1]) if s["name"].startswith("Fill") else None
+        then = at.get("Main A") if s["name"].startswith("Intro") else main           # what the keyboard plays after it
         if main:
             # a fill also plays when the player presses the button of its Main again: the same instruments as in the Main go on
             band = [p for p in in_order if p not in DRUM_PARTS]
             # the last of the last 4 bars of the Main where the most of its instruments play
             last = main["bar"] + main["bars"] - 1
             other, moved, usual = max((bars(b, 1, band) for b in range(max(main["bar"], last - 3), last + 1)), key=lambda x: (len(x[2]), x[0][0]))
-            mine = {p for p in here if p in band}
-            if mine and set(usual) and mine != set(usual):
+            if usual and {p for p in here if p in band} != set(usual):          # in the fills of real styles, the band goes on
                 here, source, up = {**{p: x for p, x in here.items() if p not in band}, **usual}, other, moved
         elif s["name"].startswith("Main"):
             for part in (p for p in here if p in DRUM_PARTS):
                 here[part] = _no_crash(here[part])
         beats_ = s["bars"] * raw["meter"]
         sections.append({"name": s["name"], "bars": (s["bar"], s["bar"] + s["bars"]), "lines": own, "beats": beats_,
-                         "seconds": beats_ * _beat_s(raw), "notes": here, "chords": source, "lift": up})
+                         "seconds": beats_ * _beat_s(raw), "notes": here, "chords": source, "lift": up,
+                         "lands": None if s["name"].startswith(("Main", "Ending")) else _landing(in_order, own[-1], then and lines[then["bar"]])})
     for first, end in _layout(c["sections"], len(lines) - 1)[1] if song else ():
         own, up, here = bars(first, end - first, in_order)
         for part in (p for p in here if p not in DRUM_PARTS):
@@ -600,7 +601,7 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
             here[part] = np.array(one_by_one(x), np.float64)
         beats_ = (end - first) * raw["meter"]
         sections.append({"name": "", "bars": (first, end), "lines": own, "beats": beats_, "seconds": beats_ * _beat_s(raw), "notes": here,
-                         "chords": own, "lift": [0] * len(up)})
+                         "chords": own, "lift": [0] * len(up), "lands": None})
     return sections, {p: v for p, v in sounds.items() if p in notes}, {p: k for p, k in kinds.items() if p in notes}
 
 
@@ -621,6 +622,27 @@ def _in_gaps(first: list[tuple], more: list[tuple]) -> list[tuple]:
 
 
 CRASHES, TIME_KEEPERS = (49, 52, 55, 57), (42, 44, 46, 51, 53, 59)
+KICKS, ROLLS = (35, 36), (37, 38, 40, 41, 43, 45, 47, 48, 50)      # bass drums; snares and toms
+LAST = 0.01                                                     # beats: the last moment of a fill
+CRASH = (60, 85)                                                # the velocity of the crash there (real style files: 71 in the middle)
+
+
+def _landing(in_order: dict[str, list], line: float, main: float | None) -> tuple[str, int, float] | None:
+    """The crash with which the song goes from a fill (or an intro, or a break) into the next part: (part, key, velocity next to the other drums).
+    line, main: the beats of the song where the fill ends, and where its Main starts. The Main does not have this crash (_no_crash): it is the last
+    moment of the fill, as in 45 of 66 fills of real style files. So it sounds on beat 1 of the Main, one time.
+    The note writer often does not hear it between the other drums (in 2 of 4 songs). In their true notes, 21 of 24 fills have it: so a drum kit that
+    goes from a fill with a snare or toms to a bass drum on the bar line gets a soft one."""
+    kit = [(part, *row) for part in DRUM_PARTS for row in in_order.get(part, ())]
+    for at in (line, main):
+        hits = [(v, key, part) for part, x, _, key, v in kit if at is not None and key in CRASHES and abs(x - at) < 0.1]
+        if hits:
+            v, key, part = max(hits)
+            return part, key, v / float(np.median([r[4] for r in kit]))
+    before, after = ([r for r in kit if a <= r[1] < b] for a, b in ((line - 2, line - 0.1), (line - 0.1, line + 0.1)))
+    if main is not None and len(before) >= 4 and any(r[3] in ROLLS for r in before) and any(r[3] in KICKS for r in after):
+        return after[0][0], CRASHES[0], 0.0
+    return None
 
 
 def _no_crash(drums: np.ndarray) -> np.ndarray:
@@ -684,6 +706,11 @@ def _levelled(raw: dict, c: dict, song: bool = False):
     sections, sounds, kinds = _arrange(raw, c, song)
     style = [s for s in sections if s["name"]]
     auto = balance.level(style, kinds, _shares(raw, c, style), _beat_s(raw), [s for s in sections if not s["name"]])
+    # it belongs to the next section, so it does not count in the loudness of this one. The file for Yamaha's app has its notes on the beats only
+    for s in (s for s in style if s["lands"] and not song):
+        part, key, loud = s["lands"]
+        crash = [s["beats"] - LAST, s["beats"] - LAST / 4, key, np.clip(balance.NOMINAL * loud, *CRASH)]
+        s["notes"][part] = np.concatenate([s["notes"].get(part, np.zeros((0, 4))), [crash]])
     louder = {p: c["trims"].get(sound_key(p, sounds[p]), 0.0) for p in auto}
     final = {p: int(np.clip(round(v * 10 ** (louder[p] / 40)), 1, 127)) for p, v in auto.items()}
     return sections, sounds, auto, final
@@ -722,7 +749,9 @@ def midi(raw: dict, choice: dict) -> bytes:
     if not c["sections"]:
         raise ValueError("no sections")
     # the app does not know the other sounds of the keyboard: the nearest standard sound takes their place
-    c["voices"] = {i: vid if vid in _standard(c["keyboard"]) else "" for i, vid in c["voices"].items()}
+    for t in raw["tracks"]:
+        if c["voices"][t["id"]] not in _standard(c["keyboard"]):
+            c["voices"][t["id"]] = voices(c["keyboard"], t, standard=True)[0]["id"]
     meter, compound, shift = raw["meter"], raw["compound"], c["shift"]
     beat_ticks = PPQ * 3 // 2 if compound else PPQ
     # the whole song, bar by bar; then a second copy of each section whose bars another section has too (a fill inside a verse)
@@ -782,7 +811,7 @@ def midi(raw: dict, choice: dict) -> bytes:
             at = s["at"]
             for x, y, p, v in s["notes"].get(part, ()):
                 t0, t1 = at + int(round(x * beat_ticks)), at + int(round(y * beat_ticks))
-                t1 = max(t0 + 20, min(t1, at + s["beats"] * beat_ticks - 4))
+                t1 = min(max(t0 + 20, t1), at + s["beats"] * beat_ticks - 1)
                 ev.append((t0, mido.Message("note_on", channel=channel, note=int(p), velocity=int(round(v)))))
                 ev.append((t1, mido.Message("note_off", channel=channel, note=int(p), velocity=64)))
         mid.tracks.append(_track(ev, end_tick))
@@ -878,11 +907,21 @@ def view(raw: dict, keyboard: str, trims: dict) -> dict:
         "names": list(NAMES), "oneBar": list(ONE_BAR),
         "parts": [[p, name] for p, name, _ in PARTS], "drumParts": list(DRUM_PARTS), "keyboards": KEYBOARDS,
         "keyboard": keyboard, "volumes": volumes(raw, {"keyboard": keyboard, "trims": trims}),
-        "words": library.WORDS,
+        "words": library.WORDS, "songGain": _song_gain(raw),
         "tracks": [{"id": t["id"], "name": t["name"], "label": label, "stem": t["stem"], "drums": t["drums"], "part": t["part"],
                     "notes": len(t["notes"]), "plays": _plays(raw, t), "voices": voices(keyboard, t)}
                    for t, label in zip(raw["tracks"], _labels(raw["tracks"]))],
     }
+
+
+def _song_gain(raw: dict) -> float:
+    """What makes the original song as loud as the style on the page: the user goes from one to the other in the middle of a bar."""
+    bars = sorted({b for s in raw["sections"] if s["name"].startswith("Main") for b in range(s["bar"], s["bar"] + s["bars"])})
+    rows = [[db[b] for b in bars if b < len(db)] for db in (raw.get("loud") or {}).values()]
+    power = sum(float(np.mean(10 ** (np.array(row) / 10))) for row in rows if row)
+    if power <= 0:
+        return 1.0
+    return round(float(10 ** (np.clip(balance.LEAD - balance.UNDER_LEAD + PIECE_LOUD - 10 * np.log10(power), -20, 6) / 20)), 3)
 
 
 def _labels(tracks: list[dict]) -> list[str]:
@@ -995,32 +1034,58 @@ def _kinds(keyboard: str) -> dict[str, str]:
     return {vid: kind for rows in all_sounds(keyboard).values() for _, group in rows for vid, _, kind in group}
 
 
-def piece(raw: dict, choice: dict, name: str, part: str) -> bytes:
+RING_S = 2.0                                                    # s: how long the last sounds of a piece ring out
+_PAGE: list[tuple] = []                                         # the style that the page plays now, and the one before: (raw, choice, _for_page)
+
+
+def _for_page(raw: dict, c: dict) -> tuple[list[dict], dict[str, int], dict]:
+    """(the sections, the volume of each part, {(section, part): the gain of its sound}). The page asks for one part after the other."""
+    for known, choice, out in _PAGE:
+        if known is raw and choice == c:
+            return out
+    sections, _, auto, _ = _levelled(raw, c)
+    _PAGE[1:], out = _PAGE[:1], (sections, auto, {})
+    _PAGE.insert(0, (raw, c, out))
+    return out
+
+
+def piece(raw: dict, choice: dict, name: str, part: str, line: int | None = None) -> bytes:
     """What one part of the style plays in a section, as a WAV file: the notes, velocities, automatic volume and place of the file, at the
-    tempo of the style, with an example of the sound that the user chose. The page adds the user's correction of the volume."""
+    tempo of the style, with an example of the sound that the user chose. The page adds the user's correction of the volume. After its end, the
+    file has RING_S more: a cymbal rings out, and a string stops as on the instrument. line: only what still sounds after this bar line of the
+    section, when the player changes to another section there."""
     import soundfile as sf
 
     c = check(raw, choice)
-    sections, _, auto, _ = _levelled(raw, c)
+    sections, auto, gains = _for_page(raw, c)
     s = next(s for s in sections if s["name"] == name)
     track = next(t for t in raw["tracks"] if c["parts"][t["id"]] == part and t["notes"])      # two tracks in one part: the sound of the first
     kind = kind_of(c["voices"][track["id"]] or voices(c["keyboard"], track)[0]["id"], c["keyboard"], track)
     beat_s, rate = _beat_s(raw), library.RATE
-    seconds, notes = s["seconds"], s["notes"].get(part)
-    n = int(round(seconds * rate))
-    x = np.zeros(n, np.float32)
-    if notes is not None and len(notes):
-        near = notes * [beat_s, beat_s, 1, 1]
-        near[:, 1] = np.minimum(near[:, 1], seconds - 0.01)
-        x = library.play(kind, near, seconds + 0.01)[:n]
-        now = balance.measure(x, rate)
-        want = balance.loudness("kit" if track["drums"] else family(track["program"]), notes, seconds, beat_s)
+    notes = s["notes"].get(part, np.zeros((0, 4)))
+    near = notes * [beat_s, beat_s, 1, 1]
+
+    def play(first: float, end: float, until: float) -> np.ndarray:
+        """The notes that start from first to end (s), from first to until. At end, the keyboard stops the notes that are held."""
+        rows = near[(near[:, 0] >= first - 1e-9) & (near[:, 0] < end - 1e-6)] - [first, first, 0, 0]
+        rows[:, 1] = np.minimum(rows[:, 1], end - first - 0.01)
+        return library.play(kind, rows, until - first + 0.01)[: int(round((until - first) * rate))]
+
+    if len(near) and (name, part) not in gains:
+        want = balance.loudness("kit" if track["drums"] else family(track["program"]), notes, s["seconds"], beat_s)
         want += 40 * np.log10(auto.get(part, 100) / 100)
-        x = x * 10 ** ((want + PIECE_LOUD - now) / 20)
-        x = np.where(np.abs(x) > 0.7, np.sign(x) * (0.7 + 0.3 * np.tanh((np.abs(x) - 0.7) / 0.3)), x)      # no hard clipping
-        k = min(int(0.004 * rate), n // 2)
-        if k:
-            x[-k:] *= np.linspace(1, 0, k)
+        gains[name, part] = 10 ** ((want + PIECE_LOUD - balance.measure(play(0, s["seconds"], s["seconds"]), rate)) / 20)
+    end = s["seconds"] if line is None else min(max(0, line), s["beats"] // raw["meter"]) * raw["meter"] * beat_s
+    first = 0.0
+    if line is not None:                                        # from the first note that still sounds there
+        sounds = near[(near[:, 0] < end - 1e-6) & ((near[:, 0] > end - RING_S) if track["drums"] else (near[:, 1] > end - 0.1))]
+        first = int((sounds[:, 0].min() if len(sounds) else end) * rate) / rate
+    x = play(first, end, end + RING_S)[int(round((end - first) * rate)) if line is not None else 0:] if len(near) else np.zeros(
+        int(round((RING_S + (0 if line is not None else end)) * rate)), np.float32)
+    x = x * gains.get((name, part), 1.0)
+    x = np.where(np.abs(x) > 0.7, np.sign(x) * (0.7 + 0.3 * np.tanh((np.abs(x) - 0.7) / 0.3)), x)      # no hard clipping
+    k = min(int(0.3 * rate), len(x))
+    x[len(x) - k:] *= np.linspace(1, 0, k)
     side = track.get("pan", 64) / 127 * np.pi / 2
     out = io.BytesIO()
     sf.write(out, np.stack([x * np.cos(side), x * np.sin(side)], 1), rate, format="WAV", subtype="PCM_16")

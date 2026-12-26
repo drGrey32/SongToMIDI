@@ -59,6 +59,18 @@
   --caution: oklch(0.520 0.110 70);       /* a note that needs attention (the installed PyTorch cannot use the card) */
   --scrim: oklch(0.200 0.004 85 / 0.40);
 
+  /* The panel of the keyboard (DESIGN.md 4.16): dark in both themes, as on the instrument. The lamps are its own: orange plays, blue has content. */
+  --panel: oklch(0.270 0.004 85);
+  --panel-key: oklch(0.370 0.006 85);
+  --panel-key-hover: oklch(0.420 0.006 85);
+  --panel-key-press: oklch(0.320 0.006 85);
+  --panel-edge: oklch(0.640 0.008 85);
+  --panel-text: oklch(0.950 0.003 85);
+  --panel-text-2: oklch(0.800 0.006 85);
+  --lamp-now: oklch(0.790 0.150 65);
+  --lamp-ready: oklch(0.720 0.130 250);
+  --lamp-off: oklch(0.230 0.004 85);
+
   /* Series colours: one per instrument track, fixed (COL-50). Always next to the track's name. */
   --vocals: oklch(0.560 0.150 350);
   --drums: oklch(0.600 0.140 45);

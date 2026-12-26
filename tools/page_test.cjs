@@ -266,6 +266,68 @@ tests["the recording and the style do not mix"] = async (p) => {
   assert.ok(await p.evaluate(() => window.calls.yamahaSound.some((x) => x[0] === "vocals")), "the recording plays");
 };
 
+const place = (p) => p.evaluate(() => parseFloat(document.querySelector("#yam-line").style.left));
+tests["from the style to the original song, and back, at the same place"] = async (p) => {
+  await openStyle(p);
+  await p.click('[data-piece="Main A"]');
+  await p.waitForSelector('.key[data-plays][data-piece="Main A"]');
+  await p.waitForTimeout(1600);
+  for (const button of ["#yam-hear-song", "#yam-hear-style"]) {
+    const before = await place(p);
+    await p.check(button);
+    await p.waitForTimeout(300);
+    const now = await place(p);
+    assert.ok(now > before && now < before + 1, `${button}: the line was at ${before} % and is at ${now} %`);
+    assert.equal(await p.locator('.key[data-plays][data-piece="Main A"]').count(), 1);
+  }
+};
+
+const waits = (p, name) => p.waitForSelector(`.key[data-waits][data-piece="${name}"]`);
+const plays = (p, name) => p.waitForSelector(`.key[data-plays][data-piece="${name}"]`, { timeout: 15000 });
+tests["the panel does what the keyboard does"] = async (p) => {
+  await openStyle(p);
+  assert.equal(await p.locator('.key[data-piece="Intro 2"]').isDisabled(), true, "a button with no lamp has no content");
+  await patch(p, "yamahaPiece", "(...a) => old(...a)");
+  const asked = () => p.evaluate(() => window.calls.yamahaPiece.map((a) => a[1]));
+  await p.click("#yam-play");                                    // START: the intro, then Main A
+  await plays(p, "Intro 1");
+  await plays(p, "Main A");
+  await p.waitForTimeout(900);                                   // after the first beat: the change comes on the next bar line
+  await p.click('[data-piece="Main B"]');
+  await waits(p, "Main B");
+  assert.ok((await asked()).includes("Fill B"), "AUTO FILL IN is on");
+  await plays(p, "Main B");
+  assert.match(await text(p, "#yam-now"), /^Main B /);
+  await p.click("#yam-autofill");
+  await p.click('[data-piece="Main C"]');
+  await plays(p, "Main C");
+  assert.equal((await asked()).includes("Fill C"), false, "AUTO FILL IN is off");
+  await p.click("#yam-acmp");
+  assert.equal(await text(p, "#yam-now"), "ACMP is off: only the drums play.");
+  await p.click("#yam-acmp");
+  await p.click("#yam-play");                                    // STOP
+  assert.equal(await p.locator(".key[data-plays], .key[data-waits]").count(), 0);
+};
+
+tests["a fill belongs to its Main"] = async (p) => {
+  await openStyle(p);
+  await p.click('[data-piece="Main B"]');
+  await p.click("#yam-edit");
+  await p.check("#yam-which-fill");
+  assert.match(await text(p, "#yam-now"), /^Fill B: 1 bar$/);
+  assert.equal(await p.locator('.key[data-piece="Main B"]').getAttribute("aria-pressed"), "true");
+  await p.click("#yam-remove");                                  // only the fill
+  assert.match(await text(p, "#yam-now"), /^Main B: /);
+  await p.check("#yam-which-fill");
+  assert.match(await text(p, "#yam-now"), /^Fill B: 1 bar$/);
+  await p.click('[data-piece="Main B"]');
+  await p.click("#yam-remove");                                  // both
+  await patch(p, "yamahaKeep", "(c) => old(c)");
+  await p.click('[data-piece="Main B"]');                        // both again
+  await p.waitForFunction(() => (window.calls.yamahaKeep || []).length);
+  assert.deepEqual(await p.evaluate(() => window.calls.yamahaKeep.pop()[0].sections.map((s) => s.name).filter((n) => n.endsWith("B"))), ["Main B", "Fill B"]);
+};
+
 tests["a change counts for the piece that waits"] = async (p) => {
   await openStyle(p);
   await p.click('[data-piece="Main A"]');
@@ -413,7 +475,8 @@ tests["only the user's own choice of a sound is kept"] = async (p) => {
 
 tests["the page says which chord an intro and an ending need"] = async (p) => {
   await openStyle(p);
-  assert.equal(await text(p, "#yam-now"), "");                   // A: the band follows the chords of the player
+  await p.click('[data-piece="Main A"]');                        // the band follows the chords of the player
+  assert.equal(await text(p, "#yam-now"), "Main A is the verse. It repeats until you press another button.");
   for (const name of ["Intro 1", "Ending 1"]) {
     await p.click(`[data-piece="${name}"]`);
     assert.match(await text(p, "#yam-now"), /Hold [A-G]\S* with your left hand\.$/);
@@ -648,7 +711,7 @@ tests["a style without letters, and the last step of a button"] = async (p) => {
   for (const x of ["A", "B", "C", "D"]) { await p.click(`[data-piece="Main ${x}"]`); await p.click("#yam-remove"); }
   await p.click("#yam-edit");
   await p.click('[data-piece="Intro 1"]');
-  assert.equal(await text(p, "#yam-now"), "Intro plays one time. Hold G with your left hand.");
+  assert.equal(await text(p, "#yam-now"), "Intro I plays one time. Hold G with your left hand.");
   await p.click("#yam-edit");
   await p.click('[data-piece="Intro 1"]');
   await p.focus("#yam-shorter");

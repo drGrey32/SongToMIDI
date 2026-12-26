@@ -151,7 +151,7 @@ def style(raw: dict, choice: dict) -> bytes:
                     if not 0 <= p <= 127:
                         continue
                     t0, t1 = at + int(round(a * beat_ticks)), at + int(round(b * beat_ticks))
-                    t1 = max(t0 + 80, min(t1, end - 16))
+                    t1 = min(max(t0 + 80, min(t1, end - 16)), end - 1)
                     events += [(t0, mido.Message("note_on", channel=channel, note=int(p), velocity=int(round(v)))),
                                (t1, mido.Message("note_off", channel=channel, note=int(p), velocity=64))]
         at = end

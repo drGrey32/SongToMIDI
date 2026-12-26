@@ -23,6 +23,7 @@ HITS = (36, 38, 37, 39, 42, 46, 49, 51, 41, 45, 48)
 LIKE = {35: 36, 40: 38, 44: 42, 26: 46, 52: 49, 55: 49, 57: 49, 53: 51, 59: 51, 43: 41, 47: 45, 50: 48, 31: 37, 28: 39, 27: 39}
 PERCUSSION = (54, 56, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 73, 74, 75, 76, 77, 80, 81)      # the same in each kit
 KIT_FADE_S = 0.25                                       # a cymbal that is longer than KIT_S fades out
+CRASH_S = 2.0                                           # s: a crash rings longer than KIT_S (_ring)
 FOLDER = Path(__file__).with_name("library")
 
 
@@ -53,6 +54,24 @@ def play(kind: str, notes, seconds: float, which: int = 0) -> np.ndarray:
     return render(notes_of(kind, which), None, notes, seconds) + render(notes_of("percussion"), None, notes, seconds, PERCUSSION)
 
 
+def _ring(x: np.ndarray) -> np.ndarray:
+    """A crash that rings out for CRASH_S. The library has its first KIT_S: the rest is short pieces of its last part, at random places, which die
+    away as fast as the recorded part does."""
+    n, size, first = int(CRASH_S * RATE), int(0.08 * RATE), int(0.25 * RATE)
+    loud = lambda at: float(np.sqrt(np.mean(np.square(x[at: at + size])))) + 1e-9
+    start, last = int((KIT_S - KIT_FADE_S) * RATE) - size, len(x) - 2 * size
+    fall = min(-2.5, np.log(loud(last) / loud(first)) / ((last - first) / RATE))        # of 1 s
+    window, rng = np.hanning(size + 1)[:size].astype(np.float32), np.random.default_rng(0)
+    out = np.zeros(n + size, np.float32)
+    out[: start + size] = x[: start + size]
+    out[start + size // 2: start + size] *= window[size // 2:]
+    level = loud(start)
+    for at in range(start + size // 2, n, size // 2):
+        k = int(rng.integers(first, last))
+        out[at: at + size] += x[k: k + size] * window * (level * np.exp(fall * (at - start) / RATE) / loud(k))
+    return out[:n]
+
+
 def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS) -> np.ndarray:
     """The same with recorded notes (note, samples at RATE) of these pitches. pitches None: the hits of a drum kit."""
     out = np.zeros(int((seconds + 2) * RATE), np.float32)
@@ -60,11 +79,12 @@ def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS) -> np.n
     if pitches is None:
         end = np.ones(sound.shape[1], np.float32)
         end[-int(KIT_FADE_S * RATE):] = np.linspace(1, 0, int(KIT_FADE_S * RATE)) ** 2
+        crash = _ring(sound[hits.index(49)]) if 49 in hits and any(LIKE.get(int(r[2]), int(r[2])) == 49 for r in rows) else None
         for a, _, p, v in rows:
             p = LIKE.get(int(p), int(p))
             if p in hits and 0 <= a < seconds:
                 i = int(a * RATE)
-                x = (sound[hits.index(p)] * end)[: len(out) - i]
+                x = (crash if p == 49 else sound[hits.index(p)] * end)[: len(out) - i]
                 out[i: i + len(x)] += x * (v / 100) ** 1.5
         return out[: int(seconds * RATE)]
     pitches, fade = np.asarray(pitches), int(0.1 * RATE)

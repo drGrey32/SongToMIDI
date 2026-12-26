@@ -1196,7 +1196,8 @@ class Backend:
 
         raw = self._yamaha()
         try:
-            return piece(raw, self._yamaha_choice(body), str(body.get("name")), str(body.get("part")))
+            line = body.get("line")
+            return piece(raw, self._yamaha_choice(body), str(body.get("name")), str(body.get("part")), None if line is None else int(line))
         except (TypeError, ValueError, KeyError, AttributeError, StopIteration) as e:
             raise ApiError("The request is not valid.") from e
 

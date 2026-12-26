@@ -114,7 +114,7 @@ _NAMES = [(re.compile(words, re.I), area) for words, area in [
 _HAS = {"choir": ("strings", "pad"), "epiano": ("piano", "epiano"), "accordion": ("organ", "accordion")}      # the groups where this can be
 _BASIC = re.compile(r"^(GM|XG)", re.I)                   # the simple sounds that all keyboards have
 # a name that is more special than its kind, and names that say exactly what the kind is
-_SPECIAL = re.compile(r"growl|fast|tack|stab|cornet|fl[ue]+gel|hard|fake|demo|detuned|key ?off|ksp| JS$| SW$|\\+|vel", re.I)
+_SPECIAL = re.compile(r"growl|fast|tack|stab|cornet|fl[ue]+gel|hard|fake|demo|detuned|key ?off|ksp| JS$| SW$|\\+|vel|pitchy|slide|pulse|swell|open$|lo-?fi|ahh ?lead|wild|vibra?$|ko$", re.I)
 _BEST = {"808kit": "t8|808", "dancekit": "t9|909", "kit": "^(standard|real)", "brushkit": "real", "strings": "^(studio|concert|seattle)? ?strings",
          "trumpet": "trumpet$", "tuba": "tuba", "choirooh": "ooh|uuh", "theatreorgan": "theatre$", "subbass": "sub ?bass",
          "horn": "^(french|symphony|mellow) ?horn", "steel12": "12 ?str", "grand": "concert ?grand|^grand ?piano", "mellowpiano": "warm ?(grand|piano)",
@@ -207,24 +207,25 @@ def is_standard(row, kind: str) -> bool:
 @functools.lru_cache(8)
 def by_kind(keyboard: str) -> dict[str, list[list]]:
     """{kind: the sounds of the keyboard of this kind, the best first}: its own new sounds before the older ones ("Legacy") and the
-    simple ones ("GM & XG"); a plain sound before one with a special name."""
+    simple ones ("GM & XG"); a plain sound before one with a special name. The number of a sound says what it is in the standard banks only."""
     found: dict[str, list[tuple[float, list]]] = {}
     for n, (group, rows) in enumerate(groups(keyboard)):
         for k, row in enumerate(rows):
             kind = kind_of(group, row[0], row[1], row[3])
             if kind:
                 cost = (3 * group.startswith("Legacy") + 6 * bool(_BASIC.match(group)) + (0, 0.8, -0.5)[row[4]] + len(row[0]) / 25 + 0.01 * k + 0.001 * n
-                        + 2 * (row[3] - 1 != library.index()[kind]["program"] and not library.index()[kind].get("kit"))
+                        + 2 * (row[1] in (0, 121) and row[3] - 1 != library.index()[kind]["program"] and not library.index()[kind].get("kit"))
                         + 1.5 * bool(_SPECIAL.search(row[0])) - BEST * bool(re.search(_BEST.get(kind, "^$"), row[0], re.I)))
                 found.setdefault(kind, []).append((cost, row))
     return {kind: [row for _, row in sorted(rows, key=lambda r: r[0])] for kind, rows in found.items()}
 
 
-def nearest(keyboard: str, kinds: list[str]) -> list[tuple[list, str]]:
+def nearest(keyboard: str, kinds: list[str], standard: bool = False) -> list[tuple[list, str]]:
     """The sounds of the keyboard that are nearest to the song, the nearest first: [(sound, kind)]. kinds: the nearest kind first. The first
-    two kinds give two sounds each and the third one gives one, if the keyboard has them. Only standard sounds, if there are any."""
+    two kinds give two sounds each and the third one gives one, if the keyboard has them. standard: only sounds that Yamaha's app knows, if
+    there are any (is_standard)."""
     have = by_kind(keyboard)
-    rows = [[r for r in have.get(k, []) if is_standard(r, k)] for k in kinds]
+    rows = [[r for r in have.get(k, []) if is_standard(r, k)] for k in kinds] if standard else []
     if not any(rows):
         rows = [have.get(k, []) for k in kinds]
     out: list[tuple[int, int]] = []

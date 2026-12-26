@@ -106,7 +106,7 @@ def test_the_sounds_and_the_places_go_into_the_file(tmp_path, monkeypatch):
     assert pan["Guitar left"] == [16] and pan["Guitar right"] == [112] and pan["Drums"] == []
     tracks = {t["name"]: t for t in Y.tracks_of(out)}
     assert tracks["Guitar · left"]["near"][0] == "cleanchorus" and tracks["Guitar · left"]["pan"] == 16
-    assert [v["name"] for v in Y.voices("PSR-SX720", tracks["Guitar · left"])][:2] == ["ChorusSolid", "DeepChorus"]
+    assert [v["name"] for v in Y.voices("PSR-SX720", tracks["Guitar · left"])][:2] == ["BrightChorus", "FingerChorus"]
 
 
 def test_a_distorted_guitar_and_a_drum_machine(tmp_path, monkeypatch):
@@ -255,6 +255,10 @@ def test_the_five_nearest_sounds():
     near = K.nearest("PSR-SX720", ["overdrive", "distortion", "crunch"])
     assert len(near) == 5 and [k for _, k in near].count("overdrive") >= 2 and {k for _, k in near} == {"overdrive", "distortion", "crunch"}
     assert near[0][1] == "overdrive" and len({row[0] for row, _ in near}) == 5
+    # the style file can have each sound of the keyboard; Yamaha's app knows the standard ones only
+    first = lambda kind, **more: K.nearest("PSR-SX720", [kind], **more)[0][0][0]
+    assert [first(k) for k in ("upright", "steel", "clean", "strings")] == ["PopUpright", "SteelGuitar", "50sVintageAmp", "SeattleStrings"]
+    assert [first(k, standard=True) for k in ("steel", "clean", "strings")] == ["SteelGuitar2", "CleanGuitar", "Strings f"]
     assert K.nearest("PSR-SX720", []) == [] and K.nearest("no keyboard", ["grand"]) == []
     for keyboard in Y.KEYBOARDS:
         have = K.by_kind(keyboard)

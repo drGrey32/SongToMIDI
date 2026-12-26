@@ -482,10 +482,11 @@
     async yamaha() { await wait(60); return yamaha(); },
     async yamahaSounds() { await wait(60); return SOUNDS[keyboard === "PSR-SX720" ? keyboard : ""]; },
     async yamahaExample(track) { return this.yamahaSound(yamaha().tracks.find((t) => t.id === track).stem, 13.3, 21.3); },
-    async yamahaPiece(choice, name, part) {                   // the same simple sounds, one tone for each part
+    async yamahaPiece(choice, name, part, line = null) {      // the same simple sounds, one tone for each part; then 2 s in which they ring out
       const y = yamaha(), s = choice.sections.find((x) => x.name === name), at = (b) => y.beats[y.lines[b] + (choice.beat || 0)];
       const t = y.tracks.find((q) => choice.parts[q.id] === part);
-      return this.yamahaSound(t.stem, at(s.bar), at(s.bar + s.bars));
+      const from = at(s.bar), end = at(s.bar + (line === null ? s.bars : line)), beat = 60 / 96;
+      return line === null ? this.yamahaSound(t.stem, from, end + 2, end) : this.yamahaSound(t.stem, end - beat, end + 2, end, beat);
     },
     async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { saved: styleFile(), sent: isSent(run) }; },
     async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
@@ -499,18 +500,19 @@
       }
       return { volumes: out };
     },
-    async yamahaSound(stem, from, to) {
+    async yamahaSound(stem, from, to, end = to, skip = 0) {   // end: no new notes after it
       // simple sounds, exact in time: drums, bass, chords and a tune over G D Em C, so that each piece and each switch can be heard
       await wait(40);
       const beat = 60 / 96, sin = (f, t) => Math.sin(2 * Math.PI * f * t), first = Math.round((from - 0.8) / beat);
       const chords = [[98, 1, 1.25, 1.5], [73.4, 1, 1.26, 1.5], [82.4, 1, 1.19, 1.5], [65.4, 1, 1.26, 1.5]];
-      return wave(to - from, (t) => {
-        const k = Math.floor(t / beat + 1e-6), u = t - k * beat, h = u % (beat / 2), b = (first + k) % 16, c = chords[Math.floor(b / 4)];
+      return wave(to - from - skip, (time) => {
+        const t = time + skip, stops = Math.exp(-12 * Math.max(0, t + from - end));
+        const k = Math.min(Math.floor(t / beat + 1e-6), Math.max(1, Math.round((end - from) / beat)) - 1), u = t - k * beat, h = u % (beat / 2), b = (first + k) % 16, c = chords[Math.floor(b / 4)];
         if (stem === "drums") return (b % 2 ? 0.5 * (Math.random() - 0.5) * Math.exp(-18 * u) : sin(55, u) * Math.exp(-9 * u)) + 0.12 * (Math.random() - 0.5) * Math.exp(-90 * h);
-        if (stem === "bass") return 0.7 * sin(c[0], u) * Math.exp(-3 * u);
-        if (stem === "guitar") return 0.16 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 4 * c[j], h), 0) * Math.exp(-6 * h);
-        if (stem === "other") return 0.08 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 2 * c[j], t), 0);
-        return 0.2 * sin(c[0] * 4 * [1, 1.5, 1.25, 2][b % 4], u) * Math.exp(-2 * u);
+        if (stem === "bass") return 0.7 * sin(c[0], u) * Math.exp(-3 * u) * stops;
+        if (stem === "guitar") return 0.16 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 4 * c[j], h), 0) * Math.exp(-6 * h) * stops;
+        if (stem === "other") return 0.08 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 2 * c[j], t), 0) * stops;
+        return stops * 0.2 * sin(c[0] * 4 * [1, 1.5, 1.25, 2][b % 4], u) * Math.exp(-2 * u);
       });
     },
     async printChords() { fail("Example only: in the app, this opens the chords in the web browser."); },
