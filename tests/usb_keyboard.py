@@ -1,6 +1,5 @@
-"""A Yamaha keyboard on a USB cable for the tests: it answers as the PSR-SX720 did in the recording of 2026-12-25 (EXPERTS, "The keyboard on
-the USB cable"). It uses nothing from the program, and it refuses each message that is not in the recordings. Yamaha's program Musicsoft
-Downloader worked with it (2026-12-26): it showed the folders, wrote files, and took a file from it. Only the answers to the changes are not known."""
+"""A Yamaha keyboard on a USB cable for the tests: it answers as the owner's PSR-SX720 did in the recordings of 2026-12-25 and 2026-12-26 (EXPERTS,
+"The keyboard on the USB cable"). It uses nothing from the program, and it refuses each message that is not in the recordings."""
 import queue
 
 CLOCK = b"2024 1 1 0 022"
@@ -39,11 +38,11 @@ class Instrument:
         self.identity, self.model, self.stick, self.room = bytes.fromhex(identity), model, stick, room
         self.files.update({b"1:\\" + k: v for k, v in (stick or {}).items()})
         self.connected = self.silent = False
-        self.asked, self.starting = False, 0           # asked for a drive since it was connected; how many lists it refuses first
+        self.starting = 0                              # how many lists it refuses first
         self.list = self.file = None
         self.heard, self.opens, self.refuse, self.lose = [], 0, None, False
+        self.boots = False                             # it was switched on a moment ago: it keeps the questions, and answers all of them later
         self.reading, self.damage = None, None         # damage: the number of the packet that arrives with an error
-        self.cannot, self.quiet = set(), False         # the changes (0 to 3) that it does not make, and: it makes them, but it does not answer
 
     def answer(self, m):
         """-> the answer, or None"""
@@ -52,9 +51,11 @@ class Instrument:
         if m == bytes.fromhex("F07E7F0601F7"):
             return bytes.fromhex("F07E7F0602") + self.identity + b"\xF7"
         assert m[:3] == b"\xF0\x43\x50", m.hex(" ")
+        if m == bytes.fromhex("F0435000000001F7"):
+            return bytes.fromhex("F043500000000201") + bytes([self.connected]) + b"\xF7"
         body = m[3:-1]
         if body[:4] == b"\0\0\1\0":
-            self.connected, self.silent, self.list, self.asked = bool(body[4]), False, None, False
+            self.connected, self.silent, self.list, self.reading = bool(body[4]), False, None, None
             return b"\xF0\x43\x50\0\0\1\2" + body[4:5] + b"\xF7"
         assert self.connected, "the keyboard is not connected"
         if self.silent:
@@ -79,12 +80,10 @@ class Instrument:
         no = lambda code: b"\xF0\x43\x50\0\5\x7F\1\1\1" + bytes([code]) + b"\0\0\xF7"
         if operation < 4:
             assert data[0] == 1
-            done = operation not in self.cannot and self._change(operation, *paths(data[1:]))
-            return None if self.quiet else say(b"") if done else no(0x35)
-        # In each recording, a question about a drive comes before the first list. If the real keyboard needs it is not known
-        self.asked = self.asked or operation in (6, 0x0B)
-        if operation == 4 and (not self.asked or self.starting):
-            self.starting = max(0, self.starting - 1)
+            code = self._change(operation, *paths(data[1:]))
+            return no(code) if code else b"\xF0\x43\x50\0\5\x7F\1\0\1\0\0\0\xF7"
+        if operation == 4 and self.starting:
+            self.starting -= 1
             return no(0x35)
         if operation == 0x0B:
             names = ["USER"] + ["USB1"] * (self.stick is not None)
@@ -110,24 +109,28 @@ class Instrument:
         return say(entry + (b"" if name == b"." else b"\0"))
 
     def _change(self, operation, path, new=None):
-        """0: a new folder, 1: delete a file, 2: rename, 3: delete a folder with all that is in it"""
-        inside = [k for k in self.files if k.startswith(path + b"\\")]
+        """0: a new folder, 1: delete a file, 2: rename, 3: delete a folder. -> 0, or the number of the error"""
         if operation == 0:
-            if path in self.files or path.rpartition(b"\\")[0] not in self.files:
-                return False
+            if path in self.files:
+                return 0x36
+            assert path.rpartition(b"\\")[0] in self.files
             self.files[path] = None
-            return True
-        if path not in self.files or (operation in (1, 3) and (self.files[path] is None) != (operation == 3)):
-            return False
+            return 0
+        if path not in self.files:
+            return 0x35
+        inside = [k for k in self.files if k.startswith(path + b"\\")]
+        assert operation == 2 or (self.files[path] is None) == (operation == 3)
         if operation == 2:
-            if new in self.files or new.rpartition(b"\\")[0] not in self.files:
-                return False
+            if new.rpartition(b"\\")[0] != path.rpartition(b"\\")[0]:
+                return 0x35                                          # it does not move. It also said 20
+            if new in self.files:
+                return 0x36
             for k in (path, *inside):
                 self.files[new + k[len(path):]] = self.files.pop(k)
-            return True
-        for k in (path, *inside):
-            del self.files[k]
-        return True
+            return 0
+        assert not inside, "a folder with files: what the real keyboard does then is not known"
+        del self.files[path]
+        return 0
 
     def _read(self, data):
         """A file for the computer, with the same messages as in the other direction. The computer answers each one."""
@@ -143,7 +146,7 @@ class Instrument:
         if said == 3:                                                # the computer has all of it
             assert n > len(packets)
             self.reading = None
-            return None
+            return b"\xF0\x43\x50\0\5\x7F\1\0\1\0\0\0\xF7"
         assert said == 0
         self.reading = packets, n + 1
         if n == len(packets):
@@ -198,10 +201,12 @@ def text(raw, end=b"\0"):
 
 
 class Ports:
-    """The MIDI ports of a computer, in place of usb.Ports. instrument: what is on the cable, None: nothing."""
+    """The MIDI ports of a computer, in place of usb.Ports. instrument: what is on the cable, None: nothing. The keyboard hears its first output only;
+    all that it says comes to its one input, also the late answer to a question of before."""
 
     def __init__(self, instrument=None, others=()):
         self.instrument, self.others, self.busy = instrument, list(others), False
+        self.late: list[bytes] = []                    # answers that nobody took yet
 
     def __call__(self):
         return self
@@ -220,15 +225,22 @@ class Ports:
 
 class _Port:
     def __init__(self, ports, source, target):
-        self.ports, self.answers, self.here = ports, queue.Queue(), source == target == "Digital Keyboard Port 1"
+        self.ports, self.answers = ports, queue.Queue()
+        self.here = source == target == "Digital Keyboard Port 1"
         if self.here and ports.instrument:
             ports.instrument.opens += 1
+        if source == "Digital Keyboard Port 1" and ports.instrument and not ports.instrument.boots:
+            for x in ports.late:
+                self.answers.put(x)
+            ports.late.clear()
 
     def send(self, message):
         if self.here and self.ports.instrument:
             self.answers.put(b"\xF0\x43\x73\x01\xF7")                   # the keyboard also says other things
             answer = self.ports.instrument.answer(message)
-            if answer:
+            if answer and self.ports.instrument.boots:
+                self.ports.late.append(answer)
+            elif answer:
                 self.answers.put(answer)
 
     def read(self, wait):

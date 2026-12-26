@@ -98,8 +98,8 @@ change the window. These values override your own taste.
   places of the file with an example of each chosen sound, and 2 s in which it rings out. A fill ends with the crash that lands on the Main (`_landing`).
 - `usb.py`: the Yamaha keyboard on a USB cable (DESIGN.md 4.19, EXPERTS). `Watcher` looks for it all the time and sets the model; `Keyboard` reads its
   folders, sends a file, and copies, renames, moves and deletes files (`static/keyboard.js`: a file manager with tiles and a right click
-  menu). Yamaha does not publish these messages: use only the ones that a recording of a real keyboard or of Yamaha's program has (EXPERTS). **Never send an unknown number: it can format the memory.** The changes of files stay off until a
-  recording of a real keyboard has them (`PROVEN`): an automatic test of them stopped the owner's keyboard (2026-12-26). Never test unproven messages on the user's keyboard. Read each list to its end, else the keyboard stops answering. `tests/usb_keyboard.py` is the simulated keyboard.
+  menu). Yamaha does not publish these messages: use only the ones that a recording of a real keyboard or of Yamaha's program has (EXPERTS). **Never send an unknown number: it can format the memory.** The changes of files are on only for
+  the models in `PROVEN` (a real keyboard did them). Never test unproven messages on the user's keyboard by yourself. The keyboard has two outputs and only the first one answers: `usb.CHECK`. Read each list to its end, else the keyboard stops answering. `tests/usb_keyboard.py` is the simulated keyboard.
 - `lyrics.py`: the lyrics with the chords over the words, from LRCLIB (title and artist only, and only when the user wants the lyrics). Window, print page
   (`static/lyrics.js`, `lyrics.css`), text file, and the TEXT folder of the keyboard. Never put real lyrics into the repository, a test or the test page: invent words.
 - Safety and privacy (`SECURITY.md`, keep it true): signed updates (`sign.py`: Ed25519 and the file list;

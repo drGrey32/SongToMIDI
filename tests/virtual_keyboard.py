@@ -22,6 +22,8 @@ def main():
     from_computer.set_callback(hear)
     to_computer.open_virtual_port(NAME)
     from_computer.open_virtual_port(NAME)
+    second = rtmidi.MidiIn(name=NAME)                      # the second output of the computer, which never answers
+    second.open_virtual_port("Digital Keyboard Port 2")
     print("ready", flush=True)
     for line in sys.stdin:                                 # "files": what the keyboard has now
         time.sleep(0.05)

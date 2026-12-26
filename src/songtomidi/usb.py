@@ -1,16 +1,17 @@
 """A Yamaha keyboard that is connected with a USB cable: which one it is, its files, its free space, and a style that goes to it. SongToMIDI
 can also copy its files to the computer, and rename, move and delete them.
 
-The keyboard sends and takes files as MIDI messages. Yamaha does not publish them. The facts here come from a recording of a PSR-SX720 (the owner's
-own keyboard, 2026-12-25, with Yamaha's app MIDI Song to Style), from a public recording of a Genos, and from the messages that Yamaha's Musicsoft
-Downloader sends to the simulated keyboard (2026-12-26; EXPERTS, "The keyboard on the USB cable"). SongToMIDI sends only messages that are in these
-recordings: another number can format the memory. The messages of Musicsoft Downloader were never on a real keyboard: they stay off (PROVEN).
+The keyboard sends and takes files as MIDI messages. Yamaha does not publish them. The facts here come from recordings of a PSR-SX720 (the owner's
+own keyboard: with Yamaha's app MIDI Song to Style, 2026-12-25, and the check of all messages, 2026-12-26), from a public recording of a Genos, and
+from the messages that Yamaha's Musicsoft Downloader sends (EXPERTS, "The keyboard on the USB cable"). SongToMIDI sends only messages that are in
+these recordings: another number can format the memory.
 
 While it is connected (`with keyboard`), the keyboard shows "Connected to the computer" and does not play: each step is short, and it is always
 free again at the end. SongToMIDI has no connection with Yamaha.
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import logging
 import queue
@@ -26,13 +27,13 @@ log = logging.getLogger("songtomidi")
 WHO = bytes.fromhex("F07E7F0601F7")
 YAMAHA = bytes.fromhex("F07E7F06024300")           # the start of the answer of a Yamaha instrument
 MODELS = {(0x44, 0x42, 0x1F): "PSR-SX720", (0x44, 0x42, 0x1C): "Genos"}       # known without a connection: the keyboard can play on
-END_OF_LIST, NO_SUCH = 0x42, 0x35                              # what the keyboard says in place of an entry
+CHECK = bytes.fromhex("F0435000000001F7")          # a question about the files that needs no connection: only the correct port answers it
+END_OF_LIST, NO_SUCH, THERE = 0x42, 0x35, 0x36                 # what the keyboard says in place of an entry, or about a change
 RAW = 210                      # bytes of a file in one packet, as Yamaha's app sends them
 FUNCTIONS = ("copy", "delete", "rename", "folder", "move")         # what the user can do with the files of a keyboard in PROVEN
-# The models on which a real keyboard did all of FUNCTIONS. None yet. SongToMIDI 0.28.0 to 0.28.2 tested them by itself on the owner's PSR-SX720,
-# and after that it did not answer any more (2026-12-26). Never send them to a keyboard that is not in this list.
-PROVEN: frozenset[str] = frozenset()
-MAKE, DELETE, RENAME, REMOVE = range(4)       # changes: a new folder, delete a file, rename (also into another folder), delete a folder
+# The models on which a real keyboard did all that FUNCTIONS need: the owner's (EXPERTS). Never send a change to a keyboard that is not in this list.
+PROVEN = frozenset({"PSR-SX720"})
+MAKE, DELETE, RENAME, REMOVE = range(4)       # changes: a new folder, delete a file, rename in its folder, delete an empty folder
 BIGGEST = 10_000_000           # bytes: a larger file needs minutes on this cable, and the keyboard cannot play then
 ANSWER_S = 2.0
 STYLES, TEXTS = b"0:\\STYLE\\", b"0:\\TEXT\\"
@@ -45,18 +46,25 @@ class UsbError(Exception):
     """A problem in words for the user."""
 
 
+class Silent(UsbError):
+    """No answer"""
+
+    def __init__(self):
+        super().__init__("The keyboard did not answer. Switch it off and on, then try again.")
+
+
 class Refused(UsbError):
     """The keyboard answered with an error in place of what SongToMIDI wants."""
+    WORDS = {NO_SUCH: "This is not on the keyboard any more.", THERE: "There is a file or a folder with this name already. Use another name."}
 
-    def __init__(self, code: int = 0):
-        super().__init__("This is not on the keyboard any more." if code == NO_SUCH
-                         else "The keyboard did not show its files. Switch it off and on, then try again.")
+    def __init__(self, code: int = 0, words: str = ""):
+        super().__init__(words or self.WORDS.get(code, "The keyboard refused this. Switch it off and on, then try again."))
         self.code = code
 
 
 NOT_THERE = "The keyboard is not connected."
 IN_USE = "Another program uses the keyboard. Close it, then try again."
-SILENT = "The keyboard did not answer. Switch it off and on, then try again."
+TOO_LARGE = "This file is too large for the USB cable. Copy it with a USB flash drive on the keyboard."
 
 
 # ---- the form of the messages ------------------------------------------------------------------------------------------
@@ -139,19 +147,16 @@ def fixed(path: bytes, entry: Entry) -> bool:
 class Keyboard:
     """The keyboard behind a port (Port, or the simulated keyboard of the tests)."""
 
-    AGAIN_S = 0.3                  # the pause before a second try
-    change_s = 5.0                 # how long it can need for a change. A keyboard that gives no answer to a change: 1 s from then on
-
     def __init__(self, port):
         self.port = port
         self.listed: dict[bytes, list[Entry]] = {}           # the folders that were read since the last change
-        self.asked = False                                   # a question about a drive comes before the first list, as in each recording
+        self.changed = False                                 # something was written or changed: the step cannot start again from its beginning
         self.said: deque[str] = deque(maxlen=12)             # the last messages, for the log when something goes wrong
 
     def __enter__(self):
+        """The answer has the same last byte as the question. A late answer to an earlier goodbye has another one."""
         try:
-            if self._ask(b"\0\0\1\0\1", b"\0\0\1\2")[-2] != 1:
-                raise UsbError(SILENT)
+            self._ask(b"\0\0\1\0\1", b"\0\0\1\2\1")
         except BaseException:
             self.port.close()
             raise
@@ -159,7 +164,7 @@ class Keyboard:
 
     def __exit__(self, *_error):
         try:
-            self._ask(b"\0\0\1\0\0", b"\0\0\1\2", wait=1)
+            self._ask(b"\0\0\1\0\0", b"\0\0\1\2\0", wait=1)
         except UsbError as e:
             log.info("the keyboard did not say goodbye: %s", e)
         finally:
@@ -177,7 +182,7 @@ class Keyboard:
                 if answer[3:].startswith(answers):
                     return answer
         log.warning("the keyboard did not answer. The last messages: %s", " | ".join(self.said))
-        raise UsbError(SILENT)
+        raise Silent
 
     def model(self) -> str:
         answer = self._ask(b"\0\0\7\1", b"\0\0\7\2")
@@ -185,9 +190,8 @@ class Keyboard:
 
     def _file(self, operation: int, message: bytes = b"", wait: float = 0) -> bytes | None:
         """An operation of the file system. None: the list is at its end."""
-        self.asked = self.asked or operation in (0x06, 0x0B)
         answer = self._ask(bytes([0, 5, operation, 0]) + message, bytes([0, 5, operation, 1]), b"\0\5\x7F", wait=wait)
-        if answer[5] != 0x7F:
+        if answer[5] != 0x7F or not answer[7]:                # 7F, then 0: a change is done
             return answer
         if answer[9] == END_OF_LIST:
             return None
@@ -215,31 +219,21 @@ class Keyboard:
         when a list is left before its end, the keyboard gives no other answer until it is connected again."""
         if path in self.listed:
             return self.listed[path]
-        if not self.asked:
-            self.free(path[0] - ord("0"))
-        try:
-            out = self._list(path)
-        except Refused:                          # it can still be busy with its drive
-            time.sleep(self.AGAIN_S)
-            self.free(path[0] - ord("0"))
-            out = self._list(path)
-        self.listed[path] = sorted((e for e in out if e.name.strip(b".")), key=lambda e: (not e.folder, e.title.casefold()))
-        return self.listed[path]
-
-    def _list(self, path: bytes) -> list[Entry]:
         out = []
         answer = self._file(0x04, b"\x3F" + _text(path + b"*.*"))
         while answer:
             out.append(_entry(answer))
             answer = self._file(0x05)
         if not out and (len(path) > 3 or path[:1] == b"0"):
-            log.warning("the keyboard gave an empty list of %s", path)
+            log.warning("the keyboard gave an empty list of a folder")
             raise Refused()                      # a folder has at least itself (".") in its list. Only an empty USB flash drive has nothing
-        return out
+        self.listed[path] = sorted((e for e in out if e.name.strip(b".")), key=lambda e: (not e.folder, e.title.casefold()))
+        return self.listed[path]
 
     def write(self, path: bytes, content: bytes):
         """Put a new file on the keyboard. It answers each packet, so nothing is sent faster than it can write."""
         self.listed.clear()
+        self.changed = True
         self._put(b"\0\6\1\0" + number(len(content)) + number(0) + _text(path) + b"\0")
         for i in range(0, len(content), RAW):
             packet = bytes([2, 2, i // RAW & 0x7F]) + pack(content[i:i + RAW])
@@ -277,37 +271,52 @@ class Keyboard:
         if said[3:6] != b"\0\3\2" or len(content) != size:
             log.warning("a file of %d bytes: %d arrived, then %s", size, len(content), said.hex(" "))
             raise UsbError("The file did not arrive complete. Try again.")
-        try:                                                 # Yamaha's program waits for one more message here. What it says is not known
-            self._ask(b"\0\3\3", b"\0", wait=0.5)
-        except UsbError:
-            pass
+        self._ask(b"\0\3\3", b"\0\5\x7F")
         return bytes(content)
 
     def _change(self, operation: int, *paths: bytes):
-        """MAKE, DELETE, RENAME or REMOVE. The exact form of the answer is not known: the folder shows afterwards if the keyboard did it."""
+        """MAKE, DELETE, RENAME or REMOVE. The keyboard says if it did it."""
         self.listed.clear()
-        try:
-            answer = self._ask(bytes([0, 5, operation, 0, 1]) + b"".join(map(_text, paths)), b"\0", wait=self.change_s)
-            log.info("change %d: the keyboard answered %s", operation, answer.hex(" "))
-        except UsbError:
-            log.info("change %d: no answer", operation)
-            Keyboard.change_s = 1.0
+        self.changed = True
+        self._file(operation, b"\1" + b"".join(map(_text, paths)), wait=5)
 
     def make_folder(self, path: bytes):
         self._free(path)
         self._change(MAKE, path)
-        if not self.entry(path):
-            raise UsbError("The keyboard did not make the folder.")
 
     def rename(self, path: bytes, new: bytes):
-        """Another name, or another folder"""
+        """Another name in the same folder"""
         if new.lower() != path.lower():
             self._free(new)
         self._own(path)
         self._change(RENAME, path, new)
+
+    def move(self, path: bytes, new: bytes):
+        """Into another folder. The keyboard refuses a new name that is in another folder (EXPERTS): so the file goes there as a copy, and the
+        old one is deleted when the copy is complete. After a problem, the user has all files in the old place."""
+        self._free(new)
+        entry = self._own(path)
+        inside = [x for x, _ in self._inside(path)] if entry.folder else []
+        try:
+            for old in reversed([*inside, path]):            # a folder comes before its contents
+                self._copy(old, new + old[len(path):])
+        except UsbError:
+            with contextlib.suppress(UsbError):              # it can be silent now
+                self.delete(new)
+            raise
+        self.delete(path)
+
+    def _copy(self, path: bytes, new: bytes):
+        entry = self._own(path)
+        if entry.folder:
+            self._change(MAKE, new)
+            return
+        if entry.size > BIGGEST:
+            raise UsbError(TOO_LARGE)
+        self.write(new, self.read(path, entry.size))
         there = self.entry(new)
-        if not there or there.name != new.rpartition(b"\\")[2] or (new.lower() != path.lower() and self.entry(path)):
-            raise UsbError("The keyboard did not change the file. It is in its old place.")
+        if not there or there.size != entry.size:
+            raise UsbError("The keyboard did not move the file. It is in its old place.")
 
     def delete(self, path: bytes):
         """Delete a file, or a folder with all that is in it"""
@@ -315,14 +324,12 @@ class Keyboard:
         for x, folder in self._inside(path) if entry.folder else ():
             self._change(REMOVE if folder else DELETE, x)
         self._change(REMOVE if entry.folder else DELETE, path)
-        if self.entry(path):
-            raise UsbError("The keyboard did not delete this. It is still there.")
 
     def _own(self, path: bytes) -> Entry:
         """The entry, when the user can change it"""
         entry = self.entry(path)
         if not entry:
-            raise UsbError("This is not on the keyboard any more.")
+            raise Refused(NO_SUCH)
         if fixed(path, entry):
             raise UsbError("The keyboard needs this. You cannot change it.")
         return entry
@@ -332,7 +339,7 @@ class Keyboard:
         if fixed(path, Entry(b"", True, 0)):
             raise UsbError("The keyboard needs this folder. You cannot put anything in it.")
         if self.entry(path):
-            raise UsbError("There is a file or a folder with this name already. Use another name.")
+            raise Refused(THERE)
 
     def _inside(self, path: bytes) -> list[tuple[bytes, bool]]:
         """All that is in a folder, the deepest first: [(path, is it a folder)]"""
@@ -347,7 +354,6 @@ class Keyboard:
     def send(self, folder: bytes, name: str, content: bytes) -> str:
         """Put a file in a folder that the keyboard has (STYLES, TEXTS), under a name that is free there. -> the name. The keyboard has it for sure:
         its size is in the folder afterwards."""
-        self.model()                                 # the order that the owner's PSR-SX720 accepted (2026-12-25): name, free space, list, file, list
         if 0 < self.free(0) < len(content) + (1 << 20):
             raise UsbError("The keyboard has no space for this file. Delete files on the keyboard, then send it again.")
         try:
@@ -355,7 +361,8 @@ class Keyboard:
         except Refused as e:
             if e.code != NO_SUCH:
                 raise
-            raise UsbError("This keyboard has no folder for this file. Save the file, and copy it to a USB flash drive for the keyboard.") from e
+            raise Refused(NO_SUCH, "This keyboard has no folder for this file. Save the file, and copy it to a USB flash drive for "
+                          "the keyboard.") from e
         (stem, end), k, free = name.rsplit(".", 1), 1, name
         while free.casefold() in there:
             k += 1
@@ -375,11 +382,12 @@ class Port:
         import rtmidi
 
         self.answers: queue.Queue[bytes] = queue.Queue()
+        self.piece = bytearray()                  # a message that is not complete yet
         self.error = rtmidi.RtMidiError
         self.input, self.output = rtmidi.MidiIn(), rtmidi.MidiOut()
         try:
             self.input.ignore_types(sysex=False, timing=True, active_sense=True)
-            self.input.set_callback(lambda event, _data: self.answers.put(bytes(event[0])))
+            self.input.set_callback(lambda event, _data: self._hear(event[0]))
             for side, name in ((self.input, source), (self.output, target)):
                 names = side.get_ports()
                 if name not in names:
@@ -391,6 +399,20 @@ class Port:
         except UsbError:
             self.close()
             raise
+
+    def _hear(self, data):
+        """Complete messages from F0 to F7 only. Some drivers of Windows give one in pieces, or some together, and the time messages (F8 to FF) can
+        come in the middle of one."""
+        for x in data:
+            if x >= 0xF8:
+                continue
+            if x >= 0x80 and x != 0xF7:
+                self.piece.clear()
+            if x == 0xF0 or self.piece:
+                self.piece.append(x)
+            if x == 0xF7 and self.piece:
+                self.answers.put(bytes(self.piece))
+                self.piece.clear()
 
     def send(self, message: bytes):
         try:
@@ -485,42 +507,62 @@ class Watcher:
             log.info("%s is connected: %s", self.model, self.at)
 
     def _find(self, inputs: list[str], outputs: list[str], first: bool) -> tuple[tuple[str, str], str] | None:
-        """Ask each pair of ports who is there, the ones with a name of Yamaha first."""
+        """Ask each pair of ports who is there, the ones with a name of Yamaha first. A keyboard that starts answers late: its answer can come while
+        another output is asked. So the pair must also answer the question about the files, or say its name after a connection."""
         pairs = sorted(((a, b) for a in inputs for b in outputs), key=lambda x: -sum(bool(LIKE_YAMAHA.search(name)) for name in x))
         for pair in pairs[:12]:
             try:
-                answer = self._who(pair)
+                answer, sure = self._who(pair)
                 if answer:
-                    return pair, MODELS.get(tuple(answer[7:10])) or self._name(pair)
+                    return pair, (sure and MODELS.get(tuple(answer[7:10]))) or self._name(pair)
             except UsbError as e:                      # a port that is in use, or an instrument of Yamaha with no file system
                 if first:                              # else the log has it already
                     log.info("no keyboard for SongToMIDI at %s: %s", pair, e.__cause__ or e)
         return None
 
-    def _who(self, pair: tuple[str, str]) -> bytes:
-        """The answer of a Yamaha instrument to "who are you". b"": there is none."""
+    def _who(self, pair: tuple[str, str]) -> tuple[bytes, bool]:
+        """-> the answer of a Yamaha instrument to "who are you" (b"": there is none), and if it also answers the question about the files"""
         port = self.ports.open(*pair)
         try:
-            port.send(WHO)
-            end = time.monotonic() + 0.6
-            while (left := end - time.monotonic()) > 0:
-                answer = port.read(left) or b""
-                if answer.startswith(YAMAHA):
-                    log.info("a Yamaha instrument: %s", answer.hex(" "))
-                    return answer
-            return b""
+            answer = self._hears(port, WHO, YAMAHA)
+            if answer:
+                log.info("a Yamaha instrument at %s: %s", pair, answer.hex(" "))
+            return answer, bool(answer and self._hears(port, CHECK, CHECK[:6] + b"\2"))
         finally:
             port.close()
+
+    @staticmethod
+    def _hears(port, question: bytes, start: bytes) -> bytes:
+        """The answer that starts so, or b"" """
+        port.send(question)
+        end = time.monotonic() + 0.6
+        while (left := end - time.monotonic()) > 0:
+            answer = port.read(left) or b""
+            if answer.startswith(start):
+                return answer
+        return b""
 
     def _name(self, pair: tuple[str, str]) -> str:
         with Keyboard(self.ports.open(*pair)) as k:
             return k.model()
 
     def use(self, step):
-        """Connect, do one step, and let the keyboard go again. step: a function of the Keyboard."""
+        """Connect, do one step, and let the keyboard go again. step: a function of the Keyboard. When the keyboard does not answer correctly,
+        SongToMIDI looks for its ports again and does the step a second time, but only when the step did not write or change anything."""
         with self.lock:
-            at = self.at
-            if at is None:
-                raise UsbError(NOT_THERE)
-            with Keyboard(self.ports.open(*at)) as k:
+            return self._try(step, again=True)
+
+    def _try(self, step, again: bool):
+        if self.at is None:
+            raise UsbError(NOT_THERE)
+        k = Keyboard(self.ports.open(*self.at))
+        try:
+            with k:
                 return step(k)
+        except (Silent, Refused) as e:
+            if not again or k.changed:
+                raise
+            found = self._find(*self.seen, True)
+            log.warning("%s Now a second try at %s, before it was %s", e, found, self.at)
+            self.at, self.model = found or (self.at, self.model)
+        return self._try(step, again=False)

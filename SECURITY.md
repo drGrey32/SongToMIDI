@@ -45,8 +45,8 @@ and connections from the window's own server only (`'self'`), and pictures from 
 **The keyboard on a USB cable** (`usb.py`): SongToMIDI asks each MIDI device of the computer one time who it is (a standard MIDI message), and a device with a name of Yamaha again while it does not answer. It connects to a
 Yamaha keyboard only: to read the names and sizes of its files when the user opens the list of files, to write one new file (a style, or the lyrics with chords) when the user clicks
 **Send to**, and to copy, rename, move or delete the one file or folder that the user chose. **Delete** asks first. SongToMIDI never replaces a file, and it does not
-change the keyboard's own folders and the Expansion Packs. The first time, it tests these functions with its own small file and folder ("SongToMIDI test") and deletes
-them again. A path with "*" or "?" is refused, because it can mean more than one file. The names of the files go to the window only, not into the log and not to the
+change the keyboard's own folders and the Expansion Packs. These changes are possible on a PSR-SX720 only: a real one
+showed that it does them. A path with "*" or "?" is refused, because it can mean more than one file. The names of the files go to the window only, not into the log and not to the
 internet.
 
 ## 3. Inbound traffic (what comes in)

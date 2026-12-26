@@ -435,8 +435,8 @@ to the keyboard only with a click. The app shows all files, not only styles.
   - **Copy to computer** puts files in the folder for the files, and the line has **Show in folder**; it never replaces a file. **Delete** asks first, because the keyboard
     cannot bring a file back. The keyboard's own folders and the Expansion Packs have only Open. A folder is read each time that it opens. The dates do not show: the
     keyboard has no clock, so they are not true.
-- **Only what a real keyboard did.** The messages for copy, rename, move, delete and new folder were never on a real keyboard (EXPERTS). They do not show until a
-  recording of a real keyboard has them (`usb.PROVEN`). Withdrawn in 0.28.3: the automatic test of these functions, after which the owner's keyboard did not answer any more.
+- **Only what a real keyboard did.** Copy, rename, move, delete and new folder show for the models in `usb.PROVEN`: the PSR-SX720 (the check of the owner's keyboard,
+  2026-12-26). Another model shows its files only. Withdrawn in 0.28.3: the automatic test of these functions.
 - **Send to** never replaces a file: a second style with the same name gets a number. A style that the user renames, moves or deletes on the keyboard can be sent again.
 - A problem shows where the user clicked, with the next step ("The keyboard did not answer. Switch it off and on, then try again.").
 

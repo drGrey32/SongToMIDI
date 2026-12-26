@@ -103,7 +103,8 @@ is not a Yamaha product.
 3. On the keyboard, open the styles, then **USER**, and select the style.
 4. Turn on **ACMP**, press **MAIN A** and **START/STOP**, and play chords with your left hand.
 
-Click the name of the keyboard at the top to see all its files, and its free space. To rename, move or delete a file, use the keyboard itself. While SongToMIDI reads or sends, the keyboard does not play
+Click the name of the keyboard at the top to see all its files, and its free space. On a PSR-SX720, you can copy a file to the
+computer, rename, move or delete it, and make folders: click the file with the right mouse button. On another model, use the keyboard itself. While SongToMIDI reads or sends, the keyboard does not play
 for a moment. SongToMIDI never replaces a file on the keyboard: a second style of the same song gets the number 2.
 
 **With a USB flash drive**

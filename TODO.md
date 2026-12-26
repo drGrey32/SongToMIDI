@@ -47,10 +47,9 @@ The owner (2026-12-25): connect the keyboard at any time, the app knows which on
 - [x] The program itself finds a keyboard that is connected later, reads it and sends a style: on a real Mac of GitHub with a simulated keyboard behind real MIDI
       ports (0.23.0).
 - [x] **The control of the keyboard's own file manager** (owner, 2026-12-26): copy to the computer, rename, move, new folder and delete (0.26.0), in a file manager with tiles (0.27.0). The messages come from
-      Yamaha's Musicsoft Downloader, which ran here with the simulated keyboard ("Record it here"). No "Add files" (owner, 2026-12-26). Do not ask the owner for tests at
-      the keyboard. Off again in 0.28.3: the automatic test stopped the owner's keyboard. **Never send an unknown number to a real keyboard: it can be "format".**
-- [ ] Find the message that stopped the owner's PSR-SX720 (the log of 0.28.0 to 0.28.2 has "a step of the test of the keyboard" and "change 1: the keyboard answered ...").
-      Turn the functions on (`usb.PROVEN`) only with a recording of a real keyboard.
+      Yamaha's Musicsoft Downloader, which ran here with the simulated keyboard ("Record it here"). No "Add files" (owner, 2026-12-26). Off in 0.28.3, on again in 0.28.4 for the
+      PSR-SX720: the owner's keyboard did them all (test page, 2026-12-26). **Never send an unknown number to a real keyboard: it can be "format".**
+- [ ] A real keyboard on a Windows computer: no test on Windows has a keyboard. If it fails, the log has the messages. Do not ask the owner for more tests at the keyboard.
 - [ ] Python 3.13: `python-rtmidi` has no file for it yet, so the keyboard is not found there. The installer uses Python 3.12 when it can choose.
 - Do not use StylePlayer.io as a source: its terms forbid access by programs.
 

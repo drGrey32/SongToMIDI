@@ -226,12 +226,13 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   gets the bars of a piece as WAV, one file for each instrument, and plays them together with Web Audio at 44.1 kHz. The next
   piece is started ahead of time, so the change is exactly on the bar line.
 - **The keyboard on the USB cable** (`usb.py`). The PSR-SX720 has no storage mode: files go as MIDI messages (System Exclusive) through USB TO HOST. Yamaha does
-  not publish them. Sources: a recording of the owner's PSR-SX720 with Yamaha's app MIDI Song to Style 1.2 (2026-12-25, "Save to Instrument"), and a public
+  not publish them. Sources: a recording of the owner's PSR-SX720 with Yamaha's app MIDI Song to Style 1.2 (2026-12-25, "Save to Instrument"), the check of all these messages on it with a test page (2026-12-26, macOS, Chrome), and a public
   recording of a Genos (https://sandsoftwaresound.net/hidden-arranger-smarts-file-system-sysex/). All messages start with `F0 43 50` and end with `F7`:
 
   | Message | Answer | Meaning |
   |---|---|---|
   | `F0 7E 7F 06 01 F7` (a standard message, without `43 50`) | `F0 7E 7F 06 02 43 00 44 42 1F ...` | Who are you? `44 42 1F`: PSR-SX720. `44 42 1C`: Genos |
+  | `00 00 00 01` | `00 00 00 02 01`, ... | Needs no connection. `usb.CHECK`: this output of the computer goes to the files |
   | `00 00 01 00 01`, `00 00 01 00 00` | `00 00 01 02 01`, `... 00` | Connect, and let go. While it is connected, the keyboard cannot play |
   | `00 00 07 01` | `00 00 07 02`, length, name | The name of the model |
   | `00 05 0B 00`, drive | `00 05 0B 01 42 00`, name | The name of a drive: "USER", "USB1" |
@@ -241,27 +242,32 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | `00 06 01 00`, number (size), number (0), path, `00` | `00 03 00` | A new file. A style goes to `0:\STYLE\`, a text to `0:\TEXT\` (0.25): both folders are in the list of the owner's keyboard |
   | `01`, length, `02 02`, count, data, checksum | `00 03 00` | 210 bytes of the file. The checksum makes the sum from `02 02` on a multiple of 128 |
   | `00 03 02` | `00 03 03` | The file is complete |
-  | `00 06 00 01`, path | `00 06 01 00`, number (size), number, path | Read a file (0.26). The keyboard then sends the same messages as SongToMIDI for a new file, and SongToMIDI answers: `00 03 00` for each one, `00 03 03` at the end |
-  | `00 05 00 00 01`, path | not known | A new folder (0.26) |
-  | `00 05 01 00 01`, path | not known | Delete a file (0.26) |
-  | `00 05 02 00 01`, path, new path | not known | Rename (0.26). With a path in another folder, SongToMIDI uses it to move |
-  | `00 05 03 00 01`, path | not known | Delete a folder (0.26) |
+  | `00 06 00 01`, path | `00 06 01 00`, number (size), number, path | Read a file (0.26). The keyboard then sends the same messages as SongToMIDI for a new file, and SongToMIDI answers: `00 03 00` for each one, `00 03 03` at the end. The last answer: `00 05 7F 01 00 01 00 00 00` |
+  | `00 05 00 00 01`, path | `00 05 7F 01 00 01 00 00 00`: done. `00 05 7F 01 01 01`, code: refused | A new folder. Codes: `35` it is not there, `36` the name is there already |
+  | `00 05 01 00 01`, path | the same | Delete a file |
+  | `00 05 02 00 01`, path, new path | the same | Rename a file or a folder, also when only the capital letters change. A new path in another folder is refused (`20` or `35`) |
+  | `00 05 03 00 01`, path | the same | Delete an empty folder. What it does with a full one is not known: SongToMIDI empties it first |
 
-  **The messages of 0.26** come from Yamaha's Musicsoft Downloader 5.7.6 (Windows), which ran with the simulated keyboard of the tests (2026-12-26, with the permission of
-  the owner; only the MIDI messages were recorded). It showed the folders, wrote two files, and confirmed each packet of a file that the simulated keyboard sent in the same form as SongToMIDI sends one. After the end of a file that it read, it
-  waited for one more message; this message is not known, so `Keyboard.read` waits 0.5 s for it and goes on. The answers to the four changes are not known: 13 forms gave
-  "Communication error". So SongToMIDI takes each answer, or none, and looks in the folder if the change is there. **They stay off** (`usb.PROVEN` is empty):
-  SongToMIDI 0.28.0 to 0.28.2 tested them on the owner's PSR-SX720 when the user opened the list of the files, and after that no file could be sent (2026-12-26). Which
-  message caused it is not known. After a problem, the log has the last 12 messages without the names of the files.
+  **The changes** (the last four) come from Yamaha's Musicsoft Downloader 5.7.6 (Windows), which ran with the simulated keyboard of the tests (2026-12-26, with the
+  permission of the owner; only the MIDI messages were recorded). The owner's PSR-SX720 did them all on 2026-12-26 (`usb.PROVEN`): 11 files of 1 to 60,000 bytes sent, 5 read
+  back without a difference, 15 changes, and its own 239 files as before. It never stopped. It answers a list in 20 ms, a change in 5 to 20 ms, and the end of a new
+  file in 90 to 150 ms. **Move** is a copy and then a delete (`Keyboard.move`), because the keyboard does not move with a rename.
 
-  **The order.** SongToMIDI sends a file in the order that the owner's PSR-SX720 accepted on 2026-12-25: connect, name, free space, list, file, list, let go. In each recording, a
-  question about a drive (`0B` or `06`) comes before the first list. A refused list is an error (`Refused`), never an empty folder.
+  **The order of the messages does not matter** (4 orders with 3 folders). Without a USB flash drive, the question for the name of drive 1 gets no answer, and that disturbs nothing.
+  A connection and a new file also work while a style plays; the style stops. The keyboard sends each press of a style button as Section Control (`F0 43 7E 00 08 7F`:
+  MAIN A), and the chord as `F0 43 7E 02`; it did not follow Section Control messages from the computer.
+
+  **"The keyboard did not answer" for each file** (0.28.0 to 0.28.3, 2026-12-26). The keyboard has one input and two outputs, and only the first output answers. A keyboard that
+  was just switched on keeps the questions "who are you" for some seconds, and then answers all of them. When such an answer came while SongToMIDI asked the second output, SongToMIDI
+  used the second output from then on (`test_a_keyboard_that_starts_does_not_get_the_wrong_output`). This was found with the simulated keyboard; that it was the cause on the owner's
+  computer is probable, not proven. Since 0.28.4 the output must also answer `usb.CHECK`; a step that wrote nothing starts one more time after a new search for the ports; and
+  `Port` puts messages together that a driver gives in pieces. After a problem, the log has the last 12 messages without the names of the files.
 
   A number: how many bytes, then 7 bits in each byte. A text: its length in 2 bytes, then the text with a zero at its end, with one byte of high bits before each
   7 bytes. An entry: attributes (`10` folder, `01` read-only), 14 characters of date and time, the size (number), the name (text). The dates are not used:
   the keyboard has no clock, and most files are of 1 January 2024. When a list is left before its end, the keyboard gives no more answers until it is
   connected again. After packet 127, the count starts at 0 again. **Tested on the owner's PSR-SX720** (2026-12-25): a style of 74,346 bytes in 355 packets
-  arrived complete in 0.9 s. SongToMIDI looks at the size of the new file in the folder afterwards. **Not tested on a real keyboard:** a text file (it uses the same messages with another path). **Not known:** what the keyboard does when a new file has the name of an old one; SongToMIDI never does that.
+  arrived complete in 0.9 s. SongToMIDI looks at the size of the new file in the folder afterwards. A new file with the name of an old one replaces it: SongToMIDI never does that.
 - **History** (`history.py`): the last 3 results in the cache folder, `history/<id>`: `info.json` (the song, the saved files,
   the choices on the style page), `result.json.gz` (the window's data, the score, the style), `song.mid`, and `sound/` (the recording as it was
   downloaded, and the sound of each instrument and part as Ogg Vorbis). The WAV files of **Instrument sounds** are made from these Ogg files;

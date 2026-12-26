@@ -884,7 +884,7 @@ class Backend:
                 "copied": self.copied} if model else None
 
     def _abilities(self) -> list[str]:
-        """What the user can do with the files of this keyboard: nothing, until a real one did it (usb.PROVEN)."""
+        """What the user can do with the files of this keyboard: only what a real one of this model did (usb.PROVEN)."""
         from ..usb import FUNCTIONS, PROVEN
 
         return list(FUNCTIONS) if self.usb.model in PROVEN else []
@@ -951,7 +951,7 @@ class Backend:
                 e = k.entry(path)
                 end = os.path.splitext(old)[1] if do == "rename" and e and not e.folder else b""
                 new = new[:len(to) + 51 - len(end)].rstrip() + end
-                k.rename(path, new)
+                (k.move if do == "move" else k.rename)(path, new)
             return new, [{"path": x.hex(), "rows": self._rows(x, k)} for x in ({parent, to} if do == "move" else {to})]
 
         with self.save_lock:                          # the window closes only when the keyboard is ready
@@ -978,7 +978,7 @@ class Backend:
     def _copy_from_keyboard(self, path: bytes) -> dict:
         """A file of the keyboard goes into the folder for the files. -> {"name", "folder"}"""
         from ..audio import safe_file_name, unique_path
-        from ..usb import BIGGEST, UsbError
+        from ..usb import BIGGEST, NO_SUCH, TOO_LARGE, Refused, UsbError
 
         def told(part: float):
             if self.close_ok:                         # the user closes the window: the keyboard gets its goodbye, and can play again
@@ -988,9 +988,9 @@ class Backend:
         def step(k):
             e = k.entry(path)
             if not e or e.folder:
-                raise UsbError("This is not on the keyboard any more.")
+                raise Refused(NO_SUCH)
             if e.size > BIGGEST:
-                raise UsbError("This file is too large for the USB cable. Copy it with a USB flash drive on the keyboard.")
+                raise UsbError(TOO_LARGE)
             return e.title, k.read(path, e.size, told)
 
         folder = self.check_folder(self.output_dir())["folder"]

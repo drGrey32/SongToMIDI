@@ -43,8 +43,12 @@ def test_a_keyboard_that_is_connected_while_the_program_runs():
             start = time.monotonic()
             assert w.use(lambda x, c=content: x.send(STYLES, "a.sty", c)) == "a.sty"
             print(len(content), "bytes in", round(time.monotonic() - start, 2), "s")
+            w.use(lambda x: x.make_folder(STYLES + b"Box"))
+            w.use(lambda x: x.rename(STYLES + b"a.sty", STYLES + b"b.sty"))
+            w.use(lambda x: x.move(STYLES + b"b.sty", STYLES + b"Box\\b.sty"))
+            assert w.use(lambda x, c=content: x.read(STYLES + b"Box\\b.sty", len(c))) == content
             print("files", file=k.stdin, flush=True)
-            assert ast.literal_eval(k.stdout.readline())[(STYLES + b"a.sty").decode()] == len(content)
+            assert ast.literal_eval(k.stdout.readline())[(STYLES + b"Box\\b.sty").decode()] == len(content)
         finally:
             k.kill()
             k.wait()
