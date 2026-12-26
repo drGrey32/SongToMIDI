@@ -39,7 +39,7 @@ KEYBOARDS = ["PSR-SX720", "PSR-SX920", "PSR-SX620", "PSR-SX900", "PSR-SX700", "P
 NO_KEYBOARD = "none"
 # Drum sounds that are not part of a drum kit: a player can switch them off with Rhythm 1
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 82))
-TRIM_MAX = 24.0                # dB: the largest correction of a volume that the user can keep for a sound
+LEVEL_MAX = 84.2               # dB: the user can move a level slider from one end to the other (volume 1 to 127)
 LONGEST = 32                   # bars: a style has no longer sections (Style Creator, Pattern Length)
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
@@ -477,14 +477,14 @@ def check(raw: dict, choice: dict) -> dict:
             n = 1 if name in ONE_BAR else max(1, min(n, bars - bar, LONGEST))
             sections[name] = {"name": name, "bar": bar, "bars": n}
     known = {p for p, _, _ in PARTS}
-    parts, sounds = {}, {}
+    parts, sounds, levels = {}, {}, {}
     for t in raw["tracks"]:
         part = str((choice.get("parts") or {}).get(str(t["id"]), t["part"]))
         parts[t["id"]] = part if part in known and (part in DRUM_PARTS) == t["drums"] else ""
         sounds[t["id"]] = str((choice.get("chosen") or {}).get(str(t["id"]), ""))
+        levels[t["id"]] = float(np.clip(np.nan_to_num(float((choice.get("levels") or {}).get(str(t["id"])) or 0.0)), -LEVEL_MAX, LEVEL_MAX))
     shift = int(choice.get("shift") or 0)
-    trims = {str(k): float(np.clip(v, -TRIM_MAX, TRIM_MAX)) for k, v in (choice.get("trims") or {}).items()}
-    return {"sections": [sections[n] for n in NAMES if n in sections], "parts": parts, "voices": sounds, "trims": trims,
+    return {"sections": [sections[n] for n in NAMES if n in sections], "parts": parts, "voices": sounds, "levels": levels,
             "shift": max(-5, min(6, shift)), "beat": int(choice.get("beat") or 0) % raw["meter"],
             "keyboard": str(choice.get("keyboard") or "")}
 
@@ -661,73 +661,27 @@ def _no_crash(drums: np.ndarray) -> np.ndarray:
     return out
 
 
-def _shares(raw: dict, c: dict, sections: list[dict]) -> dict[str, float | None]:
-    """How loud each part is in the recording (dB), in the Main sections where it plays. None: not measured."""
-    loud, lines = raw.get("loud") or {}, np.asarray([raw["beats"][x] for x in raw["lines"]])
-    main = [s for s in sections if s["name"].startswith("Main")] or sections
-    bars = sorted({b for s in main for b in range(*s["bars"])})
-    power: dict[int, np.ndarray] = {}                            # track: the energy of its notes in each of these bars
-    for t in raw["tracks"]:
-        x = np.asarray(t["notes"], np.float64).reshape(-1, 4)
-        e = 10 ** (balance.energy("kit" if t["drums"] else family(t["program"]), x[:, 2], x[:, 1] - x[:, 0], x[:, 3]) / 10)
-        at = np.searchsorted(lines, x[:, 0] + 0.03) - 1
-        power[t["id"]] = np.array([e[at == b].sum() for b in bars])
-    basses = [t["id"] for t in raw["tracks"] if c["parts"][t["id"]] == "Bass"]
-    for i, k in enumerate(basses[1:], 1):                         # a second bass plays only where the ones before it are silent (_in_gaps)
-        power[k] = np.where(np.sum([power[q] for q in basses[:i]], 0) > 0, 0.0, power[k])
-    out: dict[str, float | None] = {}
-    for part in {p for p in c["parts"].values() if p}:
-        whole, count, known = 0.0, np.zeros(len(bars), bool), True
-        for t in raw["tracks"]:
-            if c["parts"][t["id"]] != part or not power[t["id"]].any():
-                continue
-            rows = loud.get(t["stem"])
-            if not rows:
-                known = False
-                continue
-            same = sum(power[q["id"]] for q in raw["tracks"] if q["stem"] == t["stem"])       # its part of the instrument track
-            own = np.where(same > 0, power[t["id"]] / np.maximum(same, 1e-12), 0.0)
-            level = np.array([10 ** (rows[b] / 10) if b < len(rows) else 0.0 for b in bars])
-            whole += float((own * level).sum())
-            count |= power[t["id"]] > 0
-        out[part] = float(10 * np.log10(whole / count.sum())) if known and whole > 0 and count.any() else None
-    return out
-
-
-def sound_key(part: str, sound: tuple[int, int, int]) -> str:
-    """The name under which SongToMIDI keeps the volume of a sound that the user corrected. The percussion in Rhythm 1 has the
-    kit of Rhythm 2, but its own volume."""
-    msb, lsb, program = sound
-    return ("Rhy1 " if part == "Rhy1" else "") + f"{msb}/{lsb}/{program + 1}"
-
-
 def _levelled(raw: dict, c: dict, song: bool = False):
     """-> (sections with the final velocities, sounds, {part: the automatic volume}, {part: the volume in the file}). song: see _arrange."""
     sections, sounds, kinds = _arrange(raw, c, song)
     style = [s for s in sections if s["name"]]
-    auto = balance.level(style, kinds, _shares(raw, c, style), _beat_s(raw), [s for s in sections if not s["name"]])
+    auto = balance.level(style, kinds, _beat_s(raw), [s for s in sections if not s["name"]])
     # it belongs to the next section, so it does not count in the loudness of this one. The file for Yamaha's app has its notes on the beats only
     for s in (s for s in style if s["lands"] and not song):
         part, key, loud = s["lands"]
         crash = [s["beats"] - LAST, s["beats"] - LAST / 4, key, np.clip(balance.NOMINAL * loud, *CRASH)]
         s["notes"][part] = np.concatenate([s["notes"].get(part, np.zeros((0, 4))), [crash]])
-    louder = {p: c["trims"].get(sound_key(p, sounds[p]), 0.0) for p in auto}
-    final = {p: int(np.clip(round(v * 10 ** (louder[p] / 40)), 1, 127)) for p, v in auto.items()}
+    own = {c["parts"][t["id"]]: c["levels"].get(t["id"], 0.0) for t in reversed(raw["tracks"])}      # two tracks in one part: the slider of the first
+    final = {p: int(np.clip(round(v * 10 ** (own.get(p, 0.0) / 40)), 1, 127)) for p, v in auto.items()}
     return sections, sounds, auto, final
 
 
-def volumes(raw: dict, choice: dict) -> dict[str, dict]:
-    """{part: {"auto": the volume that SongToMIDI calculates, "now": the volume in the file, "key": sound_key}}."""
+def volumes(raw: dict, choice: dict) -> dict[str, int]:
+    """The automatic volume of each part, before the user moves its level."""
     c = check(raw, choice)
     if not c["sections"]:
         return {}
-    _, sounds, auto, final = _levelled(raw, c)
-    return {p: {"auto": auto[p], "now": final[p], "key": sound_key(p, sounds[p])} for p in auto}
-
-
-def trim(auto: int, wanted: int) -> float:
-    """The correction (dB) that makes the automatic volume the wanted one."""
-    return float(np.clip(40 * np.log10(max(1, wanted) / max(1, auto)), -TRIM_MAX, TRIM_MAX))
+    return _levelled(raw, c)[2]
 
 
 def place_of(raw: dict, c: dict) -> dict[str, int]:
@@ -896,9 +850,10 @@ def keys(raw: dict) -> list[dict]:
 
 # ---- for the window --------------------------------------------------------------------------------------------------
 
-def view(raw: dict, keyboard: str, trims: dict) -> dict:
+def view(raw: dict, choice: dict) -> dict:
     """What the page needs (no notes: it has the pictures of the tracks). phrases: [first bar, bar after the last, letter, role, the whole
     part for a button: its first bar and how many, the bar of its fill]."""
+    keyboard = choice["keyboard"]
     parts = [[*p[:4], *_run(raw["phrases"], i, set()), p[-1] if len(p) > 4 else max(0, p[0] - 1)] for i, p in enumerate(raw["phrases"])]
     return {
         **{k: raw[k] for k in ("title", "seconds", "beats", "lines", "meter", "compound", "sure", "tempo", "sections", "chords")},
@@ -906,7 +861,7 @@ def view(raw: dict, keyboard: str, trims: dict) -> dict:
         "roles": raw.get("roles") or {}, "keys": keys(raw), "chordNames": _chord_names(raw),
         "names": list(NAMES), "oneBar": list(ONE_BAR),
         "parts": [[p, name] for p, name, _ in PARTS], "drumParts": list(DRUM_PARTS), "keyboards": KEYBOARDS,
-        "keyboard": keyboard, "volumes": volumes(raw, {"keyboard": keyboard, "trims": trims}),
+        "keyboard": keyboard, "volumes": volumes(raw, choice),
         "words": library.WORDS, "songGain": _song_gain(raw),
         "tracks": [{"id": t["id"], "name": t["name"], "label": label, "stem": t["stem"], "drums": t["drums"], "part": t["part"],
                     "notes": len(t["notes"]), "plays": _plays(raw, t), "voices": voices(keyboard, t)}
@@ -945,8 +900,14 @@ def _chord_names(raw: dict) -> dict[int, dict[str, str]]:
     return {k["shift"]: {",".join(map(str, c)): _pretty(C.Chord(*c).name(spelling(raw, k["shift"]), k["shift"])) for c in used} for k in keys(raw)}
 
 
-def _time(raw: dict) -> str:
+def time_of(raw: dict) -> str:
     return f"{raw['meter'] * 3}/8" if raw["compound"] else f"{raw['meter']}/4"
+
+
+def beat_chords(raw: dict, shift: int) -> list[str]:
+    """The name of the chord on each beat of the song, `shift` semitones higher. "": no chord."""
+    roots = spelling(raw, shift)
+    return [_pretty(C.Chord(*v).name(roots, shift)) if v else "" for v in raw["chords"]]
 
 
 def chord_sheet(raw: dict, choice: dict) -> dict:
@@ -955,6 +916,7 @@ def chord_sheet(raw: dict, choice: dict) -> dict:
     c = check(raw, choice)
     lines, lift = lines_of(raw, c["beat"]), raw.get("lift") or []
     roots, shift = spelling(raw, c["shift"]), c["shift"]
+    all_names = beat_chords(raw, shift)
     has = {s["name"]: s for s in c["sections"]}
     names = {"intro": "Intro 1", "ending": "Ending 1", **{x: "Main " + x for x in "ABCD"}}
     tonic, minor = _tonic(raw, 0)
@@ -962,8 +924,7 @@ def chord_sheet(raw: dict, choice: dict) -> dict:
     def cells(x: int, y: int) -> list[str]:
         out, before = [], None
         for i in range(x, y):
-            v = raw["chords"][i] if i < len(raw["chords"]) else None
-            name = _pretty(C.Chord(*v).name(roots, shift)) if v else ""
+            name = all_names[i] if i < len(all_names) else ""
             out.append(name if name != before else "")
             before = name
         return out
@@ -985,7 +946,7 @@ def chord_sheet(raw: dict, choice: dict) -> dict:
             name = section["name"] if section and (inside or tag not in ("intro", "ending")) else ""
             phrases_.append({"section": name, "bar": first + 1, "bars": rows, "hold": hold})
     key = next(k["name"] for k in keys(raw) if k["shift"] == shift)
-    return {"title": raw["title"], "artist": raw["artist"], "key": key, "time": _time(raw), "tempo": round(raw["tempo"]),
+    return {"title": raw["title"], "artist": raw["artist"], "key": key, "time": time_of(raw), "tempo": round(raw["tempo"]),
             "meter": raw["meter"], "phrases": phrases_}
 
 

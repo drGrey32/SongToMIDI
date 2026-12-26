@@ -58,7 +58,9 @@
       yamahaKeep: (choice) => post("/api/yamaha-choice", choice),
       yamahaApp: () => post("/api/yamaha-app"),
       keyboardFiles: (folder) => get("/api/keyboard-files?folder=" + x(folder)),
-      keyboardSend: (choice) => post("/api/keyboard-send", { choice }),
+      keyboardSend: (kind, choice) => post("/api/keyboard-send", { kind, choice }),
+      lyrics: (choice) => post("/api/lyrics", choice),
+      printLyrics: (choice) => post("/api/print-lyrics", choice),
       yamahaSounds: () => get("/api/yamaha-sounds"),
       yamahaPiece: (choice, name, part, line = null) => sound("/api/yamaha-piece", asJson(Object.assign({ name, part, line }, choice))),
       yamahaExample: (track, kind) => sound("/api/yamaha-example?track=" + x(track) + "&kind=" + x(kind)),
@@ -223,7 +225,8 @@
     keyboard: "",        // the Yamaha keyboard (Settings): "" (not chosen yet), "none", "other" (not in the list), or a model
     askKeyboard: false,
     plugged: null,       // the keyboard on the USB cable: { model: its own name, keyboard: its value in the list }
-    sending: false,      // a style goes to the keyboard now
+    sending: "",         // the kind of file that goes to the keyboard now: "style" or "lyrics"
+    lyrics: null,        // the lyrics with chords that this result shows: { key: the key and first beat they are for }
     styleOpen: false,    // the user made a keyboard style from this result: step 4 shows
     native: false,       // the pywebview window, which cannot print: printing goes to the web browser
     sheet: null,         // the drawn score sheet
@@ -296,22 +299,23 @@
     if (state.run && state.run.final) renderSave();
     yamaha.renderSend();
   }
-  /* Send the style of this song to the keyboard. note: where the result shows */
-  const SENT = "Sent. On the keyboard, it is in the styles, under USER.";
-  async function sendStyle(choice, note) {
+  /* Send the style of this song, or its lyrics with chords, to the keyboard. note: where the result shows */
+  const SENT = { style: "Sent. On the keyboard, it is in the styles, under USER.",
+    lyrics: "Sent. On the keyboard, touch MENU and Text Viewer. The file is under USER." };
+  async function sendToKeyboard(kind, choice, note) {
     const song = state.song;
-    state.sending = true;
+    state.sending = kind;
     setText(note, "");
     renderSave();
     yamaha.renderSend();
     let problem = "", files = [];
-    try { files = (await api.keyboardSend(choice)).files; } catch (e) { problem = words(e); }
-    state.sending = false;
+    try { files = (await api.keyboardSend(kind, choice)).files; } catch (e) { problem = words(e); }
+    state.sending = "";
     if (state.song !== song) return;                // the window shows another song now
     if (files.length) state.run.final.files = files;
     yamaha.filesSaved(files);
     renderSave();
-    if (problem) setProblem(note, problem); else setText(note, SENT);
+    if (problem) setProblem(note, problem); else setText(note, SENT[kind]);
   }
   const yamahaReady = () => state.keyboard !== "none" && !!((state.run && state.run.final) || {}).yamaha && ofThisSong();
   $("set-keyboard").addEventListener("change", (e) => setKeyboard(e.target.value));
@@ -998,6 +1002,8 @@
     takeData(snap);
     state.run = snap;
     renderSave();
+    yamaha.renderSend();                       // another key: the lyrics on the keyboard are old
+    if (state.lyrics && state.lyrics.key !== lyricsKey()) showLyrics();         // another key on the style page
     return true;
   }
 
@@ -1689,6 +1695,7 @@
   // ---- 3b. The result ---------------------------------------------------------------------------------------------------
   function renderDone(snap) {
     const f = snap.final;
+    state.lyrics = null;
     state.askKeyboard = !state.keyboard;              // the row of the keyboard style has the list of keyboards, as long as this result shows
     artNode($("done-art"), state.song);
     setText($("done-h"), state.song.title);
@@ -1732,6 +1739,7 @@
   const FILES = {
     midi: ["MIDI file", ".mid", "For a music program, such as BandLab"],
     style: ["Keyboard style", ".sty", ""],
+    lyrics: ["Lyrics with chords", ".txt", ""],
     app: ["MIDI file for Yamaha’s app", ".mid", "Only for the app “MIDI Song to Style”"],
     score: ["Score sheet", ".musicxml", "To read and print the notes in MuseScore"],
     mp3: ["Recording", ".mp3", "The original song, in time with the MIDI file"],
@@ -1762,10 +1770,13 @@
         done.prepend(icon("check"));
         head.append(done);
       }
-      body.append(head, el("span", "choice-desc", use || "The accompaniment for " + (styleFor() ? "the " + styleFor() : "a Yamaha keyboard")));
+      body.append(head, el("span", "choice-desc", use || (f.kind === "lyrics" ? "To sing and play" + (styleFor() ? " with the " + styleFor() : "")
+        : "The accompaniment for " + (styleFor() ? "the " + styleFor() : "a Yamaha keyboard"))));
       label.append(input, body);
       li.append(label);
-      if (f.kind === "style") li.append(...styleTools(f));
+      const tools = f.kind === "style" ? styleTools(f) : f.kind === "lyrics" ? lyricTools(f) : [];
+      if (tools.length) li.append(tools[0]);
+      if (tools.length > 1) { const row = el("div", "save-tools"); row.append(...tools.slice(1)); li.append(row); }
       return li;
     }));
     if (focus && $(focus)) $(focus).focus();
@@ -1780,15 +1791,7 @@
     open.type = "button";
     open.id = "to-yamaha";
     open.addEventListener("click", () => yamaha.open());
-    if (state.plugged) {
-      if (f.sent) return [open];
-      const send = el("button", "btn secondary", sendWords());
-      send.type = "button";
-      send.id = "send-style";
-      send.disabled = state.sending;
-      send.addEventListener("click", () => sendStyle(yamaha.choices(), $("save-note")));
-      return [open, send];
-    }
+    if (state.plugged) return [open, ...sendButton(f)];
     if (!state.askKeyboard) return [open];
     const label = el("label", "yam-model"), select = el("select", "select");
     label.id = "save-model";
@@ -1798,7 +1801,23 @@
     label.append(el("span", null, "Keyboard"), select);
     return [open, label];
   }
-  const sendWords = () => (state.sending ? "Sending…" : "Send to " + state.plugged.model);
+  function sendButton(f) {
+    if (!state.plugged || f.sent) return [];
+    const send = el("button", "btn secondary", sendWords(f.kind));
+    send.type = "button";
+    send.id = "send-" + f.kind;
+    send.disabled = !!state.sending;
+    send.addEventListener("click", () => sendToKeyboard(f.kind, yamaha.choices(), $("save-note")));
+    return [send];
+  }
+  const sendWords = (kind) => (state.sending === kind ? "Sending…" : "Send to " + state.plugged.model);
+  function lyricTools(f) {
+    const open = el("button", "btn secondary", "Show lyrics");
+    open.type = "button";
+    open.id = "open-lyrics";
+    open.addEventListener("click", async () => { if (await showLyrics()) goToScore(true); });
+    return [open, ...sendButton(f)];
+  }
   function paintSave() {
     const files = state.run.final.files, open = files.filter((f) => chosen(f) && !isSaved(f)), saved = files.filter((f) => f.name), done = saved.length > 0 && !open.length;
     const b = $("save");
@@ -1957,41 +1976,79 @@
   let sheetWidth = 0, sheetTimer = 0;
   new ResizeObserver(() => {
     const w = $("sheet-systems").clientWidth;
-    if (!w || $("score").hidden || document.body.dataset.print || Math.abs(w - sheetWidth) < 24) return;
+    if (!w || $("score").hidden || state.lyrics || document.body.dataset.print || Math.abs(w - sheetWidth) < 24) return;
     clearTimeout(sheetTimer);
     sheetTimer = setTimeout(drawSheet, 200);
   }).observe($("sheet-systems"));
 
-  // The score sheet, when "Show score sheet" is on.
+  /* The score sheet, when "Show score sheet" is on: the notes, or the lyrics with the chords above the words. The lyrics can also show without the
+     score sheet. */
   function renderScore(f) {
-    const box = $("score"), view = state.data.score;
+    const box = $("score"), view = f.score && state.data.score, sung = !!state.lyrics;
     if (state.sheet) { state.sheet.destroy(); state.sheet = null; }
-    box.hidden = !(f.score && view);
-    $("to-score").hidden = box.hidden;
+    box.hidden = !view && !sung;
+    $("to-score").hidden = !view;
     setText($("score-note"), "");
     if (box.hidden) return;
+    $("score-show").hidden = !view || !f.files.some((x) => x.kind === "lyrics");
+    $("show-lyrics").checked = sung;
+    $("show-notes").checked = !sung;
+    setText($("score-h"), view ? "Score sheet" : "Lyrics with chords");
+    setText($("print-score-word"), sung ? "Print lyrics" : "Print score");
+    $("sheet-lyrics").hidden = $("sheet-facts").hidden = !sung;
+    $("sheet-systems").hidden = sung;
+    $("score-parts").hidden = sung;
+    setText($("sheet-title"), (view || state.song).title);
+    setText($("sheet-artist"), (view || state.song).artist);
+    $("sheet-artist").hidden = !$("sheet-artist").textContent;
+    if (sung) return;
     renderParts(view);
-    setText($("sheet-title"), view.title);
-    setText($("sheet-artist"), view.artist);
-    $("sheet-artist").hidden = !view.artist;
     $("sheet-systems").setAttribute("aria-label", "Score sheet: " + window.SongToMIDIScore.describe(view));
     drawSheet();
   }
+  const lyricsKey = () => { const c = yamaha.choices() || {}; return [c.shift || 0, c.beat || 0].join(); };
+  /* The lyrics come from the internet one time, when the user wants them. -> true when they show */
+  async function showLyrics() {
+    const run = state.run, song = state.song, note = $("score").hidden ? $("save-note") : $("score-note");
+    let sheet;
+    setText(note, "Getting the lyrics…");
+    try { sheet = await api.lyrics(yamaha.choices() || {}); } catch (e) {
+      if (state.song !== song) return false;
+      state.lyrics = null;
+      renderScore(state.run.final);                    // the notes again
+      setProblem(note, words(e));
+      return false;
+    }
+    if (state.song !== song || !state.run || (run !== state.run && !state.run.final)) return false;
+    state.lyrics = { key: lyricsKey() };
+    setText(note, "");
+    renderScore(state.run.final);
+    setText($("sheet-facts"), [sheet.key, sheet.time + " time", sheet.tempo + " BPM"].join(", "));
+    window.SongToMIDILyrics($("sheet-lyrics"), sheet);
+    return true;
+  }
+  $("show-lyrics").addEventListener("change", showLyrics);
+  $("show-notes").addEventListener("change", () => { state.lyrics = null; renderScore(state.run.final); });
 
   $("print-score").addEventListener("click", async () => {
     setText($("score-note"), "");
+    if (state.native && state.lyrics) {
+      try { await api.printLyrics(yamaha.choices() || {}); setText($("score-note"), "The lyrics open in your web browser. Print them from there."); }
+      catch (e) { setProblem($("score-note"), words(e)); }
+      return;
+    }
     if (state.native) {
       try { await api.printScore(); setText($("score-note"), "The score opens in your web browser. Print it from there."); }
       catch (e) { setProblem($("score-note"), words(e)); }
       return;
     }
     document.body.dataset.print = "score";
-    drawSheet(true);
+    if (!state.lyrics) drawSheet(true);
     const done = () => {
       if (!document.body.dataset.print) return;
       delete document.body.dataset.print;
       window.removeEventListener("afterprint", done);
-      drawSheet();
+      if (!state.lyrics) drawSheet();
     };
     window.addEventListener("afterprint", done);
     window.print();
@@ -2000,7 +2057,7 @@
 
   // The keyboard style page (yamaha.js)
   const yamaha = window.SongToMIDIYamaha.start({ $, el, icon, api, state, colour, clock, words, setText, setProblem, amount, trackName, folderName, show, artNode, toneOf, swatch, listenButton, paintListen,
-    keyboardOptions, setKeyboard, openModal, closeModal, closesWith, refreshDone, saveFiles, showFolder, sendStyle, sendWords });
+    keyboardOptions, setKeyboard, openModal, closeModal, closesWith, refreshDone, saveFiles, showFolder, sendToKeyboard, sendWords });
 
   $("again").addEventListener("click", () => {
     state.run = null;

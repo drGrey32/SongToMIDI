@@ -1,6 +1,5 @@
 """The volumes of a style (balance.py): the same loudness for each song and each section, and room for the right hand."""
 import copy
-import json
 from itertools import pairwise
 
 import numpy as np
@@ -69,23 +68,27 @@ def test_each_style_is_as_loud_as_the_last_one(raw, mix):
         assert lo - 0.7 < total(p) - np.mean(main) < hi + 0.7, name                # no jump from section to section
 
 
-def test_the_balance_follows_the_song_but_no_part_gets_lost_or_covers_the_others(raw):
-    even, bass, drums = (measured(with_mix(raw, **m))["Main B"] for m in (MIXES[0], MIXES[3], MIXES[2]))
-    assert bass["Bass"] - bass["Rhy2"] > even["Bass"] - even["Rhy2"] > drums["Bass"] - drums["Rhy2"]
-    usual = BA.USUAL["bass"][0] - BA.USUAL["drums"][0]
-    most = BA.USUAL["bass"][1] + BA.USUAL["drums"][1] + 1.5                        # 1.5: one section, not all
-    for m in (even, bass, drums):
-        assert abs(m["Bass"] - m["Rhy2"] - usual) < most
+@pytest.mark.parametrize("mix", [{}, *MIXES])
+def test_no_instrument_is_loud_or_quiet_next_to_the_others(raw, mix):
+    """While they play, all instruments are equally loud, also when the recording has one in front (owner, 2026-12-26)."""
+    c = Y.check(with_mix(raw, **mix), {})
+    sections, _, auto, _ = Y._levelled(raw, c)
+    beat_s, kinds = Y._beat_s(raw), Y._arrange(raw, c)[2]
+    loud = {p: BA.playing(kinds[p], [(s["notes"][p], s["beats"]) for s in sections if s["name"].startswith("Main") and len(s["notes"].get(p, ()))],
+                          beat_s) + 40 * np.log10(v / 100) for p, v in auto.items()}
+    assert len(loud) == 3 and max(loud.values()) - min(loud.values()) < 0.7
+    assert BA.level([], {}, 1.0) == {}
 
 
-def test_a_song_that_was_not_measured_gets_the_usual_balance(raw):
-    assert raw["loud"] == {}
-    m = measured(raw)
-    assert abs(np.mean([total(p) for n, p in m.items() if n.startswith("Main")]) + BA.UNDER_LEAD) < 0.6
-    t = BA.targets({"Rhy2": None, "Bass": None, "Chd1": None, "Pad": None})
-    assert BA._sum_db(t.values()) == pytest.approx(BA.LEAD - BA.UNDER_LEAD)
-    assert t["Rhy2"] - t["Bass"] == pytest.approx(BA.USUAL["drums"][0] - BA.USUAL["bass"][0])
-    assert BA.targets({}) == {} and BA.level([], {}, {}, 1.0) == {}
+def test_an_instrument_with_few_notes_is_not_louder():
+    """Four beats of a chord in 16 beats, or in all of them: the same loudness while it plays."""
+    chord = lambda beats: np.array([[b, b + 1, p, 90] for b in beats for p in (60, 64, 67)], float)
+    few, many = (BA.playing("steel", [(chord(x), 16)], 0.5) for x in (range(4), range(16)))
+    assert few == pytest.approx(many, abs=0.1)
+    quiet = chord(range(16))
+    quiet[12:, 3] = 20                                                            # and a soft tail is a pause
+    assert BA.playing("steel", [(quiet, 16)], 0.5) == pytest.approx(many, abs=0.1)
+    assert BA.playing("steel", [(np.array([[0.0, 8, 60, 90]]), 8)], 0.5) < BA.playing("steel", [(np.array([[0.0, 1, 60, 90]]), 8)], 0.5)
 
 
 def test_the_velocities_stay_in_the_middle_and_keep_the_accents():
@@ -96,46 +99,39 @@ def test_the_velocities_stay_in_the_middle_and_keep_the_accents():
     assert 78 < quiet[0] < loud[0] == BA.NOMINAL                                   # a soft verse stays a little softer
 
 
-def test_a_volume_that_the_user_corrected_stays_for_this_sound(raw, tmp_path, monkeypatch):
+def test_a_level_that_the_user_moved_goes_into_the_file_and_stays_with_the_song(raw, tmp_path, monkeypatch):
     b = backend(tmp_path, monkeypatch, raw)
     b.save_prefs({"keyboard": "PSR-SX720"})
-    before = b.yamaha()["volumes"]
-    assert set(before) == {"Rhy2", "Bass", "Chd2"} and all(v["auto"] == v["now"] for v in before.values())
-    after = b.yamaha_volumes({"set": {"part": "Bass", "value": 40}})["volumes"]
-    assert after["Bass"]["now"] == 40 and after["Bass"]["auto"] == before["Bass"]["auto"]
-    assert after["Chd2"] == before["Chd2"] and after["Rhy2"] == before["Rhy2"]
-
-    def in_file(part):
-        save(b, tmp_path / "out", "style")
-        return Keyboard((tmp_path / "out" / "Song - Band.sty").read_bytes()).setup[next(channel for p, _, channel in Y.PARTS if p == part)][7]
-    assert in_file("Bass") == 40 and in_file("Chd2") == before["Chd2"]["auto"]
-    # the next song, after a new start: the same sound has the same correction, another sound and another keyboard do not
-    louder = with_mix(raw, **MIXES[3])
-    again = backend(tmp_path, monkeypatch, louder)
-    auto = again.yamaha()["volumes"]["Bass"]
-    assert auto["auto"] != before["Bass"]["auto"]
-    assert auto["now"] == pytest.approx(40 * auto["auto"] / before["Bass"]["auto"], abs=1)
+    auto = b.yamaha()["volumes"]
+    assert set(auto) == {"Rhy2", "Bass", "Chd2"}
     bass = next(str(t["id"]) for t in raw["tracks"] if t["name"] == "Bass")
-    other = again.yamaha_volumes({"chosen": {bass: "0/112/35"}})["volumes"]["Bass"]
-    assert other["now"] == other["auto"]
-    again.save_prefs({"keyboard": "PSR-SX920"})
-    assert all(v["auto"] == v["now"] for v in again.yamaha()["volumes"].values())
-    again.save_prefs({"keyboard": "PSR-SX720"})
-    assert again.yamaha_volumes({"set": {"part": "Bass", "value": None}})["volumes"]["Bass"]["now"] == auto["auto"]
-    assert json.loads((tmp_path / "s.json").read_text())["yamaha_volumes"]["PSR-SX720"] == {}
+
+    def in_file(choice):
+        b.yamaha_choice_keep(choice)
+        save(b, tmp_path / "out", "style")
+        setup = Keyboard((tmp_path / "out" / "Song - Band.sty").read_bytes()).setup
+        return {p: setup[channel][7] for p, _, channel in Y.PARTS if p in auto}
+    assert in_file({}) == auto
+    choice = {"levels": {bass: 40 * np.log10(40 / auto["Bass"])}}
+    assert in_file(choice) == {**auto, "Bass": 40} and b.yamaha()["choice"]["levels"] == choice["levels"]
+    assert b.yamaha_volumes(choice)["volumes"] == auto                             # the mark on the slider stays where it is
+    # another sound: as much softer as before
+    other = {**choice, "chosen": {bass: "0/112/35"}}
+    assert 40 * np.log10(in_file(other)["Bass"] / b.yamaha_volumes(other)["volumes"]["Bass"]) == pytest.approx(choice["levels"][bass], abs=0.4)
+    assert "levels" not in backend(tmp_path, monkeypatch, raw).yamaha()["choice"]                                  # the next song
 
 
-def test_bad_volumes_are_refused(raw, tmp_path, monkeypatch):
+def test_a_level_that_is_not_a_number(raw, tmp_path, monkeypatch):
     from songtomidi.gui.server import ApiError
 
     b = backend(tmp_path, monkeypatch, raw)
-    for bad in ({"part": "Nonsense", "value": 5}, {"part": "Bass", "value": "loud"}, {"part": "Bass"}, 7, {"part": "Bass", "value": [1]}):
+    bass = next(t["id"] for t in raw["tracks"] if t["name"] == "Bass")
+    for bad in ({str(bass): "loud"}, {str(bass): [1]}, 7, "x"):
         with pytest.raises(ApiError):
-            b.yamaha_volumes({"set": bad})
-    for damaged in ("x", {"other": 3}, {"other": {"0/0/34": "a", "0/0/1": True}}):
-        b.settings.data["yamaha_volumes"] = damaged
-        assert all(v["auto"] == v["now"] for v in b.yamaha()["volumes"].values())
-    assert b.yamaha_volumes({"set": {"part": "Bass", "value": 9999}})["volumes"]["Bass"]["now"] <= 127
+            b.yamaha_volumes({"levels": bad})
+    for level, value in ((999, 127), (-999, 1), (float("inf"), 127), (float("nan"), None)):
+        _, _, auto, final = Y._levelled(raw, Y.check(raw, {"levels": {str(bass): level, "77": 5}}))
+        assert final == {**auto, "Bass": value or auto["Bass"]}
 
 
 def test_how_loud_the_tracks_are_in_each_bar(tmp_path):

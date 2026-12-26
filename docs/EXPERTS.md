@@ -230,7 +230,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | `00 05 06 00`, drive | `00 05 06 01`, number | The free space in bytes |
   | `00 05 04 00 3F`, path with `*.*` | `00 05 04 01`, entry | The first entry of a folder |
   | `00 05 05 00` | `00 05 05 01`, entry | The next entry. `00 05 7F 01 01 01 42`: the end of the list. `35` in this place: no such folder |
-  | `00 06 01 00`, number (size), number (0), path, `00` | `00 03 00` | A new file |
+  | `00 06 01 00`, number (size), number (0), path, `00` | `00 03 00` | A new file. A style goes to `0:\STYLE\`, a text to `0:\TEXT\` (0.25): both folders are in the list of the owner's keyboard |
   | `01`, length, `02 02`, count, data, checksum | `00 03 00` | 210 bytes of the file. The checksum makes the sum from `02 02` on a multiple of 128 |
   | `00 03 02` | `00 03 03` | The file is complete |
 
@@ -238,19 +238,28 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   7 bytes. An entry: attributes (`10` folder, `01` read-only), 14 characters of date and time, the size (number), the name (text). The dates are not used:
   the keyboard has no clock, and most files are of 1 January 2024. When a list is left before its end, the keyboard gives no more answers until it is
   connected again. After packet 127, the count starts at 0 again. **Tested on the owner's PSR-SX720** (2026-12-25): a style of 74,346 bytes in 355 packets
-  arrived complete in 0.9 s. SongToMIDI looks at the size of the new file in the folder afterwards. **Not known:** the messages to read, replace and delete a file.
+  arrived complete in 0.9 s. SongToMIDI looks at the size of the new file in the folder afterwards. **Not tested on a real keyboard:** a text file (it uses the same messages with another path). **Not known:** the messages to read, replace and delete a file.
 - **History** (`history.py`): the last 3 results in the cache folder, `history/<id>`: `info.json` (the song, the saved files,
   the choices on the style page), `result.json.gz` (the window's data, the score, the style), `song.mid`, and `sound/` (the recording as it was
   downloaded, and the sound of each instrument and part as Ogg Vorbis). The WAV files of **Instrument sounds** are made from these Ogg files;
   the MP3 file is made from the recording. Both move by the same time as the notes. A file that the user opened is not copied.
-- **Volumes of the style** (`balance.py`): the loudness of each part is the energy of its notes, weighted as in ITU-R BS.1770,
-  from a table for each kind of sound (the median of three free General MIDI sound sets). The balance is the balance of the
-  separated tracks, at most one standard deviation from a usual pop and rock mix (Ward et al. 2017). All parts together are
-  1 dB softer than a right-hand melody at volume 100, as in records since 1975 (Gerdes and Siedenburg 2023). Controller 7 sets
-  the balance one time at the start; the velocities stay near 90. The Main sections are at most 2.5 dB apart, the other
-  sections at most 4 dB softer or 1 dB louder. On a sound set that the table does not know, one part is typically 2 to 5 dB
-  from its value: the **Volume** field corrects it for each sound (`yamaha_volumes` in the settings, in dB).
+- **Levels of the style** (`balance.py`): all instruments are equally loud while they play (0.25; before: the balance of the recording). The loudness of a part is the
+  energy of its notes, weighted as in ITU-R BS.1770, from a table for each kind of sound (the median of three free General MIDI sound sets). `playing` spreads it over the
+  beats and leaves out the pauses (more than 10 dB under the mean, as the gate of BS.1770), so an instrument with few notes is not louder. The percussion in Rhythm 1
+  is 6 dB under the drum kit. Measured on the page sound of 3 songs, in pieces of 0.4 s: the instruments are 0.6, 1.2 and 2.1 dB apart (0.24: 3.2, 6.0 and 12.4 dB).
+  All parts together are 1 dB softer than a right-hand melody at volume 100, as in records since 1975 (Gerdes and Siedenburg 2023). Controller 7 sets
+  the levels one time at the start; the velocities stay near 90. The Main sections are at most 2.5 dB apart, the other
+  sections at most 4 dB softer or 1 dB louder. A sound of the keyboard can be 2 to 5 dB from the table: the level sliders of the style page are for that. A level is in dB
+  next to the automatic one (`levels` in the choice of the song), so it stays correct with another sound.
   `tools/keyboard_volumes.py` makes a test song for a keyboard and measures a recording of it.
+- **Lyrics with chords** (`lyrics.py`, 0.25). The words come from LRCLIB (https://lrclib.net/docs), which is free, open and needs no account. `find` asks two times
+  (title and artist, then all words) and takes the entry with the length of the recording. LRCLIB has the time of each line, and for many songs of each word
+  ("Lyricsfile"): 9 of 12 well-known songs had them. When only another version of the song has them, its lines give the words their places. Without word times, `_on_notes` puts
+  the words on the notes of the singer (syllables, dynamic programming). Measured with the notes of the separated voice on 3 songs with known word times, 744 words: the
+  middle error is 0.21 s, 66 % of the words are within 0.35 s and 86 % within 0.6 s, so a chord is at most about one word away. Along the syllables only, without
+  the notes, 57 % are within 0.35 s. `_shift` moves the lines when the recording starts later than the record. A chord is over the word that starts
+  nearest to it; a chord after the last word gets its own place. The text file has 42 characters on a line: in the picture of the text display in Yamaha's Reference Manual (page 66),
+  a letter of the fixed font is 8 of 800 dots wide, and the larger fixed fonts are at most 2 times as wide. The keyboard does not wrap a line by itself.
 - **Automatic quality** (`app.auto_quality`): the first of Best, Good and Quick whose expected time for the song is at
   most 5 times its length (the speeds measured on this computer, downloads not counted). When none is quick enough: Good, up to 15 times
   the length, because Quick has no guitar track and no piano track. Best needs 5.5 GB on an NVIDIA card. `--yes` uses this choice.

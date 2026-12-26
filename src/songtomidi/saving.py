@@ -3,6 +3,7 @@ itself: the user chooses the kinds of file and the folder.
 
 - midi: all tracks, for a music program.
 - style: the style file for a Yamaha keyboard (stylefile.py).
+- lyrics: the lyrics with the chords above the words, as a text file (lyrics.py).
 - app: the MIDI file for Yamaha's app MIDI Song to Style (yamaha.midi).
 - score: the score sheet as MusicXML (score.to_musicxml).
 - mp3: the recording, moved so that it plays in time with the MIDI file.
@@ -19,8 +20,8 @@ from pathlib import Path
 
 from .system import replace_file, write_whole
 
-KINDS = ("midi", "style", "app", "score", "mp3", "tracks")
-CHANGE = ("style", "app", "score")          # the user can change these after a save: then the file on the disk is old
+KINDS = ("midi", "style", "lyrics", "app", "score", "mp3", "tracks")
+CHANGE = ("style", "lyrics", "app", "score")          # the user can change these after a save: then the file on the disk is old
 BLOCK = 1 << 16
 
 
@@ -33,6 +34,7 @@ class Result:
     yamaha: dict | None = None
     choice: dict = field(default_factory=dict)    # the choices on the keyboard style page
     score: dict | None = None                     # with the parts that the user chose
+    lyrics: Callable[[], str] | None = None       # None: the song has no chords
     tags: dict = field(default_factory=dict)      # title, artist and album for the MP3 file
 
     def recording(self) -> str:
@@ -50,8 +52,8 @@ class Result:
 
     def kinds(self) -> list[str]:
         """The kinds of file that this result can give."""
-        have = {"midi": True, "style": bool(self.yamaha), "app": bool(self.yamaha), "score": bool(self.score), "mp3": bool(self.recording()),
-                "tracks": bool(self.sounds()) and "shift" in self.kept}
+        have = {"midi": True, "style": bool(self.yamaha), "lyrics": bool(self.lyrics), "app": bool(self.yamaha), "score": bool(self.score),
+                "mp3": bool(self.recording()), "tracks": bool(self.sounds()) and "shift" in self.kept}
         return [k for k in KINDS if have[k]]
 
 
@@ -59,7 +61,8 @@ def file_name(kind: str, song: str) -> str:
     """song: the name of the MIDI file without ".mid"."""
     from . import stylefile
 
-    ends = {"midi": ".mid", "app": " (Yamaha).mid", "score": ".musicxml", "mp3": ".mp3", "tracks": " - instrument sounds"}
+    ends = {"midi": ".mid", "lyrics": " - lyrics and chords.txt", "app": " (Yamaha).mid", "score": ".musicxml", "mp3": ".mp3",
+            "tracks": " - instrument sounds"}
     return stylefile.file_name(song) if kind == "style" else song + ends[kind]
 
 
@@ -83,6 +86,8 @@ def write(kind: str, path: str, result: Result):
         from .yamaha import midi
 
         content = midi(result.yamaha, result.choice)
+    elif kind == "lyrics":
+        content = result.lyrics().encode("utf-8")
     else:
         from .score import to_musicxml
 

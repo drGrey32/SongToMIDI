@@ -4,11 +4,10 @@ player does not have to correct the mixer of the keyboard.
 * How loud a part is comes from its notes: their energy as the ear weights it (ITU-R BS.1770), for the kind of sound, the
   pitch, the length and the velocity. SOUNDS and KIT are the medians of three free General MIDI sound sets (TimGM6mb, FluidR3
   GM, MuseScore General), measured note by note. The sounds of a keyboard are other recordings: one sound can be some dB
-  louder or softer than its kind. For that, the user can type the volume that the keyboard's mixer shows, and SongToMIDI
-  keeps the difference for this sound (`trims`).
-* How loud a part must be: the balance of the recording (`heard`), but not further from the balance of a usual mix than
-  such mixes are from each other. Usual mix: drums, bass and the other instruments of 62 pop and rock songs (Ward et al. 2017,
-  "Estimating the loudness balance of musical mixtures using audio source separation"): the mean and the standard deviation.
+  louder or softer than its kind. The level sliders of the style page are for that.
+* Each part is equally loud while it plays (`playing`): no instrument is loud or quiet next to the others, also when the
+  recording has it so (owner, 2026-12-26). Beats in which a part is silent do not count, as the gate of ITU-R BS.1770 does it:
+  else an instrument with few notes gets too loud. The percussion next to the drum kit is one more sound of the drums: PERCUSSION.
 * All parts together are UNDER_LEAD softer than a melody of the right hand at volume 100. In records, the lead voice is
   about 1 dB over the other instruments, and more for solo artists (Gerdes and Siedenburg 2023, "Lead-vocal level in
   recordings of popular music 1946-2020").
@@ -59,17 +58,10 @@ ACCENTS = 0.5                  # the part of an accent that stays (in dB)...
 KIT_ACCENTS = 1.0              # ... in a drum kit, where the velocities are the balance between its sounds
 VELOCITY = (45, 118)
 
-# dB under the voice in a usual mix, and the standard deviation between the songs (Ward et al. 2017)
-USUAL = {"drums": (-2.9, 2.5), "bass": (-4.5, 3.0), "other": (-1.4, 1.9)}
-# parts that share one of these groups: dB next to each other in a usual style, and how far a song can move them
-SHARE = {"Rhy1": -6.0, "Rhy2": 0.0, "Chd1": 0.0, "Chd2": -1.0, "Pad": -4.0, "Phr1": -1.0, "Phr2": -2.0}
-SHARE_MOVES = 4.0
+PERCUSSION = -6.0              # dB: the percussion (Rhythm 1) next to the drum kit
+GATE = 10.0                    # dB: a beat this much under the mean of a part is a pause
 # how much softer or louder than the Main sections a section can be (dB)
 MAIN_RANGE, OTHER_RANGE = (-1.5, 1.0), (-4.0, 1.0)
-
-
-def group(part: str) -> str:
-    return "drums" if part in ("Rhy1", "Rhy2") else "bass" if part == "Bass" else "other"
 
 
 def _db(x) -> np.ndarray:
@@ -101,6 +93,22 @@ def loudness(kind: str, notes, seconds: float, beat_s: float) -> float:
     if not len(x) or seconds <= 0:
         return -120.0
     return _sum_db(energy(kind, x[:, 2], (x[:, 1] - x[:, 0]) * beat_s, x[:, 3])) - 10 * np.log10(seconds)
+
+
+def playing(kind: str, sections: list[tuple[np.ndarray, float]], beat_s: float) -> float:
+    """How loud a part is while it plays (dB, volume 100): the mean of its beats, without the pauses. sections: [(notes, length in beats)]."""
+    beats = []
+    for notes, length in sections:
+        row = np.zeros(max(1, int(np.ceil(length))))
+        power = 10 ** (energy(kind, notes[:, 2], (notes[:, 1] - notes[:, 0]) * beat_s, notes[:, 3]) / 10)
+        for (a, b), p in zip(notes[:, :2], power):               # the energy of a note is spread over the beats in which it sounds
+            at = np.arange(max(0, int(a)), min(len(row), max(int(np.ceil(b)), int(a) + 1)))
+            part = np.minimum(at + 1, b) - np.maximum(at, a)
+            row[at] += p * part / part.sum() if len(at) and part.sum() > 0 else 0.0
+        beats.append(row / beat_s)
+    x = np.concatenate(beats) if beats else np.zeros(0)
+    x = x[x > 0]
+    return float(_db(np.mean(x[_db(x) >= _db(np.mean(x)) - GATE]))) if len(x) else -120.0
 
 
 def weighting(n: int, rate: int) -> np.ndarray:
@@ -157,34 +165,7 @@ def velocities(v: np.ndarray, middle: float, everywhere: float, accents: float) 
     return np.clip(NOMINAL * 10 ** (out / 40), *VELOCITY)
 
 
-def targets(shares: dict[str, float | None]) -> dict[str, float]:
-    """How loud each part must be (dB, all parts together LEAD - UNDER_LEAD). shares: {part: dB in the recording, or None}."""
-    groups: dict[str, list[str]] = {}
-    for part in shares:
-        groups.setdefault(group(part), []).append(part)
-    known = {g: _sum_db(shares[p] for p in ps) for g, ps in groups.items() if all(shares[p] is not None for p in ps)}
-    usual = {g: USUAL[g][0] for g in groups}
-    want = dict(usual)
-    if len(known) == len(groups) > 1:
-        # the same total for the song and the usual mix of these groups; then only their balance is different
-        song = {g: v - _sum_db(known.values()) + _sum_db(usual.values()) for g, v in known.items()}
-        want = {g: usual[g] + float(np.clip(song[g] - usual[g], -USUAL[g][1], USUAL[g][1])) for g in groups}
-    out = {}
-    for g, ps in groups.items():
-        own = {p: SHARE.get(p, 0.0) for p in ps}
-        if len(ps) > 1 and g in known:
-            total, mine = _sum_db(own.values()), {}
-            for p in ps:
-                here = shares[p] - known[g] + total
-                mine[p] = own[p] + float(np.clip(here - own[p], -SHARE_MOVES, SHARE_MOVES))
-            own = mine
-        total = _sum_db(own.values())
-        out.update({p: want[g] + v - total for p, v in own.items()})
-    move = LEAD - UNDER_LEAD - _sum_db(out.values()) if out else 0.0
-    return {p: v + move for p, v in out.items()}
-
-
-def level(sections: list[dict], kinds: dict[str, str], shares: dict[str, float | None], beat_s: float, others=()) -> dict[str, int]:
+def level(sections: list[dict], kinds: dict[str, str], beat_s: float, others=()) -> dict[str, int]:
     """Sets the velocities in `sections` and gives the volume (controller 7) of each part. others: pieces that get their velocities in the
     same way, but do not count: the bars of the song that are in no section.
     sections: [{"name", "seconds", "notes": {part: array of (start, end, pitch, velocity)}}], start and end in beats of beat_s;
@@ -207,8 +188,12 @@ def level(sections: list[dict], kinds: dict[str, str], shares: dict[str, float |
                        for s in where for p in use if plays(s, p)) - 10 * np.log10(time)
 
     main = [s for s in sections if s["name"].startswith("Main") and s["notes"]] or sections
-    want = targets({p: shares.get(p) for p in parts})
-    gain = {p: want[p] - mean(main if any(plays(s, p) for s in main) else sections, [p], {}) for p in parts}
+    gain = {}
+    for p in parts:
+        rows = [s for s in main if plays(s, p)] or [s for s in sections if plays(s, p)]
+        gain[p] = -playing(kinds[p], [(s["notes"][p], s["seconds"] / beat_s) for s in rows], beat_s)
+        if p == "Rhy1" and "Rhy2" in parts:
+            gain[p] += PERCUSSION
     # each section next to the Main sections: too soft or too loud is corrected with its velocities
     middle = mean(main, parts, gain)
     for s in sections:

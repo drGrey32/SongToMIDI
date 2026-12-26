@@ -35,13 +35,14 @@ change the window. These values override your own taste.
   a real tune over the chords (`merge.tune_mask`): a picked chord is no melody. Measure a change with true notes (EXPERTS).
 - Waiting: `live.py` sends each partial result once (`RunState.bits`): the sound of each instrument from the separation
   model (`separate._hear`) and the first draft of the notes (`notes.NoteWriter._watch`). `Step.now` says what runs. The
-  window draws only results that arrived (DESIGN.md 5); no loop and no decoration to fill the time.
-- Saving (`saving.py`, `Backend.save`, DESIGN.md 4.18): SongToMIDI saves nothing by itself. The result has "Save as": 6 kinds of file, each with one line that
+  window draws only results that arrived (DESIGN.md 5); no loop and no decoration to fill the time. The time left never goes away (`Step.remaining`).
+- Saving (`saving.py`, `Backend.save`, DESIGN.md 4.18): SongToMIDI saves nothing by itself. The result has "Save as": 7 kinds of file, each with one line that
   says what it is for (owner, 2026-12-25). A result that is not saved stays in the history.
 - Keyboard style: the style file (`.sty`) is one of these files, and it is checked before the first save when the keyboard is known. The page
   must play what the keyboard plays: test each change with the simulated keyboard (`tests/keyboard.py`). The user
   must not have to check or correct anything (owner, 2026-12-25). The page (step 4, `static/yamaha.js`, DESIGN.md 4.16) is for changes only:
-  the panel STYLE CONTROL of the keyboard, with the names, places and lamps of its manual, which plays as the keyboard does. Simple first: the editor, the sounds and the volumes are behind a click. All
+  the song on top, then the panel STYLE CONTROL of the keyboard, as real as possible (`static/panel.css`, the only file with gradients: shape, places, names and lamps from
+  the manual and Yamaha's photos), which plays as the keyboard does, then the mixer: a switch, a sound and a level slider for each instrument (owner, 2026-12-26). All
   positions are whole bars. No Yamaha logo; Settings says that SongToMIDI is not a Yamaha product.
 - History (`history.py`, DESIGN.md 4.17): the last 3 results in the cache folder (JSON, MIDI, the recording and Ogg Vorbis). It never deletes a file
   that the user saved.
@@ -85,12 +86,14 @@ change the window. These values override your own taste.
   `RunState.yamaha`; the window process writes the file, so it needs no PyTorch: `stylefile.style` makes the style file (the band follows the
   chords of the player; no automatic chords: owner, 2026-12-25), and `yamaha.midi` the file for Yamaha's app. The texts and channels in
   `yamaha.py` come from Yamaha's manual, page 32: do not change them. `balance.py` sets the volumes and velocities of the
-  style (one controller 7 for each part, at the start); the user's corrections are `yamaha_volumes` in the settings. A chosen sound is
-  for its own song only: never start another song with it. `yamaha.piece` is what the style page plays: the notes, volumes and
+  style (one controller 7 for each part, at the start): all instruments are equally loud while they play (owner, 2026-12-26). A chosen sound and a level are
+  for their own song only: never start another song with them. `yamaha.piece` is what the style page plays: the notes, volumes and
   places of the file with an example of each chosen sound, and 2 s in which it rings out. A fill ends with the crash that lands on the Main (`_landing`).
 - `usb.py`: the Yamaha keyboard on a USB cable (DESIGN.md 4.19, EXPERTS). `Watcher` looks for it all the time and sets the model; `Keyboard` reads its
   folders and sends a style. Yamaha does not publish these messages: use only the ones that a recording of a real keyboard has. **Never send an unknown number:
   it can delete files.** Read each list to its end, else the keyboard stops answering. `tests/usb_keyboard.py` is the simulated keyboard.
+- `lyrics.py`: the lyrics with the chords over the words, from LRCLIB (title and artist only, and only when the user wants the lyrics). Window, print page
+  (`static/lyrics.js`, `lyrics.css`), text file, and the TEXT folder of the keyboard. Never put real lyrics into the repository, a test or the test page: invent words.
 - Safety and privacy (`SECURITY.md`, keep it true): signed updates (`sign.py`: Ed25519 and the file list;
   `update.PUBLIC_KEYS`; `.github/workflows/sign-release.yml` signs each new version on `main` with the environment
   secret `SONGTOMIDI_RELEASE_KEY` and pushes the tag and `release/` to `main`, so merge `origin/main` before a push

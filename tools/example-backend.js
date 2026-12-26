@@ -55,7 +55,7 @@
   if (window !== window.top) setTimeout(plug, 8000, "PSR-SX720");
   const row = (name, bytes) => ({ name, folder: "", bytes }), dir = (name) => ({ name, folder: name, bytes: 4096 });
   const onKeyboard = { SONG: [dir("MISC_IMP"), row("My waltz.mid", 41200)], STYLE: [row("60s Shuffle.sty", 48211), row("Take It Easy - Eagles.sty", 39870)], REGIST: [row("Sunday.rgt", 212400)],
-    "MULTI PAD": [], PLAYLIST: [row("Band night.plt", 5200)], MISC_IMP: [row("Old demo.mid", 11841)] };
+    "MULTI PAD": [], TEXT: [], PLAYLIST: [row("Band night.plt", 5200)], MISC_IMP: [row("Old demo.mid", 11841)] };
   const kinds = () => chosen || (keyboard && keyboard !== "none" ? ["midi", "style"] : ["midi"]);
   let nextId = 1, firstUse = true, folder = "C:\\Users\\You\\Music\\SongToMIDI", run = null;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -302,15 +302,29 @@
   /* The Yamaha screen: 96 BPM, 4 bars of G D Em C, phrases of 8 bars. */
 
   /* The files that the user saved: R.saved = { kind: { name, folder, state } } (saving.py, Backend.save) */
-  const ENDS = { midi: ".mid", style: ".sty", app: " (Yamaha).mid", score: ".musicxml", mp3: ".mp3", tracks: " - instrument sounds" };
-  const stateOf = (kind) => (kind === "score" ? JSON.stringify(hidden) : kind === "style" || kind === "app" ? JSON.stringify([kept || {}, keyboard, yamahaTyped]) : "");
+  const ENDS = { midi: ".mid", style: ".sty", lyrics: " - lyrics and chords.txt", app: " (Yamaha).mid", score: ".musicxml", mp3: ".mp3", tracks: " - instrument sounds" };
+  const stateOf = (kind) => (kind === "score" ? JSON.stringify(hidden) : kind === "style" || kind === "app" ? JSON.stringify([kept || {}, keyboard]) : kind === "lyrics" ? String((kept && kept.shift) || 0) : "");
   function filesOf(R) {
     const shown = Object.keys(ENDS).filter((k) => (keyboard !== "none" || !["style", "app"].includes(k)) && (k !== "tracks" || R.model[5].length));
-    return shown.map((kind) => { const f = R.saved[kind]; return Object.assign({ kind, name: "", folder: "" }, f && f.state === stateOf(kind) && { name: f.name, folder: f.folder }, kind === "style" && { sent: isSent(R) }); });
+    return shown.map((kind) => { const f = R.saved[kind]; return Object.assign({ kind, name: "", folder: "" }, f && f.state === stateOf(kind) && { name: f.name, folder: f.folder }, ["style", "lyrics"].includes(kind) && { sent: isSent(R, kind) }); });
   }
-  const isSent = (R) => R.sent === stateOf("style");
+  const isSent = (R, kind = "style") => (R.sent || {})[kind] === stateOf(kind);
+  /* Lyrics with chords (lyrics.py, sheet): invented words, with the chords of the example style */
+  const LINES = [["These words are ", "only an example, ", "so read them as ", "a test"], ["The chords are ", "over the words ", "where the hand ", "comes to rest"],
+    ["Sing the next ", "line of the song ", "when the bar ", "goes around"], ["And the chord ", "always changes ", "above its ", "own sound"]];
+  function lyrics(choice) {
+    const y = yamaha(), shift = (choice && choice.shift) || 0, name = (i) => y.chordNames[shift][y.chords[i].join()], count = {}, parts = [];
+    const NAMES = { intro: "Intro", ending: "Ending", verse: "Verse", chorus: "Chorus", bridge: "Bridge", solo: "Interlude" };
+    for (const [a, b, , role] of y.phrases) {
+      const bars = []; for (let k = a; k < b; k++) bars.push([name(k * 4)]);
+      const sung = ["verse", "chorus", "bridge"].includes(role), start = role === "chorus" ? 2 : 0, lines = [];
+      count[role] = (count[role] || 0) + 1;
+      for (let k = 0; k < bars.length; k += 4) lines.push(sung ? { cells: LINES[(start + k / 4) % 4].map((w, i) => [(bars[k + i] || [""])[0], w]) } : { bars: bars.slice(k, k + 4) });
+      parts.push({ name: NAMES[role] + (sung ? " " + count[role] : ""), lines });
+    }
+    return { title: run.song.title, artist: run.song.artist, key: y.keys.find((k) => k.shift === shift).name, time: "4/4", tempo: 96, parts };
+  }
   const styleFile = () => { const f = run.saved.style; return { name: f ? f.name : "", old: !!f && f.state !== stateOf("style") }; };
-  const yamahaTyped = {};
   function yamaha() {
     const base = STYLE[keyboard === "PSR-SX720" ? keyboard : ""], secs = run.song.seconds, beat = 60 / 96;
     const count = Math.floor((secs - 1) / beat / 4), beats = [], lines = [], chords = [], phrases = [];
@@ -492,13 +506,8 @@
     async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
     async yamahaVolumes(choice) {
       await wait(30);
-      const base = STYLE[""].volumes, out = {};
-      if (choice.set) yamahaTyped[choice.set.part] = choice.set.value;
-      for (const part of Object.values(choice.parts)) if (part) {
-        const auto = (base[part] || { auto: 66 }).auto;
-        out[part] = { auto, now: yamahaTyped[part] || auto, key: part };
-      }
-      return { volumes: out };
+      const base = STYLE[""].volumes;
+      return { volumes: Object.fromEntries(Object.values(choice.parts).filter(Boolean).map((part) => [part, base[part] || 66])) };
     },
     async yamahaSound(stem, from, to, end = to, skip = 0) {   // end: no new notes after it
       // simple sounds, exact in time: drums, bass, chords and a tune over G D Em C, so that each piece and each switch can be heard
@@ -515,22 +524,24 @@
         return stops * 0.2 * sin(c[0] * 4 * [1, 1.5, 1.25, 2][b % 4], u) * Math.exp(-2 * u);
       });
     },
+    async lyrics(choice) { if (choice.sections) await this.yamahaKeep(choice); await wait(600); return lyrics(choice); },
+    async printLyrics() { fail("Example only: in the app, this opens the lyrics in the web browser."); },
     async printChords() { fail("Example only: in the app, this opens the chords in the web browser."); },
     async ping() { return { ok: true, current: true, keyboard: plugged }; },
     plug,
     async keyboardFiles(path) {
       await wait(120);
       if (!plugged) fail("The keyboard is not connected.");
-      return path ? { rows: onKeyboard[path] } : { drives: [{ name: "USER", free: 1061703680, rows: ["MULTI PAD", "PLAYLIST", "REGIST", "SONG", "STYLE"].map(dir) }] };
+      return path ? { rows: onKeyboard[path] } : { drives: [{ name: "USER", free: 1061703680, rows: ["MULTI PAD", "PLAYLIST", "REGIST", "SONG", "STYLE", "TEXT"].map(dir) }] };
     },
-    async keyboardSend(choice) {
+    async keyboardSend(kind, choice) {
       if (choice) await this.yamahaKeep(choice);
       await wait(900);
       if (!plugged) fail("The keyboard is not connected.");
-      const name = niceName(run.song).replace(/\.mid$/, ".sty");
-      onKeyboard.STYLE.push(row(name, 44120));
-      onKeyboard.STYLE.sort((a, b) => a.name.localeCompare(b.name));
-      run.sent = stateOf("style");
+      const words = kind === "lyrics", name = niceName(run.song).replace(/\.mid$/, words ? ".txt" : ".sty"), rows = onKeyboard[words ? "TEXT" : "STYLE"];
+      rows.push(row(name, words ? 3120 : 44120));
+      rows.sort((a, b) => a.name.localeCompare(b.name));
+      run.sent = Object.assign({}, run.sent, { [kind]: stateOf(kind) });
       return { files: filesOf(run), name };
     },
     bye() { return true; },

@@ -39,9 +39,9 @@ def test_a_keyboard_that_is_connected_while_the_program_runs():
         k = plug_in()
         try:
             assert wait_for(lambda: w.model == "PSR-SX720"), "the Mac did not show the keyboard to the program"
-            assert [e.title for e in w.use(lambda x: x.folder(b"0:\\"))] == ["Expansion", "MULTI PAD", "SONG", "STYLE"]
+            assert [e.title for e in w.use(lambda x: x.folder(b"0:\\"))] == ["Expansion", "MULTI PAD", "SONG", "STYLE", "TEXT"]
             start = time.monotonic()
-            assert w.use(lambda x, c=content: x.send_style("a.sty", c)) == "a.sty"
+            assert w.use(lambda x, c=content: x.send(STYLES, "a.sty", c)) == "a.sty"
             print(len(content), "bytes in", round(time.monotonic() - start, 2), "s")
             print("files", file=k.stdin, flush=True)
             assert ast.literal_eval(k.stdout.readline())[(STYLES + b"a.sty").decode()] == len(content)

@@ -34,7 +34,7 @@ class Instrument:
     """files: {path: content, or None for a folder}. stick: a USB flash drive is in the keyboard."""
 
     def __init__(self, files=None, identity="4300 44421F 02000001", model="PSR-SX720", stick=None, room=1061703680):
-        self.files = {rb"0:\SONG": None, rb"0:\STYLE": None, rb"0:\MULTI PAD": None, rb"0:\Expansion": None, **(files or {})}
+        self.files = {rb"0:\SONG": None, rb"0:\STYLE": None, rb"0:\TEXT": None, rb"0:\MULTI PAD": None, rb"0:\Expansion": None, **(files or {})}
         self.identity, self.model, self.stick, self.room = bytes.fromhex(identity), model, stick, room
         self.files.update({b"1:\\" + k: v for k, v in (stick or {}).items()})
         self.connected = self.silent = False

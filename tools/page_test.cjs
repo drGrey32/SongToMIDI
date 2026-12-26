@@ -47,6 +47,17 @@ async function choose(p, words = "wonderwall") {
   await p.click(".result >> nth=0");
   await p.waitForSelector("#quality .choice");
 }
+/* In the mixer: the switch of an instrument, and its part of the style (in the list of its sounds) */
+const switches = (p, state = "") => p.locator(".strip-on input" + state);
+async function partOf(p, row, value) {
+  await p.locator(".yam-sound").nth(row).click();
+  await p.waitForSelector("#yam-pick[open]");
+  if (value) await p.selectOption("#yam-part", value);
+  const now = await p.inputValue("#yam-part");
+  await p.click("#yam-pick-close");
+  await closed(p, "#yam-pick");
+  return now;
+}
 const drawn = (p, selector) => p.$$eval(selector, (all) => all.map((c) => c.width > 0 && c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((x) => x > 0)));
 
 tests["a song goes from the search to the saved file"] = async (p) => {
@@ -122,12 +133,11 @@ tests["a keyboard that comes later gets the style with one click"] = async (p) =
   await p.click("#to-yamaha");
   await p.waitForSelector(VIEW("yamaha"));
   assert.equal(await p.locator("#yam-send").isHidden(), true);
-  await p.click("summary:has-text('Sounds, volumes and key')");
   await p.selectOption("#yam-key", "2");
   await p.waitForSelector("#yam-send:not([hidden])");
   await p.click("#yam-send");
   await p.waitForFunction(() => document.querySelector("#yam-note").textContent.startsWith("Sent. "));
-  assert.equal(await p.evaluate(() => window.calls.keyboardSend[1][0].shift), 2);
+  assert.equal(await p.evaluate(() => window.calls.keyboardSend[1][1].shift), 2);
   await plug(p, "");
   await p.waitForSelector("#plug-btn", { state: "hidden" });
 };
@@ -334,10 +344,10 @@ tests["a change counts for the piece that waits"] = async (p) => {
   await p.waitForSelector('.key[data-plays][data-piece="Main A"]');
   await patch(p, "yamahaPiece", "(...a) => old(...a)");
   await p.click('[data-piece="Ending 1"]');
-  await p.locator("[data-inst]:not(:checked) >> nth=0").click();
+  await switches(p, ":not(:checked)").first().click();
   await p.waitForSelector('.key[data-plays][data-piece="Ending 1"]', { timeout: 15000 });
   const sent = await p.evaluate(() => window.calls.yamahaPiece.filter((a) => a[1] === "Ending 1").map((a) => Object.values(a[0].parts).filter(Boolean).length));
-  assert.equal(sent.pop(), await p.locator("[data-inst]:checked").count());
+  assert.equal(sent.pop(), await switches(p, ":checked").count());
   assert.equal(await p.locator('.key[data-waits]').count(), 0);
 };
 
@@ -353,7 +363,6 @@ tests["a file chosen late does not replace an opened song"] = async (p) => {
 
 tests["the notes of the tracks are there after the style page"] = async (p) => {
   await openStyle(p);
-  await p.click("summary:has-text('Sounds, volumes and key')");
   await p.selectOption("#yam-key", "2");
   await p.waitForTimeout(400);                               // the style is kept with the song
   await openStyle(p);
@@ -381,11 +390,13 @@ tests["the song opened last shows, also when its answer comes first"] = async (p
 
 tests["two instruments in one part, and then not"] = async (p) => {
   await openStyle(p);
-  await p.click("summary:has-text('Sounds, volumes and key')");
-  const parts = p.locator("#yam-tracks select"), was = await parts.nth(2).inputValue();
-  await parts.nth(2).selectOption(await parts.nth(1).inputValue());
+  const was = await partOf(p, 2);
+  await partOf(p, 2, await partOf(p, 1));
   assert.match(await text(p, "#yam-shared"), / has 2 instruments/);
-  await parts.nth(2).selectOption(was);
+  const level = p.locator(".level input");                       // one part of the style has one level
+  await level.nth(1).fill("20");
+  assert.equal(await level.nth(2).inputValue(), "20");
+  await partOf(p, 2, was);
   assert.equal(await p.$eval("#yam-shared", (x) => x.textContent), "");
 };
 
@@ -437,7 +448,6 @@ tests["a question about a run closes with the run"] = async (p) => {
 tests["a sound from the full list shows as chosen"] = async (p) => {
   await setKeyboard(p, "PSR-SX720");
   await openStyle(p);
-  await p.click("summary:has-text('Sounds, volumes and key')");
   await p.click(".yam-sound >> nth=1");
   await p.waitForSelector("#yam-all .pick");
   await p.selectOption("#yam-all-group", { index: 3 });
@@ -456,7 +466,6 @@ tests["only the user's own choice of a sound is kept"] = async (p) => {
   await setKeyboard(p, "PSR-SX720");
   await openStyle(p);
   await patch(p, "save", "(c) => old(c)");
-  await p.click("summary:has-text('Sounds, volumes and key')");
   await p.click(".yam-sound >> nth=2");
   await p.waitForSelector("#yam-all .pick");
   await p.selectOption("#yam-all-group", { label: "E.Guitar" });
@@ -548,7 +557,6 @@ tests["a style that changed after the last save"] = async (p) => {
   await p.waitForSelector("#to-keyboard[open]");
   await p.click("#to-keyboard-close");
   await closed(p, "#to-keyboard");
-  await p.click("summary:has-text('Sounds, volumes and key')");
   await p.selectOption("#yam-key", { index: 1 });
   await p.waitForFunction(() => document.querySelector("#yam-note").textContent === "Changed after the last save.");
   await p.click("[data-step=making]");
@@ -682,27 +690,117 @@ tests["a keyboard after I do not have one, and two quick choices"] = async (p) =
 tests["an instrument that shares its part goes back to it"] = async (p) => {
   await patch(p, "yamaha", "() => old().then((x) => { const a = x.tracks.filter((t) => t.part && !t.drums); a[1].part = a[0].part; window.pair = [a[0], a[1]].map((t) => t.id); return x; })");
   await openStyle(p);
-  const [first, second] = await p.evaluate(() => window.pair), part = (id) => p.locator("#yam-part-" + id).inputValue();
-  await p.click("summary:has-text('Sounds, volumes and key')");
-  const before = await part(first);
-  assert.equal(await part(second), before);
-  for (const on of [false, true]) await p.locator(`[data-inst="${second}"]`).setChecked(on, { force: true });
-  assert.equal(await part(second), before);
+  const [first, second] = await p.evaluate(() => window.pair), row = (id) => p.evaluate((x) => [...document.querySelectorAll(".yam-sound")].findIndex((b) => b.id === "yam-sound-" + x), id);
+  const before = await partOf(p, await row(first));
+  assert.equal(await partOf(p, await row(second)), before);
+  for (const on of [false, true]) await p.locator("#yam-on-" + second).setChecked(on, { force: true });
+  assert.equal(await partOf(p, await row(second)), before);
 };
 
-tests["a volume answer does not write over the typing"] = async (p) => {
+tests["the level sliders"] = async (p) => {
   await openStyle(p);
-  await p.click("summary:has-text('Sounds, volumes and key')");
   await patch(p, "yamahaVolumes", "(...a) => new Promise((r) => { setTimeout(() => r(old(...a)), 400); })");
-  const fields = p.locator("#yam-tracks input[type=number]");
-  await fields.nth(0).fill("90");
-  await fields.nth(1).click();
-  await fields.nth(1).fill("4");
-  await p.waitForTimeout(700);
-  assert.equal(await fields.nth(1).inputValue(), "4");
-  await fields.nth(1).press("Enter");
-  await p.waitForTimeout(600);
-  assert.deepEqual([await fields.nth(0).inputValue(), await fields.nth(1).inputValue()], ["90", "4"]);
+  await patch(p, "yamahaKeep", "(c) => old(c)");
+  const level = p.locator(".level input"), number = p.locator(".level output"), auto = await number.nth(0).innerText();
+  assert.equal(await p.locator("#yam-levels").isHidden(), true);
+  assert.equal(await level.nth(0).getAttribute("aria-valuetext"), auto + ", automatic");
+  await p.click('[data-piece="Main B"]');                        // an answer is on its way when the user moves the slider
+  await level.nth(0).focus();
+  for (let i = 0; i < 2; i++) await p.keyboard.press("ArrowDown");         // the keys go step by step, also next to the automatic level
+  assert.equal(await number.nth(0).innerText(), String(auto - 2));
+  await level.nth(1).fill("101");
+  await p.waitForTimeout(800);
+  assert.deepEqual([await number.nth(0).innerText(), await number.nth(1).innerText()], [String(auto - 2), "101"]);
+  const kept = await p.evaluate(() => window.calls.yamahaKeep.pop()[0].levels);
+  assert.equal(Object.keys(kept).length, 2);
+  // the mouse finds the automatic level again
+  const box = await level.nth(0).boundingBox(), x = box.x + 14 + ((auto - 1) / 126) * (box.width - 28);
+  await p.mouse.move(x - 60, box.y + box.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(x - 40, box.y + box.height / 2);
+  assert.notEqual(await number.nth(0).innerText(), auto);
+  await p.mouse.move(x + 3, box.y + box.height / 2);
+  await p.mouse.up();
+  assert.equal(await number.nth(0).innerText(), auto);
+  await p.click("#yam-levels");
+  assert.equal(await p.locator("#yam-levels").isHidden(), true);
+  assert.equal(await level.nth(1).getAttribute("aria-valuetext").then((t) => t.endsWith(", automatic")), true);
+  // an instrument that is off has no sound and no level
+  const rows = await level.count();
+  await switches(p, ":checked").first().click();
+  assert.equal(await level.count(), rows - 1);
+};
+
+tests["the song is on top, the buttons of the keyboard under it, then the mixer"] = async (p) => {
+  await openStyle(p);
+  const top = await p.evaluate(() => ["yam-song", "panel", "yam-now", "yam-strips"].map((id) => document.getElementById(id).getBoundingClientRect().top));
+  assert.deepEqual([...top].sort((a, b) => a - b), top);
+  // a button without content, and the buttons that need the keys of the instrument, say so; they do not play
+  await p.click('[data-piece="Intro 2"]', { force: true });      // for a screen reader it is not available
+  assert.match(await text(p, "#yam-now"), /^This style has no Intro II\./);
+  for (const [only, word] of [["ots", "OTS LINK"], ["stop", "SYNC STOP"], ["start", "SYNC START"]]) {
+    await p.click(`[data-only="${only}"]`);
+    assert.ok((await text(p, "#yam-now")).startsWith(word + " works on the keyboard only."));
+  }
+  assert.equal(await p.locator(".key[data-plays]").count(), 0);
+  // a button goes down while the mouse holds it
+  const cap = () => p.$eval('[data-piece="Main C"] .cap', (x) => x.getBoundingClientRect().top), before = await cap();
+  await p.hover('[data-piece="Main C"]');
+  await p.mouse.down();
+  assert.equal(Math.round(await cap() - before), 3);
+  await p.mouse.up();
+};
+
+tests["the lyrics with chords"] = async (p) => {
+  await openPast(p);
+  await patch(p, "lyrics", "(...a) => old(...a)");
+  await p.waitForTimeout(300);
+  assert.equal(await calls(p, "lyrics"), 0, "nothing goes to the internet before the user wants the lyrics");
+  await p.click("#open-lyrics");
+  await p.waitForSelector(".lyric-line");
+  assert.equal(await text(p, "#score-h"), "Lyrics with chords");
+  assert.equal(await p.locator("#score-show").isHidden(), true, "the score sheet is off: there is nothing to choose");
+  const over = () => p.$eval(".lyric-line .lyric-chord", (x) => [x.textContent, x.getBoundingClientRect().bottom <= x.nextSibling.getBoundingClientRect().top + 1]);
+  assert.deepEqual(await over(), ["G", true]);
+  // another key on the style page
+  await p.click("#to-yamaha");
+  await p.waitForSelector(VIEW("yamaha"));
+  await p.selectOption("#yam-key", "2");
+  await p.click("[data-step=making]");
+  await p.waitForFunction(() => document.querySelector(".lyric-line .lyric-chord").textContent === "A");
+  assert.match(await text(p, "#sheet-facts"), /^A major, /);
+  // with the score sheet: the user chooses, and a problem brings the notes back
+  await p.click("#settings-btn");
+  await p.locator("#score-on").setChecked(true, { force: true });
+  await p.click("#settings-close");
+  await closed(p, "#settings");
+  await p.waitForSelector("#score-show:not([hidden])");
+  await p.check("#show-notes");
+  await p.waitForSelector("#sheet-systems svg");
+  assert.equal(await p.locator("#sheet-lyrics").isHidden(), true);
+  await patch(p, "lyrics", "() => Promise.reject(Object.assign(new Error('LRCLIB has no lyrics with times for this song.'), { hint: '' }))");
+  await p.locator("#show-lyrics").click();
+  await p.waitForFunction(() => /no lyrics/.test(document.querySelector("#score-note").textContent));
+  assert.equal(await p.isChecked("#show-notes"), true);
+};
+
+tests["the lyrics go to the keyboard"] = async (p) => {
+  await openPast(p);
+  await plug(p, "PSR-SX720");
+  await patch(p, "keyboardSend", "(...a) => old(...a)");
+  await p.click("#send-lyrics");
+  assert.equal(await text(p, "#send-lyrics"), "Sending…");
+  assert.equal(await text(p, "#send-style"), "Send to PSR-SX720");
+  await p.waitForFunction(() => /Text Viewer/.test(document.querySelector("#save-note").textContent));
+  assert.match(await fileRow(p, "lyrics"), /Sent/);
+  assert.equal(await p.locator("#send-lyrics").count(), 0);
+  await p.click("#to-yamaha");
+  await p.waitForSelector(VIEW("yamaha"));
+  assert.equal(await p.locator("#yam-send-lyrics").isHidden(), true);
+  await p.selectOption("#yam-key", "2");                         // the chords are others now
+  await p.click("#yam-send-lyrics:not([hidden])");
+  await p.waitForFunction(() => /Text Viewer/.test(document.querySelector("#yam-note").textContent));
+  assert.deepEqual(await p.evaluate(() => window.calls.keyboardSend.map((a) => a[0])), ["lyrics", "lyrics"]);
 };
 
 tests["a style without letters, and the last step of a button"] = async (p) => {
@@ -748,10 +846,12 @@ for (const [width, height] of [[320, 640], [768, 380], [1280, 720], [2560, 1440]
     await openStyle(p);
     await fits("style");
     await p.click("#yam-edit");
-    await p.click("summary:has-text('Sounds, volumes and key')");
-    await fits("style, all open");
+      await fits("style, all open");
     await p.click('.step[data-step="making"]');
     await fits("saved");
+    await p.click("#open-lyrics");
+    await p.waitForSelector(".lyric-line");
+    await fits("lyrics");
   };
 }
 

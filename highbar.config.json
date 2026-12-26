@@ -1,5 +1,6 @@
 {
   "exclude": ["**/node_modules/**", "**/dist/**", "**/build/**", "**/vendor/**", "**/.git/**", "**/*.min.*",
               "**/coverage/**", "**/test/**", "**/tests/**", "**/*.test.*", "**/*.spec.*",
-              "design/**", "**/static/vexflow/**"]
+              "design/**", "**/static/vexflow/**"],
+  "ignore": {"no-gradient": ["**/panel.css"], "no-glow": ["**/panel.css"]}
 }

@@ -11,6 +11,8 @@
 <link rel="preload" href="fonts/AtkinsonHyperlegibleNext-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="panel.css">
+<link rel="stylesheet" href="lyrics.css">
 <script>
   /* Apply the display settings before the first paint (COL-45, MOT-09). The server writes the stored settings into
      the html element; the test page keeps them in this browser. */
@@ -56,7 +58,13 @@
   <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></symbol>
   <symbol id="i-minus" viewBox="0 0 20 20"><path d="M4 10h12" /></symbol>
   <symbol id="i-edit" viewBox="0 0 20 20"><path d="m13 3.75 3.25 3.25L7 16.25l-3.75.5.5-3.75z" /><path d="m11 5.75 3.25 3.25" /></symbol>
-  <symbol id="i-break" viewBox="0 0 28 20"><path d="M3 10h6m10 0h6M10.5 15.5l3.5-11m0 11 3.5-11" /></symbol>
+  <symbol id="k-1" viewBox="0 0 20 14"><path d="M8.9 1h2.2v12H8.9z" /></symbol>
+  <symbol id="k-2" viewBox="0 0 20 14"><path d="M6.6 1h2.2v12H6.6zM11.2 1h2.2v12h-2.2z" /></symbol>
+  <symbol id="k-3" viewBox="0 0 20 14"><path d="M4.4 1h2.2v12H4.4zM8.9 1h2.2v12H8.9zM13.4 1h2.2v12h-2.2z" /></symbol>
+  <symbol id="k-break" viewBox="0 0 28 20"><path d="M3 10h6m10 0h6M10.5 15.5l3.5-11m0 11 3.5-11" fill="none" stroke="currentColor" stroke-width="2" /></symbol>
+  <symbol id="k-sync-stop" viewBox="0 0 20 20"><path d="M5 2h10v1.8H5zM5 5.4h10v1.8H5zM5 8.8h10v1.8H5zM5 12.2h10V18H5z" /></symbol>
+  <symbol id="k-sync-start" viewBox="0 0 20 20"><path d="M5 2h10v1.8H5zM5 5.4h10v1.8H5zM5 8.8h10v1.8H5zM4 12.2h12L10 18.6z" /></symbol>
+  <symbol id="k-start" viewBox="0 0 32 20"><path d="M2 4.5v11L11.5 10zM17.6 2.5h1.9l-4.6 15H13zM21 5h9.5v10H21z" /></symbol>
   <symbol id="i-history" viewBox="0 0 20 20"><path d="M3.75 10a6.25 6.25 0 1 0 2-4.6L3.5 7.5M3.25 3.75V7.5H7" /><path d="M10 6.75V10l2.25 1.5" /></symbol>
   <symbol id="i-vocals" viewBox="0 0 20 20"><rect x="7.5" y="2.75" width="5" height="8.75" rx="2.5" /><path d="M4.75 9.5a5.25 5.25 0 0 0 10.5 0M10 14.75v2.5M7.25 17.25h5.5" /></symbol>
   <symbol id="i-drums" viewBox="0 0 20 20"><ellipse cx="10" cy="9" rx="6.5" ry="2.5" /><path d="M3.5 9v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V9M12 6.25l4-3.5M8 6.25l-4-3.5" /></symbol>
@@ -231,7 +239,12 @@
     <section class="score" id="score" aria-labelledby="score-h" hidden>
       <div class="score-head">
         <h2 id="score-h" tabindex="-1">Score sheet</h2>
-        <button class="btn secondary" type="button" id="print-score"><svg class="icon" aria-hidden="true"><use href="#i-print" /></svg>Print score</button>
+        <fieldset class="inline" id="score-show">
+          <legend class="vh">What to show</legend>
+          <label class="opt"><input type="radio" name="score-show" id="show-notes" value="notes" checked>Notes</label>
+          <label class="opt"><input type="radio" name="score-show" id="show-lyrics" value="lyrics">Lyrics with chords</label>
+        </fieldset>
+        <button class="btn secondary" type="button" id="print-score"><svg class="icon" aria-hidden="true"><use href="#i-print" /></svg><span id="print-score-word">Print score</span></button>
       </div>
       <fieldset class="parts" id="score-parts">
         <legend class="vh">Parts in the score</legend>
@@ -243,7 +256,9 @@
           <p class="sheet-title" id="sheet-title"></p>
           <p class="sheet-artist" id="sheet-artist"></p>
         </div>
+        <p class="sheet-facts" id="sheet-facts" hidden></p>
         <div id="sheet-systems" role="img"></div>
+        <div class="lyrics" id="sheet-lyrics" hidden></div>
       </div>
     </section>
   </section>
@@ -259,68 +274,22 @@
       <label class="yam-model"><span>Keyboard</span><select class="select" id="yam-keyboard"></select></label>
     </div>
 
-    <fieldset class="inline" id="yam-hear">
-      <legend>Play here</legend>
-      <label class="opt"><input type="radio" name="hear" id="yam-hear-style" value="style" checked>The style</label>
-      <label class="opt"><input type="radio" name="hear" id="yam-hear-song" value="song">The original song</label>
-    </fieldset>
+    <div class="yam-top">
+      <fieldset class="inline" id="yam-hear">
+        <legend>Play here</legend>
+        <label class="opt"><input type="radio" name="hear" id="yam-hear-style" value="style" checked>The style</label>
+        <label class="opt"><input type="radio" name="hear" id="yam-hear-song" value="song">The original song</label>
+      </fieldset>
+      <button class="btn secondary" type="button" id="yam-edit" aria-expanded="false" aria-controls="yam-editor"><svg class="icon" aria-hidden="true"><use href="#i-edit" /></svg><span id="yam-edit-word">Change this piece</span></button>
+    </div>
 
-    <!-- The row STYLE CONTROL of the keyboard: its buttons, their places and their names (Owner's Manual of the PSR-SX720, page 16) -->
-    <section class="panel" id="panel" aria-label="Style control"><div class="panel-row">
-      <div class="panel-group">
-        <p class="panel-name" id="g-acmp">ACMP</p>
-        <button class="key" type="button" id="yam-acmp" aria-labelledby="g-acmp" aria-pressed="true"><i class="key-lamp"></i></button>
-      </div>
-      <div class="panel-group panel-pair">
-        <p class="panel-name panel-idle" aria-hidden="true">OTS<br>LINK</p>
-        <i class="key key-half panel-idle" aria-hidden="true"><i class="key-lamp"></i></i>
-        <button class="key key-half" type="button" id="yam-autofill" aria-labelledby="g-autofill" aria-pressed="true"><i class="key-lamp"></i></button>
-        <p class="panel-name" id="g-autofill">AUTO<br>FILL IN</p>
-      </div>
-      <div class="panel-group" role="group" aria-labelledby="g-intro">
-        <p class="panel-name" id="g-intro">INTRO</p>
-        <div class="panel-keys" id="keys-intro"></div>
-      </div>
-      <div class="panel-group" role="group" aria-labelledby="g-main">
-        <p class="panel-name" id="g-main">MAIN VARIATION</p>
-        <div class="panel-keys panel-mains" id="keys-main"></div>
-      </div>
-      <div class="panel-group">
-        <p class="panel-name" id="g-break">BREAK</p>
-        <div class="panel-keys" id="keys-break"></div>
-      </div>
-      <div class="panel-group" role="group" aria-labelledby="g-ending">
-        <p class="panel-name" id="g-ending">ENDING/rit.</p>
-        <div class="panel-keys" id="keys-ending"></div>
-      </div>
-      <div class="panel-group panel-idle" aria-hidden="true">
-        <p class="panel-name">SYNC<br>STOP</p>
-        <i class="key"><i class="key-lamp"></i><svg class="icon"><use href="#i-stop" /></svg></i>
-      </div>
-      <div class="panel-group panel-idle" aria-hidden="true">
-        <p class="panel-name">SYNC<br>START</p>
-        <i class="key"><i class="key-lamp"></i><svg class="icon"><use href="#i-play" /></svg></i>
-      </div>
-      <div class="panel-group">
-        <p class="panel-name" aria-hidden="true">START/<br>STOP</p>
-        <button class="key key-start" type="button" id="yam-play"><i class="key-lamp"></i><span class="key-face"><svg class="icon" aria-hidden="true"><use href="#i-play" /></svg><span aria-hidden="true">/</span><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg></span></button>
-      </div>
-    </div></section>
-
-    <!-- Where the piece comes from -->
-    <div class="yam-link" id="yam-link" aria-hidden="true"><svg><path /></svg></div>
+    <!-- The song: the piece of the button that is chosen has a frame -->
     <div class="yam-song" id="yam-song">
       <canvas id="yam-wave" aria-hidden="true"></canvas>
       <div class="yam-blocks" id="yam-blocks" aria-hidden="true"></div>
       <i class="yam-here" id="yam-here" aria-hidden="true"></i>
       <i class="yam-line" id="yam-line" aria-hidden="true" hidden></i>
     </div>
-    <div class="yam-under">
-      <p id="yam-now" role="status"></p>
-      <button class="btn secondary" type="button" id="yam-edit" aria-expanded="false" aria-controls="yam-editor"><svg class="icon" aria-hidden="true"><use href="#i-edit" /></svg><span id="yam-edit-word">Change this piece</span></button>
-    </div>
-
-    <p class="group-note caution" id="yam-unsure" hidden><svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg><span>The beat of this song is not clear. If the buttons start on the wrong beat, change “Beat 1” under “Sounds, volumes and key”.</span></p>
 
     <!-- Change the piece: where it starts and how long it is -->
     <section class="editor" id="yam-editor" aria-label="Change this piece" hidden>
@@ -339,6 +308,7 @@
           <button class="btn secondary" type="button" id="yam-shorter"><svg class="icon" aria-hidden="true"><use href="#i-minus" /></svg>Shorter</button>
           <button class="btn secondary" type="button" id="yam-longer"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>Longer</button>
         </div>
+        <label class="yam-from"><span>Beat 1</span><select class="select" id="yam-beat"></select></label>
         <button class="btn quiet" type="button" id="yam-restore" hidden>Restore</button>
         <button class="btn quiet" type="button" id="yam-remove">Remove</button>
       </div>
@@ -350,30 +320,70 @@
         <i class="yam-line" id="yam-plot-line" hidden></i>
       </div>
     </section>
+    <p class="group-note caution" id="yam-unsure" hidden><svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg><span>The beat of this song is not clear. If the buttons start on the wrong beat, click “Change this piece” and choose another “Beat 1”.</span></p>
 
-    <section class="yam-instruments" aria-labelledby="yam-parts-h">
-      <h2 id="yam-parts-h">Instruments</h2>
-      <div class="insts" id="yam-insts"></div>
-      <p class="action-result" id="yam-shared" role="status"></p>
-      <details class="removed">
-        <summary>Sounds, volumes and key</summary>
-        <div class="yam-columns">
-          <div class="yam-parts">
-            <div class="yam-track yam-track-head" aria-hidden="true"><span>Instrument</span><span>Part</span><span>Sound</span><span>Volume</span></div>
-            <div class="yam-tracks" id="yam-tracks"></div>
-            <p class="hint">Too loud or too soft on the keyboard? Type the volume from its mixer. SongToMIDI remembers it for this sound.</p>
-          </div>
-          <div>
-            <label class="yam-choice"><span>Key</span><select class="select" id="yam-key"></select></label>
-            <label class="yam-choice"><span>Beat 1</span><select class="select" id="yam-beat"></select></label>
-          </div>
+    <!-- The row STYLE CONTROL of the keyboard: its buttons, their shape, places and names (Owner's Manual of the PSR-SX720, page 16, and Yamaha's photos) -->
+    <div class="yam-link" id="yam-link" aria-hidden="true"><svg><path /></svg></div>
+    <section class="panel" id="panel" aria-label="Style control">
+      <p class="panel-title" aria-hidden="true">STYLE CONTROL</p>
+      <div class="panel-row">
+        <div class="panel-group">
+          <p class="panel-name" id="g-acmp">ACMP</p>
+          <button class="key key-slim" type="button" id="yam-acmp" aria-labelledby="g-acmp" aria-pressed="true"><span class="cap"><i class="lamp"></i></span></button>
         </div>
-      </details>
+        <div class="panel-group panel-pair">
+          <p class="panel-name" id="g-ots">OTS<br>LINK</p>
+          <button class="key key-slim key-half" type="button" data-only="ots" aria-labelledby="g-ots"><span class="cap"><i class="lamp"></i></span></button>
+          <button class="key key-slim key-half" type="button" id="yam-autofill" aria-labelledby="g-autofill" aria-pressed="true"><span class="cap"><i class="lamp"></i></span></button>
+          <p class="panel-name" id="g-autofill">AUTO<br>FILL IN</p>
+        </div>
+        <div class="panel-group panel-far" role="group" aria-labelledby="g-intro">
+          <p class="panel-name" id="g-intro">INTRO</p>
+          <div class="panel-keys" id="keys-intro"></div>
+        </div>
+        <div class="panel-group panel-far" role="group" aria-labelledby="g-main">
+          <p class="panel-name" id="g-main">MAIN VARIATION</p>
+          <div class="panel-keys" id="keys-main"></div>
+        </div>
+        <div class="panel-group panel-far">
+          <p class="panel-name" id="g-break">BREAK</p>
+          <div class="panel-keys" id="keys-break"></div>
+        </div>
+        <div class="panel-group panel-far" role="group" aria-labelledby="g-ending">
+          <p class="panel-name" id="g-ending">ENDING/rit.</p>
+          <div class="panel-keys" id="keys-ending"></div>
+        </div>
+        <div class="panel-group panel-farther">
+          <p class="panel-name" id="g-sync-stop">SYNC<br>STOP</p>
+          <button class="key key-light" type="button" data-only="stop" aria-labelledby="g-sync-stop"><span class="cap"><i class="lamp"></i><svg class="sign" aria-hidden="true"><use href="#k-sync-stop" /></svg></span></button>
+        </div>
+        <div class="panel-group">
+          <p class="panel-name" id="g-sync-start">SYNC<br>START</p>
+          <button class="key key-light" type="button" data-only="start" aria-labelledby="g-sync-start"><span class="cap"><i class="lamp"></i><svg class="sign" aria-hidden="true"><use href="#k-sync-start" /></svg></span></button>
+        </div>
+        <div class="panel-group">
+          <p class="panel-name" id="g-start" aria-hidden="true">START/<wbr>STOP</p>
+          <button class="key key-light key-start" type="button" id="yam-play" aria-label="Start"><span class="cap"><i class="lamp"></i><svg class="sign" aria-hidden="true"><use href="#k-start" /></svg></span></button>
+        </div>
+      </div>
+    </section>
+    <p class="yam-now" id="yam-now" role="status"></p>
+
+    <!-- The mixer: one row for each instrument -->
+    <section class="mixer" aria-labelledby="yam-parts-h">
+      <div class="mixer-head">
+        <h2 id="yam-parts-h">Instruments</h2>
+        <button class="btn quiet" type="button" id="yam-levels" hidden>Reset levels</button>
+        <label class="yam-model"><span>Key</span><select class="select" id="yam-key"></select></label>
+      </div>
+      <div class="strips" id="yam-strips"></div>
+      <p class="action-result" id="yam-shared" role="status"></p>
     </section>
 
     <div class="action-bar" id="yam-bar">
       <button class="btn primary" type="button" id="yam-save">Save style</button>
       <button class="btn secondary" type="button" id="yam-send" hidden></button>
+      <button class="btn secondary" type="button" id="yam-send-lyrics" hidden>Send lyrics</button>
       <button class="btn secondary" type="button" id="yam-print"><svg class="icon" aria-hidden="true"><use href="#i-print" /></svg>Print chords</button>
       <button class="btn quiet" type="button" id="yam-steps" aria-haspopup="dialog" hidden>Steps for the keyboard</button>
       <p class="action-note" id="yam-note" role="status"></p>
@@ -399,6 +409,7 @@
       <label class="switch-row">
         <span class="switch-text">
           <span class="switch-name">Show score sheet</span>
+          <span class="switch-desc">The notes, or the lyrics with chords</span>
         </span>
         <input type="checkbox" role="switch" id="score-on">
         <span class="switch" aria-hidden="true"></span>
@@ -484,6 +495,9 @@
       <p class="field-help" id="yam-near-help">The sounds of the keyboard itself are a little different.</p>
       <div class="picks" role="radiogroup" aria-labelledby="yam-near-h" aria-describedby="yam-near-help" id="yam-near"></div>
       <p class="action-result" id="yam-pick-note" role="status"></p>
+    </section>
+    <section class="set-group">
+      <label class="pick-part"><span class="field-label">Part on the keyboard</span><select class="select" id="yam-part"></select></label>
     </section>
     <section class="set-group" id="yam-all-part" aria-labelledby="yam-all-h">
       <h3 id="yam-all-h"></h3>
@@ -589,6 +603,7 @@
 
 <script src="vexflow/vexflow.js"></script>
 <script src="score.js"></script>
+<script src="lyrics.js"></script>
 <script src="yamaha.js"></script>
 <script src="app.js"></script>
 </body>

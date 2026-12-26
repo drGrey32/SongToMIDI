@@ -48,16 +48,16 @@ def test_a_style_goes_to_the_keyboard():
     w = watch(Ports(k))
     assert w.model == "PSR-SX720"
     content = bytes(i * 7 % 256 for i in range(40_001))                      # more than 128 packets: their number starts again at 0
-    assert w.use(lambda x: x.send_style("Africa - TOTO.sty", content)) == "Africa - TOTO.sty"
+    assert w.use(lambda x: x.send(STYLES, "Africa - TOTO.sty", content)) == "Africa - TOTO.sty"
     assert k.files[STYLES + b"Africa - TOTO.sty"] == content
-    assert w.use(lambda x: x.send_style("africa - toto.sty", b"new")) == "africa - toto 2.sty"       # it never replaces a file
+    assert w.use(lambda x: x.send(STYLES, "africa - toto.sty", b"new")) == "africa - toto 2.sty"       # it never replaces a file
     assert k.files[STYLES + b"Africa - TOTO.sty"] == content and k.opens == 0 and not k.connected
 
 
 def test_the_contents_of_the_keyboard():
     files = {rb"0:\STYLE\b.sty": b"x" * 300, rb"0:\STYLE\Mine": None, rb"0:\STYLE\Mine\a.sty": b"y", "0:\\STYLE\\Ärger.sty".encode(): b"z" * 20_000}
     w = watch(Ports(Instrument(files, stick={b"old.mid": b"m" * 12})))
-    assert [e.title for e in w.use(lambda k: k.folder(b"0:\\"))] == ["Expansion", "MULTI PAD", "SONG", "STYLE"]
+    assert [e.title for e in w.use(lambda k: k.folder(b"0:\\"))] == ["Expansion", "MULTI PAD", "SONG", "STYLE", "TEXT"]
     assert [(e.title, e.folder, e.size) for e in w.use(lambda k: k.folder(STYLES))] == [
         ("Mine", True, 4096), ("b.sty", False, 300), ("Ärger.sty", False, 20_000)]
     assert w.use(lambda k: [e.title for e in k.folder(b"0:\\STYLE\\Mine\\")]) == ["a.sty"]
@@ -117,7 +117,7 @@ def test_problems_of_a_transfer(monkeypatch):
         vars(k).update(change)
         w = watch(Ports(k))
         with pytest.raises(UsbError, match=words):
-            w.use(lambda x: x.send_style("a.sty", b"s" * 2000))
+            w.use(lambda x: x.send(STYLES, "a.sty", b"s" * 2000))
         assert STYLES + b"a.sty" not in k.files and not k.connected and k.opens == 0
     ports = Ports(Instrument())
     w = watch(ports)
@@ -137,7 +137,7 @@ def test_a_list_that_is_not_complete_makes_the_keyboard_silent():
     w = watch(Ports(k))
     with pytest.raises(UsbError):
         w.use(lambda x: (x._file(4, b"\x3F" + usb._text(b"0:\\*.*")), x.free(0)))
-    assert w.use(lambda x: len(x.folder(b"0:\\"))) == 4                       # a new connection helps
+    assert w.use(lambda x: len(x.folder(b"0:\\"))) == 5                       # a new connection helps
 
 
 def test_no_midi_on_this_computer():
@@ -275,7 +275,7 @@ def test_the_midi_library(monkeypatch):
     assert w.ports.names() == (["Digital Keyboard Port 1"], ["Digital Keyboard Port 1"])
     w.look()
     assert w.model == "PSR-SX720" and not library.open
-    assert w.use(lambda x: x.send_style("a.sty", b"abc" * 500)) == "a.sty" and not library.open
+    assert w.use(lambda x: x.send(STYLES, "a.sty", b"abc" * 500)) == "a.sty" and not library.open
     library.busy = True
     with pytest.raises(UsbError, match="Another program"):
         w.use(lambda x: x.free(0))

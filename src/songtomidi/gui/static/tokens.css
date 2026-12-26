@@ -59,17 +59,30 @@
   --caution: oklch(0.520 0.110 70);       /* a note that needs attention (the installed PyTorch cannot use the card) */
   --scrim: oklch(0.200 0.004 85 / 0.40);
 
-  /* The panel of the keyboard (DESIGN.md 4.16): dark in both themes, as on the instrument. The lamps are its own: orange plays, blue has content. */
-  --panel: oklch(0.270 0.004 85);
-  --panel-key: oklch(0.370 0.006 85);
-  --panel-key-hover: oklch(0.420 0.006 85);
-  --panel-key-press: oklch(0.320 0.006 85);
-  --panel-edge: oklch(0.640 0.008 85);
-  --panel-text: oklch(0.950 0.003 85);
-  --panel-text-2: oklch(0.800 0.006 85);
-  --lamp-now: oklch(0.790 0.150 65);
-  --lamp-ready: oklch(0.720 0.130 250);
-  --lamp-off: oklch(0.230 0.004 85);
+  /* The panel of the keyboard (DESIGN.md 4.16), dark in both themes, as on the instrument: the housing, the cut-outs, the moulded caps (light
+     from above: their top, their face, the edge and the front under it) and the lamps. Orange is chosen or plays, blue has content. */
+  --panel-top: oklch(0.310 0.003 260);
+  --panel: oklch(0.270 0.003 260);
+  --panel-well: oklch(0.130 0.003 260);
+  --panel-rim: oklch(0.400 0.004 260);
+  --panel-text: oklch(0.950 0.002 260);
+  --panel-rule: oklch(0.720 0.004 260);
+  --cap-top: oklch(0.560 0.009 260);
+  --cap: oklch(0.590 0.009 260);
+  --cap-low: oklch(0.625 0.009 260);
+  --cap-side: oklch(0.680 0.009 260);
+  --cap-edge: oklch(0.770 0.008 260);
+  --cap-front: oklch(0.400 0.009 260);
+  --cap-light-top: oklch(0.740 0.006 110);
+  --cap-light: oklch(0.770 0.006 110);
+  --cap-light-low: oklch(0.800 0.006 110);
+  --cap-light-side: oklch(0.850 0.006 110);
+  --cap-light-edge: oklch(0.920 0.005 110);
+  --cap-light-front: oklch(0.540 0.006 110);
+  --cap-ink: oklch(0.150 0.004 260);
+  --lamp-now: oklch(0.770 0.160 62);
+  --lamp-ready: oklch(0.650 0.180 254);
+  --lamp-off: oklch(0.240 0.006 260);
 
   /* Series colours: one per instrument track, fixed (COL-50). Always next to the track's name. */
   --vocals: oklch(0.560 0.150 350);

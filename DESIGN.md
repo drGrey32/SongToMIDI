@@ -100,8 +100,9 @@ The ratios are WCAG 2.2 contrast and APCA Lc on the named surface, computed by `
 | `--accent-text` | Links, selected labels | oklch(0.455 0.122 150) | oklch(0.790 0.120 150) | 6.59:1 Lc 80 / 10.09:1 Lc 67 | COL-44 |
 | `--accent-wash` | Selected row background | oklch(0.945 0.028 150) | oklch(0.300 0.040 150) | text 14.70:1 / 10.92:1 | Selection style (COMP-20) |
 | `--danger` | Failed step, "Stop and discard" | oklch(0.520 0.180 27) | oklch(0.780 0.120 27) | 5.79:1 Lc 76 / 8.88:1 Lc 61 | ISO 2575 red, real failure only |
-| `--panel`, `--panel-key`, `--panel-edge`, `--panel-text` | The panel of the keyboard (4.16) | oklch(0.270 0.004 85), 0.370, 0.640, 0.950 | the same | text 13:1 | Dark in both themes, as the instrument |
-| `--lamp-now`, `--lamp-ready`, `--lamp-off` | Its lamps: chosen, has content, empty | oklch(0.790 0.150 65), (0.720 0.130 250), (0.230 0.004 85) | the same | 3:1 or more on a button | The orange and blue of the instrument, on the panel only |
+| `--panel-top`, `--panel`, `--panel-well`, `--panel-rim`, `--panel-rule`, `--panel-text` | The panel of the keyboard (4.16): housing, cut-out, lines, names | oklch(0.310 0.003 260), 0.270, 0.130, 0.400, 0.720, 0.950 | the same | text 13:1 | Dark in both themes, as the instrument |
+| `--cap-*`, `--cap-light-*`, `--cap-ink` | Its moulded buttons, slate and light grey, and the engraved signs | oklch(0.590 0.009 260), (0.770 0.006 110), 0.150 | the same | signs 4:1 or more (24 px, 600) | The plastic of the instrument in room light |
+| `--lamp-now`, `--lamp-ready`, `--lamp-off` | Its lamps: chosen, has content, empty | oklch(0.770 0.160 62), (0.650 0.180 254), (0.240 0.006 260) | the same | 4.5:1 or more, on next to off | The orange and blue of the instrument, on the panel only |
 | `--caution` | A hardware note that needs action | oklch(0.520 0.110 70) | oklch(0.800 0.120 75) | 5.41:1 Lc 75 / 9.83:1 Lc 66 | Amber, always with its icon |
 | `--vocals` … `--other` | One instrument track each | see tokens.css | see tokens.css | ≥ 3:1 on the lane | Always next to the track's name |
 
@@ -229,7 +230,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    have one", which hides the two files for a Yamaha keyboard (4.18). The style page repeats the list, because it changes the sounds there.
 4. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-5. **Version**: "SongToMIDI 0.24.0", "By Michael Lucena" and "Not a Yamaha product" under it (the one place that says so), **Check for updates** or **Install update**, and the
+5. **Version**: "SongToMIDI 0.25.0", "By Michael Lucena" and "Not a Yamaha product" under it (the one place that says so), **Check for updates** or **Install update**, and the
    update line.
 6. **Repair SongToMIDI** (installed copy only), the last group: one text says when to use it and what it does, because it
    closes the app. A problem that a repair can fix also shows this button at the problem.
@@ -241,7 +242,14 @@ the lanes.
 
 ### 4.15 Score sheet
 
-An option for the user, off by default. Settings: one switch, "Show score sheet". The choice is kept with the display settings.
+**Lyrics with chords** (owner, 2026-12-26: "like ultimate guitar tabs and chords"). The words of the song in lines, each chord over the word where it starts, in the
+accent colour and strong; the parts of the song as small headings ("Verse 1", "Chorus 1"); bars without words as bars of chords, 4 on a line. The key, the time
+and the tempo are over it, in the key of the style page. From 26 rem for a column it has two columns; a chord stays with its word when a line wraps.
+**Show lyrics** (secondary, in the row "Lyrics with chords" of "Save as") opens it under the tracks, also when the score sheet is off. With the score sheet, two
+radio buttons choose **Notes** or **Lyrics with chords**. The words come from LRCLIB only after this click (SECURITY.md): "Getting the lyrics…", or, when LRCLIB
+has none, one line that says so, and the notes stay. **Print lyrics** opens the print page with two columns. The text file and the way to the keyboard: 4.18 and 4.19.
+
+**The notes**: an option for the user, off by default. Settings: one switch, "Show score sheet". The choice is kept with the display settings.
 When it is on, the result shows a
 "Score sheet" section below the tracks, with "Print score" (secondary). The tempo, the time signature and the key are on
 the line of "Tracks". The MusicXML file does not depend on this switch: it is one of the files in "Save as" (4.18).
@@ -283,48 +291,55 @@ nothing in between needs an answer. The style is one of the files in "Save as" (
 owner's answers (2026-12-24): the users are all owners of a Yamaha keyboard, also people who know nothing about
 MIDI; they want to play the same song; the page has its own step; it is simple first, with the details behind a click.
 
-**The idea.** The page is the row STYLE CONTROL of the keyboard, and it behaves like that row (owner, 2026-12-26: "reminiscent to the actual
-keyboard with correct buttons, placements, namings"). The user finds the same buttons on the instrument. From the top:
+**The idea.** The song is on top. Under it is the row STYLE CONTROL of the keyboard, which behaves and looks like the real one (owner, 2026-12-26:
+"waveform up top, buttons below", "as realistic as possible"). Then comes a mixer with one row for each instrument, as in a music program. From the top:
 
 0. **Play here** (two radio buttons): **The style** (the notes of the file with an example of each chosen sound, at one tempo,
    with the volumes and places of the file and a little room) or **The original song** (without the instruments that are off). A change goes on at once
    at the same place in the bar, and both are equally loud. The page plays the style with the chords of the song. On the keyboard, the band follows
    the left hand of the player: there is no choice for this (owner, 2026-12-25).
-1. **The panel** (`.panel`): the buttons, their order and their names come from the Owner's Manual of the PSR-SX720 (page 16): ACMP, OTS LINK over
-   AUTO FILL IN, INTRO I to III, MAIN VARIATION A to D, BREAK, ENDING/rit. I to III, SYNC STOP, SYNC START, START/STOP. It is dark in both themes, as the
-   instrument. The lamps are those of the manual (page 61): **orange** is chosen, **orange and flashing** comes next (or its fill plays), **blue** has
-   content, **off** has none, and that button is off too. OTS LINK, SYNC STOP and SYNC START do nothing here: they are faint, no buttons for a screen
-   reader, and gone when the panel has less than 66 rem. A fill has no button, as on the keyboard: its Main plays it. Under each letter is the name of its
-   part of the song (14 px): Verse, Pre-chorus, Chorus, Bridge, Interlude, Quiet part. It goes away when the user moves the piece.
-2. **What a click does** is what the keyboard does (Reference Manual, page 14): an intro plays one time and goes to Main A; a Main repeats; the change
-   is at once within the first beat of a bar, else on the next bar line; with AUTO FILL IN the fill of the new Main plays first; the Main that plays,
-   pressed again, plays its fill; an ending stops the style. ACMP off: only the drums play. All changes are exact to the sample (Web Audio, each piece is
-   started ahead of time). At a change, held notes stop and cymbals ring out over the next piece (`yamaha.piece`, `ring`): nothing is cut.
-3. **The song**: its sound, with the letter and the name over each part, "A · Verse" (a click plays that button). The piece of the
-   chosen button is in the accent colour, and a line goes from the button to it. The bars of the other buttons are strong (`--text-2`), and
+1. **The song** (96 px high): its sound, with the letter and the name over each part, "A · Verse" (a click plays that button). The piece of the
+   chosen button is in the accent colour, and a line goes from it down to its button. The bars of the other buttons are strong (`--text-2`), and
    the rest of the song is faint (`--line`): the other verses and choruses, which have the same button.
-4. **One sentence** says what the chosen button does: "Main A is the verse. It repeats until you press another button.", "Break is one bar with a
-   short stop. Then Main A goes on." So the words of the song (verse, chorus) and the words of the keyboard (Main, fill, break) are together.
-   The intro and the ending have their own chords, so their sentence also says which chord to hold ("Hold G with your left hand.").
-5. **Change this piece** opens the editor: **Main A** or **Fill A** (for a letter), **Place in the song** (a list of all parts with their names and times; the parts in the
-   picture of the song do the same), **Earlier / Later**, **Shorter / Longer**, the frame with two handles over the notes,
-   **Restore A** (only after a change) and **Remove A**. Another part gives a letter that whole part, and its fill goes
+2. **Change this piece** (at the right end over the song) opens the editor under the song: **Main A** or **Fill A** (for a letter), **Place in the song** (a list of all parts with
+   their names and times; the parts in the picture of the song do the same), **Earlier / Later**, **Shorter / Longer**, **Beat 1**, the frame with two handles over
+   the notes, **Restore A** (only after a change) and **Remove A**. Another part gives a letter that whole part, and its fill goes
    with it if the user did not move the fill; a fill gets the bar that leads into the part; an intro or ending gets the whole
    part. The piece then plays as a loop, and each change plays at once. Only now, a button with no content has a plus: a click adds its piece. Without a
    Main, its fill goes away too. A caution line shows when a fill or the break is inside a letter that the user changed (it repeats), or
    when two letters have the same bars. There is no mark "probably wrong": the doubt of the network does not predict the errors
    (13 marks on 108 Mains, 7 of them on correct ones, and 11 of 17 errors without a mark).
-6. **Instruments**: one switch each, with the icon and the colour of the instrument. Off works at once, in the middle of a
-   bar; on, and a new sound, start on the next bar line. The line under the name shows how loud the instrument is now (not under reduced motion). In **The original song**, the guitars have one sound: the line
-   moves only for the ones that play at this moment. Two switches never have the same name ("Guitar, electric guitar 2").
-7. **Sounds, volumes and key** (closed at first): for the instruments that are on, the part of the style, the sound of the
-   keyboard and the volume. The sound is a field that opens a drawer, "Sound for Guitar": "Your song" and the 5 nearest sounds
-   (the first one is chosen), each with **Listen**; then all sounds of the keyboard, with a name field and the groups of the
-   keyboard. Under each name is what it is, in simple words ("Clean guitar with chorus"); a search by name also shows the group. An example
-   plays the same 8 s of the song each time; one line says that the sounds of the keyboard itself are a little different, because Yamaha gives no recordings. The key and
-   beat 1 are here too. The volume is the number that the mixer of the keyboard shows. The user can type another number: it stays for this sound in each new song. An empty field gives the calculated number again. The user does not have
-   to choose anything here. A chosen sound is for this song only: the next song
-   starts with its own nearest sounds (owner, 2026-12-25).
+3. **The panel** (`panel.css`): the buttons, their shape, order, distances and names come from the drawing in the Owner's Manual of the PSR-SX720 (page 16) and from
+   Yamaha's photos: ACMP, OTS LINK over AUTO FILL IN, INTRO I to III, MAIN VARIATION A to D, BREAK, ENDING/rit. I to III, SYNC STOP, SYNC START, START/STOP.
+   One unit of the drawing (`--u`) gives all sizes: a button is 27 × 44 units, ACMP 20, START/STOP 38. The panel is dark in both themes, as the instrument.
+   - **A button** is a moulded cap in a black cut-out: slate grey, and light grey for the last three; a front edge that catches the light; an engraved sign. While it is
+     pressed, the cap goes down 3 px at once and gets darker, and it comes back in 120 ms.
+   - **The lamp** is a window in the top edge of the cap, and it lights the cap around it. The colours are those of the manual (page 61): **orange** is chosen,
+     **orange and flashing** (on and off, 0.5 s, no fade: it is a lamp) comes next, or its fill plays; **blue** has content; **off** has none.
+   - A button with no content goes down too, and the line under the panel says "This style has no Intro II." OTS LINK, SYNC STOP and SYNC START need the keys of
+     the instrument: they say what they do there. A fill has no button, as on the keyboard: its Main plays it.
+   - Under 58 rem the buttons are smaller; under 50 rem they are in two or three rows, in the same order.
+4. **What a click does** is what the keyboard does (Reference Manual, page 14): an intro plays one time and goes to Main A; a Main repeats; the change
+   is at once within the first beat of a bar, else on the next bar line; with AUTO FILL IN the fill of the new Main plays first; the Main that plays,
+   pressed again, plays its fill; an ending stops the style. ACMP off: only the drums play. All changes are exact to the sample (Web Audio, each piece is
+   started ahead of time). At a change, held notes stop and cymbals ring out over the next piece (`yamaha.piece`, `ring`): nothing is cut.
+5. **One sentence** under the panel says what the chosen button does: "Main A is the verse. It repeats until you press another button.", "Break is one bar with a
+   short stop. Then Main A goes on." So the words of the song (verse, chorus) and the words of the keyboard (Main, fill, break) are together.
+   The intro and the ending have their own chords, so their sentence also says which chord to hold ("Hold G with your left hand.").
+6. **Instruments**, the mixer: one row (64 px) for each instrument, with nothing behind a click. From the left:
+   - **The switch**, the icon in the colour of the instrument, and the name. Off works at once, in the middle of a bar; on, and a new sound, start on the next bar
+     line. A row that is off has no sound and no level. The instruments of the style come first; the voice, which is off, comes last. Two rows never have the same name.
+   - **The sound**: a field that opens a drawer, "Sound for Guitar": "Your song" and the 5 nearest sounds (the first one is chosen), each with **Listen**; the part of the
+     style (**Part on the keyboard**); then all sounds of the keyboard, with a name field and the groups of the
+     keyboard. Under each name is what it is, in simple words ("Clean guitar with chorus"); a search by name also shows the group. An example
+     plays the same 8 s of the song each time; one line says that the sounds of the keyboard itself are a little different, because Yamaha gives no recordings.
+   - **The level**: a slider from 1 to 127, the number that the mixer of the keyboard shows. The groove is filled up to the handle, and the strong part of it shows how
+     loud the instrument is now (not under reduced motion). A small mark is the automatic level: all instruments are equally loud there (EXPERTS). The handle finds the mark by itself
+     when it is near; the arrow keys go step by step. The slider works at once, and the level stays with this song. **Reset levels** (quiet) shows only after a change.
+   - **Key** is at the right end of the heading.
+
+   The user does not have to change anything here. A chosen sound and a level are for this song only: the next song
+   starts with its own nearest sounds and equal levels (owner, 2026-12-25 and 26).
 
 **Save style** is the one accent fill, in the action bar with **Print chords**. It saves the style file in the folder of the result (4.18). When the
 file is there, **Steps for the keyboard** opens a drawer with the three numbered steps to the keyboard. "Changed after the last save." shows
@@ -333,8 +348,7 @@ chords of the song; the intro and the ending show one chord, "Hold G.": these tw
 85 % of the bar lines were heard clearly, a caution line says where to correct beat 1. No Yamaha logo; Settings says that SongToMIDI is
 not a Yamaha product.
 
-A select is a native list with the height of the controls (48 px) and an own arrow. A small caption (14 px) is on the panel only. In a narrow window
-the groups of the panel go to the next row, in the same order.
+A select is a native list with the height of the controls (48 px) and an own arrow. A small caption (14 px) is on the panel only.
 
 ### 4.17 History
 
@@ -363,6 +377,7 @@ follows the same order.
 |---|---|---|
 | MIDI file | .mid | For a music program, such as BandLab |
 | Keyboard style | .sty | The accompaniment for the PSR-SX720 (the connected keyboard, or the one in Settings) |
+| Lyrics with chords | .txt | To sing and play with the PSR-SX720 |
 | MIDI file for Yamaha's app | .mid | Only for the app "MIDI Song to Style" |
 | Score sheet | .musicxml | To read and print the notes in MuseScore |
 | Recording | .mp3 | The original song, in time with the MIDI file |
@@ -395,6 +410,8 @@ to the keyboard only with a click. The app shows all files, not only styles.
 - While a keyboard is connected, **Steps for the keyboard** (the way with a USB flash drive) does not show.
 - **The button in the header** opens a drawer: each drive with its free space, its folders and its files with their sizes. A folder reads its contents when the
   user opens it, because the keyboard cannot play while it is read. The dates do not show: the keyboard has no clock, so they are not true.
+- **The lyrics with chords** go to the keyboard in the same way (owner, 2026-12-26): **Send to PSR-SX720** in their row, or **Send lyrics** on the style page. They are a text
+  file in the folder TEXT, with at most 42 characters on a line and only simple letters. One line says where they are: "touch MENU and Text Viewer".
 - **No file is replaced or deleted.** A second style with the same name gets a number. Delete and copy to the computer come when their messages are known (TODO).
 - A problem shows where the user clicked, with the next step ("The keyboard did not answer. Stop the style and the song on the keyboard, then try again.").
 
@@ -436,7 +453,7 @@ the work itself: each result shows at the moment that it exists. There is no ani
 - **Only true words**: each `Step.now` key is one piece of work that runs at that moment. When the work changes (a model
   loads, the tracks go to the disk, the beats are looked for), the key changes. Do not name work whose result is dropped.
 - **How far**: the time left, the time of day when the file is ready (from 2 minutes), and the count of the
-  step (MB, or the place in the song). A step that takes longer than its estimate shows its name in place of the time left. The times come from the measured speed of this run when there is one.
+  step (MB, or the place in the song). A step that takes longer than its estimate still has a time: half of the time that it is late (owner, 2026-12-26: the time must not go away). The times come from the measured speed of this run when there is one.
 - **Motion**: the line moves to the place that the work reached, in about the time that the last piece took, and never past
   it (STATE-06). A new bar or note grows in 420 ms and is darker for 1.1 s, like wet ink. When no result comes, nothing
   moves, and no picture is drawn. The one sign that turns is the icon of the running step (2.4 s for one turn, STATE-41).
@@ -455,7 +472,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One row: one sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Convert it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.24.0", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.25.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -593,6 +610,9 @@ See `CLAUDE.md`.
 - MOT-38: a theme change is not instant. The elements still change with no transition of their own; the window fades as one
   picture, so the change is even. The owner found the instant change jarring. Off keeps it instant.
 - PROC-39, PLAT-41: the tokens are in one CSS file, with no DTCG source and no cascade layers. One page of one app uses them.
+- TELL-01, TELL-03: the panel of the keyboard has soft gradients and light around its lamps (`panel.css` only). It is the picture of a real instrument, as real as
+  possible: the owner's words. All other controls stay flat.
+- SPACE-11: the unit `--u` of the panel changes with its width, because the panel keeps the proportions of the instrument.
 - CALM-22: the lamp of a button that waits for the next bar flashes, as on the keyboard. Reduced: a steady light.
 - DATA-22: the notes in the editor have the colours of the instruments and no names: the picture shows where a piece starts and ends.
 - COMP-66: the list of keyboards has 18 entries and no search field: they are model numbers in families.
@@ -604,6 +624,10 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-26 | The style page: the song on top, the panel under it with real-looking buttons, then a mixer with a switch, a sound and a level slider for each instrument. Withdrawn: "Sounds, volumes and key" behind a click, the typed volume that stayed for a sound in each song, the names of the parts under A to D (4.16) | Owner: "waveform up top, buttons below", "as realistic as possible", "layout like daw without being complicated", "Level sliders, instrument selections and toggles" |
+| 2026-12-26 | All instruments of a style are equally loud while they play. Withdrawn: the balance of the recording | Owner: "Auto adjust levels to be relatively the same (no loud or quiet instruments)" |
+| 2026-12-26 | Lyrics with chords: in the result, on paper, as a text file, and on the display of the keyboard. The words come from LRCLIB, only when the user wants them (4.15) | Owner: "option to show chords with lyrics like ultimate guitar", "Import to keyboard the lyrics with chords" |
+| 2026-12-26 | The time left never goes away. Withdrawn: the name of the step in its place when a step is late | Owner: "Eta goes away after separation process" |
 | 2026-12-26 | The style page has the panel STYLE CONTROL of the keyboard, with its names, places and lamps. Withdrawn: the own row of buttons with a picture of the sound, "Repeats while you play", and a button for each fill (4.16) | Owner: "Make the keyboard style page reminiscent to the actual keyboard with correct buttons, placements, namings", and the questions "Breaks vs fills? prechorus vs chorus vs mains?" |
 | 2026-12-26 | A fill ends with the crash that lands on the Main, the band goes on in a fill, and nothing is cut at a change (4.16) | Owner: "Fill transition to mains are not very smooth, it's jarring". 45 of 66 fills in 22 real style files do this |
 | 2026-12-26 | From the style to the original song at once, at the same place, equally loud (4.16) | Owner: "make the switch instantaneous instead of starting over from the beginning" |

@@ -1,7 +1,7 @@
-/* The keyboard style page (DESIGN.md 4.16): the panel "Style control" of a Yamaha keyboard, and what each button plays. A click plays the
-   piece as the keyboard does: an intro goes to Main A, a Main repeats, a fill goes to its Main, an ending stops. It plays the notes of
-   the style with the chosen sounds, or the recording to compare. The page shows where in the song the piece is; the user can move
-   it, and can switch instruments off.
+/* The keyboard style page (DESIGN.md 4.16): the song on top, under it the panel "Style control" of a Yamaha keyboard, then a mixer. A click
+   on a button plays its piece as the keyboard does: an intro goes to Main A, a Main repeats, a fill goes to its Main, an ending stops. It
+   plays the notes of the style with the chosen sounds, or the recording to compare. In the mixer, each instrument has a switch, a sound and
+   a level.
    app.js gives this file its helpers (SongToMIDIYamaha.start). */
 "use strict";
 
@@ -13,9 +13,9 @@ window.SongToMIDIYamaha = (function () {
   const ROLES = { verse: "Verse", lift: "Pre-chorus", chorus: "Chorus", bridge: "Bridge", solo: "Interlude", break: "Quiet part" };
 
   function start(app) {
-    const { $, el, icon, api, state, colour, clock, words, setText, setProblem, amount, trackName, swatch, listenButton, paintListen } = app;
+    const { $, el, icon, api, state, colour, clock, words, setText, setProblem, amount, trackName, listenButton, paintListen } = app;
     let v = null;                 // /api/yamaha: the song as bars, pieces, chords and tracks
-    let sections = [], active = "", shift = 0, beat = 0, parts = {}, sounds = {};
+    let sections = [], active = "", shift = 0, beat = 0, parts = {}, sounds = {}, levels = {};      // levels: { instrument: dB next to the automatic volume }
     let saved = { name: "", old: false };                            // the style file that the user saved. old: the user changed the style after it
     let soundsOf = {}, removed = {};      // the sounds that the user chose for another keyboard, and the pieces that the user removed
     let sent = false;             // the connected keyboard has this style, as it is now
@@ -42,6 +42,7 @@ window.SongToMIDIYamaha = (function () {
       beat = kept.beat || 0;
       parts = {};
       sounds = {};
+      levels = Object.assign({}, kept.levels);
       soundsOf = kept.others || {};
       removed = {};
       for (const t of got.tracks) {
@@ -77,7 +78,7 @@ window.SongToMIDIYamaha = (function () {
     const timeOf = (bar) => v.beats[lines()[Math.max(0, Math.min(bars(), bar))]];
     const find = (name) => sections.find((s) => s.name === name);
     const current = () => find(active);
-    const choice = () => ({ sections, shift, beat, parts, keyboard: v.keyboard, chosen: sounds, others: soundsOf });       // chosen: only what the user chose
+    const choice = () => ({ sections, shift, beat, parts, levels, keyboard: v.keyboard, chosen: sounds, others: soundsOf });       // chosen: only what the user chose
     const found = (name) => v.sections.find((s) => s.name === name);            // where SongToMIDI put the piece
     const known = () => Object.keys(v.roles).length > 0;                          // a song that was not separated has no names of parts
     /* A part of the song: [first bar, bar after the last, letter, role, its best bars: first and how many, the bar of its fill] */
@@ -132,11 +133,18 @@ window.SongToMIDIYamaha = (function () {
       renderPanel();
       renderSong();
       renderEditor();
-      renderInstruments();
-      renderTracks();
+      renderMixer();
       renderChoices();
       renderSaved();
       draw();
+    }
+
+    /* An engraved sign on a button of the keyboard */
+    function sign(name) {
+      const s = icon("plus");
+      s.setAttribute("class", "sign");
+      s.querySelector("use").setAttribute("href", "#" + name);
+      return s;
     }
 
     // ---- The panel of the keyboard ------------------------------------------------------------------------------------
@@ -146,26 +154,35 @@ window.SongToMIDIYamaha = (function () {
       const focus = document.activeElement && document.activeElement.dataset.piece;
       tiles.clear();
       const key = (name) => {
-        const there = !!find(name), b = el("button", "key"), what = isMain(name) && role(name), kind = isMain(name) ? letter(name) : ROMAN[letter(name)];
+        const there = !!find(name), b = el("button", "key"), cap = el("span", "cap"), what = isMain(name) && role(name);
         b.type = "button";
         b.dataset.piece = name;
-        b.disabled = !there && !editing;                       // as on the keyboard: a button with no lamp has no content
-        b.toggleAttribute("data-has", there);
-        b.setAttribute("aria-label", (there ? "" : "Add ") + spoken(name) + (what ? ", " + what.toLowerCase() : "") + (there ? ", " + barsText(find(name).bars) : ""));
+        b.toggleAttribute("data-has", there);                  // as on the keyboard: a button with no lamp has no content
+        b.setAttribute("aria-disabled", String(!there && !editing));
+        b.setAttribute("aria-label", (there || !editing ? "" : "Add ") + spoken(name) + (what ? ", " + what.toLowerCase() : "") + (there ? ", " + barsText(find(name).bars) : ""));
         if (there) b.setAttribute("aria-pressed", String(name === active || (isFill(active) && name === "Main " + letter(active))));
-        b.append(el("i", "key-lamp"), !there && editing ? icon("plus") : name === "Break" ? icon("break", "wide") : el("span", "key-face", kind));
-        b.addEventListener("click", () => (find(name) ? press(name) : add(name)));
+        cap.append(el("i", "lamp"), !there && editing ? icon("plus") : isMain(name) ? el("span", "cap-text", letter(name)) : sign(name === "Break" ? "k-break" : "k-" + letter(name)));
+        b.append(cap);
+        b.addEventListener("click", () => {
+          if (find(name)) press(name);
+          else if (editing) add(name);
+          else setText($("yam-now"), "This style has no " + spoken(name) + ". To add it, click “Change this piece”.");
+        });
         tiles.set(name, b);
-        if (!isMain(name)) return b;
-        const cell = el("div", "key-cell");
-        cell.append(b, el("span", "key-role", what || ""));
-        return cell;
+        return b;
       };
       for (const [box, names] of [["intro", START], ["main", MAINS], ["break", ["Break"]], ["ending", END]]) $("keys-" + box).replaceChildren(...names.map(key));
       const again = focus && tiles.get(focus);
       if (again) again.focus();
       paintPlay();
     }
+    /* Buttons that have no function without the keys of the instrument */
+    const ONLY = {
+      ots: "OTS LINK works on the keyboard only. It changes the sound of your right hand with Main A to D.",
+      stop: "SYNC STOP works on the keyboard only. The style stops when you release the keys of your left hand.",
+      start: "SYNC START works on the keyboard only. The style starts with your first chord.",
+    };
+    for (const b of $("panel").querySelectorAll("[data-only]")) b.addEventListener("click", () => setText($("yam-now"), ONLY[b.dataset.only]));
     $("yam-acmp").addEventListener("click", () => {
       band = !band;
       setText($("yam-note"), "");
@@ -206,7 +223,7 @@ window.SongToMIDIYamaha = (function () {
       if (hasSound()) begin(name);
     }
 
-    // ---- The song under the panel -------------------------------------------------------------------------------------
+    // ---- The song above the panel -------------------------------------------------------------------------------------
     function renderSong() {
       const box = $("yam-blocks"), end = v.seconds;
       box.replaceChildren();
@@ -218,7 +235,7 @@ window.SongToMIDIYamaha = (function () {
         const word = [editing || !known() ? "" : one, partName(part)].filter(Boolean).join(" · ");                  // "A · Verse"
         const block = el("button", "yam-block", room > 10 + word.length * 7.5 ? word : one);
         block.type = "button";
-        block.tabIndex = -1;                                  // the same as the buttons above, for the mouse
+        block.tabIndex = -1;                                  // the same as the buttons below, for the mouse
         block.style.left = (timeOf(a) / end) * 100 + "%";
         block.style.width = ((timeOf(b) - timeOf(a)) / end) * 100 + "%";
         block.toggleAttribute("data-on", name === active || (isFill(active) && letter(active) === tag));
@@ -252,12 +269,12 @@ window.SongToMIDIYamaha = (function () {
       return "Hold " + v.keys.find((k) => k.shift === shift).name.replace(" major", "").replace(" minor", "m") + " with your left hand.";
     }
 
-    /* The line from the button to its piece in the song */
+    /* The line from the piece in the song to its button */
     function drawLink() {
       const box = $("yam-link"), t = tileOf(active), s = current(), path = box.querySelector("path");
       if (!t || !s) { path.setAttribute("d", ""); return; }
       const r = box.getBoundingClientRect(), k = t.getBoundingClientRect(), m = $("yam-here").getBoundingClientRect();
-      const x = k.left + k.width / 2 - r.left, to = m.left + m.width / 2 - r.left, h = r.height;
+      const x = m.left + m.width / 2 - r.left, to = k.left + k.width / 2 - r.left, h = r.height;
       path.setAttribute("d", "M" + x + " 0 C" + x + " " + h * 0.8 + " " + to + " " + h * 0.2 + " " + to + " " + h);
     }
 
@@ -584,10 +601,10 @@ window.SongToMIDIYamaha = (function () {
     const playersOf = (key) => v.tracks.filter((t) => parts[t.id] && (parts[t.id] === key || t.stem === key));
     function loudness(key) {
       if (!band && key !== "drums" && !v.drumParts.includes(key)) return 0;
-      if (v.parts.some((p) => p[0] === key)) { const x = v.volumes[key]; return playersOf(key).length ? (x ? Math.pow(x.now / x.auto, 2) : 1) : 0; }
+      if (v.parts.some((p) => p[0] === key)) return playersOf(key).length ? Math.pow(10, moved(key) / 20) : 0;
       const on = v.tracks.filter((t) => t.stem === key && parts[t.id]), usual = v.songGain || 1;                 // as loud as the style
       if (!on.length) return key === "song" && v.tracks.some((t) => parts[t.id]) ? usual : 0;
-      const db = on.map((t) => { const x = v.volumes[parts[t.id]]; return x ? 40 * Math.log10(x.now / x.auto) : 0; });
+      const db = on.map((t) => moved(parts[t.id]));
       return usual * Math.pow(10, db.reduce((a, b) => a + b, 0) / db.length / 20);
     }
     function paintLevels() {
@@ -812,7 +829,7 @@ window.SongToMIDIYamaha = (function () {
       clearTimeout(player.ahead);
       cancelAnimationFrame(player.tick);
       $("yam-line").hidden = $("yam-plot-line").hidden = true;
-      for (const m of $("yam-insts").querySelectorAll(".inst-level i")) m.style.transform = "scaleX(0)";
+      for (const m of $("yam-strips").querySelectorAll(".level-now")) m.style.transform = "scaleX(0)";
       if (v) paintPlay();
     }
     /* Each frame: the place in the song, and how loud each instrument is now */
@@ -848,7 +865,7 @@ window.SongToMIDIYamaha = (function () {
           const db = 10 * Math.log10(sum / 512 + 1e-9), level = Math.max(0, Math.min(1, (db + 50) / 42));
           if (v.parts.some((q) => q[0] === key) === p.song) continue;
           for (const q of playersOf(key)) {
-            const m = $("yam-insts").querySelector('[data-track="' + q.id + '"] .inst-level i'), other = (x) => x.stem === q.stem && x.plays[now] === "1";
+            const m = $("yam-strips").querySelector('[data-track="' + q.id + '"] .level-now'), other = (x) => x.stem === q.stem && x.plays[now] === "1";
             const silent = p.song && q.plays[now] === "0" && v.tracks.some(other);                                    // another guitar plays here
             if (m) m.style.transform = "scaleX(" + (silent ? 0 : level).toFixed(3) + ")";
           }
@@ -880,29 +897,86 @@ window.SongToMIDIYamaha = (function () {
       if (first) { active = first; render(); begin(first); }
     });
 
-    // ---- Instruments: on or off ------------------------------------------------------------------------------------------
+    // ---- The mixer: one row for each instrument, with a switch, its sound and its level ----------------------------------------
     const ICONS = { vocals: "vocals", drums: "drums", bass: "bass", guitar: "guitar", piano: "keys" };
-    function renderInstruments() {
-      const box = $("yam-insts"), focus = document.activeElement && document.activeElement.dataset.inst;
-      box.replaceChildren(...v.tracks.map((t) => {
-        const row = el("label", "inst"), input = el("input"), mark = el("span", "inst-icon"), level = el("span", "inst-level");
+    function renderMixer() {
+      const box = $("yam-strips"), focus = document.activeElement && document.activeElement.id;
+      // the instruments of the style first; the voice, which the user sings or plays, comes last
+      box.replaceChildren(...v.tracks.filter((t) => t.part).concat(v.tracks.filter((t) => !t.part)).map((t) => {
+        const row = el("div", "strip"), on = el("label", "strip-on"), input = el("input"), mark = el("span", "strip-icon"), sw = el("span", "switch");
         row.dataset.track = t.id;
         row.style.setProperty("--c", "var(" + app.toneOf(t.stem) + ")");
         input.type = "checkbox";
+        input.id = "yam-on-" + t.id;
         input.setAttribute("role", "switch");
         input.checked = !!parts[t.id];
-        input.dataset.inst = t.id;
-        mark.append(icon(ICONS[t.stem] || "other"));
-        level.append(el("i"));
-        const text = el("span", "inst-name");
-        text.append(el("span", null, trackName(t.label)), level);
-        const sw = el("span", "switch");
-        sw.setAttribute("aria-hidden", "true");
         input.addEventListener("change", () => switchInstrument(t, input.checked));
-        row.append(input, mark, text, sw);
+        mark.append(icon(ICONS[t.stem] || "other"));
+        sw.setAttribute("aria-hidden", "true");
+        on.append(input, sw, mark, el("span", "strip-name", trackName(t.label)));
+        row.append(on);
+        if (parts[t.id]) row.append(soundButton(t), levelSlider(t));
         return row;
       }));
-      if (focus) { const f = box.querySelector('[data-inst="' + focus + '"]'); if (f) f.focus(); }
+      paintVolumes();
+      if (focus && focus.startsWith("yam-") && box.querySelector("#" + focus)) $(focus).focus();
+      // Two instruments in one part: say what the keyboard does with them
+      const shared = v.parts.map(([id, name]) => [name, v.tracks.filter((t) => parts[t.id] === id).map((t) => trackName(t.label))]).filter((x) => x[1].length > 1);
+      setText($("yam-shared"), shared.map(([name, list]) => name + " has " + list.length + " instruments. All play with the sound of " + list[0] + ".").join(" "));
+    }
+    function soundButton(t) {
+      const b = el("button", "select yam-sound", soundOf(t).name);
+      b.id = "yam-sound-" + t.id;
+      b.type = "button";
+      b.setAttribute("aria-haspopup", "dialog");
+      b.setAttribute("aria-label", "Sound for " + trackName(t.label) + ": " + soundOf(t).name);
+      b.addEventListener("click", () => openPick(t));
+      return b;
+    }
+    /* A slider from 1 to 127, the volume that the mixer of the keyboard shows. The mark is the automatic level: near it, the slider goes there. */
+    const NEAR = 3;
+    /* How far the user moved the level of a part from the automatic volume (dB), and the volume that it has now (as yamaha._levelled) */
+    const moved = (part) => { const t = v.tracks.find((x) => parts[x.id] === part); return (t && levels[t.id]) || 0; };
+    const volumeOf = (part) => Math.max(1, Math.min(127, Math.round(v.volumes[part] * Math.pow(10, moved(part) / 40))));
+    function levelSlider(t) {
+      const cell = el("div", "level"), slider = el("input"), id = parts[t.id];
+      slider.type = "range";
+      slider.id = "yam-level-" + t.id;
+      slider.min = 1;
+      slider.max = 127;
+      slider.dataset.part = id;
+      slider.setAttribute("aria-label", "Level of " + trackName(t.label));
+      let byKey = false;
+      slider.addEventListener("keydown", () => { byKey = true; });
+      slider.addEventListener("pointerdown", () => { byKey = false; });
+      slider.addEventListener("input", () => {
+        const auto = v.volumes[id], now = slider.valueAsNumber, back = now === auto || (Math.abs(now - auto) < NEAR && !byKey);      // the arrow keys go step by step
+        for (const q of v.tracks) if (parts[q.id] === id) { if (back) delete levels[q.id]; else levels[q.id] = 40 * Math.log10(now / auto); }
+        paintVolumes();
+        paintLevels();
+      });
+      slider.addEventListener("change", () => { setText($("yam-note"), ""); keep(); });
+      cell.append(el("i", "level-set"), el("i", "level-now"), el("i", "level-auto"), slider, el("output", "num"));
+      return cell;
+    }
+    $("yam-levels").addEventListener("click", () => {
+      levels = {};
+      changed();
+      $("yam-parts-h").focus();                         // this button goes away
+    });
+    function paintVolumes() {
+      $("yam-levels").hidden = !Object.keys(levels).some((id) => parts[id]);
+      for (const f of $("yam-strips").querySelectorAll("input[data-part]")) {
+        const auto = v.volumes[f.dataset.part], cell = f.parentElement;
+        cell.hidden = !auto;                             // it plays in no section
+        if (!auto) continue;
+        const now = volumeOf(f.dataset.part);
+        f.value = now;
+        f.setAttribute("aria-valuetext", now + (now === auto ? ", automatic" : ""));
+        setText(cell.querySelector("output"), String(now));
+        cell.style.setProperty("--at", (now - 1) / 126);
+        cell.style.setProperty("--auto", (auto - 1) / 126);
+      }
     }
     const last = {};                 // the part that an instrument had before it was switched off
     function switchInstrument(t, on) {
@@ -912,7 +986,7 @@ window.SongToMIDIYamaha = (function () {
         const order = [was.part, t.part].concat(t.drums ? v.drumParts.slice().reverse() : PITCHED).filter(Boolean);
         const free = was.part && was.shared ? was.part : order.find((p) => !used.has(p));
         if (!free) {
-          renderInstruments();
+          renderMixer();
           setText($("yam-shared"), "A style has room for " + (t.drums ? "2 drum tracks" : "6 instruments and the drums") + ". Switch another one off first.");
           return;
         }
@@ -923,50 +997,6 @@ window.SongToMIDIYamaha = (function () {
       }
       changed();
       paintLevels();
-    }
-
-    // ---- Sounds and volumes: one row for each instrument that is on ----------------------------------------------------------
-    function renderTracks() {
-      const box = $("yam-tracks"), focus = document.activeElement && document.activeElement.id;
-      box.replaceChildren();
-      for (const t of v.tracks) {
-        if (!parts[t.id]) continue;
-        const row = el("div", "yam-track"), name = el("span", "lane-name");
-        name.append(swatch(t.stem), el("span", null, trackName(t.label)));
-        const part = el("select", "select"), sound = el("button", "select yam-sound", soundOf(t).name), volume = el("input", "text-field num");
-        const cell = el("label", "yam-volume");
-        part.id = "yam-part-" + t.id;
-        sound.id = "yam-sound-" + t.id;
-        part.setAttribute("aria-label", "Part of the style for " + trackName(t.label));
-        sound.type = "button";
-        sound.setAttribute("aria-haspopup", "dialog");
-        sound.setAttribute("aria-label", "Sound for " + trackName(t.label) + ": " + soundOf(t).name);
-        volume.id = "yam-volume-" + t.id;
-        volume.type = "number";
-        volume.min = 1;
-        volume.max = 127;
-        volume.setAttribute("aria-label", "Volume for " + trackName(t.label));
-        volume.dataset.part = parts[t.id];
-        cell.append(el("span", null, "Volume"), volume);
-        part.append(...v.parts.filter((p) => v.drumParts.includes(p[0]) === t.drums).map((p) => new Option(p[1], p[0])));
-        part.value = parts[t.id];
-        part.addEventListener("change", () => { parts[t.id] = part.value; changed(); });
-        sound.addEventListener("click", () => openPick(t));
-        volume.addEventListener("input", () => { volume.dataset.typing = ""; });        // an answer that comes now does not write over it
-        volume.addEventListener("blur", () => { delete volume.dataset.typing; });
-        volume.addEventListener("change", () => {
-          delete volume.dataset.typing;
-          const value = volume.value.trim() === "" || !Number.isFinite(volume.valueAsNumber) ? null : Math.max(1, Math.min(127, Math.round(volume.valueAsNumber)));
-          askVolumes({ part: volume.dataset.part, value }).then(keep);             // the saved file has the old volume
-        });
-        row.append(name, part, sound, cell);
-        box.appendChild(row);
-      }
-      paintVolumes();
-      if (focus && focus.startsWith("yam-") && $(focus)) $(focus).focus();
-      // Two tracks in one part: say what the keyboard does with them
-      const shared = v.parts.map(([id, name]) => [name, v.tracks.filter((t) => parts[t.id] === id).map((t) => trackName(t.label))]).filter((x) => x[1].length > 1);
-      setText($("yam-shared"), shared.map(([name, list]) => name + " has " + list.length + " instruments. All play with the sound of " + list[0] + ".").join(" "));
     }
 
     // ---- The sound of one instrument: the 5 nearest ones, each with an example, then all sounds of the keyboard --------------------
@@ -984,6 +1014,9 @@ window.SongToMIDIYamaha = (function () {
       setText($("yam-pick-h"), "Sound for " + trackName(t.label));
       setText($("yam-pick-note"), "");
       $("yam-near").replaceChildren(songRow(t), ...t.voices.map((x) => pickRow(t, x)));
+      const place = $("yam-part");
+      place.replaceChildren(...v.parts.filter((p) => v.drumParts.includes(p[0]) === t.drums).map((p) => new Option(p[1], p[0])));
+      place.value = parts[t.id];
       $("yam-all-part").hidden = true;
       app.openModal(pick, $("yam-pick-h"));
       pick.querySelector(".drawer-body").scrollTop = 0;
@@ -1065,6 +1098,7 @@ window.SongToMIDIYamaha = (function () {
     }
     $("yam-all-q").addEventListener("input", listAll);
     $("yam-all-group").addEventListener("change", () => { $("yam-all-q").value = ""; listAll(); });
+    $("yam-part").addEventListener("change", (e) => { parts[picking.id] = e.target.value; changed(); });
     app.closesWith(pick, $("yam-pick-close"), closePick);
 
     async function listen(b, t, kind) {
@@ -1101,25 +1135,17 @@ window.SongToMIDIYamaha = (function () {
       tried.button = null;
     }
 
-    /* The volume of each part, as the mixer of the keyboard shows it. set: a volume that the user typed; an empty field gives the
-       automatic volume again. */
+    /* The volume of each part, as the mixer of the keyboard shows it */
     let volumesBusy = Promise.resolve();
-    const askVolumes = (set) => (volumesBusy = volumesBusy.then(() => getVolumes(set)));     // one after the other
-    async function getVolumes(set) {
+    const askVolumes = () => (volumesBusy = volumesBusy.then(getVolumes));     // one after the other
+    async function getVolumes() {
       const style = v;
       if (!style) return;                            // the window shows another song now
-      try { style.volumes = (await api.yamahaVolumes(Object.assign(choice(), set ? { set } : {}))).volumes; }
+      try { style.volumes = (await api.yamahaVolumes(choice())).volumes; }
       catch (e) { setProblem($("yam-note"), words(e)); }
       if (v !== style) return;
       paintVolumes();
       paintLevels();
-    }
-    function paintVolumes() {
-      for (const f of $("yam-tracks").querySelectorAll("input[data-part]:not([data-typing])")) {
-        const volume = v.volumes[f.dataset.part];
-        f.value = volume ? volume.now : "";
-        f.placeholder = volume ? volume.auto : "";
-      }
     }
 
     // ---- Key, first beat, keyboard ----------------------------------------------------------------------------------------------------
@@ -1165,12 +1191,16 @@ window.SongToMIDIYamaha = (function () {
       const b = $("yam-send");
       $("yam-steps").hidden = !!state.plugged || !saved.name;
       b.hidden = !state.plugged || sent;
-      b.disabled = state.sending;
-      if (state.plugged) setText(b, app.sendWords());
+      b.disabled = !!state.sending;
+      if (state.plugged) setText(b, app.sendWords("style"));
+      const lyrics = $("yam-send-lyrics"), file = ((state.run && state.run.final) || { files: [] }).files.find((f) => f.kind === "lyrics");
+      lyrics.hidden = !state.plugged || !file || file.sent;
+      lyrics.disabled = !!state.sending;
+      setText(lyrics, state.sending === "lyrics" ? "Sending…" : "Send lyrics");
     }
+    $("yam-send-lyrics").addEventListener("click", () => app.sendToKeyboard("lyrics", choice(), $("yam-note")));
     $("yam-send").addEventListener("click", async () => {
-      await volumesBusy;                     // a volume that the user typed just before the click
-      app.sendStyle(choice(), $("yam-note"));
+      app.sendToKeyboard("style", choice(), $("yam-note"));
     });
     const way = $("to-keyboard");
     const showWay = () => { stop(); setText($("yam-file"), saved.name); setText($("to-keyboard-note"), ""); app.openModal(way, $("to-keyboard-h")); way.querySelector(".drawer-body").scrollTop = 0; };
@@ -1182,7 +1212,6 @@ window.SongToMIDIYamaha = (function () {
       const b = $("yam-save");
       b.disabled = true;
       setText($("yam-note"), "");
-      await volumesBusy;                     // a volume that the user typed just before the click
       const style = v, { problem, elsewhere } = await app.saveFiles(["style"], choice());
       b.disabled = false;
       if (v !== style) return;               // the window shows another song now

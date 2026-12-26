@@ -25,6 +25,7 @@ All connections use HTTPS with a certificate check. No code turns the certificat
 | A wider search (few good results) | `www.youtube.com`, `api-v2.soundcloud.com` | The words. |
 | **Listen**, or **Convert song** | `www.youtube.com`, `*.googlevideo.com`, SoundCloud hosts | The address of the chosen recording. `cookies.txt` only when the user put one in the settings folder. |
 | The window shows a result | `i.ytimg.com`, `*.googleusercontent.com`, `*.ggpht.com`, `*.sndcdn.com` | A request for the album art. No other image host is allowed (content security policy). |
+| **Show lyrics**, or the lyrics are saved or sent to the keyboard | `lrclib.net` | The title and the artist, one time for each song. For a file of the user: the title and the artist that are in the file, or else its name without the folder. |
 | The user pastes a Spotify, Apple Music or Deezer link | `open.spotify.com`, `itunes.apple.com`, `api.deezer.com` | The ID of the song from the link. The share code (`?si=`) is not sent. |
 | **Get the app** (after a file for Yamaha's app is saved) | `usa.yamaha.com` | Nothing from SongToMIDI: the user's web browser opens Yamaha's page. |
 | The user pastes another link | The host of the link | A normal page request. Only public internet hosts (each redirect is checked), at most 4 MB. |
@@ -42,7 +43,7 @@ The window page cannot connect to any other host: its content security policy al
 and connections from the window's own server only (`'self'`), and pictures from the album-art hosts above.
 
 **The keyboard on a USB cable** (`usb.py`): SongToMIDI asks each MIDI device of the computer one time who it is (a standard MIDI message). It connects to a
-Yamaha keyboard only: to read the names and sizes of its files when the user opens the list of files, and to write one new style file when the user clicks
+Yamaha keyboard only: to read the names and sizes of its files when the user opens the list of files, and to write one new file (a style, or the lyrics with chords) when the user clicks
 **Send to**. It does not replace or delete a file. The names of the files go to the window only, not into the log and not to the internet.
 
 ## 3. Inbound traffic (what comes in)

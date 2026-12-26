@@ -32,6 +32,7 @@ dependencies = [
     "soundfile>=0.12",
     "safetensors>=0.4",
     "requests>=2",
+    "pyyaml>=6",      # the times of the words of a song (lyrics.py); audio-separator needs it too
     "truststore>=0.10",
 ]
 

@@ -354,7 +354,7 @@ def test_the_sounds_of_the_keyboard():
     special = next(x[0] for _, rows in Y.all_sounds("PSR-SX720")["notes"] for x in rows if x[0].startswith("8/"))
     msb, lsb, program = (int(x) for x in special.split("/"))
     chosen = {"keyboard": "PSR-SX720", "chosen": {number: special}}
-    volume = Y.volumes(raw, chosen)["Bass"]["now"]
+    volume = Y.volumes(raw, chosen)["Bass"]
     assert Keyboard(F.style(raw, chosen)).setup[10] == {7: volume, 10: 64, 91: 6, 0: msb, 32: lsb, "program": program - 1}
     assert bank("PSR-SX720", {number: special}) == (0, 114, 34)
     assert bank("PSR-SX720", {number: "99/99/99"}) == (0, 114, 34)                            # the keyboard does not have it
@@ -961,7 +961,7 @@ def test_the_window_saves_the_yamaha_file(tmp_path, monkeypatch):
     assert Y._labels([{"name": x} for x in ("Guitar · a", "Bass", "Guitar · a")]) == ["Guitar · a", "Bass", "Guitar · a 2"]
     assert "yamaha_raw" not in b.snapshot([])["data"]
     out, name = tmp_path / "out", "Song - Band.sty"
-    assert save(b, out, "style", choice={"shift": 0}) == {"midi": "", "style": name, "app": ""}
+    assert save(b, out, "style", choice={"shift": 0}) == {"midi": "", "style": name, "lyrics": "", "app": ""}
     first = (out / name).read_bytes()
     assert first == F.style(raw, {"keyboard": "PSR-SX720"}) and b.yamaha()["saved"] == {"name": name, "old": False}
     assert save(b, out, "style", choice={"shift": 2})["style"] == name                  # the same file again, not a second one

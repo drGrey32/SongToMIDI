@@ -71,17 +71,19 @@ class Step:
         return 0.0
 
     def remaining(self) -> float | None:
-        """Seconds left, or None when there is nothing to go on: no estimate, or the step takes longer than its estimate."""
+        """Seconds left, or None when the step does not run or has no estimate. A step that takes longer than expected still has a time: half of the
+        time that it is late, because the later it is, the less anybody knows."""
         if self.status != Status.ACTIVE:
             return None
         if self.left is not None:
             left = self.left[0] - (time.monotonic() - self.left[1])
-            return left if left > 0 else None
+            return left if left > 0 else -left / 2
         p = self.fraction() if (self.progress is not None or callable(self.progress_fn)) else None
         if p is not None and p > 0.04:
             return max(0.0, self.elapsed * (1 - p) / p)
-        if self.estimate and self.estimate > self.elapsed:
-            return self.estimate - self.elapsed
+        if self.estimate:
+            left = self.estimate - self.elapsed
+            return left if left > 0 else -left / 2
         return None
 
 

@@ -72,7 +72,7 @@ def test_a_conversion_saves_nothing_by_itself(result):
     assert not folder.exists() and not os.path.exists(state.kept["folder"])             # the result moved into the history
     assert set(state.kept["files"]) == {"vocals", "bass"} and set(state.kept["parts"]) == {"Vocals - lead"}      # nobody plays the piano
     files = b.snapshot([])["final"]["files"]
-    assert [f["kind"] for f in files] == ["midi", "style", "app", "score", "mp3", "tracks"]
+    assert [f["kind"] for f in files] == ["midi", "style", "lyrics", "app", "score", "mp3", "tracks"]
     assert not any(f["name"] or f["folder"] or f.get("sent") for f in files)
     with pytest.raises(ApiError, match="Save it again"):
         b.open_folder({})
@@ -81,6 +81,7 @@ def test_a_conversion_saves_nothing_by_itself(result):
 def test_each_kind_of_file(result, raw):
     b, folder, state = result
     got = save(b, folder, "midi", "style", "app", "score", "mp3", "tracks")
+    assert not got.pop("lyrics")                                          # test_lyrics.py
     assert got == {"midi": "Song - Band.mid", "style": "Song - Band.sty", "app": "Song - Band (Yamaha).mid", "score": "Song - Band.musicxml",
                    "mp3": "Song - Band.mp3", "tracks": "Song - Band - instrument sounds"}
     assert sorted(p.name for p in folder.iterdir()) == sorted(got.values())
@@ -223,9 +224,6 @@ def test_a_keyboard_that_is_not_in_the_list(tmp_path, monkeypatch, raw):
     b.save_prefs({"keyboard": "other"})
     assert b.prefs()["keyboard"] == "other" and b.prefs()["save"] == ["midi", "style"]             # the user chose it: SongToMIDI does not ask again
     assert b.yamaha()["keyboard"] == "" and b.yamaha_sounds()["notes"]                             # the sounds that all models have
-    b.yamaha_volumes({"set": {"part": "Bass", "value": 40}})
-    b.save_prefs({"keyboard": "PSR-SX720"})
-    assert b.yamaha()["volumes"]["Bass"]["now"] == b.yamaha()["volumes"]["Bass"]["auto"]
 
 
 def test_the_choice_of_the_files_stays(tmp_path, monkeypatch, raw):

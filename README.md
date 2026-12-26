@@ -31,7 +31,7 @@ opens. From then on, use this icon.
 
 1. Type the song and the artist. Click the correct song.
 2. Click **Convert song**, and wait. The window shows the time that is left.
-3. Choose the files that you want: a MIDI file, a keyboard style, a score sheet, the recording or the sound of each instrument.
+3. Choose the files that you want: a MIDI file, a keyboard style, the lyrics with chords, a score sheet, the recording or the sound of each instrument.
 4. Click **Save file**. Open the file in your music program.
 
 **Yamaha keyboard:** connect it with a USB cable, and click **Send to** your keyboard. Or save **Keyboard style**, and use a USB flash drive.

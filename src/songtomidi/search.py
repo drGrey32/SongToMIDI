@@ -191,13 +191,18 @@ def match(query: list[str], text: str) -> float:
     return total / len(query)
 
 
-def core_title(title: str, artist: str = "") -> str:
-    """The title without "(2009 Remaster)", "(Official Video)" and "Artist - " in front: for finding repeats."""
+def plain_title(title: str, artist: str = "") -> str:
+    """The title without "(2009 Remaster)", "(Official Video)" and "Artist - " in front."""
     t = _EXTRA_TITLE.sub("", title or "")
     t = _EXTRA_TITLE.sub("", t)
     if artist and fold(t).startswith(fold(artist) + " ") and " - " in t:
         t = t.split(" - ", 1)[1]
-    return fold(t)
+    return t
+
+
+def core_title(title: str, artist: str = "") -> str:
+    """The same for finding repeats: only letters and digits."""
+    return fold(plain_title(title, artist))
 
 
 def _altered(song: Song, qw: list[str]) -> bool:

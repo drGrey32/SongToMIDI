@@ -1,0 +1,12 @@
+/* The lyrics with the chords above the words: in the window and on paper. A chord stays above its words when a line wraps. */
+.lyrics { columns: 26rem; column-gap: var(--space-6); }
+.lyric-part { margin-bottom: var(--space-5); break-inside: avoid; }
+.lyric-name { margin: 0; font-size: var(--type-label); line-height: var(--lh-label); font-weight: var(--weight-strong); color: var(--text-2); }
+.lyric-line, .lyric-bars { margin: 0 0 var(--space-1); }
+.lyric-line { break-inside: avoid; }
+.lyric-cell { display: inline-block; vertical-align: bottom; max-width: 100%; white-space: pre-wrap; }
+.lyric-chord { font-weight: var(--weight-strong); color: var(--accent-text); white-space: nowrap; }
+.lyric-cell .lyric-chord { display: block; min-height: var(--lh-label); padding-right: var(--space-2); line-height: var(--lh-label); }
+.lyric-bars { display: grid; grid-template-columns: repeat(4, minmax(0, max-content)); }
+.lyric-bars .lyric-chord { min-width: 3.5rem; padding: 0 var(--space-3); border-left: 1px solid var(--line-strong); }
+.lyric-bars .lyric-chord:last-child { border-right: 1px solid var(--line-strong); }

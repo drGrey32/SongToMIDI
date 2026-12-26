@@ -1,6 +1,7 @@
 """Results of a step before it is finished (live.py): the sound of the instruments and the first draft of the notes."""
 from __future__ import annotations
 
+import time
 import types
 from itertools import pairwise
 
@@ -64,8 +65,6 @@ def test_the_measured_progress_of_a_track_and_the_time_left():
     assert stem.fraction() == 0.4
     state = RunState("Song")
     state.start("split", 1000)
-    import time
-
     state.step("split").left = (90.0, time.monotonic())
     assert 89 < state.step("split").remaining() <= 90
 
@@ -332,13 +331,20 @@ def test_without_a_graphics_card_the_note_writer_does_half_the_work(monkeypatch)
     notes._quicker(types.SimpleNamespace(run=run))                          # another dettato: no error
 
 
-def test_no_time_left_when_a_step_takes_longer_than_its_estimate():
-    """"Less than 1 min left" must not stay for minutes: the window then shows what runs."""
+def test_the_time_left_never_goes_away_and_grows_when_a_step_is_late():
+    """"Less than 1 min left" must not stay for minutes, and the time must not go away after the separation (owner, 2026-12-26)."""
     state = RunState("Song")
-    step = state.start("combine", 5)
-    step = state.step("combine")
-    assert 0 < step.remaining() <= 5
-    step.started -= 6
-    assert step.remaining() is None and worker.view_of(state, set())[0]["remaining"] is None
-    step.left = (3.0, step.started)
-    assert step.remaining() is None
+    for s in state.steps:
+        s.estimate = 5
+    for key in [s.key for s in state.steps]:
+        state.start(key, 5)
+        step = state.step(key)
+        after = sum(s.estimate for s in state.steps if s.status == Status.WAITING)
+        assert 0 < step.remaining() <= 5
+        for late, left in ((0.0, 0), (100, 50), (300, 150)):                   # with the estimate, and with a measured time
+            step.left, step.started = None, time.monotonic() - 5 - late
+            assert step.remaining() == pytest.approx(left, abs=0.1)
+            step.left = (3.0, time.monotonic() - 3 - late)
+            assert step.remaining() == pytest.approx(left, abs=0.1)
+            assert worker.view_of(state, set())[0]["remaining"] == pytest.approx(left + after, abs=0.2)
+        state.finish(key, "")

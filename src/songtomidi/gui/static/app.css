@@ -430,7 +430,7 @@ strong, b { font-weight: var(--weight-strong); }
 .switch-name { font-weight: var(--weight-strong); }
 .switch-desc { font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); max-width: 36em; }
 /* The whole row is the switch: its input lies over it */
-.switch-row input, .inst input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: default; }
+.switch-row input, .strip-on input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: default; }
 .switch {
   position: relative;
   width: 56px;
@@ -453,8 +453,8 @@ strong, b { font-weight: var(--weight-strong); }
 }
 input:checked ~ .switch { background: var(--accent); border-color: var(--accent); }
 input:checked ~ .switch::after { transform: translateX(24px); background: var(--on-accent); }
-.switch-row:has(input:focus-visible) .switch { outline: 2px solid var(--focus); outline-offset: 2px; }
-.switch-row:active .switch, .inst:active .switch { box-shadow: var(--shadow-press); }
+.switch-row:has(input:focus-visible) .switch, .strip-on:has(input:focus-visible) .switch { outline: 2px solid var(--focus); outline-offset: 2px; }
+.switch-row:active .switch, .strip-on:active .switch { box-shadow: var(--shadow-press); }
 
 /* The score sheet (Done view) */
 .score { margin-top: var(--space-6); scroll-margin-top: calc(var(--header-h) + var(--space-5)); }
@@ -473,6 +473,7 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 }
 .sheet-head { display: grid; gap: var(--space-1); margin-bottom: var(--space-4); text-align: center; }
 .sheet-title { font-size: var(--type-title-3); line-height: var(--lh-title-3); font-weight: var(--weight-strong); overflow-wrap: anywhere; }
+.sheet-facts { margin-bottom: var(--space-4); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .sheet-artist { justify-self: end; font-size: var(--type-label); line-height: var(--lh-label); }
 .score-system { position: relative; }
 .score-system svg { display: block; overflow: visible; }
@@ -544,15 +545,15 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 .save-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--line); transition: background-color var(--dur-hover-out) var(--ease-out); }
 .save-row .choice { padding: var(--space-1) var(--space-3); border-bottom: 0; background: none; }
 .save-row .choice-head { justify-content: flex-start; }
-.save-row .btn { margin-right: var(--space-3); }
+.save-row > .btn { margin-right: var(--space-3); }
 @media (hover: hover) { .save-row:has(.choice:hover) { background: var(--surface-1); transition-duration: 0ms; } }
 .save-row:has(input[type="checkbox"]:checked) { background: var(--accent-wash); }
 .choice-end { font-weight: var(--weight-text); color: var(--text-2); }
 .choice-saved { display: inline-flex; align-items: center; align-self: center; gap: var(--space-1); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text); }
 .choice-saved .icon { color: var(--accent-text); }
 /* In line with the text of its row */
-.save-row #send-style { justify-self: start; }
-.save-row .yam-model, .save-row #send-style { grid-column: 1 / -1; margin: 0 0 var(--space-2) calc(20px + var(--space-4) + var(--space-3)); }
+.save-tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-2) calc(20px + var(--space-4) + var(--space-3)); }
+.save-tools .yam-model { margin: 0; }
 /* Always in view, also in a low window */
 .save-to { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) 0; background: var(--page); }
 .save-to .btn.primary { min-width: 10.5rem; padding-inline: var(--space-3); }
@@ -639,72 +640,13 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 /* ---- Keyboard style page: the buttons of the keyboard (DESIGN.md 4.16) ------------------------------------------- */
 .yam-model { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; }
 .yam-model > span { color: var(--text-2); }
-/* The panel "Style control" of the keyboard: the same buttons at the same places, with the same names. */
-#yam-hear { margin-top: var(--space-3); }
-#yam-hear:not([hidden]) + .panel { margin-top: var(--space-1); }
-.panel { container-type: inline-size; margin-top: var(--space-4); border-radius: var(--radius-float); background: var(--panel); color: var(--panel-text); }
-.panel-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4) var(--space-3); padding: var(--space-3) var(--space-5) var(--space-4); }
-.panel-group { display: grid; grid-template-rows: auto auto 1fr; justify-items: center; gap: var(--space-2); }
-.panel-name { display: flex; align-items: end; justify-content: center; min-height: calc(2 * var(--lh-caption)); font-size: var(--type-caption); line-height: var(--lh-caption); letter-spacing: var(--track-caption); text-align: center; color: var(--panel-text); white-space: nowrap; }
-.panel-keys { display: flex; gap: var(--space-2); }
-.panel-mains { gap: 0; }
-.key-cell { display: grid; justify-items: center; align-content: start; gap: var(--space-2); min-width: 4.75rem; }
-.key {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 72px;
-  padding: var(--space-3) 0 0;
-  border: 1px solid var(--panel-edge);
-  border-radius: var(--radius-mark);
-  background: var(--panel-key);
-  color: var(--panel-text);
-  font: inherit;
-  cursor: default;
-  transition: background-color var(--dur-hover-out) var(--ease-out), transform var(--dur-press-out) var(--ease-out);
-}
-.key-half { height: 28px; padding: 0; }
-.key-start { width: 72px; }
-.key-face { display: flex; align-items: center; font-size: var(--type-title-3); line-height: var(--lh-title-3); font-weight: var(--weight-strong); }
-.key .icon { width: 20px; height: 20px; margin: 0; }
-.key .icon.wide { width: 28px; }
-.key-lamp { position: absolute; top: var(--space-1); left: 50%; width: 24px; height: 8px; border-radius: var(--radius-mark); background: var(--lamp-off); transform: translateX(-50%); }
-.key[data-has] .key-lamp { background: var(--lamp-ready); }
-.key[aria-pressed="true"] .key-lamp, .key[data-on] .key-lamp { background: var(--lamp-now); }
-.key[data-waits] .key-lamp { background: var(--lamp-now); animation: lamp 500ms steps(2, jump-none) infinite; }
-@keyframes lamp { from { opacity: 1; } to { opacity: 0.2; } }
-:root:not([data-motion-effective="full"]) .key[data-waits] .key-lamp { animation: none; opacity: 0.6; }
-.key:disabled { color: var(--panel-edge); }
-.key-role { font-size: var(--type-caption); line-height: var(--lh-caption); letter-spacing: var(--track-caption); color: var(--panel-text-2); white-space: nowrap; }
-.panel :focus-visible { outline-color: var(--panel-text); }
-@media (hover: hover) { button.key:not(:disabled):hover { background: var(--panel-key-hover); transition-duration: 0ms; } }
-button.key:not(:disabled):active { background: var(--panel-key-press); box-shadow: var(--shadow-press); transform: scale(var(--scale-press)); transition-duration: 0ms; }
-/* Buttons that do nothing here: they are there so that the others have their places. A narrow window has no room for them. */
-.panel-idle { opacity: 0.55; }
-.panel-pair { grid-template-rows: auto 28px 28px auto; gap: var(--space-1); }
-.panel-pair .panel-name:last-child { align-items: start; }
-@container (max-width: 66rem) {
-  .panel-group.panel-idle { display: none; }
-  .panel-row { gap: var(--space-4) var(--space-2); padding-inline: var(--space-4); }
-  .panel-keys:not(.panel-mains) { gap: var(--space-1); }
-  .key { width: 44px; }
-  .key-start { width: 64px; }
-  .key-cell { min-width: 4.5rem; }
-}
-@container (max-width: 54rem) {
-  .panel-row { justify-content: flex-start; column-gap: var(--space-5); }
-}
-@container (max-width: 34rem) {
-  .panel-row { padding-inline: var(--space-3); column-gap: var(--space-3); }
-  .key-cell { min-width: 4.25rem; }
-}
-
-/* The line from the button to its piece of the song */
-.yam-link { height: var(--space-5); }
+.yam-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-4); margin-top: var(--space-3); }
+#yam-edit { margin-left: auto; }
+/* The line from the piece of the song to its button */
+.yam-link { height: var(--space-4); }
 .yam-link svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .yam-link path { fill: none; stroke: var(--accent); stroke-width: 2; }
-.yam-song { position: relative; height: 80px; overflow: hidden; border-radius: var(--radius-mark); background: var(--surface-1); }
+.yam-song { position: relative; height: 96px; margin-top: var(--space-1); overflow: hidden; border-radius: var(--radius-mark); background: var(--surface-1); }
 #yam-wave { position: absolute; inset: 28px 0 0; width: 100%; height: calc(100% - 28px); }
 .yam-blocks { position: absolute; inset: 0; }
 .yam-block {
@@ -730,8 +672,7 @@ button.key:not(:disabled):active { background: var(--panel-key-press); box-shado
 .yam-block[data-on] { color: var(--text); font-weight: var(--weight-strong); }
 .yam-here { position: absolute; top: 0; bottom: 0; border: 2px solid var(--accent); border-radius: var(--radius-mark); pointer-events: none; }
 .yam-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); pointer-events: none; }
-.yam-under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin-top: var(--space-2); font-variant-numeric: tabular-nums; }
-.yam-under p { color: var(--text-2); }
+.yam-now { min-height: var(--lh-body); margin-top: var(--space-3); color: var(--text-2); }
 
 /* Change the piece */
 .editor { margin-top: var(--space-3); scroll-margin-bottom: 96px; }
@@ -774,46 +715,42 @@ button.key:not(:disabled):active { background: var(--panel-key-press); box-shado
 .yam-frame i[data-end="end"]::after { left: auto; right: 5px; }
 .yam-frame[data-one] i { display: none; }
 
-/* Instruments: one switch each. The line under the name shows how loud the instrument is now. */
-.yam-instruments { margin-top: var(--space-5); }
-.insts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
-.inst {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 56px;
-  padding: var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--line);
-  cursor: default;
-  transition: background-color var(--dur-hover-out) var(--ease-out);
+/* The mixer: one row for each instrument, with its switch, its sound and its level */
+.mixer { container-type: inline-size; margin-top: var(--space-5); }
+.mixer-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.strips { margin-top: var(--space-2); border-top: 1px solid var(--line); }
+.strip { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; gap: var(--space-1) var(--space-5); min-height: 64px; border-bottom: 1px solid var(--line); }
+.strip-on { position: relative; display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-h); cursor: default; }
+.strip-on .switch { flex: none; }
+.strip-icon { display: grid; color: var(--c); }
+.strip-icon .icon { width: 24px; height: 24px; }
+.strip-name { min-width: 0; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
+.strip-on:not(:has(input:checked)) { color: var(--text-2); }
+.strip-on:not(:has(input:checked)) .strip-name { font-weight: var(--weight-text); }
+.strip-on:not(:has(input:checked)) .strip-icon { color: var(--text-2); }
+/* The level: a groove, the part of it up to the handle, how loud the instrument is now, and a mark at the automatic level */
+.level { --at: 0; --auto: 0; --knob: 28px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 3ch; align-items: center; gap: var(--space-3); }
+.level::before, .level-set, .level-now, .level-auto { grid-area: 1 / 1; align-self: center; margin-inline: calc(var(--knob) / 2); border-radius: var(--radius-mark); pointer-events: none; }
+.level::before { content: ""; height: 8px; background: var(--surface-3); }
+.level-set, .level-now { height: 8px; width: calc((100% - var(--knob)) * var(--at)); background: var(--c); }
+.level-set { opacity: 0.35; }
+.level-now { transform: scaleX(0); transform-origin: left center; }
+.level-auto { width: 2px; height: 20px; margin-left: calc(var(--knob) / 2 - 1px + (100% - var(--knob)) * var(--auto)); background: var(--line-strong); }
+.level input { position: relative; grid-area: 1 / 1; width: 100%; height: var(--control-h); margin: 0; background: none; appearance: none; cursor: default; }
+.level input::-webkit-slider-thumb { width: var(--knob); height: var(--knob); border: 2px solid var(--line-strong); border-radius: var(--radius-round); background: var(--float); appearance: none; }
+.level input::-moz-range-thumb { box-sizing: border-box; width: var(--knob); height: var(--knob); border: 2px solid var(--line-strong); border-radius: var(--radius-round); background: var(--float); }
+@media (hover: hover) { .level input:hover::-webkit-slider-thumb { border-color: var(--text); } }
+.level input:active::-webkit-slider-thumb { border-color: var(--text); box-shadow: var(--shadow-press); }
+.level input:focus-visible { outline: none; }
+.level input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+.level input:focus-visible::-moz-range-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+.level output { color: var(--text-2); text-align: right; }
+@container (max-width: 50rem) {
+  .strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-block: var(--space-2); }
+  .strip-on { grid-column: 1 / -1; }
 }
-@media (hover: hover) { .inst:hover { background: var(--surface-1); transition-duration: 0ms; } }
-.inst-icon { display: grid; color: var(--c); }
-.inst-icon .icon { width: 24px; height: 24px; }
-.inst-name { display: grid; gap: 2px; padding-top: 5px; min-width: 0; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
-.inst-level { height: 3px; overflow: hidden; border-radius: var(--radius-mark); }
-.inst-level i { display: block; height: 100%; background: var(--c); transform: scaleX(0); transform-origin: left center; }
-.inst:not(:has(input:checked)) { color: var(--text-2); }
-.inst:not(:has(input:checked)) .inst-name { font-weight: var(--weight-text); }
-.inst:not(:has(input:checked)) .inst-icon { color: var(--text-2); }
-.inst:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-
-/* Sounds and volumes */
-.yam-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5) var(--space-6); }
-.yam-tracks { border-top: 1px solid var(--line); }
-.yam-track { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(8.5rem, 1fr) minmax(0, 1.4fr) 5rem; align-items: center; gap: var(--space-3); padding: var(--space-1) 0; border-bottom: 1px solid var(--line); }
-.yam-track-head { border-bottom: 0; font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
-.yam-parts .hint { margin-top: var(--space-2); }
-.yam-volume span { display: none; }
-.yam-volume .text-field { padding: 0 var(--space-3); appearance: textfield; }
-.yam-volume .text-field::-webkit-inner-spin-button { display: none; }
-.yam-volume .text-field::placeholder { color: var(--text-2); opacity: 1; }
-.yam-choice { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
-.yam-choice > span { color: var(--text-2); }
-@media (min-width: 900px) {
-  .yam-columns { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+@container (max-width: 30rem) {
+  .strip { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* The way to the keyboard, step by step */
@@ -1015,13 +952,9 @@ button.key:not(:disabled):active { background: var(--panel-key-press); box-shado
   .rail li { gap: var(--space-1); }
   .tracks { margin-top: var(--space-5); }
   #view-making .tracks { margin-top: var(--space-3); }
-  .panel { margin-top: var(--space-3); }
-  .panel-row { padding-block: var(--space-2) var(--space-3); }
-  .panel-group { gap: var(--space-1); }
-  .key:not(.key-half) { height: 56px; }
-  .yam-link { height: var(--space-4); }
-  .yam-song { height: 60px; }
-  .yam-instruments { margin-top: var(--space-4); }
+  .yam-top { margin-top: var(--space-1); }
+  .yam-song { height: 72px; }
+  .mixer { margin-top: var(--space-4); }
   .lanes { --above: calc(150px + 8.75rem); }
   #final-lanes { --above: calc(236px + 10rem); }
 }
@@ -1072,8 +1005,8 @@ button.key:not(:disabled):active { background: var(--panel-key-press); box-shado
   .action-bar { position: static; }
   .yam-model { margin-left: 0; }
   .save-row { grid-template-columns: minmax(0, 1fr); padding-bottom: var(--space-1); }
-  .save-row .btn { justify-self: start; margin: 0 0 0 calc(20px + var(--space-4) + var(--space-3)); }
-  .save-row #send-style { margin-top: var(--space-2); }
+  .save-row > .btn { justify-self: start; margin: 0 0 0 calc(20px + var(--space-4) + var(--space-3)); }
+  .save-tools { margin-top: var(--space-2); }
   .save-to { position: static; }
   .save-to .btn.quiet { margin-left: calc(-1 * var(--space-4)); }
   .step-word { white-space: normal; }
@@ -1082,10 +1015,6 @@ button.key:not(:disabled):active { background: var(--panel-key-press); box-shado
   .yam-from .select { flex: 1; min-width: 0; }
   .pair .btn { flex: 1; min-width: 0; padding: 0 var(--space-3); }
   .yam-track { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--space-2) 0; }
-  .yam-track .lane-name { grid-column: 1 / -1; }
-  .yam-track-head { display: none; }
-  .yam-volume { display: flex; align-items: center; gap: var(--space-3); }
-  .yam-volume span { display: inline; color: var(--text-2); }
 }
 
 @media (forced-colors: active) {
@@ -1093,8 +1022,8 @@ button.key:not(:disabled):active { background: var(--panel-key-press); box-shado
   .choice:has(input:checked) { outline: 2px solid Highlight; }
   .rail-bar { border: 1px solid CanvasText; }
   .rail-bar i { background: Highlight; }
-  .key-lamp { border: 1px solid CanvasText; }
-  .key[aria-pressed="true"] .key-lamp, .key[data-on] .key-lamp, .key[data-waits] .key-lamp { background: Highlight; forced-color-adjust: none; }
+  .level::before { border: 1px solid CanvasText; }
+  .level-set { background: Highlight; forced-color-adjust: none; }
   .switch::after { background: CanvasText; }
   input:checked ~ .switch { background: Highlight; forced-color-adjust: none; }
   input:checked ~ .switch::after { background: HighlightText; }

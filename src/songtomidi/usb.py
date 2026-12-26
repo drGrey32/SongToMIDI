@@ -26,7 +26,7 @@ MODELS = {(0x44, 0x42, 0x1F): "PSR-SX720", (0x44, 0x42, 0x1C): "Genos"}       # 
 END_OF_LIST = 0x42
 RAW = 210                      # bytes of a file in one packet, as Yamaha's app sends them
 ANSWER_S = 2.0
-STYLES = b"0:\\STYLE\\"
+STYLES, TEXTS = b"0:\\STYLE\\", b"0:\\TEXT\\"
 # Ports with no instrument behind them. The question "who are you" is a standard message, so the other ports can get it.
 VIRTUAL = re.compile(r"\bIAC\b|loopMIDI|Microsoft GS|Midi Through|virtual|RtMidi", re.I)
 LIKE_YAMAHA = re.compile(r"yamaha|digital (keyboard|workstation|piano)|\b(PSR|YPT|DGX|CVP|EZ|Genos|Tyros)\b", re.I)
@@ -191,21 +191,24 @@ class Keyboard:
         said = self._ask(message, b"\0\3", wait=wait)
         if said[5] != answer:
             log.warning("the keyboard refused a packet: %s", said.hex(" "))
-            raise UsbError("The keyboard did not take the style. Try again.")
+            raise UsbError("The keyboard did not take the file. Try again.")
 
-    def send_style(self, name: str, content: bytes) -> str:
-        """Put a style in the folder of the styles, under a name that is free there. -> the name. The keyboard has it for sure: its size is
-        in the folder afterwards."""
+    def send(self, folder: bytes, name: str, content: bytes) -> str:
+        """Put a file in a folder that the keyboard has (STYLES, TEXTS), under a name that is free there. -> the name. The keyboard has it for sure:
+        its size is in the folder afterwards."""
+        drive, inside = folder[:3], folder[3:].rstrip(b"\\")
+        if not any(e.folder and e.name.upper() == inside for e in self.folder(drive)):
+            raise UsbError("This keyboard has no folder for this file. Save the file, and copy it to a USB flash drive for the keyboard.")
         if self.free(0) < len(content) + (1 << 20):
-            raise UsbError("The keyboard has no space for this style. Delete files on the keyboard, then send it again.")
-        there = {e.title.casefold() for e in self.folder(STYLES)}
-        stem, k, free = name.removesuffix(".sty"), 1, name
+            raise UsbError("The keyboard has no space for this file. Delete files on the keyboard, then send it again.")
+        there = {e.title.casefold() for e in self.folder(folder)}
+        (stem, end), k, free = name.rsplit(".", 1), 1, name
         while free.casefold() in there:
             k += 1
-            free = f"{stem} {k}.sty"
-        self.write(STYLES + free.encode("ascii"), content)
-        if not any(e.title == free and e.size == len(content) for e in self.folder(STYLES)):
-            raise UsbError(f"The keyboard did not keep the style. Delete “{free}” on the keyboard if it is there, then send it again.")
+            free = f"{stem} {k}.{end}"
+        self.write(folder + free.encode("ascii"), content)
+        if not any(e.title == free and e.size == len(content) for e in self.folder(folder)):
+            raise UsbError(f"The keyboard did not keep the file. Delete “{free}” on the keyboard if it is there, then send it again.")
         return free
 
 

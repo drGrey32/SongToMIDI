@@ -91,8 +91,7 @@ def example_yamaha() -> dict:
            "tracks": [{"id": i, "name": n, "stem": s, "drums": s == "drums", "program": p, "part": part,
                        "notes": np.zeros((9, 4)).tolist()} for i, (n, s, p, part) in enumerate(names)]}
     volumes = {"Rhy2": 74, "Bass": 69, "Chd1": 78, "Phr1": 71, "Pad": 58}           # example values
-    volumes = {p: {"auto": n, "now": n, "key": p} for p, n in volumes.items()}
-    return {k: {**yamaha.view(raw, k, {}), "volumes": volumes} for k in ("", "PSR-SX720")}
+    return {k: {**yamaha.view(raw, {"keyboard": k}), "volumes": volumes} for k in ("", "PSR-SX720")}
 
 
 def data_uri(path: Path, mime: str) -> str:
@@ -114,7 +113,9 @@ def build() -> str:
     html = re.sub(r'<link rel="preload"[^>]*>\n', "", html)
     html = html.replace('<link rel="stylesheet" href="tokens.css">', f"<style>\n{tokens}\n</style>")
     html = html.replace('<link rel="stylesheet" href="app.css">', f"<style>\n{text('app.css')}\n</style>")
-    for name in ("vexflow/vexflow.js", "score.js", "yamaha.js", "app.js"):
+    for name in ("panel.css", "lyrics.css"):
+        html = html.replace(f'<link rel="stylesheet" href="{name}">', f"<style>\n{text(name)}\n</style>")
+    for name in ("vexflow/vexflow.js", "score.js", "lyrics.js", "yamaha.js", "app.js"):
         before = f"<script>\n{example}\n</script>\n" if name == "app.js" else ""
         html = html.replace(f'<script src="{name}"></script>', f"{before}<script>\n{text(name)}\n</script>")
     html = html.replace("<title>SongToMIDI</title>", "<title>SongToMIDI window: navigation test</title>\n" + SEARCH + VIEWER)
