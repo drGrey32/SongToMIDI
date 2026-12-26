@@ -25,7 +25,7 @@
   "old-mac-apple.txt": "984a3ed30921d1ecd93ac05d356902dd99fbf9f1528012cf6ae3da789649922a",
   "old-mac-intel.txt": "9c1e8d105396885f51b6de5afaf2b9be6049ac9b4b825bdf94afdae642db9bfc",
   "pyproject.toml": "ae13ac23b2565ebb5840c487176b9b18fef8a1edb6254de91b5bead1702265e5",
-  "src/songtomidi/__init__.py": "bdca17b2854398fd6699e70d9323d060ece3209ad2ef114e36a5f860de33d2d5",
+  "src/songtomidi/__init__.py": "6d0a5f9c5f72f5f394665808e8a106272137fff42fb7b704d4af33dc33b824f6",
   "src/songtomidi/__main__.py": "b5dca2e5c0af96c6f591ecf9548732d16fc4cc46763c4219540c4007df3927b2",
   "src/songtomidi/allin1/LICENSE.txt": "f75e7cd094466fd9a06b31eff35068d07f120fcd0c04e2893df75384ae1c4abf",
   "src/songtomidi/allin1/__init__.py": "5a37acb3d01292d2321619bff8b2e61323c9cac0682c0ae99f73debb2b41f7cd",
@@ -49,7 +49,7 @@
   "src/songtomidi/gui/__init__.py": "674f984fcb13ce7c3d8ba51b86a16e9cd89cb9f6c71a26f79601df622f14b3eb",
   "src/songtomidi/gui/place.py": "e91bcb8d8303c9242c151ddadd115f4493677662fa4f97d7506b068f32bc4ba2",
   "src/songtomidi/gui/server.py": "2e7fc6e5a72ed1af3bb34e8e8fe17856e74e6d78c59ac6f78c9de3ecd7805387",
-  "src/songtomidi/gui/static/app.css": "f668641dec4fa5368185689aeaadae810711d621f47b08123e03af4dc32d0a23",
+  "src/songtomidi/gui/static/app.css": "e7db967b46ce48ca02326fce00242cf28044b94d32b1f56a0a455c3ce7b29463",
   "src/songtomidi/gui/static/app.js": "eeba2d1ba4e2d3cf84cf0c45defe4c76d2a80f42c10e3ccdadbd87791f27616c",
   "src/songtomidi/gui/static/chords.html": "4a2654d14bae4ce409b96dcd758b8bdbb0c94e3d9a52b6e1a97455ef2a701b2a",
   "src/songtomidi/gui/static/chords.js": "81d35472f07b59b5158feeabc542ef3a0d7767b72a7350aaf541cd317ae4b739",
@@ -143,7 +143,7 @@
   "tests/test_usb_mac.py": "a09782c4c9501381556096ab28802ea69825c63fd9b26fbda8d10134a0061bac",
   "tests/test_variations.py": "6e343135b47063314b33bb6efb497f44f3175e7081dffc2727351b2c2fd50631",
   "tests/test_window.py": "1df94e2c0dae95e3d46a618884f3dd86592cc4720347561069e05c8230a48c58",
-  "tests/test_window_robust.py": "6c8bd86149d6baa061ae4096664d848f67421189f324b8335724134eed4ad655",
+  "tests/test_window_robust.py": "22b3b0d4fa185eee0272a053a5b19780994b5e724a94913ee5ca4438c3a75fb5",
   "tests/test_yamaha.py": "b2d1ffb60c1a76d3ab69ad13251bf55800bc33c7606897626dd7cc035ed54f31",
   "tests/usb_keyboard.py": "5075aaaad5a9aa0d722f159e9f6327363bbf2bf1fabdd0df7c11978716324c0f",
   "tests/virtual_keyboard.py": "4537f5588fc9011b6b5733c56ce31c24f705d8add3128997e91bf310c0e87c6b",
@@ -152,7 +152,7 @@
   "tools/example-backend.js": "3f88df9beac94a4270b1c83065160f730e7741221ad908b92acb7fd2abe1300c",
   "tools/keyboard_lists.py": "a011627a5d56cce28078d07567562e24e5ba1e513129825aa43cd1a1c020a798",
   "tools/keyboard_volumes.py": "d4af9c8d634749326eb47b1dd5aabe5e619a80d620e7844c1bcdc4256330e432",
-  "tools/page_test.cjs": "7e56ff936bffc6477478d3aeff0a09ef4c3d22e1151d5c1d38724e63a47f4677",
+  "tools/page_test.cjs": "9cc6da8a3b90dac2cb75d71646b17b8a04a030480ff1c22e0787e59c0b5eb566",
   "tools/popular_songs.py": "8a553cebcca0fbc59672921d399508f7654994b894d395c511f448b40a3dec4d",
   "tools/release.py": "05a30a72786e1f3f50240c0ee0c12c9512fc14af7f6d81313f1cd87a756f0130",
   "tools/section_weights.py": "3b358a8651d7d2a9e8a2b89d25db5b9f9a003c8440db05226ba222c6427535e4",
@@ -162,6 +162,6 @@
   "uninstall.ps1": "edfa618db611c44731f7c9a5be90d35bc91433399ffe79bf07b6f233881faba1",
   "uninstall.sh": "46b4a1a9ac06ff993393406c74b1b7008de9b05f8bc8ffe92669762b8ab5572a"
  },
- "tag": "v0.28.0",
- "version": "0.28.0"
+ "tag": "v0.28.1",
+ "version": "0.28.1"
 }
