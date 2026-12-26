@@ -252,7 +252,6 @@ class Backend:
         self.sent: dict[str, dict] = {}       # {"style" or "lyrics": {"name", "state"}}: what the user sent to the keyboard
         self.lyrics: dict | None = None       # the words of this song from LRCLIB (lyrics.find), when the user asked for them
         self.usb = None                       # usb.Watcher: the keyboard on the USB cable (the program starts it, not the tests)
-        self.learned: dict[str, list[str]] = {}       # {model: what its test showed}
         self.copied: int | None = None        # the per cent of a file that comes from the keyboard now
         self.from_keyboard = ""               # the last file that came from it
         self.style: dict | None = None        # the user's choices on the keyboard style page of this result
@@ -881,34 +880,14 @@ class Backend:
 
         model = self.usb.model if self.usb is not None else ""
         known = model.rstrip("+")                    # the PSR-SX720+ has the sounds of the PSR-SX720
-        return {"model": model, "keyboard": known if known in KEYBOARDS else OTHER, "tested": self._abilities() is not None,
+        return {"model": model, "keyboard": known if known in KEYBOARDS else OTHER,
                 "copied": self.copied} if model else None
 
-    def _abilities(self) -> list[str] | None:
-        """What the user can do with the files of this keyboard (usb.Watcher.learn). None: SongToMIDI did not test it yet. A keyboard that passed
-        the complete test gets no other one; else SongToMIDI tests it again after the next start."""
-        from ..usb import FUNCTIONS
+    def _abilities(self) -> list[str]:
+        """What the user can do with the files of this keyboard: nothing, until a real one did it (usb.PROVEN)."""
+        from ..usb import FUNCTIONS, PROVEN
 
-        passed = self.settings.data.get("keyboards")
-        return list(FUNCTIONS) if isinstance(passed, list) and self.usb.model in passed else self.learned.get(self.usb.model)
-
-    def _learn(self) -> dict:
-        """The first time with a keyboard: test it. -> {"can": the functions, "left": the names that the test could not delete again}"""
-        from ..usb import FUNCTIONS, NOT_THERE
-
-        can, left = self._abilities(), []
-        if can is None:
-            model = self.usb.model
-            with self.save_lock:
-                can, left = self.usb.learn()
-            if self.usb.model != model:                                # the cable was pulled out in the middle
-                raise ApiError(NOT_THERE, status=409, code="keyboard")
-            self.learned[model] = can
-            if can == list(FUNCTIONS):
-                passed = self.settings.data.get("keyboards")
-                self.settings.set("keyboards", [*(passed if isinstance(passed, list) else []), model])
-                self._save_settings()
-        return {"can": can, "left": left}
+        return list(FUNCTIONS) if self.usb.model in PROVEN else []
 
     def _on_keyboard(self, step):
         from ..usb import NOT_THERE, UsbError
@@ -936,8 +915,7 @@ class Backend:
         if folder:
             path = _on_drive(folder)
             return {"rows": self._on_keyboard(lambda k: self._rows(path, k))}
-        found = self._on_keyboard(drives)                              # first, so a keyboard that does not answer gets no test
-        return {"drives": found, **self._learn()}
+        return {"drives": self._on_keyboard(drives), "can": self._abilities()}
 
     @staticmethod
     def _rows(path: bytes, k) -> list[dict]:
@@ -953,7 +931,7 @@ class Backend:
         path: the file or folder. name: its new name, without the ending. to: the folder where it goes. -> where it is now, and the new contents of
         the folders that changed"""
         do, path = body.get("do"), _on_drive(body.get("path"))
-        if self._plugged() and do not in (self._abilities() or ()):
+        if self._plugged() and do not in self._abilities():
             raise ApiError("SongToMIDI cannot do this on this keyboard.", status=409, code="keyboard")
         if do == "copy":
             return self._copy_from_keyboard(path)

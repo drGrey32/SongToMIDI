@@ -208,7 +208,6 @@ tests["the files of the keyboard are tiles in folders"] = async (p) => {
 tests["a right click on a tile copies, renames, moves and deletes files on the keyboard"] = async (p) => {
   await plug(p, "PSR-SX720");
   await p.click("#plug-btn");
-  await noteIs(p, "SongToMIDI tests it with its own small file");
   await p.waitForSelector(".tile");
   await openFolder(p, "STYLE");
   await p.click(tile("60s Shuffle.sty"), { button: "right" });
@@ -285,15 +284,15 @@ tests["several files at once, with the mouse and with the keys"] = async (p) => 
   await closed(p, "#erase-dialog");
 };
 
-tests["a keyboard that did not pass the test has only the functions that work"] = async (p) => {
+tests["a keyboard that lets nobody change its files shows them, with no message"] = async (p) => {
   await plug(p, "PSR-SX720");
-  await patch(p, "keyboardFiles", "async (path) => { const r = await old(path); return path ? r : Object.assign(r, { can: ['copy'], left: ['SongToMIDI test.txt'] }); }");
+  await patch(p, "keyboardFiles", "async (path) => { const r = await old(path); return path ? r : Object.assign(r, { can: [] }); }");
   await p.click("#plug-btn");
-  await noteIs(p, "cannot do this on this keyboard: delete files, rename files, make folders, move files. “SongToMIDI test.txt” from the test stays on the keyboard.");
   await openFolder(p, "STYLE");
-  await p.click(tile("60s Shuffle.sty"));
-  assert.deepEqual(await textsOf(p, "#files-do .btn"), ["Copy to computer"]);
-  assert.ok(await p.locator("#files-new").isHidden());
+  await p.click(tile("60s Shuffle.sty"), { button: "right" });
+  assert.ok(await p.locator("#files-menu").isHidden() && await p.locator("#files-new").isHidden());
+  assert.deepEqual(await textsOf(p, "#files-do .btn"), []);
+  assert.doesNotMatch(await text(p, "#plug-note"), /cannot/);
 };
 
 tests["the sounds change when a keyboard is connected, also in a list that is open"] = async (p) => {

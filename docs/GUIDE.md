@@ -103,13 +103,8 @@ is not a Yamaha product.
 3. On the keyboard, open the styles, then **USER**, and select the style.
 4. Turn on **ACMP**, press **MAIN A** and **START/STOP**, and play chords with your left hand.
 
-Click the name of the keyboard at the top to see all its files, and its free space. While SongToMIDI reads or sends, the keyboard does not play
+Click the name of the keyboard at the top to see all its files, and its free space. To rename, move or delete a file, use the keyboard itself. While SongToMIDI reads or sends, the keyboard does not play
 for a moment. SongToMIDI never replaces a file on the keyboard: a second style of the same song gets the number 2.
-
-**Copy, rename, move or delete a file of the keyboard:** open the folder with a double click. Click the file with the right mouse button, and choose what to do. The same
-functions are at the bottom of the window. **Copy to computer** puts the file in the folder for your files. To move a file, drag it onto a folder; or choose **Move**,
-open the new folder and click **Move here**. **Delete** asks first, because the keyboard cannot bring a file back. To select more files, hold Ctrl (Mac: ⌘) or Shift
-while you click. The first time, SongToMIDI tests these functions with its own small file. Your files do not change.
 
 **With a USB flash drive**
 

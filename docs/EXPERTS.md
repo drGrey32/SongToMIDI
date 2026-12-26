@@ -250,12 +250,12 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   **The messages of 0.26** come from Yamaha's Musicsoft Downloader 5.7.6 (Windows), which ran with the simulated keyboard of the tests (2026-12-26, with the permission of
   the owner; only the MIDI messages were recorded). It showed the folders, wrote two files, and confirmed each packet of a file that the simulated keyboard sent in the same form as SongToMIDI sends one. After the end of a file that it read, it
   waited for one more message; this message is not known, so `Keyboard.read` waits 0.5 s for it and goes on. The answers to the four changes are not known: 13 forms gave
-  "Communication error". So SongToMIDI takes each answer, or none, and looks in the folder if the change is there. **Not tested on a real keyboard**: for that, `Watcher.learn`
-  tests each function on the user's keyboard with an own file of 512 bytes, only on the family `44 42` (PSR-SX, Genos).
+  "Communication error". So SongToMIDI takes each answer, or none, and looks in the folder if the change is there. **They stay off** (`usb.PROVEN` is empty):
+  SongToMIDI 0.28.0 to 0.28.2 tested them on the owner's PSR-SX720 when the user opened the list of the files, and after that no file could be sent (2026-12-26). Which
+  message caused it is not known. After a problem, the log has the last 12 messages without the names of the files.
 
-  **The order counts.** In each recording, a question about a drive (`0B` or `06`) comes after "connect" and before the first list. SongToMIDI 0.25 to 0.28.1
-  asked for a list at once before it sent a file, and the owner's keyboard gave none ("This keyboard has no folder for this file"). So `Keyboard.__enter__` asks for the
-  drive first, a list that is refused gets a second try, and a refused list is an error (`Refused`), never an empty folder.
+  **The order.** SongToMIDI sends a file in the order that the owner's PSR-SX720 accepted on 2026-12-25: connect, name, free space, list, file, list, let go. In each recording, a
+  question about a drive (`0B` or `06`) comes before the first list. A refused list is an error (`Refused`), never an empty folder.
 
   A number: how many bytes, then 7 bits in each byte. A text: its length in 2 bytes, then the text with a zero at its end, with one byte of high bits before each
   7 bytes. An entry: attributes (`10` folder, `01` read-only), 14 characters of date and time, the size (number), the name (text). The dates are not used:

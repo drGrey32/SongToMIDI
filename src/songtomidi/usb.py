@@ -4,7 +4,7 @@ can also copy its files to the computer, and rename, move and delete them.
 The keyboard sends and takes files as MIDI messages. Yamaha does not publish them. The facts here come from a recording of a PSR-SX720 (the owner's
 own keyboard, 2026-12-25, with Yamaha's app MIDI Song to Style), from a public recording of a Genos, and from the messages that Yamaha's Musicsoft
 Downloader sends to the simulated keyboard (2026-12-26; EXPERTS, "The keyboard on the USB cable"). SongToMIDI sends only messages that are in these
-recordings: another number can format the memory. A keyboard gets a test with a small file of SongToMIDI before it can change files (`Watcher.learn`).
+recordings: another number can format the memory. The messages of Musicsoft Downloader were never on a real keyboard: they stay off (PROVEN).
 
 While it is connected (`with keyboard`), the keyboard shows "Connected to the computer" and does not play: each step is short, and it is always
 free again at the end. SongToMIDI has no connection with Yamaha.
@@ -18,6 +18,7 @@ import re
 import sys
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 
 log = logging.getLogger("songtomidi")
@@ -25,13 +26,14 @@ log = logging.getLogger("songtomidi")
 WHO = bytes.fromhex("F07E7F0601F7")
 YAMAHA = bytes.fromhex("F07E7F06024300")           # the start of the answer of a Yamaha instrument
 MODELS = {(0x44, 0x42, 0x1F): "PSR-SX720", (0x44, 0x42, 0x1C): "Genos"}       # known without a connection: the keyboard can play on
-FAMILY = b"\x44\x42"            # the keyboards of the recordings: only these get the test, and then the changes
 END_OF_LIST, NO_SUCH = 0x42, 0x35                              # what the keyboard says in place of an entry
 RAW = 210                      # bytes of a file in one packet, as Yamaha's app sends them
-FUNCTIONS = ("copy", "delete", "rename", "folder", "move")         # what the user can do with the files of a keyboard that passed the test
+FUNCTIONS = ("copy", "delete", "rename", "folder", "move")         # what the user can do with the files of a keyboard in PROVEN
+# The models on which a real keyboard did all of FUNCTIONS. None yet. SongToMIDI 0.28.0 to 0.28.2 tested them by itself on the owner's PSR-SX720,
+# and after that it did not answer any more (2026-12-26). Never send them to a keyboard that is not in this list.
+PROVEN: frozenset[str] = frozenset()
 MAKE, DELETE, RENAME, REMOVE = range(4)       # changes: a new folder, delete a file, rename (also into another folder), delete a folder
 BIGGEST = 10_000_000           # bytes: a larger file needs minutes on this cable, and the keyboard cannot play then
-TEST = b"SongToMIDI test"      # the name of the file and of the folder that SongToMIDI makes for its test
 ANSWER_S = 2.0
 STYLES, TEXTS = b"0:\\STYLE\\", b"0:\\TEXT\\"
 # Ports with no instrument behind them. The question "who are you" is a standard message, so the other ports can get it.
@@ -54,7 +56,7 @@ class Refused(UsbError):
 
 NOT_THERE = "The keyboard is not connected."
 IN_USE = "Another program uses the keyboard. Close it, then try again."
-SILENT = "The keyboard did not answer. Stop the style and the song on the keyboard, then try again."
+SILENT = "The keyboard did not answer. Switch it off and on, then try again."
 
 
 # ---- the form of the messages ------------------------------------------------------------------------------------------
@@ -143,12 +145,13 @@ class Keyboard:
     def __init__(self, port):
         self.port = port
         self.listed: dict[bytes, list[Entry]] = {}           # the folders that were read since the last change
+        self.asked = False                                   # a question about a drive comes before the first list, as in each recording
+        self.said: deque[str] = deque(maxlen=12)             # the last messages, for the log when something goes wrong
 
     def __enter__(self):
         try:
             if self._ask(b"\0\0\1\0\1", b"\0\0\1\2")[-2] != 1:
                 raise UsbError(SILENT)
-            self.drive(0)                                    # as in each recording: without it, the keyboard gives no list of its files
         except BaseException:
             self.port.close()
             raise
@@ -165,11 +168,15 @@ class Keyboard:
     def _ask(self, message: bytes, *answers: bytes, wait: float = 0) -> bytes:
         """Send a message, and wait for the answer that starts with one of `answers`. The two bytes after "Yamaha" are always F0 43 50."""
         self.port.send(b"\xF0\x43\x50" + message + b"\xF7")
+        self.said.append("> " + message[:8].hex(" "))        # without the names of the user's files
         end = time.monotonic() + (wait or ANSWER_S)
         while (left := end - time.monotonic()) > 0:
             answer = self.port.read(left)
-            if answer is not None and answer[:3] == b"\xF0\x43\x50" and answer[3:].startswith(answers):
-                return answer
+            if answer is not None and answer[:3] == b"\xF0\x43\x50":
+                self.said.append("< " + answer[3:12].hex(" "))
+                if answer[3:].startswith(answers):
+                    return answer
+        log.warning("the keyboard did not answer. The last messages: %s", " | ".join(self.said))
         raise UsbError(SILENT)
 
     def model(self) -> str:
@@ -178,12 +185,13 @@ class Keyboard:
 
     def _file(self, operation: int, message: bytes = b"", wait: float = 0) -> bytes | None:
         """An operation of the file system. None: the list is at its end."""
+        self.asked = self.asked or operation in (0x06, 0x0B)
         answer = self._ask(bytes([0, 5, operation, 0]) + message, bytes([0, 5, operation, 1]), b"\0\5\x7F", wait=wait)
         if answer[5] != 0x7F:
             return answer
         if answer[9] == END_OF_LIST:
             return None
-        log.warning("the keyboard refused %s: %s", (bytes([operation]) + message).hex(" "), answer.hex(" "))
+        log.warning("the keyboard refused this. The last messages: %s", " | ".join(self.said))
         raise Refused(answer[9])
 
     def drive(self, n: int) -> str:
@@ -207,6 +215,8 @@ class Keyboard:
         when a list is left before its end, the keyboard gives no other answer until it is connected again."""
         if path in self.listed:
             return self.listed[path]
+        if not self.asked:
+            self.free(path[0] - ord("0"))
         try:
             out = self._list(path)
         except Refused:                          # it can still be busy with its drive
@@ -337,6 +347,7 @@ class Keyboard:
     def send(self, folder: bytes, name: str, content: bytes) -> str:
         """Put a file in a folder that the keyboard has (STYLES, TEXTS), under a name that is free there. -> the name. The keyboard has it for sure:
         its size is in the folder afterwards."""
+        self.model()                                 # the order that the owner's PSR-SX720 accepted (2026-12-25): name, free space, list, file, list
         if 0 < self.free(0) < len(content) + (1 << 20):
             raise UsbError("The keyboard has no space for this file. Delete files on the keyboard, then send it again.")
         try:
@@ -435,7 +446,6 @@ class Watcher:
         self.lock = threading.Lock()               # one step at a time
         self.model = ""
         self.at: tuple[str, str] | None = None     # the names of its ports
-        self.family = b""
         self.seen: tuple = ()
         self.next_try, self.tries = 0.0, 0
 
@@ -481,7 +491,6 @@ class Watcher:
             try:
                 answer = self._who(pair)
                 if answer:
-                    self.family = answer[7:9]
                     return pair, MODELS.get(tuple(answer[7:10])) or self._name(pair)
             except UsbError as e:                      # a port that is in use, or an instrument of Yamaha with no file system
                 if first:                              # else the log has it already
@@ -515,78 +524,3 @@ class Watcher:
                 raise UsbError(NOT_THERE)
             with Keyboard(self.ports.open(*at)) as k:
                 return step(k)
-
-    def learn(self) -> tuple[list[str], list[str]]:
-        """What this keyboard lets SongToMIDI do. The messages for it were never on a real keyboard, so SongToMIDI tests each one with a small file
-        and a folder of its own, one time for each model, and looks each time if the result is correct. The files of the user stay as they are.
-        -> (the functions, as in FUNCTIONS; the names that stay on the keyboard, because it did not delete them)"""
-        content, can = bytes(range(256)) * 2, []
-        if self.family != FAMILY:
-            return [], []
-
-        def step(name: str, do) -> bool:
-            """Each step has its own connection: a keyboard that is silent after a step answers again in the next one."""
-            did = self._did(do)
-            can.extend([name] * did)
-            return did
-
-        def ours(k: Keyboard, path: bytes) -> bool:
-            """This is from the test, also from an earlier one that did not end"""
-            e = k.entry(path)
-            return not e or (all(ours(k, path + b"\\" + x.name) for x in k.folder(path + b"\\")) if e.folder else e.size == len(content))
-
-        def put(k: Keyboard):
-            if not all(ours(k, x) for x in mine):
-                raise UsbError("The user has a file with the name of the test.")
-            if not k.entry(file):
-                k.write(file, content)
-            if not k.entry(file) or not ours(k, file):
-                raise UsbError("The test file did not arrive.")
-
-        def copy(k: Keyboard):
-            if k.read(file, len(content)) != content:
-                raise UsbError("The copy of the test file is not the same.")
-
-        def folder(k: Keyboard):
-            if not k.entry(box):
-                k.make_folder(box)
-            k.delete(box)
-
-        def move(k: Keyboard):
-            k.make_folder(box)
-            k.rename(other, box + b"\\" + TEST + b".txt")
-
-        def clean(k: Keyboard, path: bytes):
-            try:
-                there = k.entry(path) and ours(k, path)
-            except Refused:                                # the keyboard does not have this folder
-                return
-            if there:
-                k.delete(path)
-
-        def names(place: bytes) -> tuple[bytes, bytes, bytes]:
-            return place + TEST + b".txt", place + TEST + b" 2.txt", place + TEST
-
-        for place in (TEXTS, STYLES):                      # the folder of the text files has the fewest files
-            mine = file, other, box = names(place)
-            if step("write", put):
-                break
-        else:
-            return [], []
-        step("copy", copy)
-        if step("delete", lambda k: k.delete(file)) and step("write", put):
-            renamed = step("rename", lambda k: k.rename(file, other))
-            if step("folder", folder) and renamed:
-                step("move", move)
-        # in both folders: SongToMIDI 0.26 to 0.28.1 could leave its file on the keyboard, because it did not see it in the list
-        left = [x.rpartition(b"\\")[2].decode("ascii") for x in (*names(TEXTS), *names(STYLES)) if not self._did(lambda k, x=x: clean(k, x))]
-        log.info("%s can: %s, left: %s", self.model, can, left)
-        return [x for x in FUNCTIONS if x in can], left
-
-    def _did(self, step) -> bool:
-        try:
-            self.use(step)
-        except UsbError as e:
-            log.warning("a step of the test of the keyboard: %s", e)
-            return False
-        return True

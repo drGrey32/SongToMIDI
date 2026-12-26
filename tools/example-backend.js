@@ -53,7 +53,7 @@
   const ofKeyboard = (lists) => lists[keyboard] || lists[""];
   /* The keyboard on the USB cable. In the artifact (a page in a frame), one comes after 8 s. */
   let plugged = null;
-  const plug = (model) => { plugged = model ? { model, keyboard: model, tested: false, copied: null } : null; };
+  const plug = (model) => { plugged = model ? { model, keyboard: model, copied: null } : null; };
   if (window !== window.top) setTimeout(plug, 8000, "PSR-SX720");
   /* { path: size, or null for a folder }. The paths go to the page as in the app: hexadecimal digits */
   const onKeyboard = { "0:\\Expansion": null, "0:\\MULTI PAD": null, "0:\\PLAYLIST": null, "0:\\REGIST": null, "0:\\SONG": null, "0:\\STYLE": null, "0:\\TEXT": null, "0:\\SONG\\MISC_IMP": null,
@@ -553,9 +553,7 @@
       await wait(120);
       if (!plugged) fail("The keyboard is not connected.");
       if (path) return { rows: inFolder(unhex(path)) };
-      if (!plugged.tested) await wait(900);
-      plugged.tested = true;
-      return { drives: [{ name: "USER", free: 1061703680, path: hex("0:"), rows: inFolder("0:") }], can: FUNCTIONS, left: [] };
+      return { drives: [{ name: "USER", free: 1061703680, path: hex("0:"), rows: inFolder("0:") }], can: FUNCTIONS };
     },
     async keyboardDo(body) {
       await wait(500);

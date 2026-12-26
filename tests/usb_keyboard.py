@@ -81,8 +81,7 @@ class Instrument:
             assert data[0] == 1
             done = operation not in self.cannot and self._change(operation, *paths(data[1:]))
             return None if self.quiet else say(b"") if done else no(0x35)
-        # In each recording, a question about a drive comes before the first list. SongToMIDI 0.25 to 0.28.1 did not ask one before it sent a file,
-        # and it got no list from the owner's keyboard (2026-12-26)
+        # In each recording, a question about a drive comes before the first list. If the real keyboard needs it is not known
         self.asked = self.asked or operation in (6, 0x0B)
         if operation == 4 and (not self.asked or self.starting):
             self.starting = max(0, self.starting - 1)

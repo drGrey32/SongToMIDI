@@ -159,14 +159,16 @@ def test_a_refused_list_is_not_an_empty_folder():
         k.starting = 1                                       # it needs a moment
         assert w.use(lambda x, folder=folder: x.send(folder, "a.txt", b"mine")) == "a.txt" and k.files[folder + b"a.txt"] == b"mine"
         lists = [m[3:6] for m in k.heard if m[3:5] == b"\0\5"]
-        assert lists[0] == b"\0\5\x0B", "the drive comes before the first list"
+        assert lists[0] == b"\0\5\x06", "a question about the drive comes before the first list"
     k = Instrument()
     del k.files[usb.TEXTS[:-1]]
-    before = dict(k.files)
     with pytest.raises(UsbError, match="has no folder for this file"):
         watch(Ports(k)).use(lambda x: x.send(usb.TEXTS, "a.txt", b"mine"))
-    k.starting = 1000
-    assert watch(Ports(k)).learn() == ([], []) and k.files == before, "it writes nothing in a folder that it cannot see"
+    k = Instrument()
+    k.starting, before = 1000, dict(k.files)
+    with pytest.raises(UsbError):
+        watch(Ports(k)).use(lambda x: x.send(STYLES, "a.sty", b"mine"))
+    assert k.files == before, "it writes nothing in a folder that it cannot see"
 
 
 def test_a_list_that_is_not_complete_makes_the_keyboard_silent():
@@ -242,50 +244,51 @@ def test_what_the_user_cannot_change():
     assert set(before) - set(k.files) == {rb"0:\STYLE\Mine", rb"0:\STYLE\Mine\Deep", rb"0:\STYLE\Mine\Deep\b.sty", b"1:\\Songs", b"1:\\Songs\\d.mid"}
 
 
-ALL = ["copy", "delete", "rename", "folder", "move"]
+RECORDED = {b"\0\0\1\0", b"\0\0\7\1", b"\0\5\x0B\0", b"\0\5\x06\0", b"\0\5\x04\0", b"\0\5\x05\0", b"\0\6\1\0", b"\0\3\2"}
 
 
-@pytest.mark.parametrize(("cannot", "quiet", "can", "left"), [
-    (set(), False, ALL, []), (set(), True, ALL, []),                                                   # it works, also when the keyboard says nothing
-    ({1}, False, ["copy"], ["SongToMIDI test.txt"]), ({2}, False, ["copy", "delete", "folder"], []),
-    ({0}, False, ["copy", "delete", "rename"], []), ({3}, False, ["copy", "delete", "rename"], ["SongToMIDI test"])])
-def test_the_keyboard_is_tested_with_a_file_of_songtomidi(monkeypatch, cannot, quiet, can, left):
-    monkeypatch.setattr(usb.Keyboard, "_ask", quick(usb.Keyboard._ask))
-    k = Instrument({STYLES + b"a.sty": b"mine", rb"0:\TEXT\b.txt": b"mine"})
-    k.cannot, k.quiet = cannot, quiet
-    before = dict(k.files)
+def told(k):
+    """What the keyboard was asked, without the question "who are you" and the packets of a file"""
+    return [m[3:7] if m[4:5] != b"\3" else m[3:6] for m in k.heard if m[:3] == b"\xF0\x43\x50" and m[3] != 1]
+
+
+def test_a_file_goes_in_the_order_that_a_real_keyboard_accepted():
+    """The owner's PSR-SX720 took a style in this order (test page 3, 2026-12-25)."""
+    k = Instrument()
     w = watch(Ports(k))
-    assert w.learn() == (can, left) and w.learn() == (can, left)
-    assert {p: x for p, x in k.files.items() if b"SongToMIDI" not in p} == before and len(k.files) == len(before) + len(left) and k.opens == 0
+    w.use(lambda x: x.send(STYLES, "a.sty", b"x" * 500))
+    link, name, free, first, following, new, end = (hexes(x) for x in (
+        "00 00 01 00", "00 00 07 01", "00 05 06 00", "00 05 04 00", "00 05 05 00", "00 06 01 00", "00 03 02"))
+    assert told(k) == [link, name, free, first, following, following, new, end, first, following, following, following, link]
 
 
-def test_the_file_of_an_earlier_test_goes_away(monkeypatch):
-    """SongToMIDI 0.26 to 0.28.1 did not see its own file in the list, and left it in both folders."""
-    monkeypatch.setattr(usb.Keyboard, "_ask", quick(usb.Keyboard._ask))
-    old = {folder + b"SongToMIDI test.txt": bytes(range(256)) * 2 for folder in (STYLES, usb.TEXTS)}
-    k = Instrument({STYLES + b"a.sty": b"mine", **old})
-    assert watch(Ports(k)).learn() == (ALL, []) and not any(b"SongToMIDI" in x for x in k.files) and k.files[STYLES + b"a.sty"] == b"mine"
+def test_a_real_keyboard_gets_only_messages_of_its_recordings(tmp_path, monkeypatch, raw):  # noqa: F811
+    """SongToMIDI 0.28.0 to 0.28.2 tested other messages on the owner's keyboard by itself, and after that it did not answer any more."""
+    k = Instrument({b"0:\\STYLE\\Mine": None, STYLES + b"a.sty": b"a"}, stick={b"Songs": None})
+    b = window(tmp_path, monkeypatch, raw, k)
+    files = dict(k.files)
+    r = b.keyboard_files("")
+    assert r["can"] == [] and [d["name"] for d in r["drives"]] == ["USER", "USB1"] and not usb.PROVEN
+    assert [x["name"] for x in b.keyboard_files((b"0:\\STYLE").hex())["rows"]] == ["Mine", "a.sty"] and k.files == files
+    for do in usb.FUNCTIONS:
+        with pytest.raises(ApiError, match="cannot do this"):
+            b.keyboard_do({"do": do, "path": (STYLES + b"a.sty").hex(), "name": "b", "to": (b"0:\\STYLE\\Mine").hex()})
+    b.keyboard_send({})
+    assert set(told(k)) <= RECORDED and set(files) < set(k.files) and all(k.files[x] == files[x] for x in files)
 
 
-def test_a_keyboard_of_another_family_gets_no_test():
-    k = Instrument(identity="4300 555510 02000001", model="PSR-E999")
+def test_the_log_has_the_messages_before_a_problem(caplog, monkeypatch):
+    monkeypatch.setattr(usb, "ANSWER_S", 0.1)
+    k = Instrument({STYLES + b"my secret song.sty": b"a"})
     w = watch(Ports(k))
-    heard = len(k.heard)
-    assert w.model == "PSR-E999" and w.learn() == ([], []) and len(k.heard) == heard
 
-
-def quick(ask):
-    return lambda self, message, *answers, wait=0: ask(self, message, *answers, wait=min(wait or 2, 0.05))
-
-
-def test_the_test_leaves_the_files_of_the_user_alone(monkeypatch):
-    monkeypatch.setattr(usb.Keyboard, "_ask", quick(usb.Keyboard._ask))
-    k = Instrument({rb"0:\TEXT\SongToMIDI test": None, rb"0:\TEXT\SongToMIDI test\mine.txt": b"mine", rb"0:\STYLE\SongToMIDI test.txt": b"mine"})
-    before = dict(k.files)
-    assert watch(Ports(k)).learn() == ([], []) and k.files == before
-    k.files = {rb"0:\TEXT": None}                                              # no folder for styles, and it takes no file
-    k.refuse = 0
-    assert watch(Ports(k)).learn() == ([], []) and list(k.files) == [rb"0:\TEXT"]
+    def stop(x):
+        x.free(0)
+        k.silent = True
+        x.folder(STYLES)
+    with pytest.raises(UsbError, match="did not answer. Switch it off and on"):
+        w.use(stop)
+    assert "> 00 05 06 00 00 | < 00 05 06 01" in caplog.text and "> 00 05 04 00 3f" in caplog.text and "secret" not in caplog.text
 
 
 def test_no_midi_on_this_computer():
@@ -332,9 +335,9 @@ def test_the_window_sends_the_style(tmp_path, monkeypatch, raw):  # noqa: F811
 def test_the_window_knows_the_keyboard(tmp_path, monkeypatch, raw):  # noqa: F811
     b = window(tmp_path, monkeypatch, raw, Instrument({b"0:\\STYLE\\Mine": None, b"0:\\STYLE\\Mine\\a.sty": b"abc"}))
     here = {"model": "PSR-SX720", "keyboard": "PSR-SX720", "copied": None}
-    assert b.ping()["keyboard"] == b.hello()["keyboard"] == {**here, "tested": False}
+    assert b.ping()["keyboard"] == b.hello()["keyboard"] == here
     r = b.keyboard_files("")
-    assert (r["can"], r["left"]) == (ALL, []) and b.ping()["keyboard"] == {**here, "tested": True}
+    assert r["can"] == []
     (drive,) = r["drives"]
     assert drive["name"] == "USER" and drive["free"] == 1061703680
     style = next(r for r in drive["rows"] if r["name"] == "STYLE")
@@ -350,7 +353,7 @@ def test_the_window_knows_the_keyboard(tmp_path, monkeypatch, raw):  # noqa: F81
             b.keyboard_do({"do": "delete", "path": bad})
     for model, value in (("PSR-SX720+", "PSR-SX720"), ("PSR-S999", "other"), ("Genos2", "Genos2")):
         b.usb.model = model
-        assert b.ping()["keyboard"] == {"model": model, "keyboard": value, "tested": False, "copied": None}
+        assert b.ping()["keyboard"] == {"model": model, "keyboard": value, "copied": None}
 
 
 def test_the_window_changes_the_files_of_the_keyboard(tmp_path, monkeypatch, raw):  # noqa: F811
@@ -365,9 +368,8 @@ def test_the_window_changes_the_files_of_the_keyboard(tmp_path, monkeypatch, raw
     def names(folder):
         return [r["name"] for r in folder["rows"]]
 
-    with pytest.raises(ApiError, match="cannot do this"):                      # the test comes first
-        do("delete", mine)
-    assert b.keyboard_files("")["can"] == ALL
+    monkeypatch.setattr(usb, "PROVEN", {"PSR-SX720"})
+    assert b.keyboard_files("")["can"] == list(usb.FUNCTIONS)
     r = do("copy", STYLES + b"b.sty")
     again = do("copy", STYLES + b"b.sty")["name"]
     assert (r["name"], again) == ("b.sty", "b (2).sty")
@@ -409,7 +411,7 @@ def test_the_window_changes_the_files_of_the_keyboard(tmp_path, monkeypatch, raw
 def test_a_style_that_left_its_place_can_be_sent_again(tmp_path, monkeypatch, raw):  # noqa: F811
     k = Instrument({b"0:\\STYLE\\Mine": None})
     b = window(tmp_path, monkeypatch, raw, k)
-    b.keyboard_files("")
+    monkeypatch.setattr(usb, "PROVEN", {"PSR-SX720"})
     path = STYLES + b.keyboard_send({})["name"].encode()
     entry = b.entry
     assert sent(b) and b.keyboard_do({"do": "delete", "path": (STYLES + b"Mine").hex()})["files"] == [] and sent(b)
@@ -420,22 +422,6 @@ def test_a_style_that_left_its_place_can_be_sent_again(tmp_path, monkeypatch, ra
     assert b.keyboard_do({"do": "rename", "path": path.hex(), "name": "New"})["files"] == []        # it is of another song
     b.history_open(entry)
     assert not sent(b)
-
-
-def test_the_test_of_the_keyboard_is_done_one_time(tmp_path, monkeypatch, raw):  # noqa: F811
-    monkeypatch.setattr(usb.Keyboard, "_ask", quick(usb.Keyboard._ask))
-    k = Instrument()
-    k.cannot = {1}
-    b = window(tmp_path, monkeypatch, raw, k)
-    r = b.keyboard_files("")
-    assert (r["can"], r["left"]) == (["copy"], ["SongToMIDI test.txt"]) and b.ping()["keyboard"]["tested"]
-    k.cannot, heard = set(), len(k.heard)
-    assert b.keyboard_files("")["can"] == ["copy"] and not any(m[3:7] == b"\0\5\1\0" for m in k.heard[heard:])
-    b.learned = {}                                                               # the next start tries it again, and it finds its old file
-    assert not b.ping()["keyboard"]["tested"] and b.keyboard_files("")["can"] == ALL
-    assert not [p for p in k.files if b"SongToMIDI" in p]
-    b.learned = {}
-    assert b.ping()["keyboard"]["tested"]                                        # all functions work: no test again
 
 
 def test_no_keyboard_and_no_style(tmp_path, monkeypatch, raw):  # noqa: F811

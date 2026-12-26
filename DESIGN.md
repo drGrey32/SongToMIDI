@@ -435,11 +435,10 @@ to the keyboard only with a click. The app shows all files, not only styles.
   - **Copy to computer** puts files in the folder for the files, and the line has **Show in folder**; it never replaces a file. **Delete** asks first, because the keyboard
     cannot bring a file back. The keyboard's own folders and the Expansion Packs have only Open. A folder is read each time that it opens. The dates do not show: the
     keyboard has no clock, so they are not true.
-- **The test of the keyboard.** These messages were never on a real keyboard (EXPERTS). So the first time that the user opens the list, SongToMIDI tests each function
-  with a small file and a folder of its own, and deletes them again. That needs 1 to 2 s, and the note says so. Only the functions that worked show. The user does
-  nothing for it. A function that did not work: one line says which one, and SongToMIDI tests again after its next start.
+- **Only what a real keyboard did.** The messages for copy, rename, move, delete and new folder were never on a real keyboard (EXPERTS). They do not show until a
+  recording of a real keyboard has them (`usb.PROVEN`). Withdrawn in 0.28.3: the automatic test of these functions, after which the owner's keyboard did not answer any more.
 - **Send to** never replaces a file: a second style with the same name gets a number. A style that the user renames, moves or deletes on the keyboard can be sent again.
-- A problem shows where the user clicked, with the next step ("The keyboard did not answer. Stop the style and the song on the keyboard, then try again.").
+- A problem shows where the user clicked, with the next step ("The keyboard did not answer. Switch it off and on, then try again.").
 
 ## 5. Signature moment
 

@@ -1,12 +1,11 @@
 /* The file manager of the keyboard on the USB cable (DESIGN.md 4.19): a window with its drives and folders at the side, the files as tiles, and
    what the user can do with them in the menu of a right click and in the bar at the bottom. It works as each file manager does: a click selects,
    Ctrl or ⌘ and Shift select more, a double click opens a folder, a tile goes into another folder when it is dragged there. Only the functions
-   that the keyboard showed in the test of SongToMIDI are there (`can`). app.js gives this file its helpers (SongToMIDIKeyboard.start). */
+   that a real keyboard of this model did are there (`can`, usb.PROVEN). app.js gives this file its helpers (SongToMIDIKeyboard.start). */
 "use strict";
 
 window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, words, setText, setProblem, openModal, closeModal, closesWith, folderName, showFolder, filesOf }) {
   const box = $("plug"), button = $("plug-btn"), note = $("plug-note"), grid = $("files-grid"), side = $("files-side"), menu = $("files-menu"), erase = $("erase-dialog");
-  const NAMES = { copy: "copy files to the computer", delete: "delete files", rename: "rename files", folder: "make folders", move: "move files" };
   const PICTURES = { sty: "keys", prs: "keys", mid: "note", mp3: "note", wav: "note" };
   const MAC = /mac/i.test(navigator.userAgent);
   let asked = 0, can = [], drives = [], busy = false, copying = "";
@@ -394,8 +393,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     [known, here, rows, trail, chosen, first, moving, drives] = [new Map(), "", [], [], new Set(), "", null, []];
     if (state.plugged) setText($("plug-h"), state.plugged.model);
     render();
-    setText(note, !state.plugged ? "The keyboard is not connected."
-      : state.plugged.tested ? "Reading the keyboard…" : "Reading the keyboard. The first time, SongToMIDI tests it with its own small file. Your files do not change.");
+    setText(note, state.plugged ? "Reading the keyboard…" : "The keyboard is not connected.");
     if (!state.plugged) return;
     let got;
     try { got = await api.keyboardFiles(""); } catch (e) { if (mine === asked) setProblem(note, words(e)); return; }
@@ -406,9 +404,6 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     if (drives.length) [here, rows] = [drives[0].path, drives[0].rows];
     render();
     count();
-    const not = Object.keys(NAMES).filter((x) => !can.includes(x)).map((x) => NAMES[x]);
-    if (not.length || got.left.length) setText(note, [not.length ? "SongToMIDI cannot do this on this keyboard: " + not.join(", ") + "." : "",
-      got.left.length ? "“" + got.left.join("”, “") + "” from the test stays on the keyboard. You can delete it there." : ""].filter(Boolean).join(" "));
   }
   button.addEventListener("click", () => { if (!busy) show(); openModal(box, $("plug-h")); });       // a copy goes on while the window is closed
   closesWith(box, $("plug-close"), () => { menu.hidden = true; closeModal(box, button.hidden ? $("history-btn") : button); });
