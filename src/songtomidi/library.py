@@ -24,6 +24,7 @@ LIKE = {35: 36, 40: 38, 44: 42, 26: 46, 52: 49, 55: 49, 57: 49, 53: 51, 59: 51, 
 PERCUSSION = (54, 56, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 73, 74, 75, 76, 77, 80, 81)      # the same in each kit
 KIT_FADE_S = 0.25                                       # a cymbal that is longer than KIT_S fades out
 CRASH_S = 2.0                                           # s: a crash rings longer than KIT_S (_ring)
+CYMBALS = {"kit": {49: 5.0, 51: 7.0}, "808kit": {49: 2.5}}      # the crash and the ride of these kits are 14, 17 and 8 dB softer than those of the others
 FOLDER = Path(__file__).with_name("library")
 
 
@@ -46,12 +47,14 @@ def notes_of(kind: str, which: int = 0) -> np.ndarray:
         return f.read(n * size, dtype="float32").reshape(n, size)
 
 
-def play(kind: str, notes, seconds: float, which: int = 0) -> np.ndarray:
-    """The notes (start s, end s, pitch, velocity) with a sound of the library, mono at RATE."""
+def play(kind: str, notes, seconds: float, which: int = 0, cymbals: bool = False) -> np.ndarray:
+    """The notes (start s, end s, pitch, velocity) with a sound of the library, mono at RATE. cymbals: for the user, a kit has its cymbals as loud as
+    the other kits (CYMBALS). The comparison with a recording (sounds.rank) was made without this."""
     row = index()[kind]
     if not row.get("kit"):
         return render(notes_of(kind, which), row["pitches"], notes, seconds)
-    return render(notes_of(kind, which), None, notes, seconds) + render(notes_of("percussion"), None, notes, seconds, PERCUSSION)
+    louder = CYMBALS.get(kind, {}) if cymbals else {}
+    return render(notes_of(kind, which), None, notes, seconds, louder=louder) + render(notes_of("percussion"), None, notes, seconds, PERCUSSION)
 
 
 def _ring(x: np.ndarray) -> np.ndarray:
@@ -72,7 +75,7 @@ def _ring(x: np.ndarray) -> np.ndarray:
     return out[:n]
 
 
-def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS) -> np.ndarray:
+def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS, louder=None) -> np.ndarray:
     """The same with recorded notes (note, samples at RATE) of these pitches. pitches None: the hits of a drum kit."""
     out = np.zeros(int((seconds + 2) * RATE), np.float32)
     rows = np.asarray(notes, np.float64).reshape(-1, 4)
@@ -85,7 +88,7 @@ def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS) -> np.n
             if p in hits and 0 <= a < seconds:
                 i = int(a * RATE)
                 x = (crash if p == 49 else sound[hits.index(p)] * end)[: len(out) - i]
-                out[i: i + len(x)] += x * (v / 100) ** 1.5
+                out[i: i + len(x)] += x * (v / 100) ** 1.5 * (louder or {}).get(p, 1.0)
         return out[: int(seconds * RATE)]
     pitches, fade = np.asarray(pitches), int(0.1 * RATE)
     keep, turn = int(0.45 * RATE), int((HOLD - 0.05) * RATE)     # a longer note repeats the last part of the recorded one ...

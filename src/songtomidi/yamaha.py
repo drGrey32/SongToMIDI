@@ -1003,7 +1003,7 @@ def example(raw: dict, track: int, kind: str = "", song: str = "") -> bytes:
     start = max(lines, key=lambda a: (int(np.sum((notes[:, 0] >= a - 0.05) & (notes[:, 0] < a + EXAMPLE_S))), -a))
     if kind:
         near = notes[(notes[:, 0] >= start - 0.05) & (notes[:, 0] < start + EXAMPLE_S)] - [start, start, 0, 0]
-        x, rate = library.play(kind, np.maximum(near, [0, 0, 0, 1]), EXAMPLE_S), library.RATE
+        x, rate = library.play(kind, np.maximum(near, [0, 0, 0, 1]), EXAMPLE_S, cymbals=True), library.RATE
     else:
         with sf.SoundFile(song) as f:
             rate, x = f.samplerate, _read(f, start, start + EXAMPLE_S).mean(1)
@@ -1069,7 +1069,7 @@ def piece(raw: dict, choice: dict, name: str, part: str, line: int | None = None
         """The notes that start from first to end (s), from first to until. At end, the keyboard stops the notes that are held."""
         rows = near[(near[:, 0] >= first - 1e-9) & (near[:, 0] < end - 1e-6)] - [first, first, 0, 0]
         rows[:, 1] = np.minimum(rows[:, 1], end - first - 0.01)
-        return library.play(kind, rows, until - first + 0.01)[: int(round((until - first) * rate))]
+        return library.play(kind, rows, until - first + 0.01, cymbals=True)[: int(round((until - first) * rate))]
 
     if len(near) and (name, part) not in gains:
         want = balance.loudness("kit" if track["drums"] else family(track["program"]), notes, s["seconds"], beat_s)
