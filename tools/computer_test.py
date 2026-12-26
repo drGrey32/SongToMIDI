@@ -18,6 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RATE, BARS = 44100, 10
+# These use the lock files of the program, which are in one folder of the user on Windows: not at the same time as a conversion
+ALONE = ["tests/test_installer.py", "tests/test_window_robust.py"] if sys.platform == "win32" else []
 CHORDS = [(43, (67, 71, 74)), (38, (66, 69, 74)), (40, (67, 71, 76)), (36, (67, 72, 76))]        # the bass note and the chord of each bar
 
 
@@ -26,9 +28,10 @@ def run_all(*qualities: str):
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONUTF8": "1"}
     start, me = time.monotonic(), [sys.executable, str(Path(__file__))]
     clock = lambda what: print(f"{what}: {time.monotonic() - start:.0f} s after the start", flush=True)
+    pytest = [sys.executable, "-m", "pytest", "-q"]
+    later = [f"--ignore={name}" for name in ("tests/test_usb_mac.py", *ALONE)]
     with open("tests.txt", "w+", encoding="utf-8") as out:
-        tests = subprocess.Popen([sys.executable, "-m", "pytest", "-q", "-n", "auto", "--ignore=tests/test_usb_mac.py"], cwd=ROOT, env=env,
-                                 stdout=out, stderr=subprocess.STDOUT)
+        tests = subprocess.Popen([*pytest, "-n", "auto", *later], cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT)
         try:
             subprocess.run([*me, "make", "song.wav"], env=env, check=True)
             for quality in qualities:
@@ -40,6 +43,9 @@ def run_all(*qualities: str):
             out.seek(0)
             print(out.read())
             clock("the tests")
+    if ALONE:
+        failed |= subprocess.run([*pytest, *ALONE], cwd=ROOT, env=env).returncode
+        clock("the tests that run alone")
     subprocess.run([*me, "window"], env=env, check=True)
     clock("the window")
     if failed:
