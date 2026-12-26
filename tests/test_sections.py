@@ -77,7 +77,7 @@ def test_the_singer():
 
 # ---- the network ---------------------------------------------------------------------------------------------------------------
 
-def test_the_network(tmp_path):
+def test_the_network(tmp_path, monkeypatch):
     torch = pytest.importorskip("torch")
     sf = pytest.importorskip("soundfile")
     from songtomidi import allin1 as A
@@ -93,14 +93,15 @@ def test_the_network(tmp_path):
     for i, k in enumerate(("bass", "drums", "vocals", "guitar", "other")):
         files[k] = str(tmp_path / f"{k}.wav")
         sf.write(files[k], 0.1 * np.sin(2 * np.pi * 110 * (i + 1) * t) * (1 + 0.1 * rng.random(len(t))), rate)
-    calls = []
+    calls, got, listen = [], [], A.listen
+    monkeypatch.setattr(A, "listen", lambda spec, *a: got.append(spec) or listen(spec, *a))
     heard = S.hear(files, "cpu", lambda i, n: calls.append((i, n)))
-    assert heard["tracks"].shape == (3, 600, 81) and heard["new"].shape == (600,) and heard["label"].shape == (600, 10)
+    assert got[0].shape == (4, 600, 81) and heard["new"].shape == (600,) and heard["label"].shape == (600, 10)
     assert np.allclose(heard["label"].sum(1), 1, atol=1e-4) and 0 <= heard["new"].min() <= heard["new"].max() <= 1
     assert len(calls) == A.MODELS and len(heard["voice"]) == 60
     # guitar and other are one track for the network
     both = A.spectrogram(sf.read(files["guitar"])[0] + sf.read(files["other"])[0], rate)
-    assert np.allclose(heard["tracks"][2], both, atol=1e-3)
+    assert np.allclose(got[0][S.TRACKS.index("other")], both, atol=1e-3)
     again = S.hear(files, "cpu", lambda i, n: None)
     assert np.array_equal(again["new"], heard["new"]) and torch.is_tensor(torch.zeros(1))
     assert S.hear({"song": files["bass"]}, "cpu", None) is None                                     # the song was not separated
