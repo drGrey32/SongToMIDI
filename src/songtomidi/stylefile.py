@@ -136,13 +136,14 @@ def style(raw: dict, choice: dict) -> bytes:
         fixed = s["name"].startswith(("Intro", "Ending"))        # it has its own chords
         held = _held(raw, s, c["shift"])
         # a bar with no event stops some keyboards: each bar sets the expression of its channels again
-        events += [(at + bar, mido.Message("control_change", channel=channel, control=11, value=127))
-                   for bar in range(0, end - at, meter * beat_ticks) for channel in [to for _, _, to in parts] + (
-                       [] if fixed else list(second.values()))]
+        events += [(at + bar, mido.Message("control_change", channel=channel, control=11, value=s["expression"].get(part, 127)))
+                   for bar in range(0, end - at, meter * beat_ticks) for part, _, to in parts
+                   for channel in (to, *([second[part]] if part in second and not fixed else []))]
         if s["home"] is not None:                                # the last chord of an ending dies away: the keyboard stops after it
             first, last = (at + int(x * beat_ticks) for x in fading(s))
             steps = np.linspace(127, FADE, 24)
-            events += [(first + int((last - 1 - first) * k / (len(steps) - 1)), mido.Message("control_change", channel=to, control=11, value=int(v)))
+            events += [(first + int((last - 1 - first) * k / (len(steps) - 1)), mido.Message("control_change", channel=to, control=11,
+                                               value=max(1, int(v * s["expression"].get(part, 127) / 127))))
                        for part, _, to in band for k, v in enumerate(steps) if k]
         for part, _, to in parts:
             x = s["notes"].get(part)

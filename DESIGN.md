@@ -295,8 +295,8 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
 "waveform up top, buttons below", "as realistic as possible"). Then comes a mixer with one row for each instrument, as in a music program. From the top:
 
 0. **Play here** (two radio buttons): **The style** (the notes of the file with an example of each chosen sound, at one tempo,
-   with the volumes and places of the file and a little room) or **The original song** (without the instruments that are off). A change goes on at once
-   at the same place in the bar, and both are equally loud. The page plays the style with the chords of the song. On the keyboard, the band follows
+   with the volumes and places of the file and a little room) or **The original song** (the recording itself: the switches and levels are for the style). A change goes on at once
+   at the same place in the bar, and both are equally loud in each section. The page plays the style with the chords of the song. On the keyboard, the band follows
    the left hand of the player: there is no choice for this (owner, 2026-12-25).
 1. **The song** (96 px high): its sound, with the letter and the name over each part, "A · Verse" (a click plays that button). A part where the band
    changes, for example where the drums start, is two parts. The piece of the
@@ -341,9 +341,10 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
      keyboard. The style goes on while the drawer is open, so the user hears each sound in it; the 5 nearest ones are ready before the click. **Listen** plays an
      example alone: the style is silent for that time. Under each name is what it is, in simple words ("Clean guitar with chorus"); a search by name also shows the group. An example
      plays the same 8 s of the song each time; one line says that the sounds of the keyboard itself are a little different, because Yamaha gives no recordings.
-   - **The level**: a slider from 1 to 127, the number that the mixer of the keyboard shows. The groove is filled up to the handle, and the strong part of it shows how
+   - **The level**: a slider from 1 to 127; 100 is the automatic level of each instrument, so equally loud instruments have equal sliders. The groove is filled up to the handle, and the strong part of it shows how
      loud the instrument is now (not under reduced motion). A small mark is the automatic level: all instruments are equally loud there (EXPERTS). The handle finds the mark by itself
      when it is near; the arrow keys go step by step. The slider works at once, and the level stays with this song. **Reset levels** (quiet) shows only after a change.
+   - **Where it plays**: an instrument that is on but not in each Main has a line under its name: "Only in Main B, Main D".
    - **Key** is at the right end of the heading.
 
    The user does not have to change anything here. A chosen sound and a level are for this song only: the next song
@@ -428,7 +429,7 @@ to the keyboard only with a click. The app shows all files, not only styles.
   - **A right click** selects the tile and opens the menu: Open, Copy to computer, Rename, Move, and after a line Delete…, with their keys. On free space: New folder,
     Select all. The same functions are buttons at the bottom, because a right click is a hidden way (COMP-05). The menu key opens the menu too.
   - **The selection** is the one of each file manager (COMP-58): click, Ctrl or ⌘, Shift, the arrow keys, Ctrl+A, Escape, and the first letter of a name. A double click or
-    Enter opens a folder; Backspace goes back; F2 renames; Delete deletes. The functions work for many files; the line says "2 of 5".
+    Enter opens a folder; **Back** and Backspace go to the folder above, never to the place that the user saw before; F2 renames; Delete deletes. The functions work for many files; the line says "2 of 5".
   - **Rename and New folder** put a field in the tile, with the name selected and without the ending. Enter or a click next to it keeps the name; Escape does not.
   - **Move**: drag the tiles onto a folder, a place at the side or a part of the path (it gets a 2 px line); or choose Move, open the new folder and click **Move here**, as
     on the keyboard itself.
@@ -653,6 +654,10 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-26 | Each instrument is as loud as the others in each section, and the switch of one changes no other one; all sliders start at 100. Withdrawn: one volume for the whole style, which depended on all instruments; the volume of the keyboard's mixer on the slider (4.16) | Owner: "the instruments should have the same relative volumes", "why when enabling an instrument changes every other instrument's volume?" |
+| 2026-12-26 | The original song is the recording itself (4.16). Withdrawn: the separated instruments that are on | Owner: "it sounds reverb-y, echoey, does not sound clean and professional" |
+| 2026-12-26 | An instrument that never plays is off at the start, and a line says where the other ones play (4.16) | Owner: "Why is there an enabled instrument but never plays?" |
+| 2026-12-26 | Back in the file manager goes to the folder above (4.19) | Owner: "should not be an undo button" |
 | 2026-12-26 | Main A to D are 4 or 8 bars in which the band stays the same: a verse without drums and a verse with drums are two buttons. A fill leads back to the groove of its Main, and an ending goes to the chord of the key, which rings and dies away (EXPERTS, Sections). Withdrawn: whole parts of up to 32 bars (0.20) | Owner: "find consistent parts of the song in different variations that i can play along with", "main variation A includes 2 verses, verse 1 without drums and verse 2 with drums", "Ending parts always end abruptly". In 39 styles of Yamaha keyboards a Main has 2 to 8 bars |
 | 2026-12-26 | The lamps are flat and flush, a button moves 2 px, and both are one piece (4.16). Withdrawn: the notch, the glow, 4 units | Owner: "should look flush against the top surface of the button. The button presses way down too much" |
 | 2026-12-26 | A new sound starts at once while the style plays (4.16). Withdrawn: the style stops when the list of sounds opens, and a change on the next bar line | Owner: "Changing instruments should not stop playback" |

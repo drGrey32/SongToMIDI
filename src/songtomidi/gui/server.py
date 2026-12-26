@@ -252,6 +252,8 @@ class Backend:
         self.sent: dict[str, dict] = {}       # {"style" or "lyrics": {"name", "state"}}: what the user sent to the keyboard
         self.lyrics: dict | None = None       # the words of this song from LRCLIB (lyrics.find), when the user asked for them
         self.usb = None                       # usb.Watcher: the keyboard on the USB cable (the program starts it, not the tests)
+        self.original: tuple | None = None    # the recording that "original.wav" has now: (its path, its date)
+        self.original_lock = threading.Lock()
         self.copied: int | None = None        # the per cent of a file that comes from the keyboard now
         self.from_keyboard = ""               # the last file that came from it
         self.style: dict | None = None        # the user's choices on the keyboard style page of this result
@@ -1285,21 +1287,43 @@ class Backend:
     def _yamaha_choice(self, choice) -> dict:
         return {**(choice if isinstance(choice, dict) else {}), "keyboard": self._model()}
 
-    def yamaha_volumes(self, body) -> dict:
-        """The automatic volume of each part for this choice."""
-        from ..yamaha import volumes
+    def yamaha_loud(self, body) -> dict:
+        """How loud each part is in each section for this choice."""
+        from ..yamaha import loud
 
         try:
-            return {"volumes": volumes(self._yamaha(), self._yamaha_choice(body))}
+            return {"loud": loud(self._yamaha(), self._yamaha_choice(body))}
         except (TypeError, ValueError, KeyError, AttributeError) as e:
             raise ApiError("The request is not valid.") from e
 
-    def yamaha_sound(self, stem: str, start: str, end: str) -> bytes:
-        """The recording of one instrument from start to end (seconds) as WAV."""
-        from ..yamaha import sound
+    def _original(self, sounds: dict[str, str]) -> list[str]:
+        """The song as it was recorded, as sound files that play together: the recording itself, or all separated instruments and the voice when the
+        recording is not there any more. Only some of them would sound hollow and with echo: the separation leaves a little of each
+        instrument in the others."""
+        from ..audio import to_wav
+        from ..settings import cache_dir
 
-        path = self._sounds(self._yamaha()).get(stem)
-        if not path:
+        path = "" if "song" in sounds else self._result().recording()
+        if path:
+            try:
+                target, now = cache_dir() / RESULTS / "original.wav", (path, os.path.getmtime(path))
+                if self.original != now or not target.exists():
+                    self.original = None
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    to_wav(path, str(target), ORIGINAL_MAX_S)
+                    self.original = now
+                return [str(target)]
+            except (OSError, RuntimeError) as e:
+                log.warning("the recording cannot be played: %s", e)
+        return [sounds["song"]] if "song" in sounds else list(sounds.values())
+
+    def yamaha_sound(self, stem: str, start: str, end: str) -> bytes:
+        """The recording of one instrument, or of the whole song (stem "song"), from start to end (seconds) as WAV."""
+        from ..balance import EACH
+        from ..yamaha import PIECE_LOUD, sound
+
+        sounds = self._sounds(self._yamaha())
+        if not (sounds if stem == "song" else sounds.get(stem)):
             raise ApiError("The sound of this song is not available any more.", "Convert the song again to listen to its "
                            "sections.", status=404)
         try:
@@ -1309,7 +1333,10 @@ class Backend:
         # Bar 1 can start before the recording (the song starts with an upbeat and no silence)
         if not -30 < a < b or b - a > 300:
             raise ApiError("The request is not valid.")
-        return sound(path, a, b)
+        if stem != "song":
+            return sound([sounds[stem]], a, b)
+        with self.original_lock:                      # one file for all songs
+            return sound(self._original(sounds), a, b, EACH + PIECE_LOUD)              # the page makes it as loud as the style (yamaha.loud)
 
     def yamaha_sounds(self) -> dict:
         """Every sound of the keyboard in Settings."""
@@ -1777,7 +1804,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                            "history-files": lambda: backend.history_files(body.get("id")),
                            "history-remove": lambda: backend.history_remove(body.get("id")),
                            "history-bring-back": lambda: backend.history_bring_back(body.get("id")),
-                           "yamaha-volumes": lambda: backend.yamaha_volumes(body),
+                           "yamaha-loud": lambda: backend.yamaha_loud(body),
                            "lyrics": lambda: backend.lyrics_sheet(body),
                            "print-lyrics": lambda: backend.print_lyrics(body),
                            "prefs": lambda: backend.save_prefs(body),
@@ -2150,6 +2177,7 @@ def _splash(theme: str) -> str:
 
 
 FULL_BYTES = 20_000_000   # less free space than this: a file that could not be made did not fit
+ORIGINAL_MAX_S = 30 * 60    # the style page has no sound for a longer recording (pipeline.LISTEN_MAX)
 SAVE_WAIT_S = 60          # a file is saved, or the keyboard is busy: the window closes when this is done, or after this time
 NO_ANSWER_S = 2           # a page that does not answer the close button for this time: the next click closes the window
 WATCHDOG_SECONDS = 30     # no page in the native window after this time: the window opens in a browser instead

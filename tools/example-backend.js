@@ -348,6 +348,9 @@
     return { title: run.song.title, artist: run.song.artist, key: y.keys.find((k) => k.shift === shift).name, time: "4/4", tempo: 96, parts };
   }
   const styleFile = () => { const f = run.saved.style; return { name: f ? f.name : "", old: !!f && f.state !== stateOf("style") }; };
+  /* As yamaha.loud: all instruments are as loud as the others. The drums start in Main B, and the strings play from Main C on */
+  const loudOf = (sections, parts) => Object.fromEntries(sections.map((s) => [s.name, Object.fromEntries(Object.values(parts)
+    .filter((part) => part && !(part === "Pad" && /[AB]$/.test(s.name)) && !(part === "Rhy2" && s.name === "Main A")).map((part) => [part, 0]))]));
   function yamaha() {
     const base = ofKeyboard(STYLE), secs = run.song.seconds, beat = 60 / 96;
     const count = Math.floor((secs - 1) / beat / 4), beats = [], lines = [], chords = [], phrases = [];
@@ -362,6 +365,7 @@
     for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[4], bars: at(x)[5] }, { name: "Fill " + x, bar: at(x)[6], bars: 1 });
     sections.push({ name: "Ending 1", bar: count - 5, bars: 5 });
     return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "verse", "Main C": "chorus", "Main D": "solo" }, looks: { "Main A": "without drums", "Main B": "with drums" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept || {},
+      loud: loudOf((kept && kept.sections) || sections, Object.fromEntries(base.tracks.map((t) => [t.id, kept && kept.parts && t.id in kept.parts ? kept.parts[t.id] : t.part]))),
       audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), saved: styleFile(), sent: isSent(run) });
   }
 
@@ -519,11 +523,7 @@
     },
     async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { saved: styleFile(), sent: isSent(run) }; },
     async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
-    async yamahaVolumes(choice) {
-      await wait(30);
-      const base = STYLE[""].volumes;
-      return { volumes: Object.fromEntries(Object.values(choice.parts).filter(Boolean).map((part) => [part, base[part] || 66])) };
-    },
+    async yamahaLoud(choice) { await wait(30); return { loud: loudOf(choice.sections, choice.parts) }; },
     /* end: no new notes after it. slow: it gets slower from here to its end (yamaha.slower). tone: the sound of the keyboard, 0 to 1. home: where
        the last chord of an ending starts */
     async yamahaSound(stem, from, to, end = to, skip = 0, slow = null, { tone = 0, quiet = false, home = null } = {}) {
@@ -532,7 +532,9 @@
       const beat = 60 / 96, sin = (f, t) => (Math.sin(2 * Math.PI * f * t) + 0.8 * tone * Math.sin(4 * Math.PI * f * t) + (tone > 0.5 ? 0.5 * Math.sin(6 * Math.PI * f * t) : 0)) / (1 + tone), first = Math.round((from - 0.8) / beat);
       const chords = [[98, 1, 1.25, 1.5], [73.4, 1, 1.26, 1.5], [82.4, 1, 1.19, 1.5], [65.4, 1, 1.26, 1.5]];
       const long = end - from - slow, back = (t) => (slow === null || t <= slow ? t : t >= slow + 1.35 * long ? t - 0.35 * long : slow + (long / 0.7) * (Math.sqrt(1 + (1.4 * (t - slow)) / long) - 1));
-      return wave(to - from - skip + (slow === null ? 0 : 0.35 * long), (time) => {
+      const all = stem === "song" ? ["drums", "bass", "guitar", "other", "vocals"] : [stem];
+      return wave(to - from - skip + (slow === null ? 0 : 0.35 * long), (time) => all.reduce((sum, stem) => sum + one(time, stem), 0) * (stem === "song" ? 0.4 : 1));
+      function one(time, stem) {
         const t = back(time + skip), stops = Math.exp(-12 * Math.max(0, t + from - end));
         if (quiet) return 0;
         const last = home !== null && t >= home, fades = last ? Math.min(1, Math.max(0, 2 - (t - home) / (2 * beat))) : 1;
@@ -543,7 +545,7 @@
         if (stem === "guitar") return 0.16 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 4 * c[j], h), 0) * Math.exp(-6 * h) * stops;
         if (stem === "other") return 0.08 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 2 * c[j], t), 0) * stops;
         return stops * 0.2 * sin(c[0] * 4 * [1, 1.5, 1.25, 2][b % 4], u) * Math.exp(-2 * u);
-      });
+      }
     },
     async lyrics(choice) { if (choice.sections) await this.yamahaKeep(choice); await wait(600); return lyrics(choice); },
     async printLyrics() { fail("Example only: in the app, this opens the chords in the web browser."); },

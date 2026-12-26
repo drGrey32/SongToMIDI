@@ -1,11 +1,11 @@
-"""The volumes of a style (balance.py): the same loudness for each song and each section, and room for the right hand."""
+"""The volumes of a style (balance.py): each instrument is as loud as the others, in each section."""
 import copy
 from itertools import pairwise
 
 import numpy as np
 import pytest
 from keyboard import Keyboard
-from test_yamaha import backend, raw_of, read, save
+from test_yamaha import backend, raw_of, read, save, volumes
 
 from songtomidi import balance as BA
 from songtomidi import yamaha as Y
@@ -31,10 +31,13 @@ def measured(raw, choice=None):
     out = {name: {} for name, _ in marks[:-1]}
     for part, (track, _) in tracks.items():
         volume = [e.value for e in track if e.type == "control_change" and e.control == 7]
+        turned = {}                                            # the expression at the start of each section
         assert len(volume) == 1, "the volume of a part changes in the style"
         kind, now, open_, notes = "kit" if part in Y.DRUM_PARTS else None, -raw["meter"] * Y.PPQ, {}, []        # one bar before the first section
         for e in track:
             now += e.time
+            if e.type == "control_change" and e.control == 11:
+                turned[now] = e.value
             if e.type == "program_change" and kind is None:
                 kind = Y.family(e.program)
             if e.type == "note_on":
@@ -46,38 +49,41 @@ def measured(raw, choice=None):
         for (name, a), (_, b) in pairwise(marks):
             x = notes[(notes[:, 0] >= a) & (notes[:, 0] < b)]
             if len(x):
-                out[name][part] = BA.loudness(kind, x, (b - a) * s, s) + 40 * np.log10(volume[0] / 100)
+                out[name][part] = BA.loudness(kind, x, (b - a) * s, s) + 40 * np.log10(volume[0] / 100 * turned[a] / 127)
     return out
-
-
-def total(parts):
-    return BA._sum_db(parts.values())
 
 
 MIXES = [{"drums": -20, "bass": -20, "piano": -20}, {"drums": -45, "bass": -42, "piano": -50},
          {"drums": -12, "bass": -35, "piano": -30}, {"drums": -30, "bass": -14, "piano": -33}]
 
 
-@pytest.mark.parametrize("mix", MIXES)
-def test_each_style_is_as_loud_as_the_last_one(raw, mix):
-    m = measured(with_mix(raw, **mix))
-    main = [total(p) for name, p in m.items() if name.startswith("Main")]
-    assert abs(np.mean(main) - (BA.LEAD - BA.UNDER_LEAD)) < 0.6                    # as a loud or a very quiet recording
-    for name, p in m.items():
-        lo, hi = BA.MAIN_RANGE if name.startswith("Main") else BA.OTHER_RANGE
-        assert lo - 0.7 < total(p) - np.mean(main) < hi + 0.7, name                # no jump from section to section
-
-
 @pytest.mark.parametrize("mix", [{}, *MIXES])
 def test_no_instrument_is_loud_or_quiet_next_to_the_others(raw, mix):
-    """While they play, all instruments are equally loud, also when the recording has one in front (owner, 2026-12-26)."""
+    """While they play, all instruments are equally loud in each section, also when the recording has one in front (owner, 2026-12-26)."""
     c = Y.check(with_mix(raw, **mix), {})
     sections, _, auto, _ = Y._levelled(raw, c)
     beat_s, kinds = Y._beat_s(raw), Y._arrange(raw, c)[2]
-    loud = {p: BA.playing(kinds[p], [(s["notes"][p], s["beats"]) for s in sections if s["name"].startswith("Main") and len(s["notes"].get(p, ()))],
-                          beat_s) + 40 * np.log10(v / 100) for p, v in auto.items()}
-    assert len(loud) == 3 and max(loud.values()) - min(loud.values()) < 0.7
+    for s in (s for s in sections if s["name"].startswith("Main")):
+        loud = {p: BA.playing(kinds[p], [(x, s["beats"])], beat_s) + 40 * np.log10(auto[p] / 100 * s["expression"][p] / 127) for p, x in s["notes"].items()}
+        assert loud and max(abs(x - BA.EACH) for x in loud.values()) < 0.7, (s["name"], loud)
     assert BA.level([], {}, 1.0) == {}
+
+
+def test_an_instrument_that_is_switched_off_changes_no_other_one(raw):
+    c = Y.check(raw, {})
+    _, _, auto, _ = Y._levelled(raw, c)
+    for t in (t for t in raw["tracks"] if t["part"]):
+        less = volumes(raw, {"parts": {str(t["id"]): ""}})
+        assert less == {p: v for p, v in auto.items() if p != t["part"]}
+
+
+def test_a_section_with_few_notes_is_as_loud_as_a_full_one():
+    """The volume is for the softest section, and the expression turns the part down in the others."""
+    chord = lambda pitches: np.array([[b, b + 1, p, 90] for b in range(16) for p in pitches], float)
+    rows = [{"name": n, "beats": 16, "notes": {"Chd1": chord(p)}} for n, p in (("Main A", (60,)), ("Main B", (48, 52, 55, 60, 64)), ("Fill A", (48, 52, 55, 60)))]
+    volume = BA.level(rows, {"Chd1": "clean"}, 0.5)["Chd1"]
+    turned = [s["expression"]["Chd1"] for s in rows]
+    assert turned[0] == turned[2] == 127 and turned[1] < 115 and volume < 127                # a fill has the volume of its Main
 
 
 def test_an_instrument_with_few_notes_is_not_louder():
@@ -93,16 +99,14 @@ def test_an_instrument_with_few_notes_is_not_louder():
 
 def test_the_velocities_stay_in_the_middle_and_keep_the_accents():
     v = np.array([20.0, 40, 40, 40, 120])
-    out = BA.velocities(v, 40, 40, BA.ACCENTS)
+    out = BA.velocities(v, BA.ACCENTS)
     assert out[1] == BA.NOMINAL and out[0] < out[1] < out[4] and out.min() >= BA.VELOCITY[0] and out.max() <= BA.VELOCITY[1]
-    quiet, loud = BA.velocities(np.array([40.0]), 40, 80, BA.ACCENTS), BA.velocities(np.array([80.0]), 80, 80, BA.ACCENTS)
-    assert 78 < quiet[0] < loud[0] == BA.NOMINAL                                   # a soft verse stays a little softer
 
 
 def test_a_level_that_the_user_moved_goes_into_the_file_and_stays_with_the_song(raw, tmp_path, monkeypatch):
     b = backend(tmp_path, monkeypatch, raw)
     b.save_prefs({"keyboard": "PSR-SX720"})
-    auto = b.yamaha()["volumes"]
+    auto = volumes(raw, {"keyboard": "PSR-SX720"})
     assert set(auto) == {"Rhy2", "Bass", "Chd2"}
     bass = next(str(t["id"]) for t in raw["tracks"] if t["name"] == "Bass")
 
@@ -114,10 +118,10 @@ def test_a_level_that_the_user_moved_goes_into_the_file_and_stays_with_the_song(
     assert in_file({}) == auto
     choice = {"levels": {bass: 40 * np.log10(40 / auto["Bass"])}}
     assert in_file(choice) == {**auto, "Bass": 40} and b.yamaha()["choice"]["levels"] == choice["levels"]
-    assert b.yamaha_volumes(choice)["volumes"] == auto                             # the mark on the slider stays where it is
+    assert b.yamaha_loud(choice)["loud"] == b.yamaha_loud({})["loud"]              # the automatic level stays
     # another sound: as much softer as before
     other = {**choice, "chosen": {bass: "0/112/35"}}
-    assert 40 * np.log10(in_file(other)["Bass"] / b.yamaha_volumes(other)["volumes"]["Bass"]) == pytest.approx(choice["levels"][bass], abs=0.4)
+    assert 40 * np.log10(in_file(other)["Bass"] / volumes(raw, {**other, "keyboard": "PSR-SX720"})["Bass"]) == pytest.approx(choice["levels"][bass], abs=0.4)
     assert "levels" not in backend(tmp_path, monkeypatch, raw).yamaha()["choice"]                                  # the next song
 
 
@@ -128,7 +132,7 @@ def test_a_level_that_is_not_a_number(raw, tmp_path, monkeypatch):
     bass = next(t["id"] for t in raw["tracks"] if t["name"] == "Bass")
     for bad in ({str(bass): "loud"}, {str(bass): [1]}, 7, "x"):
         with pytest.raises(ApiError):
-            b.yamaha_volumes({"levels": bad})
+            b.yamaha_loud({"levels": bad})
     for level, value in ((999, 127), (-999, 1), (float("inf"), 127), (float("nan"), None)):
         _, _, auto, final = Y._levelled(raw, Y.check(raw, {"levels": {str(bass): level, "77": 5}}))
         assert final == {**auto, "Bass": value or auto["Bass"]}

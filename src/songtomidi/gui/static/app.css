@@ -736,6 +736,8 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 .strip-on .switch { flex: none; }
 .strip-icon { display: grid; color: var(--c); }
 .strip-icon .icon { width: 24px; height: 24px; }
+.strip-text { display: grid; min-width: 0; }
+.strip-where { font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .strip-name { min-width: 0; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
 .strip-on:not(:has(input:checked)) { color: var(--text-2); }
 .strip-on:not(:has(input:checked)) .strip-name { font-weight: var(--weight-text); }

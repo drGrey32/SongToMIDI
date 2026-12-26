@@ -346,7 +346,7 @@ def test_the_sounds_of_the_keyboard():
     special = next(x[0] for _, rows in Y.all_sounds("PSR-SX720")["notes"] for x in rows if x[0].startswith("8/"))
     msb, lsb, program = (int(x) for x in special.split("/"))
     chosen = {"keyboard": "PSR-SX720", "chosen": {number: special}}
-    volume = Y.volumes(raw, chosen)["Bass"]
+    volume = volumes(raw, chosen)["Bass"]
     assert Keyboard(F.style(raw, chosen)).setup[10] == {7: volume, 10: 64, 91: 6, 0: msb, 32: lsb, "program": program - 1}
     assert bank("PSR-SX720", {number: special}) == (0, 114, 34)
     assert bank("PSR-SX720", {number: "99/99/99"}) == (0, 114, 34)                            # the keyboard does not have it
@@ -417,8 +417,9 @@ def test_the_style_plays_with_the_chosen_sounds(tmp_path):
     c = Y.check(raw, choice)
     sections, _, auto, _ = Y._levelled(raw, c)
     notes = next(s for s in sections if s["name"] == "Main A")["notes"]
-    want = [balance.loudness("bass", notes["Bass"], 1.0, 0.5) + 40 * np.log10(auto["Bass"]),
-            balance.loudness("piano", notes[piano["part"]], 1.0, 0.5) + 40 * np.log10(auto[piano["part"]])]
+    turned = next(s for s in sections if s["name"] == "Main A")["expression"]
+    want = [balance.loudness("bass", notes["Bass"], 1.0, 0.5) + 40 * np.log10(auto["Bass"] * turned["Bass"]),
+            balance.loudness("piano", notes[piano["part"]], 1.0, 0.5) + 40 * np.log10(auto[piano["part"]] * turned[piano["part"]])]
     got = [balance.measure(play("Bass")[:, 0], 32000), balance.measure(x[:, 0], 32000)]
     assert got[0] - got[1] == pytest.approx(want[0] - want[1], abs=1.0)
     assert np.abs(play("Rhy2", "Fill A")).max() > 0.05 and bass["part"] == "Bass"
@@ -445,7 +446,7 @@ def test_a_chosen_sound_stays_with_its_song(tmp_path, monkeypatch):
     assert bass["voices"][1]["kind"] == bass["voices"][0]["kind"]
     again = backend(tmp_path, monkeypatch, raw)
     after = again.yamaha()
-    assert after["keyboard"] == "PSR-SX720" and after["tracks"] == before["tracks"] and after["volumes"] == before["volumes"]
+    assert after["keyboard"] == "PSR-SX720" and after["tracks"] == before["tracks"] and after["loud"] == before["loud"]
 
 
 def test_sections_that_overlap_are_all_complete_in_the_file():
@@ -521,7 +522,8 @@ def test_an_ending_rings_and_dies_away():
     bass = [((t - section["start"]) / q, m.value) for t, m in k.events
             if m.type == "control_change" and m.control == 11 and m.channel == CHANNEL["Bass"] and t >= section["start"]]
     late = [v for t, v in bass if t > home + 4]
-    assert all(v == 127 for t, v in bass if t <= home + 4) and late[-1] == V.FADE and late == sorted(late, reverse=True)
+    usual = bass[0][1]
+    assert all(v == usual for t, v in bass if t <= home + 4) and late[-1] == int(V.FADE * usual / 127) and late == sorted(late, reverse=True)
     page = sf.read(io.BytesIO(Y.piece(raw, {}, "Ending 1", "Bass")), always_2d=True)[0][:, 0]
     at = lambda beat: np.abs(page[int(beat * Y._beat_s(raw) * 32000):][:3200]).max()
     assert at(home) > 0.02 and at(end - 0.3) < 0.1 * at(home)
@@ -736,7 +738,7 @@ def test_the_volume_of_the_bass_does_not_count_a_doubled_note():
     raw = dict(raw, loud={t["stem"]: [-10.0] * (len(raw["lines"]) - 1) for t in raw["tracks"]})
     bass = next(t for t in raw["tracks"] if t["part"] == "Bass")
     two = dict(raw, tracks=[*raw["tracks"], dict(bass, id=99, stem="other", program=38)])
-    assert Y.volumes(two, {}) == Y.volumes(raw, {})
+    assert volumes(two, {}) == volumes(raw, {})
 
 
 def test_a_main_does_not_repeat_the_crash_that_opens_it():
@@ -801,12 +803,28 @@ def test_an_ending_gets_slower():
     assert list(times[:5]) == [0, 1, 2, 3, 4] and (np.diff(times, 2)[3:7] > 0).all() and times[8] == pytest.approx(8 + 4 * Y.RIT)
 
 
-def test_the_original_song_is_as_loud_as_the_style():
+def test_the_original_song_is_as_loud_as_the_style(tmp_path):
+    """The server gives the recording at the level of one instrument, and the page adds what the instruments of the section have together."""
+    import soundfile as sf
+
+    from songtomidi import balance
+
+    t = np.arange(44100 * 4) / 44100
+    for name, size in (("loud", 0.8), ("soft", 0.01)):
+        sf.write(tmp_path / f"{name}.wav", np.stack([size * np.sin(2 * np.pi * 440 * t)] * 2, 1), 44100, subtype="FLOAT")
+        x, rate = sf.read(io.BytesIO(Y.sound([str(tmp_path / f"{name}.wav")], 0.5, 3.5, -24.0)), always_2d=True)
+        assert 10 * np.log10(sum(10 ** (balance.measure(side, rate) / 10) for side in x.T)) == pytest.approx(-24, abs=0.2)
     raw, _, _ = raw_of()
-    bars = len(raw["lines"]) - 1
-    assert Y._song_gain(dict(raw, loud={})) == 1.0
-    loud, soft = (Y._song_gain(dict(raw, loud={"drums": [db] * bars, "bass": [db] * bars})) for db in (-10.0, -30.0))
-    assert loud == pytest.approx(10 ** ((-16 + 10 - 10 * np.log10(2)) / 20), abs=0.01) and soft == pytest.approx(10 ** (6 / 20), abs=0.01)
+    loud = Y.loud(raw, {})
+    assert set(loud) == {s["name"] for s in raw["sections"]} and all(-12 < x < 4 for row in loud.values() for x in row.values())
+
+
+def test_an_instrument_that_never_plays_is_off():
+    """Two bars in the ending, or one bar of a Main with 8: the instrument would be on, and the user would never hear it."""
+    beats, lines = np.arange(65) * 0.5, list(range(0, 65, 4))
+    sections = [{"name": "Intro 1", "bar": 0, "bars": 2}, {"name": "Main A", "bar": 2, "bars": 8}, {"name": "Ending 1", "bar": 12, "bars": 4}]
+    notes = lambda *bars: np.array([[b * 2.0, b * 2.0 + 1.5, 60, 90] for b in bars])
+    assert [Y._plays(notes(*x), beats, lines, sections) for x in ((13, 14), (4,), (4, 5, 6), (0,), (10,))] == [False, False, True, True, False]
 
 
 def test_a_fill_keeps_the_instruments_of_its_main():
@@ -906,9 +924,9 @@ def test_the_sound_of_a_section_is_exact(tmp_path):
     x = np.zeros((44100 * 3, 2), np.float32)
     x[44100 + 500] = 0.9
     sf.write(tmp_path / "a.flac", x, 44100)
-    y, rate = sf.read(io.BytesIO(Y.sound(str(tmp_path / "a.flac"), 1.0, 2.5)), always_2d=True)
+    y, rate = sf.read(io.BytesIO(Y.sound([str(tmp_path / "a.flac")], 1.0, 2.5)), always_2d=True)
     assert rate == 44100 and len(y) == 66150 and int(np.argmax(np.abs(y[:, 0]))) == 500
-    assert len(sf.read(io.BytesIO(Y.sound(str(tmp_path / "a.flac"), 2.5, 4.0)))[0]) == 66150            # past the end: silence
+    assert len(sf.read(io.BytesIO(Y.sound([str(tmp_path / "a.flac")], 2.5, 4.0)))[0]) == 66150            # past the end: silence
 
 
 # ---- the window process -----------------------------------------------------------------------------------------------------
@@ -925,6 +943,11 @@ class Done:
 
     def read(self):
         return self.view, self.data
+
+
+def volumes(raw, choice):
+    """The automatic volume of each part"""
+    return Y._levelled(raw, Y.check(raw, choice))[2]
 
 
 def backend(tmp_path, monkeypatch, raw):
@@ -1058,7 +1081,7 @@ def test_a_song_that_starts_before_its_first_bar_line(tmp_path):
     x = np.zeros((rate * 6, 1), np.float32)
     x[0] = 0.9                                                                    # the first sample of the recording
     sf.write(tmp_path / "bass.wav", x, rate)
-    got, r = sf.read(io.BytesIO(Y.sound(str(tmp_path / "bass.wav"), -0.5, 1.5)), always_2d=True)
+    got, r = sf.read(io.BytesIO(Y.sound([str(tmp_path / "bass.wav")], -0.5, 1.5)), always_2d=True)
     assert r == rate and len(got) == 2 * rate and int(np.argmax(np.abs(got[:, 0]))) == rate // 2
     raw = {"tracks": [{"id": 1, "notes": [[0.0, 0.4, 40, 90], [0.6, 0.9, 40, 90]], "stem": "bass"}], "beats": [-0.5, 1.5, 3.5], "lines": [0, 1, 2]}
     assert len(sf.read(io.BytesIO(Y.example(raw, 1, "", str(tmp_path / "bass.wav"))))[0]) == 8 * rate

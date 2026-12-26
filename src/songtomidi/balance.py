@@ -5,15 +5,16 @@ player does not have to correct the mixer of the keyboard.
   pitch, the length and the velocity. SOUNDS and KIT are the medians of three free General MIDI sound sets (TimGM6mb, FluidR3
   GM, MuseScore General), measured note by note. The sounds of a keyboard are other recordings: one sound can be some dB
   louder or softer than its kind. The level sliders of the style page are for that.
-* Each part is equally loud while it plays (`playing`): no instrument is loud or quiet next to the others, also when the
-  recording has it so (owner, 2026-12-26). Beats in which a part is silent do not count, as the gate of ITU-R BS.1770 does it:
-  else an instrument with few notes gets too loud. The percussion next to the drum kit is one more sound of the drums: PERCUSSION.
-* All parts together are UNDER_LEAD softer than a melody of the right hand at volume 100. In records, the lead voice is
+* Each part is equally loud (EACH) while it plays, in each section: no instrument is loud or quiet next to the others, also when
+  the recording has it so (owner, 2026-12-26, two times). Beats in which a part is silent do not count (`playing`), as the gate of
+  ITU-R BS.1770 does it: else an instrument with few notes gets too loud. A part never gets its volume from the other parts: an
+  instrument that the user switches on or off changes no other one.
+* Six parts together are UNDER_LEAD softer than a melody of the right hand at volume 100. In records, the lead voice is
   about 1 dB over the other instruments, and more for solo artists (Gerdes and Siedenburg 2023, "Lead-vocal level in
   recordings of popular music 1946-2020").
-* The volume (controller 7) sets the balance, one time at the start. The velocities stay near one value (NOMINAL): so the
-  result does not depend much on how a sound of the keyboard answers to velocity. Accents stay, at half their size; a quiet
-  verse stays softer than a loud chorus, but only so much that a change of section is not a change of volume.
+* The volume (controller 7) is the one that the part needs in its softest section, one time at the start. The expression (controller
+  11) turns it down in the other sections. The velocities stay near one value (NOMINAL): so the result does not depend much on
+  how a sound of the keyboard answers to velocity. Accents stay, at half their size.
 """
 from __future__ import annotations
 
@@ -53,16 +54,13 @@ KIT = (-17, -5, -16, -15, -8, -24, -16, -6, -4, -4, -11, -1, -2, -3, -1, -17, 0,
        -11, -5, 0)
 
 LEAD = 0.0                     # a melody of the right hand at volume 100: the middle of the sounds above, C4 to C6, velocity 90
-UNDER_LEAD = 1.0               # dB: the whole style is this much softer
+UNDER_LEAD = 1.0               # dB: six parts together are this much softer
+EACH = LEAD - UNDER_LEAD - 7.8 # dB: how loud each part is while it plays
 NOMINAL = 90                   # the middle velocity of each part
 ACCENTS = 0.5                  # the part of an accent that stays (in dB)...
 KIT_ACCENTS = 1.0              # ... in a drum kit, where the velocities are the balance between its sounds
 VELOCITY = (45, 118)
-
-PERCUSSION = -6.0              # dB: the percussion (Rhythm 1) next to the drum kit
 GATE = 10.0                    # dB: a beat this much under the mean of a part is a pause
-# how much softer or louder than the Main sections a section can be (dB)
-MAIN_RANGE, OTHER_RANGE = (-1.5, 1.0), (-4.0, 1.0)
 
 
 def _db(x) -> np.ndarray:
@@ -160,49 +158,34 @@ def heard(paths: dict[str, str], times) -> dict[str, list[float]]:
 
 # ---- the volumes and velocities of a style --------------------------------------------------------------------------------
 
-def velocities(v: np.ndarray, middle: float, everywhere: float, accents: float) -> np.ndarray:
-    """The velocities of a part in one section: near NOMINAL, with a part of the accents and of the change of this section.
-    middle, everywhere: the middle velocity of the part in this section and in all sections."""
-    db = lambda x: 40 * np.log10(np.maximum(x, 1))
-    out = accents * (db(v) - db(middle)) + np.clip(ACCENTS * (db(middle) - db(everywhere)), -2, 1)
-    return np.clip(NOMINAL * 10 ** (out / 40), *VELOCITY)
+def velocities(v: np.ndarray, accents: float) -> np.ndarray:
+    """The velocities of a part in one section: near NOMINAL, with a part of the accents."""
+    return np.clip(NOMINAL * (np.maximum(v, 1) / max(float(np.median(v)), 1)) ** accents, *VELOCITY)
 
 
-def level(sections: list[dict], kinds: dict[str, str], beat_s: float, others=()) -> dict[str, int]:
-    """Sets the velocities in `sections` and gives the volume (controller 7) of each part. others: pieces that get their velocities in the
-    same way, but do not count: the bars of the song that are in no section.
-    sections: [{"name", "seconds", "notes": {part: array of (start, end, pitch, velocity)}}], start and end in beats of beat_s;
-    the arrays are changed. kinds: the kind of sound of each part (a name in SOUNDS or "kit")."""
-    plays = lambda s, p: len(s["notes"].get(p, ())) > 0
-    parts = [p for p in kinds if any(plays(s, p) for s in sections)]
-    if not parts:
-        return {}
-    for p in parts:
-        rows = [s["notes"][p] for s in sections if plays(s, p)]
-        everywhere = float(np.median(np.concatenate([r[:, 3] for r in rows])))
-        for r in rows + [s["notes"][p] for s in others if plays(s, p)]:
-            r[:, 3] = velocities(r[:, 3], float(np.median(r[:, 3])), everywhere, KIT_ACCENTS if kinds[p] == "kit" else ACCENTS)
-
-    def mean(where, use, gain) -> float:             # the parts `use` together, over the sections where one of them plays
-        time = sum(s["seconds"] for s in where if any(plays(s, p) for p in use))
-        if not time:
-            return -120.0
-        return _sum_db(loudness(kinds[p], s["notes"][p], s["seconds"], beat_s) + gain.get(p, 0.0) + 10 * np.log10(s["seconds"])
-                       for s in where for p in use if plays(s, p)) - 10 * np.log10(time)
-
-    main = [s for s in sections if s["name"].startswith("Main") and s["notes"]] or sections
-    gain = {}
-    for p in parts:
-        rows = [s for s in main if plays(s, p)] or [s for s in sections if plays(s, p)]
-        gain[p] = -playing(kinds[p], [(s["notes"][p], s["seconds"] / beat_s) for s in rows], beat_s)
-        if p == "Rhy1" and "Rhy2" in parts:
-            gain[p] += PERCUSSION
-    # each section next to the Main sections: too soft or too loud is corrected with its velocities
-    middle = mean(main, parts, gain)
+def level(sections: list[dict], kinds: dict[str, str], beat_s: float) -> dict[str, int]:
+    """Sets the velocities in `sections` and "expression" (controller 11: {part: 1 to 127}), and gives the volume (controller 7) of each part.
+    sections: [{"name", "beats", "notes": {part: array of (start, end, pitch, velocity)}}], start and end in beats of beat_s;
+    the arrays are changed. A section with the name "" (bars of the song that are in no section) does not count for the volume.
+    kinds: the kind of sound of each part (a name in SOUNDS or "kit")."""
+    out = {}
     for s in sections:
-        here = mean([s], parts, gain) - middle
-        move = float(np.clip(here, *(MAIN_RANGE if s["name"].startswith("Main") else OTHER_RANGE))) - here
-        for x in s["notes"].values() if abs(move) > 0.1 else ():
-            x[:, 3] = np.clip(x[:, 3] * 10 ** (move / 40), *VELOCITY)
-    move = LEAD - UNDER_LEAD - mean(main, parts, gain)
-    return {p: int(np.clip(round(100 * 10 ** ((g + move) / 40)), 1, 127)) for p, g in gain.items()}
+        s["expression"] = {}
+    for p, kind in kinds.items():
+        rows = [s for s in sections if len(s["notes"].get(p, ()))]
+        for s in rows:
+            s["notes"][p][:, 3] = velocities(s["notes"][p][:, 3], KIT_ACCENTS if kind == "kit" else ACCENTS)
+        need = [EACH - playing(kind, [(s["notes"][p], s["beats"])], beat_s) for s in rows]
+        mains = {s["name"][-1]: x for s, x in zip(rows, need) if s["name"].startswith("Main")}
+        # a fill goes from its Main to its Main: the same volume, and busy drums are louder in it, as in the song
+        need = [mains.get(s["name"][-1], x) if s["name"].startswith("Fill") else x for s, x in zip(rows, need)]
+        most = max((x for s, x in zip(rows, need) if s["name"]), default=None)
+        if most is None:
+            continue
+        out[p] = int(np.clip(round(100 * 10 ** (most / 40)), 1, 127))
+        for s, x in zip(rows, need):
+            more = x - 40 * np.log10(out[p] / 100)
+            s["expression"][p] = int(np.clip(round(127 * 10 ** (min(0.0, more) / 40)), 1, 127))
+            if more > 0.1:                                       # the volume is at its end: the velocities do the rest
+                s["notes"][p][:, 3] = np.clip(s["notes"][p][:, 3] * 10 ** (more / 40), *VELOCITY)
+    return out

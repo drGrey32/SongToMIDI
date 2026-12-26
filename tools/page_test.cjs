@@ -190,6 +190,13 @@ tests["the files of the keyboard are tiles in folders"] = async (p) => {
   await openFolder(p, "MISC_IMP");
   assert.deepEqual(await textsOf(p, ".tile-name"), ["Old demo.mid"]);
   assert.equal((await textsOf(p, ".crumb")).join("/"), "USER/SONG/MISC_IMP");
+  await p.click(".side-place:has-text('MULTI PAD')");
+  await p.waitForSelector("#files-empty:not([hidden])");
+  await p.click("#files-back");                                  // Back goes to the folder above, not to the folder before
+  await p.waitForSelector(tile("SONG"));
+  assert.ok(await p.isDisabled("#files-back"), "the drive is the top");
+  await openFolder(p, "SONG");
+  await openFolder(p, "MISC_IMP");
   await p.click("#files-back");
   await p.waitForSelector(tile("My waltz.mid"));
   await p.click(".side-place:has-text('MULTI PAD')");
@@ -422,8 +429,8 @@ tests["the recording and the style do not mix"] = async (p) => {
   await p.click("#yam-play");
   await p.check("#yam-hear-song");
   await p.waitForSelector('.key[data-plays][data-piece="Main A"]');
-  // The example backend makes each piece of the style with yamahaSound too, but the singer is only in the recording
-  assert.ok(await p.evaluate(() => window.calls.yamahaSound.some((x) => x[0] === "vocals")), "the recording plays");
+  // The example backend makes each piece of the style with yamahaSound too, but the song is one recording
+  assert.ok(await p.evaluate(() => window.calls.yamahaSound.some((x) => x[0] === "song")), "the recording plays");
 };
 
 const place = (p) => p.evaluate(() => parseFloat(document.querySelector("#yam-line").style.left));
@@ -1002,11 +1009,13 @@ tests["an instrument that shares its part goes back to it"] = async (p) => {
 
 tests["the level sliders"] = async (p) => {
   await openStyle(p);
-  await patch(p, "yamahaVolumes", "(...a) => new Promise((r) => { setTimeout(() => r(old(...a)), 400); })");
+  await patch(p, "yamahaLoud", "(...a) => new Promise((r) => { setTimeout(() => r(old(...a)), 400); })");
   await patch(p, "yamahaKeep", "(c) => old(c)");
   const level = p.locator(".level input"), number = p.locator(".level output"), auto = await number.nth(0).innerText();
   assert.equal(await p.locator("#yam-levels").isHidden(), true);
   assert.equal(await level.nth(0).getAttribute("aria-valuetext"), auto + ", automatic");
+  assert.deepEqual([...new Set(await number.allInnerTexts())], ["100"], "equally loud instruments have equal sliders");
+  assert.ok((await p.locator(".strip-where").allInnerTexts()).some((x) => x.startsWith("Only in Main C")), "where an instrument plays");
   await p.click('[data-piece="Main B"]');                        // an answer is on its way when the user moves the slider
   await level.nth(0).focus();
   for (let i = 0; i < 2; i++) await p.keyboard.press("ArrowDown");         // the keys go step by step, also next to the automatic level

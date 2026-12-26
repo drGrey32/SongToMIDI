@@ -149,7 +149,7 @@ A new page opens: step 4, **Keyboard style**.
    - **Ending** plays one time, then the style stops.
 
    You hear **The style**: the notes of the style, with the sounds and volumes that the file gets. Choose **The original song** to
-   compare. The green line shows where in the song the button comes from. The strong bars of the song are in the style, the faint
+   compare: this is the recording, with all instruments and the voice. The green line shows where in the song the button comes from. The strong bars of the song are in the style, the faint
    ones are not. The letters over the song show which button to press when you play the whole song.
 2. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. You
    hear the change at once.
@@ -169,7 +169,8 @@ Under the buttons is one row for each instrument:
 
 - **The switch** turns the instrument off or on.
 - **The sound**: click it to choose another one. The style goes on while you choose, and each sound plays at once.
-- **The level**: SongToMIDI makes all instruments equally loud. If one sound of your keyboard is too loud or too soft, move its slider. **Reset levels** brings
+- **The line under the name** says where an instrument plays, when it is not in all of Main A to D.
+- **The level**: SongToMIDI makes all instruments equally loud: each slider starts at 100. If one sound of your keyboard is too loud or too soft, move its slider. **Reset levels** brings
   the automatic levels back.
 - **Key** moves the style and the chords to another key. "White keys" marks the key with no black keys.
 
@@ -254,7 +255,7 @@ it.
 | "The keyboard did not answer" | Stop the style and the song on the keyboard, then try again. |
 | The style plays only drums | Turn on **ACMP** on the keyboard, and play a chord with your left hand. |
 | Yamaha's app shows wrong instruments or other sections, or it leaves instruments out | In the app, click **Setting**, turn on **Utilize Song Meta Events for assigning Sections/Parts**, and open the file again. The app writes "Piano" for each empty channel: SongToMIDI uses channels 9 to 16. |
-| A part of the style is too loud or too soft on the keyboard | On the page **Keyboard style**, open **Sounds, volumes and key** and type the correct number in its **Volume** field. Then save the style again. SongToMIDI remembers it for the next songs. |
+| A part of the style is too loud or too soft on the keyboard | On the page **Keyboard style**, move the slider of the instrument. Then save or send the style again. |
 | The buttons start on the wrong beat | On the page **Keyboard style**, open **Sounds, volumes and key** and change **Beat 1**. |
 | Something else | The window tells you what happened. Click **Open the log file** and send that file when you ask for help. For a problem during the installation, send the file **install.log**: it is in the folder **logs**, where the separation models are (see [Where SongToMIDI keeps its files](#where-songtomidi-keeps-its-files)). |
 

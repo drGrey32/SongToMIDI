@@ -91,8 +91,8 @@ def example_yamaha() -> dict:
            "chords": [[7, 0, -1], [2, 0, -1], [4, 1, -1], [0, 0, -1]],
            "tracks": [{"id": i, "name": n, "stem": s, "drums": s == "drums", "program": p, "part": part,
                        "notes": np.zeros((9, 4)).tolist()} for i, (n, s, p, part) in enumerate(names)]}
-    volumes = {"Rhy2": 74, "Bass": 69, "Chd1": 78, "Phr1": 71, "Pad": 58}           # example values
-    return {k: {**yamaha.view(raw, {"keyboard": k}), "volumes": volumes} for k in ("", *yamaha.KEYBOARDS)}
+    return {k: yamaha.view(raw, {"keyboard": k}) for k in ("", *yamaha.KEYBOARDS)}
+
 
 
 def popular_songs() -> list[list]:

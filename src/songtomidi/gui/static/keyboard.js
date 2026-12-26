@@ -11,7 +11,6 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
   let asked = 0, can = [], drives = [], busy = false, copying = "";
   let known = new Map();        // the path of each file and folder that was read: its row
   let here = "", rows = [];     // the folder that shows, and its contents
-  let trail = [];               // the folders before it, for Back
   let chosen = new Set(), first = "";        // the paths that are selected, and the tile where Shift starts
   let moving = null, naming = false, dragged = [];        // the rows that get a new place; a name is being typed; the rows under the pointer
 
@@ -102,7 +101,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
       t.toggleAttribute("data-moves", !!moving && moving.some((r) => r.path === t.dataset.path));
     }
     $("files-new").hidden = busy || !canMake() || !!moving;
-    $("files-back").disabled = busy || !trail.length;
+    $("files-back").disabled = busy || !parentOf(here);
     for (const b of box.querySelectorAll(".side-place, button.crumb")) b.disabled = busy;
     const bar = $("files-do");
     if (moving) {
@@ -135,23 +134,23 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
   }
 
   /* Open a folder. It is read each time: the user can change it on the keyboard too. */
-  async function open(path, back = false) {
+  async function open(path, from = "") {
     if (busy) return;
     const mine = ++asked;
     if (!moving) setText(note, "Reading “" + known.get(path).name + "”…");
     let list;
     try { list = (await api.keyboardFiles(path)).rows; } catch (e) { if (mine === asked) setProblem(note, words(e)); return; }
     if (mine !== asked) return;
-    if (back) trail.pop(); else if (path !== here) trail.push(here);
     here = path;
     chosen.clear();
-    first = "";
+    first = from;                              // the folder that the user comes from has the focus
     learn(path, list);
     render();
     count();
-    focusOn("");
+    focusOn(from);
   }
-  const goBack = () => { if (trail.length) open(trail[trail.length - 1], true); };
+  /* Back: the folder that this one is in, not the place that the user saw before */
+  const goBack = () => { const up = parentOf(here); if (up) open(up, here); };
 
   // ---- Changes on the keyboard ----------------------------------------------------------------------------------------
   /* One step for each file or folder. -> the answers; it stops at a problem, and the line at the bottom says it */
@@ -168,7 +167,6 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
         const r = await api.keyboardDo(body(row));
         if (mine !== asked) break;                                // another keyboard is on the cable
         for (const f of r.folders || []) learn(f.path, f.rows);
-        if (body(row).do !== "copy") trail = trail.filter((p) => !within(p, row.path));
         if ((r.files || []).length) filesOf(r.files);           // the style of this song left its place: it can be sent again
         out.push(r);
       }
@@ -390,7 +388,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
   // ---- Open the window --------------------------------------------------------------------------------------------------------
   async function show() {
     const mine = ++asked;
-    [known, here, rows, trail, chosen, first, moving, drives] = [new Map(), "", [], [], new Set(), "", null, []];
+    [known, here, rows, chosen, first, moving, drives] = [new Map(), "", [], new Set(), "", null, []];
     if (state.plugged) setText($("plug-h"), state.plugged.model);
     render();
     setText(note, state.plugged ? "Reading the keyboard…" : "The keyboard is not connected.");

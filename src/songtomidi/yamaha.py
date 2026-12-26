@@ -41,7 +41,7 @@ NO_KEYBOARD = "none"
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 82))
 LEVEL_MAX = 84.2               # dB: the user can move a level slider from one end to the other (volume 1 to 127)
 LONGEST = 32                   # bars: a style has no longer sections (Style Creator, Pattern Length)
-PLAN = 2                       # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
+PLAN = 3                       # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
 GM = """Grand Piano|Bright Piano|Electric Grand|Honky-tonk|E.Piano 1|E.Piano 2|Harpsichord|Clavi|Celesta|Glockenspiel|
@@ -218,7 +218,7 @@ def assign(tracks: list[dict], beat_s: float, sounds: dict[int, np.ndarray] | No
         return False
 
     for t in tracks:
-        if t["drums"]:
+        if t["drums"] and (not sounds or weight[t["id"]] > 0):
             give(t, "Rhy1") if t["name"] == "Percussion" else give(t, "Rhy2", "Rhy1")
     rest = [t for t in tracks if not t["drums"] and t["stem"] != "vocals" and family(t["program"]) != "voice" and weight[t["id"]] > 0]
     basses = [t for t in rest if t["stem"] == "bass" or 32 <= t["program"] <= 39]
@@ -359,6 +359,9 @@ def _parts(tracks: list[dict], beats: np.ndarray, lines, sections: list[dict], l
     heard = presence(tracks, _half_beats(beats, lines, sections), loud)
     for k in _copies(tracks, loud or {}):
         heard[k] = 0 * heard[k]
+    plays = {t["id"]: _plays(t["notes"], beats, lines, sections) for t in tracks}
+    for k in (k for k, on in plays.items() if not on and any(plays.values())):
+        heard[k] = 0 * heard[k]
     use = assign(tracks, float(np.median(np.diff(beats))), heard)
     _main_first(tracks, use, heard)
     return use
@@ -395,6 +398,18 @@ def _half_beats(beats: np.ndarray, lines, sections: list[dict]) -> list[tuple[np
             span = np.interp(u, np.arange(len(beats)), beats), np.searchsorted(lines, u[:-1], "right") - 1
             out += [span] * (2 if s["name"].startswith("Main") else 1)
     return out
+
+
+def _plays(notes: np.ndarray, beats: np.ndarray, lines, sections: list[dict]) -> bool:
+    """The style really has notes of this track: in enough bars of a Main (as _steady), or in an intro. An instrument that is on and never plays would
+    be a riddle for the user."""
+    at, end = (np.interp(notes[:, i], beats, np.arange(len(beats))) for i in (0, 1))
+    for s in sections:
+        need = STEADY * s["bars"] if s["name"].startswith("Main") else 1 if s["name"].startswith("Intro") else np.inf
+        bars = pairwise(lines[s["bar"]: s["bar"] + s["bars"] + 1])
+        if sum(bool(np.any((at < b - 0.1) & (end > a + 0.1))) for a, b in bars) >= need:
+            return True
+    return False
 
 
 def _main_first(tracks: list[dict], use: dict[int, str], sounds: dict[int, np.ndarray]):
@@ -476,7 +491,7 @@ def _layout(sections: list[dict], bars: int) -> tuple[list[dict], list[tuple[int
 
 
 def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[str, tuple[int, int, int]], dict[str, str]]:
-    """The style as sections with notes. -> (sections, the sound of each part, the kind of sound of each part). A section:
+    """The style as sections with notes. -> (sections, the sound of each part, the kind of sound of each part: balance.SOUNDS). A section:
     {"name", "bars" (its bars in the song), "lines" (the beats of the song where they start and the last one ends), "beats" (its
     length), "seconds", "notes": {part: array of (start, end in beats, pitch, velocity)}, "chords" (the beats of the song that have its
     chords, bar by bar), "lift" (how many semitones each bar was moved down), "home" (the beat where the last chord of an ending starts),
@@ -491,7 +506,8 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
     # each part: the notes of its tracks in beats, at their exact places
     notes: dict[str, list] = defaultdict(list)
     sounds: dict[str, tuple[int, int, int]] = {}
-    kinds: dict[str, str] = {}
+    kinds: dict[str, str] = {}                                   # of the song: the last chord of an ending is written for it
+    loud: dict[str, str] = {}                                    # of the sound that the user chose
     for t in raw["tracks"]:
         part = c["parts"][t["id"]]
         if not part or not t["notes"]:
@@ -506,7 +522,9 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
         notes[part] = _in_gaps(notes[part], rows) if part == "Bass" and notes[part] else notes[part] + rows
         if part not in sounds:                                   # two tracks in one part: the sound of the first
             sounds[part] = _voice(c["voices"][t["id"]], c["keyboard"], t)
-            kinds[part] = "kit" if t["drums"] else family(t["program"])
+            loud[part] = kinds[part] = "kit" if t["drums"] else family(t["program"])
+            if c["voices"][t["id"]] and not t["drums"]:
+                loud[part] = family(library.index()[kind_of(c["voices"][t["id"]], c["keyboard"], t)]["program"])
     # all in the key of the song: a last chorus that is higher comes down
     lift = [*(raw.get("lift") or []), *[0] * len(lines)]
     away = lambda x: lift[max(0, int(np.searchsorted(lines, x + 1e-6, "right")) - 1)]
@@ -578,7 +596,7 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
         beats_ = (end - first) * raw["meter"]
         sections.append({"name": "", "bars": (first, end), "lines": own, "beats": beats_, "seconds": beats_ * _beat_s(raw), "notes": here,
                          "chords": own, "lift": [0] * len(up), "home": None, "lands": None})
-    return sections, {p: v for p, v in sounds.items() if p in notes}, {p: k for p, k in kinds.items() if p in notes}
+    return sections, {p: v for p, v in sounds.items() if p in notes}, {p: k for p, k in loud.items() if p in notes}
 
 
 def _in_gaps(first: list[tuple], more: list[tuple]) -> list[tuple]:
@@ -648,7 +666,7 @@ def _levelled(raw: dict, c: dict, song: bool = False):
     """-> (sections with the final velocities, sounds, {part: the automatic volume}, {part: the volume in the file}). song: see _arrange."""
     sections, sounds, kinds = _arrange(raw, c, song)
     style = [s for s in sections if s["name"]]
-    auto = balance.level(style, kinds, _beat_s(raw), [s for s in sections if not s["name"]])
+    auto = balance.level(sections, kinds, _beat_s(raw))
     # it belongs to the next section, so it does not count in the loudness of this one. The file for Yamaha's app has its notes on the beats only
     for s in (s for s in style if s["lands"] and not song):
         part, key, loud = s["lands"]
@@ -656,17 +674,22 @@ def _levelled(raw: dict, c: dict, song: bool = False):
         same = x[:, 2] == key                                    # the one before it ends there
         x[same, 1] = np.minimum(x[same, 1], crash[0] - LAST)
         s["notes"][part] = np.concatenate([x[x[:, 1] > x[:, 0]], [crash]])
+        s["expression"].setdefault(part, 127)
     own = {c["parts"][t["id"]]: c["levels"].get(t["id"], 0.0) for t in reversed(raw["tracks"])}      # two tracks in one part: the slider of the first
     final = {p: int(np.clip(round(v * 10 ** (own.get(p, 0.0) / 40)), 1, 127)) for p, v in auto.items()}
     return sections, sounds, auto, final
 
 
-def volumes(raw: dict, choice: dict) -> dict[str, int]:
-    """The automatic volume of each part, before the user moves its level."""
+def loud(raw: dict, choice: dict) -> dict[str, dict[str, float]]:
+    """{section: {part: how loud it is there, with its pauses}} in dB, 0 dB is balance.EACH: where each part plays, and how loud the style is."""
     c = check(raw, choice)
     if not c["sections"]:
         return {}
-    return _levelled(raw, c)[2]
+    sections, _, auto, _ = _levelled(raw, c)
+    kinds = _arrange(raw, c)[2]
+    return {s["name"]: {p: round(balance.loudness(kinds[p], x, s["seconds"], _beat_s(raw)) - balance.EACH
+                                 + 40 * float(np.log10(auto[p] / 100 * s["expression"][p] / 127)), 1)
+                        for p, x in s["notes"].items() if p in auto and len(x)} for s in sections}
 
 
 def place_of(raw: dict, c: dict) -> dict[str, int]:
@@ -744,6 +767,7 @@ def midi(raw: dict, choice: dict) -> bytes:
               (at, mido.Message("control_change", channel=channel, control=11, value=127))]
         for s in sections:
             at = s["at"]
+            ev.append((at, mido.Message("control_change", channel=channel, control=11, value=s["expression"].get(part, 127))))
             for x, y, p, v in s["notes"].get(part, ()):
                 t0, t1 = at + int(round(x * beat_ticks)), at + int(round(y * beat_ticks))
                 t1 = min(max(t0 + 20, t1), at + s["beats"] * beat_ticks - 1)
@@ -840,37 +864,17 @@ def view(raw: dict, choice: dict) -> dict:
         "keys": keys(raw), "chordNames": _chord_names(raw),
         "names": list(NAMES), "oneBar": list(ONE_BAR),
         "parts": [[p, name] for p, name, _ in PARTS], "drumParts": list(DRUM_PARTS), "keyboards": KEYBOARDS,
-        "keyboard": keyboard, "volumes": volumes(raw, choice),
-        "words": library.WORDS, "songGain": _song_gain(raw),
+        "keyboard": keyboard, "loud": loud(raw, choice), "words": library.WORDS,
         "tracks": [{"id": t["id"], "name": t["name"], "label": label, "stem": t["stem"], "drums": t["drums"], "part": t["part"],
-                    "notes": len(t["notes"]), "plays": _plays(raw, t), "voices": voices(keyboard, t)}
+                    "notes": len(t["notes"]), "voices": voices(keyboard, t)}
                    for t, label in zip(raw["tracks"], _labels(raw["tracks"]))],
     }
-
-
-def _song_gain(raw: dict) -> float:
-    """What makes the original song as loud as the style on the page: the user goes from one to the other in the middle of a bar."""
-    bars = sorted({b for s in raw["sections"] if s["name"].startswith("Main") for b in range(s["bar"], s["bar"] + s["bars"])})
-    rows = [[db[b] for b in bars if b < len(db)] for db in (raw.get("loud") or {}).values()]
-    power = sum(float(np.mean(10 ** (np.array(row) / 10))) for row in rows if row)
-    if power <= 0:
-        return 1.0
-    return round(float(10 ** (np.clip(balance.LEAD - balance.UNDER_LEAD + PIECE_LOUD - 10 * np.log10(power), -20, 6) / 20)), 3)
 
 
 def _labels(tracks: list[dict]) -> list[str]:
     """The names of the switches, each one only once: "Guitar · electric guitar", "Guitar · electric guitar 2"."""
     names = [t["name"] for t in tracks]
     return [name if name not in names[:i] else f"{name} {names[:i].count(name) + 1}" for i, name in enumerate(names)]
-
-
-def _plays(raw: dict, t: dict) -> str:
-    """"1" for each beat of the song in which a track plays. The recording has one sound for all guitars: this says which one it is now."""
-    beats, notes = np.asarray(raw["beats"], np.float64), np.asarray(t["notes"], np.float64).reshape(-1, 4)
-    on = np.zeros(max(0, len(beats) - 1), bool)
-    for a, b in zip(np.searchsorted(beats, notes[:, 0] + 0.05, "right") - 1, np.searchsorted(beats, notes[:, 1] - 0.05, "right")):
-        on[max(0, a): max(a + 1, b)] = True
-    return "".join("1" if x else "0" for x in on)
 
 
 def _chord_names(raw: dict) -> dict[int, dict[str, str]]:
@@ -945,7 +949,7 @@ def _for_page(raw: dict, c: dict) -> tuple[list[dict], dict[str, int], dict]:
     for known, choice, out in _PAGE:
         if known is raw and choice == notes:
             return out
-    sections, _, auto, _ = _levelled(raw, c)
+    sections, _, auto, _ = _levelled(raw, {**c, "voices": dict.fromkeys(c["voices"], "")})
     _PAGE[1:], out = _PAGE[:1], (sections, auto, {})
     _PAGE.insert(0, (raw, notes, out))
     return out
@@ -989,7 +993,7 @@ def piece(raw: dict, choice: dict, name: str, part: str, line: int | None = None
     whole = play(0.0, s["seconds"], s["seconds"] + RING_S) if len(near) and ((name, part, kind) not in gains or line is slow is None) else None
     if whole is not None and (name, part, kind) not in gains:
         want = balance.loudness("kit" if track["drums"] else family(track["program"]), notes, s["seconds"], beat_s)
-        want += 40 * np.log10(auto.get(part, 100) / 100)
+        want += 40 * np.log10(auto.get(part, 100) / 100 * s["expression"].get(part, 127) / 127)
         gains[name, part, kind] = 10 ** ((want + PIECE_LOUD - balance.measure(whole[: int(s["seconds"] * rate)], rate)) / 20)
     fade = np.array(fading(s)) * beat_s if s["home"] is not None and not track["drums"] else None
     end = s["seconds"] if line is None else min(max(0, line), s["beats"] // raw["meter"]) * raw["meter"] * beat_s
@@ -1052,17 +1056,23 @@ def _read(f, start: float, end: float) -> np.ndarray:
     return np.pad(x, ((before, b - a - before - len(x)), (0, 0)))
 
 
-def sound(path: str, start: float, end: float) -> bytes:
-    """A part of the song as a WAV file, exact to the sample. 2 ms of fade at both ends: a loop has no click."""
+def sound(paths: list[str], start: float, end: float, level: float | None = None) -> bytes:
+    """A part of the song as a WAV file, exact to the sample. 2 ms of fade at both ends: a loop has no click. paths: these sounds together.
+    level: how loud it gets (dB, balance.measure); None: as it is."""
     import soundfile as sf
 
-    with sf.SoundFile(path) as f:
-        x = _read(f, start, end)
-        k = min(int(0.002 * f.samplerate), len(x) // 2)
-        if k:
-            ramp = np.linspace(0, 1, k, dtype=np.float32)[:, None]
-            x[:k] *= ramp
-            x[-k:] *= ramp[::-1]
-        out = io.BytesIO()
-        sf.write(out, x, f.samplerate, format="WAV", subtype="PCM_16")
+    x = 0.0
+    for path in paths:
+        with sf.SoundFile(path) as f:
+            x, rate = x + _read(f, start, end), f.samplerate
+    if level is not None:
+        now = 10 * np.log10(sum(10 ** (balance.measure(side, rate) / 10) for side in x.T))
+        x = x * 10 ** (min(level - now, 30.0) / 20)
+    k = min(int(0.002 * rate), len(x) // 2)
+    if k:
+        ramp = np.linspace(0, 1, k, dtype=np.float32)[:, None]
+        x[:k] *= ramp
+        x[-k:] *= ramp[::-1]
+    out = io.BytesIO()
+    sf.write(out, np.clip(x, -1, 1), rate, format="WAV", subtype="PCM_16")
     return out.getvalue()

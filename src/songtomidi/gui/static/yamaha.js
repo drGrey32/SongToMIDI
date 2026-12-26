@@ -16,7 +16,7 @@ window.SongToMIDIYamaha = (function () {
   function start(app) {
     const { $, el, icon, api, state, colour, clock, words, setText, setProblem, amount, trackName, listenButton, paintListen } = app;
     let v = null;                 // /api/yamaha: the song as bars, pieces, chords and tracks
-    let sections = [], active = "", shift = 0, beat = 0, parts = {}, sounds = {}, levels = {};      // levels: { instrument: dB next to the automatic volume }
+    let sections = [], active = "", shift = 0, beat = 0, parts = {}, sounds = {}, levels = {};      // levels: { instrument: dB next to the automatic level }
     let saved = { name: "", old: false };                            // the style file that the user saved. old: the user changed the style after it
     let soundsOf = {}, removed = {};      // the sounds that the user chose for another keyboard, and the pieces that the user removed
     let sent = false;             // the connected keyboard has this style, as it is now
@@ -61,7 +61,6 @@ window.SongToMIDIYamaha = (function () {
       setEditing(false);
       setText($("yam-note"), "");
       paintLevels();                                 // the sound card still has the volumes of the song before it
-      askVolumes();
     }
     async function open() {
       const song = state.song;
@@ -122,7 +121,7 @@ window.SongToMIDIYamaha = (function () {
     function repaint() {
       keep();
       render();
-      askVolumes();
+      askLoud();
       renew();
     }
 
@@ -621,7 +620,7 @@ window.SongToMIDIYamaha = (function () {
         gain.gain.value = loudness(key);
         gain.connect(meter);
         meter.connect(player.out);
-        if (v.parts.some((p) => p[0] === key)) {                      // the keyboard has a little room on each sound
+        if (key !== "song") {                                         // the keyboard has a little room on each sound
           const send = a.createGain();
           send.gain.value = v.drumParts.includes(key) ? 0.05 : 0.12;
           meter.connect(send);
@@ -644,19 +643,24 @@ window.SongToMIDIYamaha = (function () {
       }
       return player.reverb;
     }
-    /* An instrument that is off is silent, and with ACMP off only the drums play. A volume that the user typed counts here too. key: a part of the
-       style, or a track of the song */
-    const playersOf = (key) => v.tracks.filter((t) => parts[t.id] && (parts[t.id] === key || t.stem === key));
+    /* An instrument that is off is silent, and with ACMP off only the drums play. A level that the user moved counts here too. The original song is
+       the whole recording: the switches and the levels are for the style. key: a part of the style, or "song" */
+    const playersOf = (part) => v.tracks.filter((t) => parts[t.id] === part);
     function loudness(key) {
-      if (!band && key !== "drums" && !v.drumParts.includes(key)) return 0;
-      if (v.parts.some((p) => p[0] === key)) return playersOf(key).length ? Math.pow(10, moved(key) / 20) : 0;
-      const on = v.tracks.filter((t) => t.stem === key && parts[t.id]), usual = v.songGain || 1;                 // as loud as the style
-      if (!on.length) return key === "song" && v.tracks.some((t) => parts[t.id]) ? usual : 0;
-      const db = on.map((t) => moved(parts[t.id]));
-      return usual * Math.pow(10, db.reduce((a, b) => a + b, 0) / db.length / 20);
+      if (key === "song") return 1;
+      return playersOf(key).length && (band || v.drumParts.includes(key)) ? Math.pow(10, moved(key) / 20) : 0;
+    }
+    /* What makes the original song as loud as this section of the style: the server gives the song as loud as one instrument (yamaha.loud) */
+    function songGain(name) {
+      let sum = 0;
+      for (const [part, db] of Object.entries(v.loud[name] || {})) if (playersOf(part).length) sum += Math.pow(10, (db + moved(part)) / 10);
+      return Math.sqrt(sum || 1);
     }
     function paintLevels() {
-      if (player.audio) for (const [key, s] of player.stems) s.gain.gain.setTargetAtTime(loudness(key), player.audio.currentTime, 0.015);
+      if (!player.audio) return;
+      const now = player.audio.currentTime;
+      for (const [key, s] of player.stems) s.gain.gain.setTargetAtTime(loudness(key), now, 0.015);
+      for (const p of [player.now, player.next]) if (p && p.song) for (const x of p.out) x.fits.gain.setTargetAtTime(songGain(p.name), now, 0.015);
     }
 
     /* The sound of a piece, one buffer for each instrument: [[key, buffer]] */
@@ -682,7 +686,7 @@ window.SongToMIDIYamaha = (function () {
     function fetchPiece(name, what = hear(), line = null, slow = null) {
       if (what === "song") {
         const s = find(name), from = timeOf(s.bar), to = timeOf(s.bar + s.bars);
-        return Promise.all(v.audio.map(async (k) => [k, await fetched([state.song.id, s.bar, s.bars, beat, k].join("|"), () => api.yamahaSound(k, from, to))]));
+        return fetched([state.song.id, s.bar, s.bars, beat, "song"].join("|"), () => api.yamahaSound("song", from, to)).then((x) => [["song", x]]);
       }
       const used = v.parts.map((p) => p[0]).filter((p) => playersOf(p).length);
       return Promise.all(used.map(async (p) => [p, await fetchPart(name, p, sounds, line, slow)]));
@@ -712,14 +716,16 @@ window.SongToMIDIYamaha = (function () {
       return p;
     }
     const SOFT = 0.02;               // s: from one sound to another in the middle of a bar
-    /* One sound at an exact time of the sound card. skip: s, from this place in the buffer */
-    function emit(key, buffer, begins, skip, loop = 0) {
-      const a = player.audio, source = a.createBufferSource(), fade = a.createGain(), one = { key, source, fade };
+    /* One sound at an exact time of the sound card. skip: s, from this place in the buffer. gain: songGain */
+    function emit(key, buffer, begins, skip, loop = 0, gain = 1) {
+      const a = player.audio, source = a.createBufferSource(), fade = a.createGain(), fits = a.createGain(), one = { key, source, fade, fits };
       source.buffer = buffer;
       source.loop = loop > 0;
       source.loopEnd = loop;
       source.connect(fade);
-      fade.connect(stem(key).gain);
+      fits.gain.value = gain;
+      fade.connect(fits);
+      fits.connect(stem(key).gain);
       source.start(begins, skip);
       player.sounding.add(one);
       source.addEventListener("ended", () => player.sounding.delete(one));
@@ -729,7 +735,7 @@ window.SongToMIDIYamaha = (function () {
     function launch(p, begins, skip = 0) {
       p.begins = begins;
       p.at = begins - skip;                                     // when its start is (or was)
-      p.out = p.buffers.map(([key, buffer]) => emit(key, buffer, begins, skip, p.loop ? p.seconds : 0));
+      p.out = p.buffers.map(([key, buffer]) => emit(key, buffer, begins, skip, p.loop ? p.seconds : 0, p.song ? songGain(p.name) : 1));
       if (skip) fadeIn(p.out, begins);
       return p;
     }
@@ -942,17 +948,15 @@ window.SongToMIDIYamaha = (function () {
         inside.style.left = ((here - t0) / (t1 - t0)) * 100 + "%";
       }
       if (document.documentElement.dataset.motionEffective === "full") {
-        const box = new Float32Array(512), now = v.beats.findIndex((x) => x > here) - 1;
-        for (const [key, s] of player.stems) {
+        const box = new Float32Array(512);
+        for (const [key, s] of player.stems) {                      // the original song is one recording: its instruments have no level of their own
           s.meter.getFloatTimeDomainData(box);
           let sum = 0;
           for (const x of box) sum += x * x;
           const db = 10 * Math.log10(sum / 512 + 1e-9), level = Math.max(0, Math.min(1, (db + 50) / 42));
-          if (v.parts.some((q) => q[0] === key) === p.song) continue;
           for (const q of playersOf(key)) {
-            const m = $("yam-strips").querySelector('[data-track="' + q.id + '"] .level-now'), other = (x) => x.stem === q.stem && x.plays[now] === "1";
-            const silent = p.song && q.plays[now] === "0" && v.tracks.some(other);                                    // another guitar plays here
-            if (m) m.style.transform = "scaleX(" + (silent ? 0 : level).toFixed(3) + ")";
+            const m = $("yam-strips").querySelector('[data-track="' + q.id + '"] .level-now');
+            if (m) m.style.transform = "scaleX(" + level.toFixed(3) + ")";
           }
         }
       }
@@ -1012,12 +1016,14 @@ window.SongToMIDIYamaha = (function () {
         input.addEventListener("change", () => switchInstrument(t, input.checked));
         mark.append(icon(ICONS[t.stem] || "other"));
         sw.setAttribute("aria-hidden", "true");
-        on.append(input, sw, mark, el("span", "strip-name", trackName(t.label)));
+        const text = el("span", "strip-text");
+        text.append(el("span", "strip-name", trackName(t.label)), el("span", "strip-where"));
+        on.append(input, sw, mark, text);
         row.append(on);
         if (parts[t.id]) row.append(soundButton(t), levelSlider(t));
         return row;
       }));
-      paintVolumes();
+      paintSliders();
       if (focus && focus.startsWith("yam-") && box.querySelector("#" + focus)) $(focus).focus();
       // Two instruments in one part: say what the keyboard does with them
       const shared = v.parts.map(([id, name]) => [name, v.tracks.filter((t) => parts[t.id] === id).map((t) => trackName(t.label))]).filter((x) => x[1].length > 1);
@@ -1032,11 +1038,18 @@ window.SongToMIDIYamaha = (function () {
       b.addEventListener("click", () => openPick(t));
       return b;
     }
-    /* A slider from 1 to 127, the volume that the mixer of the keyboard shows. The mark is the automatic level: near it, the slider goes there. */
-    const NEAR = 3;
-    /* How far the user moved the level of a part from the automatic volume (dB), and the volume that it has now (as yamaha._levelled) */
+    /* A slider from 1 to 127. EQUAL is the automatic level of each instrument: there, all of them are equally loud. The mark shows it, and near it the
+       slider goes there. The volumes in the file differ, because a piano at volume 100 is softer than a bass at volume 100 (balance.py). */
+    const NEAR = 3, EQUAL = 100;
+    /* How far the user moved the level of a part from the automatic one (dB), and where its slider is */
     const moved = (part) => { const t = v.tracks.find((x) => parts[x.id] === part); return (t && levels[t.id]) || 0; };
-    const volumeOf = (part) => Math.max(1, Math.min(127, Math.round(v.volumes[part] * Math.pow(10, moved(part) / 40))));
+    const levelOf = (part) => Math.max(1, Math.min(127, Math.round(EQUAL * Math.pow(10, moved(part) / 40))));
+    /* Where an instrument that is on plays, when it is not in each Main: "Only in Main B, Main D" */
+    function where(part) {
+      const at = sections.map((s) => s.name).filter((name) => !isFill(name) && v.loud[name] && part in v.loud[name]);
+      if (!at.length) return "Has no notes in this style";
+      return sections.every((s) => !isMain(s.name) || at.includes(s.name)) ? "" : "Only in " + at.map(spoken).join(", ");
+    }
     function levelSlider(t) {
       const cell = el("div", "level"), slider = el("input"), id = parts[t.id];
       slider.type = "range";
@@ -1049,9 +1062,9 @@ window.SongToMIDIYamaha = (function () {
       slider.addEventListener("keydown", () => { byKey = true; });
       slider.addEventListener("pointerdown", () => { byKey = false; });
       slider.addEventListener("input", () => {
-        const auto = v.volumes[id], now = slider.valueAsNumber, back = now === auto || (Math.abs(now - auto) < NEAR && !byKey);      // the arrow keys go step by step
-        for (const q of v.tracks) if (parts[q.id] === id) { if (back) delete levels[q.id]; else levels[q.id] = 40 * Math.log10(now / auto); }
-        paintVolumes();
+        const now = slider.valueAsNumber, back = now === EQUAL || (Math.abs(now - EQUAL) < NEAR && !byKey);      // the arrow keys go step by step
+        for (const q of v.tracks) if (parts[q.id] === id) { if (back) delete levels[q.id]; else levels[q.id] = 40 * Math.log10(now / EQUAL); }
+        paintSliders();
         paintLevels();
       });
       slider.addEventListener("change", () => { setText($("yam-note"), ""); keep(); });
@@ -1063,18 +1076,17 @@ window.SongToMIDIYamaha = (function () {
       changed();
       $("yam-parts-h").focus();                         // this button goes away
     });
-    function paintVolumes() {
+    function paintSliders() {
       $("yam-levels").hidden = !Object.keys(levels).some((id) => parts[id]);
       for (const f of $("yam-strips").querySelectorAll("input[data-part]")) {
-        const auto = v.volumes[f.dataset.part], cell = f.parentElement;
-        cell.hidden = !auto;                             // it plays in no section
-        if (!auto) continue;
-        const now = volumeOf(f.dataset.part);
+        const cell = f.parentElement, now = levelOf(f.dataset.part), place = where(f.dataset.part);
+        setText(cell.parentElement.querySelector(".strip-where"), place);
+        cell.hidden = place.startsWith("Has");
         f.value = now;
-        f.setAttribute("aria-valuetext", now + (now === auto ? ", automatic" : ""));
+        f.setAttribute("aria-valuetext", now + (now === EQUAL ? ", automatic" : ""));
         setText(cell.querySelector("output"), String(now));
         cell.style.setProperty("--at", (now - 1) / 126);
-        cell.style.setProperty("--auto", (auto - 1) / 126);
+        cell.style.setProperty("--auto", (EQUAL - 1) / 126);
       }
     }
     const last = {};                 // the part that an instrument had before it was switched off
@@ -1244,16 +1256,16 @@ window.SongToMIDIYamaha = (function () {
       tried.button = null;
     }
 
-    /* The volume of each part, as the mixer of the keyboard shows it */
-    let volumesBusy = Promise.resolve();
-    const askVolumes = () => (volumesBusy = volumesBusy.then(getVolumes));     // one after the other
-    async function getVolumes() {
+    /* Where each part plays now, and how loud the sections are */
+    let loudBusy = Promise.resolve();
+    const askLoud = () => (loudBusy = loudBusy.then(getLoud));     // one after the other
+    async function getLoud() {
       const style = v;
       if (!style) return;                            // the window shows another song now
-      try { style.volumes = (await api.yamahaVolumes(choice())).volumes; }
+      try { style.loud = (await api.yamahaLoud(choice())).loud; }
       catch (e) { setProblem($("yam-note"), words(e)); }
       if (v !== style) return;
-      paintVolumes();
+      paintSliders();
       paintLevels();
     }
 
@@ -1282,7 +1294,7 @@ window.SongToMIDIYamaha = (function () {
         const got = await api.yamaha();
         if (mine !== keyboardAsked || state.song !== song) return;    // another keyboard or another song was chosen after this one
         if (got.keyboard !== v.keyboard) { soundsOf[v.keyboard] = sounds; sounds = soundsOf[got.keyboard] || {}; }
-        for (const k of ["keyboard", "tracks", "volumes"]) v[k] = got[k];
+        for (const k of ["keyboard", "tracks", "loud"]) v[k] = got[k];
         Object.assign(v.soundNames, got.soundNames);
         if (state.styleOpen) repaint();
         if (picking) { hush(); fillPick(v.tracks.find((t) => t.id === picking.id)); }              // the list is open: now with the sounds of this keyboard

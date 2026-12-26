@@ -272,15 +272,19 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the choices on the style page), `result.json.gz` (the window's data, the score, the style), `song.mid`, and `sound/` (the recording as it was
   downloaded, and the sound of each instrument and part as Ogg Vorbis). The WAV files of **Instrument sounds** are made from these Ogg files;
   the MP3 file is made from the recording. Both move by the same time as the notes. A file that the user opened is not copied.
-- **Levels of the style** (`balance.py`): all instruments are equally loud while they play (0.25; before: the balance of the recording). The loudness of a part is the
+- **Levels of the style** (`balance.py`): each instrument has the same loudness (`EACH`) while it plays, in each section. The loudness of a part is the
   energy of its notes, weighted as in ITU-R BS.1770, from a table for each kind of sound (the median of three free General MIDI sound sets). `playing` spreads it over the
-  beats and leaves out the pauses (more than 10 dB under the mean, as the gate of BS.1770), so an instrument with few notes is not louder. The percussion in Rhythm 1
-  is 6 dB under the drum kit. Measured on the page sound of 3 songs, in pieces of 0.4 s: the instruments are 0.6, 1.2 and 2.1 dB apart (0.24: 3.2, 6.0 and 12.4 dB).
-  All parts together are 1 dB softer than a right-hand melody at volume 100, as in records since 1975 (Gerdes and Siedenburg 2023). Controller 7 sets
-  the levels one time at the start; the velocities stay near 90. The Main sections are at most 2.5 dB apart, the other
-  sections at most 4 dB softer or 1 dB louder. A sound of the keyboard can be 2 to 5 dB from the table: the level sliders of the style page are for that. A level is in dB
-  next to the automatic one (`levels` in the choice of the song), so it stays correct with another sound.
+  beats and leaves out the pauses (more than 10 dB under the mean, as the gate of BS.1770), so an instrument with few notes is not louder. Controller 7 has the volume that
+  the part needs in its softest section, one time at the start; controller 11 turns it down in the other sections; the velocities stay near 90 and go up only when controller 7
+  is at 127. A fill has the volume of its Main. The kind of sound is the one that the user chose. Before 0.29, one volume was for all sections and depended on all
+  instruments: in one Main of a test song, two instruments were 10 dB under the bass, and a switch changed all volumes. Six parts together are 1 dB softer than a
+  right-hand melody at volume 100, as in records since 1975 (Gerdes and Siedenburg 2023). A sound of the keyboard can be 2 to 5 dB from the table: the level sliders of the
+  style page are for that. A level is in dB next to the automatic one, so it stays correct with another sound.
   `tools/keyboard_volumes.py` makes a test song for a keyboard and measures a recording of it.
+- **The original song on the style page** is the recording (decoded one time to `results/original.wav` in the cache folder), as loud as the style in this section (`yamaha.loud`).
+  Before 0.29, the page played only the separated instruments that were on: without the voice, its echo stayed in the other tracks. When the recording is gone, all separated
+  tracks play together.
+- **Instruments that never play** (`yamaha._plays`): a track gets a part of the style only when it plays in 30 % of the bars of a Main, or in an intro.
 - **Lyrics with chords** (`lyrics.py`, 0.25). The words come from LRCLIB (https://lrclib.net/docs), which is free, open and needs no account. `find` asks two times
   (title and artist, then all words) and takes the entry with the length of the recording. LRCLIB has the time of each line, and for many songs of each word
   ("Lyricsfile"): 9 of 12 well-known songs had them. When only another version of the song has them, its lines give the words their places. Without word times, `_on_notes` puts

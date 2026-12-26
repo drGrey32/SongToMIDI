@@ -53,7 +53,7 @@
       savePrefs: (prefs) => post("/api/prefs", prefs),
       printScore: () => post("/api/print-score"),
       yamaha: () => get("/api/yamaha"),
-      yamahaVolumes: (choice) => post("/api/yamaha-volumes", choice),
+      yamahaLoud: (choice) => post("/api/yamaha-loud", choice),
       yamahaKeep: (choice) => post("/api/yamaha-choice", choice),
       yamahaApp: () => post("/api/yamaha-app"),
       keyboardFiles: (folder) => get("/api/keyboard-files?folder=" + x(folder)),
