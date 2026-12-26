@@ -242,8 +242,8 @@ def step_estimates(m, device: str, settings: Settings, secs: float, local: bool,
 # The automatic quality: the best separation that finishes a song in at most this many times its length on this
 # computer (a 4-minute song in about 20 minutes). The owner chose 20 minutes for a 4-minute song.
 TIME_BUDGET = 5.0
-# When no quality is quick enough: Good, up to this many times the length. Quick has no guitar track and no piano track, so its style and
-# its MIDI file have fewer instruments, and it does not take much less time.
+# When no quality is quick enough: Medium, up to this many times the length. Its notes are as exact as the ones of Quick, but guitar and piano have
+# their own sound: so SongToMIDI knows better who plays in each bar, and the style has more different Mains (EXPERTS, How exact is the result).
 SLOW_BUDGET = 15.0
 AUTO_ORDER = ("best", "balanced", "fast")      # from the cleanest separation to the quickest
 
@@ -251,7 +251,7 @@ AUTO_ORDER = ("best", "balanced", "fast")      # from the cleanest separation to
 def auto_quality(hw: Hardware, settings: Settings, secs: float | None, split: bool = True) -> str:
     """The quality that SongToMIDI chooses by itself: the first of AUTO_ORDER whose expected time for this song, with
     the speeds that this computer measured, is at most TIME_BUDGET times the song's length. One-time downloads do not
-    count. When no model is quick enough, Good (SLOW_BUDGET), or the quickest one on a very slow computer. Best needs 5.5 GB on a
+    count. When no model is quick enough, Medium (SLOW_BUDGET), or the quickest one on a very slow computer. Best needs 5.5 GB on a
     graphics card (less runs out of memory on most songs)."""
     secs = secs or 210
     times = {}

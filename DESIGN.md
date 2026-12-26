@@ -370,7 +370,7 @@ keep the notes, the edits and the sound (about 6 MB a minute), not the full WAV 
 - During a conversion, **Open** is off, and one line says when it works again.
 - A seventh song replaces a song that is saved, with no changes since then, first, then the song that was not used for the longest time. The same recording is in the list one
   time; an older copy stays when the user changed its style.
-- When the disk is full and the history cannot keep a song, the result says so: "Save the files before you convert another one."
+- When the disk is full and the history cannot keep a song, the result says so: "SongToMIDI cannot keep this song. Save the files now."
 - The next start says one time when the last song was not saved, with **Open it**.
 
 ### 4.18 The result: Save as

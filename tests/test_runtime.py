@@ -415,7 +415,7 @@ def test_the_vocals_split_into_lead_and_backing_only_when_there_are_backing_voca
 
 
 def test_the_voices_bar_and_time_left_follow_the_real_work(tmp_path, monkeypatch):
-    """The voices model of "Good" and "Quick" shows two short bars before the bar of the real work."""
+    """The voices model of "Medium" and "Quick" shows two short bars before the bar of the real work."""
     from songtomidi import separate as sep
 
     seen = []

@@ -32,7 +32,7 @@ class SplitModel:
     stars: int          # 1..5, how clean the separation is
     stems: tuple[str, ...]
     filename: str | None
-    blurb: str          # blunt and short: what the user gets
+    blurb: str          # blunt, short and true: what the user gets
     download_mb: int    # one-time model download size (approximate)
     voices: str | None = None   # the model that splits the Vocals track into lead and backing vocals
     voices_mb: int = 0          # its one-time download size
@@ -45,19 +45,20 @@ class _Voices:
     download_mb: int
 
 
+# The blurbs are measured (EXPERTS, How exact is the result): change one only with a new measurement.
 MODELS = [
     SplitModel("best", "Best quality", 5, ("vocals", "drums", "bass", "guitar", "piano", "other"), "BS-Roformer-SW.ckpt",
-               "The most accurate. Worth the wait.", 700,
+               "The fewest wrong notes, and a clean sound for each instrument.", 700,
                # lead vocals vs. the rest: median 8.4 dB SDR on audio-separator's test set (6_HP: 4.6 dB)
                "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt", 913),
-    SplitModel("balanced", "Good quality", 3, ("vocals", "drums", "bass", "guitar", "piano", "other"), "htdemucs_6s.yaml",
-               "Some notes go to the wrong track.", 55,
+    SplitModel("balanced", "Medium quality", 3, ("vocals", "drums", "bass", "guitar", "piano", "other"), "htdemucs_6s.yaml",
+               "More wrong notes. It often mixes up piano and guitar.", 55,
                "6_HP-Karaoke-UVR.pth", 127),
     SplitModel("fast", "Quick", 3, ("vocals", "drums", "bass", "other"), "htdemucs.yaml",
-               "Rough. Guitar and piano share one track.", 84,
+               "As many wrong notes as Medium. Guitar, piano and strings have one sound together.", 84,
                "6_HP-Karaoke-UVR.pth", 127),
     SplitModel("none", "Do not separate", 1, (), None,
-               "Poor for a band. Good for one instrument alone.", 0),
+               "For one instrument alone. With a band, quiet instruments and drums have the most mistakes.", 0),
 ]
 
 

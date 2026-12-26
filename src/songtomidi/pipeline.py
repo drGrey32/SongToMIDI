@@ -178,7 +178,7 @@ def _explain(e: Exception) -> tuple[str, str]:
     low = text.lower()
     if "out of memory" in low and any(w in low for w in ("cuda", "gpu", "mps", "hip")):
         return ("The graphics card ran out of memory.",
-                "Close other programs that use the graphics card (games, video editors), or pick “Good quality”.")
+                "Close other programs that use the graphics card (games, video editors), or pick “Medium quality”.")
     if isinstance(e, MemoryError) or any(w in low for w in ("out of memory", "not enough memory", "allocate memory",
                                                             "memoryerror", "cannot allocate")):
         return ("The computer ran out of memory.",

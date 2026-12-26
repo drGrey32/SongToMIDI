@@ -580,6 +580,7 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
                 here = variations.stop({p: x for p, x in here.items() if p not in DRUM_PARTS}, fill_of(around) if around else {}, meter, _beat_s(raw))
                 here = {p: np.array(one_by_one(x), np.float64) for p, x in here.items()}
         if main:                                                 # the bar of the song, with all its instruments
+            here = here or bars(main["bar"] + main["bars"] - 1, 1, in_order)[2]          # a silent bar: the last one of the Main
             made_up = fill_of(main)
             kit = lambda x: any(variations.is_kit(v) for p, v in x.items() if p in DRUM_PARTS)
             if not kit(made_up) or variations.hole(raw, s["bar"], np.concatenate([here.get(p, none) for p in DRUM_PARTS])):

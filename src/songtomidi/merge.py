@@ -165,9 +165,8 @@ def _new(host: np.ndarray, extra: np.ndarray) -> np.ndarray:
 
 def one_key_at_a_time(notes: np.ndarray) -> np.ndarray:
     """The notes of a part in which each key sounds one time at each moment, as on a keyboard. The note writer has two voices for a key: when a
-    string is
-    struck again, the first note still sounds in it. In a MIDI file, its end would then stop the new note too soon (one in five notes of a
-    picked guitar). So the first note stops when the next one starts, and the new one sounds as long as the longer of the two."""
+    string is struck again, the first note still sounds in it. In a MIDI file, its end would then stop the new note too soon (one in five notes
+    of a picked guitar). So the first note stops when the next one starts, and the new one sounds as long as the longer of the two."""
     notes = np.asarray(notes, np.float64).reshape(-1, 4)
     order = np.lexsort((notes[:, 0], notes[:, 2]))
     x, keep = notes[order].copy(), np.ones(len(notes), bool)

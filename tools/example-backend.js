@@ -4,6 +4,7 @@
 "use strict";
 
 (function () {
+  const { VERSION, QUALITIES, SCORE, SOUNDS, STYLE, POPULAR } = window.SONGTOMIDI_EXAMPLE_DATA;       // made by tools/build_test_page.py
   const CATALOGUE = [
     ["Hotel California", "Eagles", "Hotel California (2013 Remaster)", 391],
     ["Hotel California (Live)", "Eagles", "Hell Freezes Over", 433],
@@ -26,12 +27,9 @@
     ["Hotel California (Unplugged cover)", "Garage demo band", "", 402, false, "SoundCloud"],
   ];
   const FAIL = ["Blocked recording (example of a failed download)", "Example artist", "", 200];
-  const MODELS = [
-    ["best", "Best quality", "The most accurate. Worth the wait.", 700, 0.20, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
-    ["balanced", "Good quality", "Some notes go to the wrong track.", 0, 0.06, ["vocals", "drums", "bass", "guitar", "piano", "other"]],
-    ["fast", "Quick", "Rough. Guitar and piano share one track.", 0, 0.04, ["vocals", "drums", "bass", "other"]],
-    ["none", "Do not separate", "Poor for a band. Good for one instrument alone.", 0, 0, []],
-  ];
+  /* The qualities with their words come from the app (separate.MODELS); here, the size of the download (MB) and the speed. */
+  const COSTS = { best: [700, 0.20], balanced: [0, 0.06], fast: [0, 0.04], none: [0, 0] };
+  const MODELS = QUALITIES.map(([key, label, blurb, stems]) => [key, label, blurb, ...COSTS[key], stems]);
   const STEPS = [
     ["find", "Find", "Finding the song"],
     ["download", "Download", "Getting the song"],
@@ -45,7 +43,6 @@
   // example estimate).
   const SIM = { download: 1, split: 3.5, notePerStem: 0.9, combine: 0.5, save: 0.2 };
 
-  const { VERSION, SCORE, SOUNDS, STYLE, POPULAR } = window.SONGTOMIDI_EXAMPLE_DATA;       // made by tools/build_test_page.py
   const update = { state: "idle" };
   const updateInfo = () => ({ current: VERSION, latest: VERSION, state: update.state, message: "", progress: null, canInstall: false });
   const songs = new Map();

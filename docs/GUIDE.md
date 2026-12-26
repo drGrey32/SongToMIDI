@@ -11,7 +11,13 @@ The short version is in the [README](../README.md). This page tells everything.
    **Open an audio file**, or drag an audio file into the window.
 2. **Quality.** SongToMIDI selects the best quality that your computer can do in about 5 times the length of the song
    (20 minutes for a 4-minute song). It marks this choice **Recommended**. You can choose another one. Each choice
-   shows how long it takes for this song on your computer. Click **Convert song**.
+   shows how long it takes for this song on your computer, and what you get:
+   - **Best quality**: the fewest wrong notes, and a clean sound for each instrument.
+   - **Medium quality**: more wrong notes. It often mixes up piano and guitar.
+   - **Quick**: as many wrong notes as Medium. Guitar, piano and strings have one sound together, but their notes are on different tracks.
+   - **Do not separate**: for one instrument alone. With a band, quiet instruments and drums have the most mistakes.
+
+   Click **Convert song**.
 3. **Wait.** The window shows what happens now, the time that is left and the time when the song is ready. You see each
    instrument appear in its own track, and then its notes. The first notes are a draft: SongToMIDI checks them. To stop, click **Stop** (next to the song name).
 4. **Save.** Under **Save as**, choose the files that you want (see below), then click **Save file**. SongToMIDI saves nothing by itself.
@@ -53,7 +59,7 @@ When a song has two parts of one instrument, SongToMIDI makes a track for each p
   same melody again. When half or more of its notes are also in the lead, the two stay one **Vocals** track.
 - The backing track holds all the voices that are not the lead. Three backing singers become one track with chords,
   not one track for each singer.
-- The vocal split needs a second model, a one-time download: 127 MB for Good quality and Quick, 913 MB for Best
+- The vocal split needs a second model, a one-time download: 127 MB for Medium quality and Quick, 913 MB for Best
   quality. The vocal split also adds time; the Quality step shows the times with the split.
 - To keep each instrument as one track, click **Settings** and turn off **Split instruments into parts**.
 
@@ -244,7 +250,7 @@ it.
 | SongToMIDI starts with an error | Open **Settings** and click **Repair SongToMIDI**. SongToMIDI closes, checks every part, repairs the parts that do not work and opens again. Your settings and the downloaded models stay. |
 | SongToMIDI does not open | Start **SongToMIDI.bat** (Windows) or **SongToMIDI.command** (Mac) in the downloaded folder two times. The first time it starts SongToMIDI. The second time it checks and repairs SongToMIDI. |
 | SongToMIDI does not use the NVIDIA graphics card | In step 2, **Quality**, click **Use graphics card** under the note about the graphics card. SongToMIDI closes, finds a PyTorch version that runs on the card (a download of 2 to 4 GB) and opens again. If SongToMIDI says that the graphics driver is too old or does not answer, install the newest driver from [nvidia.com](https://www.nvidia.com/Download/index.aspx), then click **Use graphics card** again. Cards with less than 3.5 GB of memory and very old cards (GTX 600 and 700) cannot be used. |
-| It is very slow | Computers without a graphics card take 20 to 45 minutes for a song. After each song, SongToMIDI measures the speed of your computer, so it can select a better quality later. **Quick** is quicker, but it has no guitar track and no piano track. |
+| It is very slow | Computers without a graphics card take 20 to 45 minutes for a song. After each song, SongToMIDI measures the speed of your computer, so it can select a better quality later. **Quick** is quicker, and its notes are as exact as the ones of **Medium quality**. |
 | "There is not enough memory" | Close other programs, then try again. Or choose **Quick** in step 2, **Quality**. |
 | "This recording is … minutes long. It needs about … GB of memory" | A recording of an hour or more needs more memory than a song. Cut it into shorter parts with an audio program, for example Audacity, then open each part. |
 | The file cannot be saved in your folder | Click **Change folder** and choose another folder. On Windows, the "Controlled folder access" protection can block a folder. |

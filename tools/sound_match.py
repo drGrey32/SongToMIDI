@@ -333,7 +333,7 @@ def band(k: int):
 
 
 def separated(models_dir: str) -> tuple[list[tuple], list[tuple]]:
-    """The examples from the separation model (Good quality), 5 minutes of bands at a time, and pairs for sounds.rank: (source, what a
+    """The examples from the separation model (Medium quality), 5 minutes of bands at a time, and pairs for sounds.rank: (source, what a
     sound is like after the separation, what it is like when library.render plays it)."""
     import soundfile as sf
 

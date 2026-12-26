@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from songtomidi import __version__, popular, yamaha  # noqa: E402
 from songtomidi import score as sc  # noqa: E402
+from songtomidi.separate import MODELS  # noqa: E402
 
 SEARCH = ('<meta name="claude:search" content="A working copy of the SongToMIDI desktop window with example data. '
           'Type a song name, convert it, watch the instrument tracks appear, and choose the files to save, to test the '
@@ -112,7 +113,8 @@ def build() -> str:
 
     html = text("index.html")
     tokens = re.sub(r'url\("(fonts/[^"]+)"\)', lambda m: f'url("{data_uri(STATIC / m[1], "font/woff2")}")', text("tokens.css"))
-    data = {"VERSION": __version__, "SCORE": example_score(), "STYLE": example_yamaha(),
+    data = {"VERSION": __version__, "QUALITIES": [[m.key, m.label, m.blurb, m.stems] for m in MODELS],
+            "SCORE": example_score(), "STYLE": example_yamaha(),
             "SOUNDS": {k: yamaha.all_sounds(k) for k in ("", *yamaha.KEYBOARDS)}, "POPULAR": popular_songs()}
     example = ("window.SONGTOMIDI_EXAMPLE_DATA = " + json.dumps(data, separators=(",", ":")) + ";\n"
                + (ROOT / "tools" / "example-backend.js").read_text(encoding="utf-8"))

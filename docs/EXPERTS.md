@@ -21,7 +21,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 | Separation setting | Model | Tracks |
 |---|---|---|
 | Best quality | BS-Roformer SW | vocals, drums, bass, guitar, piano, other |
-| Good quality | Demucs htdemucs_6s | the same six tracks, less clean |
+| Medium quality (up to 0.33: Good) | Demucs htdemucs_6s | the same six tracks, less clean |
 | Quick | Demucs htdemucs | vocals, drums, bass, other |
 | Do not separate | — | the whole song goes to the note writer |
 
@@ -55,7 +55,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   SongToMIDI removes it. A guitar that really plays the same notes as the voice is about as loud, so it stays.
 - **Leaks in the Bass track:** a part with another name in the Bass track is added to the bass part only where the bass part
   is silent, and only up to 7 semitones over its high notes. A bass plays one note at a time. Measured on one song with known
-  notes ("Good"): 178 wrong notes in the bass part before, 0 after, and no correct note lost.
+  notes ("Medium"): 178 wrong notes in the bass part before, 0 after, and no correct note lost.
 - **Second strikes:** when an earlier note of the same pitch still sounds and the note writer is not sure of the new one (a
   confidence under 75 % of the median of the part), SongToMIDI measures the pitch in the audio of the track just before and
   just after the start (FFT, harmonics 1, 3 and 5). When it gets less than 3 dB louder, nobody played the note: the earlier
@@ -314,9 +314,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the notes, 57 % are within 0.35 s. `_shift` moves the lines when the recording starts later than the record. A chord is over the word that starts
   nearest to it; a chord after the last word gets its own place. The text file has 42 characters on a line: in the picture of the text display in Yamaha's Reference Manual (page 66),
   a letter of the fixed font is 8 of 800 dots wide, and the larger fixed fonts are at most 2 times as wide. The keyboard does not wrap a line by itself.
-- **Automatic quality** (`app.auto_quality`): the first of Best, Good and Quick whose expected time for the song is at
-  most 5 times its length (the speeds measured on this computer, downloads not counted). When none is quick enough: Good, up to 15 times
-  the length, because Quick has no guitar track and no piano track. Best needs 5.5 GB on an NVIDIA card. `--yes` uses this choice.
+- **Automatic quality** (`app.auto_quality`): the first of Best, Medium and Quick whose expected time for the song is at
+  most 5 times its length (the speeds measured on this computer, downloads not counted). When none is quick enough: Medium, up to 15 times
+  the length: its notes are as exact as the ones of Quick, but the separate sound of the guitar and the piano says better who plays in each bar, so the style has more different Mains. Best needs 5.5 GB on an NVIDIA card. `--yes` uses this choice.
 - **Speed without a graphics card** (`notes._quicker`): the note writer listens to pieces of 8 s. A new piece starts every 4 s, not every 2 s
   as in dettato; its maker measured the same score with both, and on 3 tracks of a real song the notes had the same F1 (0.54, 0.73 and
   0.93 or 0.91). On 4 cores of a server at 2.3 GHz, 1 s of a track takes 1.5 s (0.18: 2.7 s). A graphics card still uses 2 s.
@@ -421,7 +421,7 @@ recording), from the sound to the MIDI file, on a processor. Versions 0.12.0 to 
 | Drummer or drum machine in 72 real songs, from 7 s of the separated drums | 5 % of the drummers become a machine; 44 % of the machines become a drum kit |
 | A bad recording (MP3 with 64 kbit/s, 14 dB softer) | The same exactness |
 
-Real recordings are more difficult. Four complete songs of the RWC Popular set went through all steps of 0.19.0 with quality **Good**, and
+Real recordings are more difficult. Four complete songs of the RWC Popular set went through all steps of 0.19.0 with quality **Medium**, and
 people wrote down their true notes. The table shows the bars of the Mains, as they are in the style file (F1: 1.00 is perfect, a wrong
 note and a missing note both cost):
 
@@ -436,13 +436,27 @@ note and a missing note both cost):
 | Notes in the style that are in the harmony of the song at that moment | 95 % | 95 % | 97 % | 85 % |
 | Parts of the style with the correct instrument, without the drums (0.18.0) | 4 of 4 (1 of 6) | 5 of 6 (2 of 5) | 1 of 4 (2 of 6) | 2 of 2 (2 of 2) |
 
-**Quick** gives nearly the same drums, bass and other notes on two of these songs, but it has no guitar track
-and no piano track. The fills are weaker than the Mains: toms are often missing (8 to 33 % found).
+**The four qualities** (0.34; owner, 2026-12-26: "The quality descriptions are not even close to being accurate"). Three pieces of 25 s of real songs with voice, drums, bass, guitar, piano and strings (RWC Popular 44, 47 and 52,
+which no test had used before) went through the whole program with each quality. People wrote down the true notes. Each cell has the F1, and in brackets the part of the written notes that is correct:
+
+| | Best | Medium | Quick | Do not separate |
+|---|---|---|---|---|
+| Drums | 0.99 (99 %) | 0.98 (99 %) | 0.98 (99 %) | 0.88 (81 %) |
+| Bass, in any octave | 0.87 (86 %) | 0.82 (74 %) | 0.75 (63 %) | 0.78 (66 %) |
+| Voice, in any octave | 0.89 (87 %) | 0.77 (67 %) | 0.81 (73 %) | 0.79 (72 %) |
+| Guitars, piano, strings and others together | 0.75 (72 %) | 0.67 (58 %) | 0.70 (71 %) | 0.65 (75 %, but only 57 % of the notes are there) |
+| Correct piano notes that are on the piano track | 72 % | 26 % | 88 % | 88 % |
+| Correct guitar notes that are on the guitar track | 64 % | 77 % | 48 % | 49 % |
+
+Two complete songs (RWC Popular 8 and 90) with Medium and Quick give the same picture: bass 0.87 and 0.89 with Medium, 0.97 and 0.95 with Quick; guitars, piano and others 0.75 and 0.59, 0.75 and 0.58. With Quick,
+the note writer itself gives the notes of the guitar, the piano and the strings to different tracks; only their sound is one file. The published
+numbers of the separation (SDR in dB, more is cleaner; the sets of songs are not the same): Medium has 8.5 for drums, 10.1 for bass and 9.6 for the voice, Quick 9.4, 11.6 and 9.9 (the list in audio-separator), and the newest version of
+the model of Best 14.3, 14.9 and 12.5 ([MVSEP](https://mvsep.com/en/algorithms)). The fills are weaker than the Mains: toms are often missing (8 to 33 % found).
 
 For other songs, the maker of the note writer measured on the RWC Popular set (whole songs, no separation)
 57 % for the note starts, 72 % for the pitches over time and 51 % for the drum hits (F1,
 [dettato](https://huggingface.co/kobimusic/dettato)). Many instruments at the same time, much reverb, a distorted guitar and
-voices are the most difficult. The 6-track model of **Good** has a weak piano, as its makers say
+voices are the most difficult. The 6-track model of **Medium** has a weak piano, as its makers say
 ([Demucs](https://github.com/facebookresearch/demucs)).
 
 ## Terminal
