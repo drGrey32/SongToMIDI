@@ -889,7 +889,7 @@ class Beside:
         self.state, self.opts, self.stems, self.wav, self.folder = state, opts, stems, wav, work / "result"
         # a long recording needs much memory: then one after the other
         self.pool = ThreadPoolExecutor(3 if (state.song_seconds or 0) <= LISTEN_MAX else 1)
-        self.beats = self.parts = self.sounds = self.minus = None
+        self.beats = self.parts = self.sounds = None
         self.over = False
 
     def __enter__(self):
@@ -907,8 +907,6 @@ class Beside:
         if self.opts.out_dir is None and (self.state.song_seconds or 0) <= LISTEN_MAX:
             self.folder.mkdir(exist_ok=True)
             self.sounds = self.pool.submit(_sounds, self.folder, _heard_files(self.state, self.stems, self.wav))
-            if self.stems.get("vocals"):
-                self.minus = self.pool.submit(A.without_voice, self.wav, self.stems, str(self.folder / "minus.ogg"))
         if self.opts.style:
             self.parts = self.pool.submit(self._parts, device, self._pieces(share, 0.95))
 
@@ -1146,7 +1144,7 @@ def _copy_audio(src: str, dst: str, shift: float):
 def _keep(state: RunState, opts: Options, pm, beside: Beside) -> dict:
     """The window: the result stays in the cache folder, and the user chooses which files to save (saving.py). The window process moves
     the folder into the history. -> {"folder", "midi", "files": {instrument: file name}, "parts": {"Vocals - lead": file name}, "song": the
-    recording (a file name, or the path of the user's own file), "minus": the song without the voice, "shift": seconds that the notes moved}."""
+    recording (a file name, or the path of the user's own file), "shift": seconds that the notes moved}."""
     folder = cache_dir() / RESULTS / str(os.getpid())
     try:
         shutil.rmtree(folder, ignore_errors=True)
@@ -1178,13 +1176,6 @@ def _keep(state: RunState, opts: Options, pm, beside: Beside) -> dict:
                 kept["parts"][f"{stem_title(k)} - {group}"] = name
             else:
                 kept["files"][k] = name
-    if beside.minus is not None:
-        try:
-            beside.minus.result()
-            shutil.move(beside.folder / "minus.ogg", folder / "minus.ogg")
-            kept["minus"] = "minus.ogg"
-        except Exception as e:  # noqa: BLE001  (the style page makes it again from the recording)
-            log.warning("could not keep the song without the voice: %s", e)
     return kept
 
 

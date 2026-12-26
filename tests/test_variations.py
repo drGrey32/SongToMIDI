@@ -206,3 +206,16 @@ def test_the_last_chord():
 def test_each_bar_is_in_one_part():
     found = V.choose(song())
     assert all(a[1] == b[0] for a, b in pairwise(found["phrases"]))
+
+
+def test_an_instrument_that_plays_in_one_place_only_gets_a_main():
+    """The Boxer: a harmonica in the second verse, and a cello in the last bars of a long chorus. No Main had their bars (owner, 2026-12-26)."""
+    raw = song([*SONG[:7], ("chorus", 24, "dbgs", 4, False), SONG[8]])
+    bar_s, last = 2.0, 4 + 8 * 6 + 24
+    raw["tracks"] += [{"id": 10 + i, "name": name, "stem": "other", "drums": False, "program": 42,
+                       "notes": [[b * bar_s, (b + 0.9) * bar_s, 50, 80] for b in bars]} for i, (name, bars) in enumerate(
+                           (("Harmonica", range(28, 36)), ("Cello", range(last - 8, last))))]
+    found = V.choose(raw)
+    mains = [range(at, at + n) for name, (at, n) in by_name(found).items() if name.startswith("Main")]
+    for bars in (range(28, 36), range(last - 8, last)):
+        assert any(len(set(m) & set(bars)) >= len(m) / 2 for m in mains), (list(bars), mains)

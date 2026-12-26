@@ -812,30 +812,22 @@ def test_the_original_song_is_as_loud_as_the_style(tmp_path):
     t = np.arange(44100 * 4) / 44100
     for name, size in (("loud", 0.8), ("soft", 0.01)):
         sf.write(tmp_path / f"{name}.wav", np.stack([size * np.sin(2 * np.pi * 440 * t)] * 2, 1), 44100, subtype="FLOAT")
-        x, rate = sf.read(io.BytesIO(Y.sound(str(tmp_path / f"{name}.wav"), 0.5, 3.5, -24.0)), always_2d=True)
-        assert 10 * np.log10(sum(10 ** (balance.measure(side, rate) / 10) for side in x.T)) == pytest.approx(-24, abs=0.2)
+        for paths in ({"song": str(tmp_path / f"{name}.wav")}, {"bass": str(tmp_path / f"{name}.wav")}):          # not separated, and separated
+            x, rate = sf.read(io.BytesIO(Y.original(paths, [], 0.5, 3.5)), always_2d=True)
+            assert 10 * np.log10(sum(10 ** (balance.measure(side, rate) / 10) for side in x.T)) == pytest.approx(balance.EACH + Y.PIECE_LOUD, abs=0.2)
     raw, _, _ = raw_of()
     loud = Y.loud(raw, {})
     assert set(loud) == {s["name"] for s in raw["sections"]} and all(-12 < x < 4 for row in loud.values() for x in row.values())
 
 
-@pytest.mark.parametrize("end", [".wav", ".ogg"])
-def test_the_song_without_the_voice(tmp_path, end):
-    """The separation library turned the voice and the drums down: the voice gets its level back, else a soft copy of it stays in the song."""
-    import soundfile as sf
-
-    from songtomidi.audio import without_voice
-
-    t, rng = np.arange(44100 * 6) / 44100, np.random.default_rng(3)
-    voice, bass = 0.5 * np.sin(2 * np.pi * 440 * t) * (t % 1 < 0.6), 0.2 * np.sin(2 * np.pi * 80 * t)
-    drums, room = 0.2 * rng.normal(size=len(t)) * np.exp(-20 * (t % 0.5)), 0.01 * rng.normal(size=len(t))      # room: in no track
-    two = lambda x: np.stack([x, x], 1)
-    for name, x in (("song", voice + bass + drums + room), ("vocals", voice / 1.2), ("bass", bass), ("drums", drums / 1.4)):
-        sf.write(tmp_path / f"{name}.wav", two(x), 44100, subtype="FLOAT")
-    without_voice(str(tmp_path / "song.wav"), {k: str(tmp_path / f"{k}.wav") for k in ("bass", "drums", "vocals")}, str(tmp_path / f"minus{end}"))
-    got = sf.read(tmp_path / f"minus{end}", always_2d=True)[0][:, 0]
-    left = np.vdot(got, voice) / np.vdot(voice, voice)
-    assert abs(left) < 0.01 and np.sqrt(np.mean((got - bass - drums - room) ** 2)) < 0.02
+def test_an_instrument_with_few_notes_is_in_the_style():
+    """The Boxer, 2026-12-26: a guitar with 4,309 notes, and a cello with 47, a harmonica with 73 and a double bass with 34 that the style left out."""
+    guitar = np.array([[i * 0.1, i * 0.1 + 0.09, 60, 90] for i in range(1200)])
+    cello, bass = (np.array([[i * 2.0, i * 2.0 + 1.8, p, 90] for i in range(20, 40)]) for p in (50, 36))
+    tracks = [{"id": i, "name": n, "stem": s, "drums": False, "program": p, "notes": x} for i, (n, s, p, x) in enumerate(
+        (("Guitar", "guitar", 25, guitar), ("Cello", "other", 42, cello), ("Double bass", "other", 43, bass)))]
+    use = Y.assign(tracks, 0.5, {0: np.ones(100), 1: np.ones(100) * 0.3, 2: np.ones(100) * 0.3})
+    assert use[2] == "Bass" and all(use.values()) and len(set(use.values())) == 3
 
 
 def test_an_instrument_that_never_plays_is_off():

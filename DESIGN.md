@@ -295,7 +295,7 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
 "waveform up top, buttons below", "as realistic as possible"). Then comes a mixer with one row for each instrument, as in a music program. From the top:
 
 0. **Play here** (two radio buttons): **The style** (the notes of the file with an example of each chosen sound, at one tempo,
-   with the volumes and places of the file and a little room) or **The original song** (the recording without the voice: the switches and levels are for the style). A change goes on at once
+   with the volumes and places of the file and a little room) or **The original song** (a new mix of the separated instruments without the voice, `remix.py`: the switches and levels are for the style). A change goes on at once
    at the same place in the bar, and both are equally loud in each section. The page plays the style with the chords of the song. On the keyboard, the band follows
    the left hand of the player: there is no choice for this (owner, 2026-12-25).
 1. **The song** (96 px high): its sound, with the letter and the name over each part, "A · Verse" (a click plays that button). A part where the band
@@ -344,7 +344,8 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
    - **The level**: a slider from 1 to 127; 100 is the automatic level of each instrument, so equally loud instruments have equal sliders. The groove is filled up to the handle, and the strong part of it shows how
      loud the instrument is now (not under reduced motion). A small mark is the automatic level: all instruments are equally loud there (EXPERTS). The handle finds the mark by itself
      when it is near; the arrow keys go step by step. The slider works at once, and the level stays with this song. **Reset levels** (quiet) shows only after a change.
-   - **Where it plays**: an instrument that is on but not in each Main has a line under its name: "Only in Main B, Main D".
+   - **Where it plays**: an instrument that is on but not in each Main has a line under its name: "Only in Main B, Main D". One that is off says why: "You sing or play this part", "Has the notes of another instrument",
+     "Plays only in other bars of the song", "The style has no free part for it".
    - **Key** is at the right end of the heading.
 
    The user does not have to change anything here. A chosen sound and a level are for this song only: the next song
@@ -654,6 +655,8 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-26 | The original song is a new mix of its instruments: open only while they play, less echo and noise, equally loud (`remix.py`, 4.16). Withdrawn: the recording minus the voice (0.30) | Owner: "still sounds like dogshit, the style sounds more professional" |
+| 2026-12-26 | Each instrument of the song is in the style when there is a free part: also one with few notes, and a Main moves to the bars where it plays. An instrument that is off says why (4.16) | Owner: "Save page separated a lot more tracks than the edit page detects" |
 | 2026-12-26 | The original song is the recording without the voice, as a minus one (`audio.without_voice`, 4.16). Withdrawn: the recording with its voice (0.29) | Owner: "should not include the voice", "a clean, polished minus one" |
 | 2026-12-26 | No choice of the keyboard on the style page and in "Save as": it is found by itself (4.19). Withdrawn: the lists there | Owner: "the page should just automatically detect the keyboard" |
 | 2026-12-26 | The page, the drawers and the file manager keep the place of their scroll bar (`scrollbar-gutter`) | Owner: "every elements on the app moves when the scroll bar appears" |

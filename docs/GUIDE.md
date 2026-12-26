@@ -149,7 +149,7 @@ A new page opens: step 4, **Keyboard style**.
    - **Ending** plays one time, then the style stops.
 
    You hear **The style**: the notes of the style, with the sounds and volumes that the file gets. Choose **The original song** to
-   compare: this is the recording without the voice, to play along. A soft rest of the voice can stay; the least stays with **Best quality**. The green line shows where in the song the button comes from. The strong bars of the song are in the style, the faint
+   compare: these are the instruments of the recording without the voice, in a new mix with less echo. It is cleanest with **Best quality**. The green line shows where in the song the button comes from. The strong bars of the song are in the style, the faint
    ones are not. The letters over the song show which button to press when you play the whole song.
 2. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. You
    hear the change at once.
@@ -169,7 +169,7 @@ Under the buttons is one row for each instrument:
 
 - **The switch** turns the instrument off or on.
 - **The sound**: click it to choose another one. The style goes on while you choose, and each sound plays at once.
-- **The line under the name** says where an instrument plays, when it is not in all of Main A to D.
+- **The line under the name** says where an instrument plays, when it is not in all of Main A to D, or why it is off.
 - **The level**: SongToMIDI makes all instruments equally loud: each slider starts at 100. If one sound of your keyboard is too loud or too soft, move its slider. **Reset levels** brings
   the automatic levels back.
 - **Key** moves the style and the chords to another key. "White keys" marks the key with no black keys.

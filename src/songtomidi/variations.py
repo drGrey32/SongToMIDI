@@ -7,7 +7,8 @@ last bar, and this chord rings for the whole bar. So:
 1. `Band` looks at what the band does in each bar: which instruments play, how loud, and the pattern of the drums.
 2. `split` cuts a part of the song where the band changes: a verse where the drums start is two parts.
 3. `groups` puts the parts together that have the same name and the same band: a verse without drums and a verse with drums are two.
-4. `pick` takes up to four groups that differ the most, first a verse and a chorus. Each gets the 4 or 8 bars in which the band stays the same.
+4. `pick` takes up to four groups that differ the most, first a verse and a chorus. Each gets the 4 or 8 bars in which the band stays the same,
+   and `cover` moves them so that each instrument of the song is in one of them when that is possible.
 5. `ending` finds the bars that lead best to the chord of the key. `last_chord` writes this chord for each instrument.
 6. `fill` finds the bar with the clearest drum fill that leads into a Main. `fill_in` keeps it when it fits the Main; else the Main goes on, with
    a short fill on the last beat.
@@ -47,6 +48,8 @@ STEADY = 0.6                   # how much it costs that the band changes inside 
 INSIDE = 0.3                   # what a drum fill inside a Main costs: it would come back in each round
 LONG = 0.10                    # how much better 8 bars are than 4, when the chords need them
 AGREE = 0.15                   # how much the agreement of the notes with the other bars counts
+COVER = 0.6                    # how much better bars are for each instrument that no other Main has ...
+COVERED = 0.5                  # ... when it plays in this part of them
 REPEATS = 3                    # a bar is compared with this many of the bars that are most like it
 EDGE_BARS = 8                  # an intro has no more bars than this: the ones next to the song
 RING_S = 2.2                   # s: the last chord of an ending rings at least this long: 1 bar, or 2 bars of a fast song
@@ -78,6 +81,12 @@ class Band:
         ok = np.flatnonzero((u >= 0) & (bar >= 0) & (bar < self.n))
         place = np.clip(np.round((u[ok] - self.lines[bar[ok]]) * SLOTS).astype(int), 0, self.places - 1)
         return bar[ok], place, ok
+
+    def sounds(self, t: dict) -> np.ndarray:
+        """In which bars a track has a note that starts there or goes on"""
+        x = np.asarray(t["notes"], np.float64)
+        at, end = (np.interp(x[:, i], self.beats, np.arange(len(self.beats))) for i in (0, 1))
+        return np.array([np.any((at < b - 0.1) & (end > a + 0.1)) for a, b in pairwise(self.lines)])
 
     def _drums(self) -> np.ndarray | None:
         """(bars, places, 4): the hits of each kind of drum in each bar; None when the song has no drum notes."""
@@ -186,9 +195,9 @@ def agreement(band: Band) -> np.ndarray:
     return np.mean(values, 0) if values else np.zeros(band.n)
 
 
-def window(band: Band, spans, usual, bad: np.ndarray, odd: np.ndarray, agree: np.ndarray) -> tuple[float, int, int]:
+def window(band: Band, spans, usual, bad: np.ndarray, odd: np.ndarray, agree: np.ndarray, more=lambda w: 0.0) -> tuple[float, int, int]:
     """The best bars to repeat in some parts: (how good they are, the first bar, how many: 8 or 4). usual: the bars that show what the band does in
-    this group."""
+    this group. more: what else is good about some bars (cover)."""
     a, b = max(spans, key=lambda s: s[1] - s[0])
     best = (-9.0, a, min(b - a, 8))                                                 # a short part: all of it
     for a, b in spans:
@@ -201,7 +210,7 @@ def window(band: Band, spans, usual, bad: np.ndarray, odd: np.ndarray, agree: np
                 v -= INSIDE * float(min(2.0, bad[w].sum())) + 0.05 * float(np.clip(odd[w[-1]], 1, 4) - 1) + 0.2 * (np.ptp(band.lift[w]) > 0)
                 v += AGREE * float(agree[w].mean()) - 0.05 * ((at - a) % 4 > 0) - 0.01 * (at > a)
                 # 8 bars, unless the second half has the same chords as the first
-                v += LONG * (size == 8) * (1 if band.chords[at: at + size // 2] != band.chords[at + size // 2: at + size] else -1)
+                v += more(w) + LONG * (size == 8) * (1 if band.chords[at: at + size // 2] != band.chords[at + size // 2: at + size] else -1)
                 if v > best[0]:
                     best = (v, at, size)
     return best
@@ -234,6 +243,23 @@ def pick(band: Band, found: list[dict]) -> list[dict]:
         for g in lift:
             g["role"] = "lift"
     return sorted(out, key=lambda g: (ORDER[g["role"]], float(band.look[g["bars"]].mean(0).sum())))
+
+
+def cover(band: Band, chosen: list[dict], found: list[dict], bad: np.ndarray, odd: np.ndarray, agree: np.ndarray):
+    """Moves each Main, inside the parts of the song that are most like it, to the bars where instruments play that no other Main has: a harmonica
+    that plays in one verse only, or strings that come at the end. The user hears each instrument of the song in the style (owner, 2026-12-26)."""
+    share = {id(t): on for t, on in ((t, band.sounds(t)) for t, _ in band.tracks if len(t["notes"]) >= 8)}
+    wide = [list(g["spans"]) for g in chosen]
+    for h in (h for h in found if not any(h is g for g in chosen)):            # a part that got no button belongs to the Main that is most like it
+        same = [i for i, g in enumerate(chosen) if g["role"] == h["role"] or {g["role"], h["role"]} == {"verse", "lift"}]
+        if same:
+            wide[min(same, key=lambda i, h=h: band.apart(h["usual"], chosen[i]["usual"]))] += h["spans"]
+    in_bars = lambda w: {k for k, on in share.items() if on[w].mean() >= COVERED}
+    for _ in range(2):                                         # what one Main has changes what the next one needs
+        for g, spans in zip(chosen, wide):
+            have = set().union(*(in_bars(h["bars"]) for h in chosen if h is not g))
+            _, at, size = window(band, spans, g["usual"], bad, odd, agree, lambda w, have=have: COVER * len(in_bars(w) - have))
+            g["bars"] = np.arange(at, at + size)
 
 
 def looks(band: Band, chosen: list[dict]) -> dict[str, str]:
@@ -449,6 +475,7 @@ def choose(raw: dict) -> dict:
         g["good"], at, size = window(band, g["spans"], g["usual"], sure, odd, agree)
         g["bars"] = np.arange(at, at + size)
     chosen = pick(band, found)
+    cover(band, chosen, found, sure, odd, agree)
     out, taken = [], set()
     repeats = {int(b) for g in chosen for b in g["bars"]}
     for name, g in zip(MAINS, chosen):

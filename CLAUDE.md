@@ -94,7 +94,7 @@ change the window. These values override your own taste.
   chords of the player; no automatic chords: owner, 2026-12-25), and `yamaha.midi` the file for Yamaha's app. The texts and channels in
   `yamaha.py` come from Yamaha's manual, page 32: do not change them. `balance.py` sets the volumes and velocities of the
   style (one controller 7 for each part, at the start, and the expression in each section): each instrument is as loud as the others in each section, whatever the user switches on
-  or off (owner, 2026-12-26). The original song on the page is the recording without the voice (`audio.without_voice`), never the separated instruments together: they sound hollow and with echo. A chosen sound and a level are
+  or off (owner, 2026-12-26). The original song on the page is a new mix of the separated instruments without the voice (`remix.py`): open only while they play, dry, equally loud. A chosen sound and a level are
   for their own song only: never start another song with them. `yamaha.piece` is what the style page plays: the notes, volumes and
   places of the file with an example of each chosen sound, and 2 s in which it rings out. A fill ends with the crash that lands on the Main (`_landing`).
 - `usb.py`: the Yamaha keyboard on a USB cable (DESIGN.md 4.19, EXPERTS). `Watcher` looks for it all the time and sets the model; `Keyboard` reads its

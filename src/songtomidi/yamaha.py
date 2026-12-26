@@ -41,7 +41,7 @@ NO_KEYBOARD = "none"
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 82))
 LEVEL_MAX = 84.2               # dB: the user can move a level slider from one end to the other (volume 1 to 127)
 LONGEST = 32                   # bars: a style has no longer sections (Style Creator, Pattern Length)
-PLAN = 3                       # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
+PLAN = 4                       # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
 GM = """Grand Piano|Bright Piano|Electric Grand|Honky-tonk|E.Piano 1|E.Piano 2|Harpsichord|Clavi|Celesta|Glockenspiel|
@@ -197,6 +197,7 @@ def _copies(tracks: list[dict], loud: dict) -> set[int]:
 
 
 COPY, COPY_DB = 0.45, 3.0      # a soft copy: this part of its notes are also in the guitar or the piano, and those are so much louder (dB)
+CONTRABASS = 43
 BASS_FIRST = 1.5               # the bass guitar of the Bass track is the bass, also when a synthesizer bass plays a little more
 SHARED = 0.15                  # two tracks can share a part when they sound together in no more than this part of the softer one
 GAPS = 0.10                    # a second bass goes into the Bass part when it fills this part of the style where the first one is silent
@@ -221,7 +222,7 @@ def assign(tracks: list[dict], beat_s: float, sounds: dict[int, np.ndarray] | No
         if t["drums"] and (not sounds or weight[t["id"]] > 0):
             give(t, "Rhy1") if t["name"] == "Percussion" else give(t, "Rhy2", "Rhy1")
     rest = [t for t in tracks if not t["drums"] and t["stem"] != "vocals" and family(t["program"]) != "voice" and weight[t["id"]] > 0]
-    basses = [t for t in rest if t["stem"] == "bass" or 32 <= t["program"] <= 39]
+    basses = [t for t in rest if t["stem"] == "bass" or 32 <= t["program"] <= 39 or t["program"] == CONTRABASS]
     basses.sort(key=lambda t: -weight[t["id"]])
     if basses:
         give(basses[0], "Bass")
@@ -230,11 +231,10 @@ def assign(tracks: list[dict], beat_s: float, sounds: dict[int, np.ndarray] | No
             if silent.mean() >= GAPS:
                 use[t["id"]] = "Bass"
     rest = sorted((t for t in rest if not any(t is b for b in basses)), key=lambda t: -weight[t["id"]])
-    most = max((len(t["notes"]) for t in rest), default=0)
     left = []
     for t in rest:
         n = t["notes"]
-        if len(n) < max(8, 0.02 * most):
+        if len(n) < 8:
             continue
         together = float(np.mean(chord_mask(n)))
         length = float(np.median(n[:, 1] - n[:, 0])) / max(beat_s, 0.1)
@@ -857,7 +857,7 @@ def keys(raw: dict) -> list[dict]:
 
 def view(raw: dict, choice: dict) -> dict:
     """What the page needs (no notes: it has the pictures of the tracks). phrases, roles, looks: variations.choose."""
-    keyboard = choice["keyboard"]
+    keyboard, why = choice["keyboard"], _why(raw)
     return {
         **{k: raw[k] for k in ("title", "seconds", "beats", "lines", "meter", "compound", "sure", "tempo", "sections", "chords", "phrases", "roles",
                                "looks")},
@@ -866,9 +866,22 @@ def view(raw: dict, choice: dict) -> dict:
         "parts": [[p, name] for p, name, _ in PARTS], "drumParts": list(DRUM_PARTS), "keyboards": KEYBOARDS,
         "keyboard": keyboard, "loud": loud(raw, choice), "words": library.WORDS,
         "tracks": [{"id": t["id"], "name": t["name"], "label": label, "stem": t["stem"], "drums": t["drums"], "part": t["part"],
-                    "notes": len(t["notes"]), "voices": voices(keyboard, t)}
+                    "notes": len(t["notes"]), "why": why.get(t["id"], ""), "voices": voices(keyboard, t)}
                    for t, label in zip(raw["tracks"], _labels(raw["tracks"]))],
     }
+
+
+def _why(raw: dict) -> dict[int, str]:
+    """{track: why it is off at the start}: the user sees each track of the song, and must not think that SongToMIDI missed one."""
+    off = [{**t, "notes": np.asarray(t["notes"], np.float64).reshape(-1, 4)} for t in raw["tracks"] if not t["part"]]
+    copies = _copies([{**t, "notes": np.asarray(t["notes"], np.float64).reshape(-1, 4)} for t in raw["tracks"]], raw.get("loud") or {}) if off else set()
+    out = {}
+    for t in off:
+        out[t["id"]] = ("You sing or play this part" if t["stem"] == "vocals" else "Sounds like a voice" if family(t["program"]) == "voice"
+                        else "Has the notes of another instrument" if t["id"] in copies
+                        else "The style has no free part for it" if _plays(t["notes"], np.asarray(raw["beats"]), raw["lines"], raw["sections"])
+                        else "Plays only in other bars of the song")
+    return out
 
 
 def _labels(tracks: list[dict]) -> list[str]:
@@ -1056,13 +1069,33 @@ def _read(f, start: float, end: float) -> np.ndarray:
     return np.pad(x, ((before, b - a - before - len(x)), (0, 0)))
 
 
-def sound(path: str, start: float, end: float, level: float | None = None) -> bytes:
-    """A part of the song as a WAV file, exact to the sample. 2 ms of fade at both ends: a loop has no click. level: how loud it gets
-    (dB, balance.measure); None: as it is."""
+def sound(path: str, start: float, end: float) -> bytes:
+    """A part of a sound file as a WAV file, exact to the sample"""
     import soundfile as sf
 
     with sf.SoundFile(path) as f:
-        x, rate = _read(f, start, end), f.samplerate
+        return wav(_read(f, start, end), f.samplerate)
+
+
+def original(paths: dict[str, str], tracks: list[dict], start: float, end: float) -> bytes:
+    """A part of the song without the voice (remix.mix), as loud as one instrument of the style: the page makes it as loud as the whole style there
+    (loud). paths: {instrument: its sound}. A song that was not separated: the recording."""
+    import soundfile as sf
+
+    from . import remix
+
+    def read(stem: str, a: float, b: float) -> tuple[np.ndarray, int]:
+        with sf.SoundFile(paths[stem]) as f:
+            return _read(f, a, b), f.samplerate
+
+    x, rate = read("song", start, end) if "song" in paths else remix.mix(read, sorted(paths), tracks, start, end)
+    return wav(x, rate, balance.EACH + PIECE_LOUD)
+
+
+def wav(x: np.ndarray, rate: int, level: float | None = None) -> bytes:
+    """A sound (samples, channels) as a WAV file. 2 ms of fade at both ends: a loop has no click. level: how loud it gets (dB, balance.measure)"""
+    import soundfile as sf
+
     if level is not None:
         now = 10 * np.log10(sum(10 ** (balance.measure(side, rate) / 10) for side in x.T))
         x = x * 10 ** (min(level - now, 30.0) / 20)

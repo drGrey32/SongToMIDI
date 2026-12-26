@@ -281,15 +281,17 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   right-hand melody at volume 100, as in records since 1975 (Gerdes and Siedenburg 2023). A sound of the keyboard can be 2 to 5 dB from the table: the level sliders of the
   style page are for that. A level is in dB next to the automatic one, so it stays correct with another sound.
   `tools/keyboard_volumes.py` makes a test song for a keyboard and measures a recording of it.
-- **The original song on the style page** is the recording without the voice (`audio.without_voice`), as loud as the style in this section (`yamaha.loud`). The conversion makes it
-  (`minus.ogg`, about 256 kbit/s); for a song of an older version, the page makes it from the recording and the kept tracks. The separated voice is taken out of the recording: what the
-  separation did not put into any track stays. The separation library turns a track down when its loudest sample is over 0.9 (in 6 songs: the voice by up to 1.4 dB, the drums by up to 3.4 dB),
-  and Best quality turns a loud song down first. Without a correction, a copy of the voice about 20 dB softer stays, so the voice gets its level from least squares over all tracks. Measured on 84 s with
-  a known instrumental and a voice with echo: Good 12.3 -> 13.2 dB, Best 14.3 -> 15.0 dB (SDR, next to all instrument tracks together); Quick 13.1 -> 13.1 dB. The rest of the voice is 19 to 21 dB under the
-  voice. A filter that turns down what sounds like the voice or its echo did not help (0.5 to 1.5 dB less voice, and more damage).
+- **The original song on the style page** (`remix.py`) is a new mix of the separated instruments without the voice, as loud as the style in this section (`yamaha.loud`). An instrument is open
+  only while its notes sound (18 dB softer in the pauses: a soft rest of the voice is there, but no music). `dry` makes softer what is far under its last loud moment in each band: measured with
+  dry example instruments and an echo of 1.8 s, the echo of drums gets 4 to 6 dB softer; a guitar or a violin rings as long as an echo, so nothing can be won there. The instruments get equally
+  loud, by 6 dB at most. Tried before: the instruments that are on (0.28), the recording with its voice (0.29), and the recording minus the voice (0.30). The last one has the least measured error
+  (Best quality: 15.3 dB, all instruments together: 14.3 dB), but the background gets darker each time somebody sings, and for a song of the history the voice comes from an Ogg file: its rest is 2 to 3 dB louder.
+  The separation library turns loud tracks down (in 6 songs: the voice by up to 1.4 dB, the drums by up to 3.4 dB): the equal loudness corrects that. **Never write more than 65,536 samples at one time into an
+  Ogg file:** libvorbis keeps the first piece on the stack, and 262,144 samples crash a thread with 1 MB.
 - **The tempo in the window** (`score.tempo_range`): the file has each small change of the tempo, because no band is exact. The page says two numbers only when 80 % of the song is
   over a range of more than 8 %.
-- **Instruments that never play** (`yamaha._plays`): a track gets a part of the style only when it plays in 30 % of the bars of a Main, or in an intro.
+- **Instruments that never play** (`yamaha._plays`): a track gets a part of the style only when it plays in 30 % of the bars of a Main, or in an intro. The number of its notes does not count: before 0.31, a track
+  with less than 2 % of the notes of the busiest one was left out. `variations.cover` moves a Main, inside the parts of the song that are like it, to the bars of an instrument that no other Main has.
 - **Lyrics with chords** (`lyrics.py`, 0.25). The words come from LRCLIB (https://lrclib.net/docs), which is free, open and needs no account. `find` asks two times
   (title and artist, then all words) and takes the entry with the length of the recording. LRCLIB has the time of each line, and for many songs of each word
   ("Lyricsfile"): 9 of 12 well-known songs had them. When only another version of the song has them, its lines give the words their places. Without word times, `_on_notes` puts

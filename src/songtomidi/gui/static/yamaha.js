@@ -1017,7 +1017,7 @@ window.SongToMIDIYamaha = (function () {
         mark.append(icon(ICONS[t.stem] || "other"));
         sw.setAttribute("aria-hidden", "true");
         const text = el("span", "strip-text");
-        text.append(el("span", "strip-name", trackName(t.label)), el("span", "strip-where"));
+        text.append(el("span", "strip-name", trackName(t.label)), el("span", "strip-where", parts[t.id] ? "" : t.why));
         on.append(input, sw, mark, text);
         row.append(on);
         if (parts[t.id]) row.append(soundButton(t), levelSlider(t));
