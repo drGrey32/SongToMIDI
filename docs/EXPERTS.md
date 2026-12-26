@@ -98,6 +98,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   accompaniments alone: 5 % are split without a reason (0.23: 18 %). Left and right guitar: in a song with two different guitars, 92 to 93 % of the
   notes that only one of them plays are on its side. The Boxer (Simon & Garfunkel): 0.23 cut its picked guitar into 1,114 "melody" notes (76 % leaps of 5
   semitones or more, 85 % still ringing in the next note) and 3,919 "chords" in the same range; it is one guitar now.
+  Lead and backing vocals (40 to 50 s of 2 songs, VR model): of the 198 notes in the lead part, 3 belong to the second voice only; of the 372 notes in the
+  backing part, 6 belong to the lead only. So the two are apart, but the backing notes themselves are weak: only 66 of them are in the true notes, which
+  have one second voice (the recordings can have more).
 - **Chords** (`chords.py`): the notes without the vocals, as 12 pitch classes for each beat, in the harmony and in the bass. Each of 14 chord
   types gets points for its notes and loses points for all others; the bass speaks for the root. Bars that come again in a phrase of 4 bars
   share what was heard (as in Mauch 2009), so a wrong note in one verse does not change its chord. A Viterbi path pays less for a new
