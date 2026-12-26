@@ -65,6 +65,28 @@ def _keyboard(value) -> str:
     return value if value in (*KEYBOARDS, NO_KEYBOARD, OTHER) else ""
 
 
+def _on_drive(path) -> bytes:
+    """A path on the keyboard, from the hexadecimal digits of the page: a drive ("0:"), or a file or folder on it. No "*" and "?": they would mean
+    more than one file."""
+    try:
+        raw = bytes.fromhex(path if isinstance(path, str) else "")
+    except ValueError:
+        raw = b""
+    if not re.fullmatch(rb'\d:(\\(?!\.\.?(\\|$))[^\x00-\x1f\\/:*?"<>|]+)*', raw):
+        raise ApiError("There is no such file or folder.", status=404)
+    return raw
+
+
+def _keyboard_name(text) -> bytes:
+    """A name for the keyboard, from what the user typed: simple letters, 50 characters at most (manual, page 122)"""
+    from ..yamaha import _ascii
+
+    name = re.sub(r'[\x00-\x1f\\/:*?"<>|]', " ", _ascii(text if isinstance(text, str) else ""))[:50].strip(" .")
+    if not name:
+        raise ApiError("Type a name with letters or digits.")
+    return name.encode("ascii")
+
+
 def _saved(info: dict) -> dict[str, dict]:
     """{kind: {"path", "state"}} of the files that the user saved from a song of the history. Versions before 0.21 have a list of paths."""
     if isinstance(info.get("saved"), dict):
@@ -75,6 +97,13 @@ def _saved(info: dict) -> dict[str, dict]:
     for path in paths:
         out.setdefault(next((kind for end, kind in ends if path.endswith(end)), "tracks"), {"path": path})
     return out
+
+
+def _sent(info: dict) -> dict[str, dict]:
+    """{"style" or "lyrics": {"name", "state"}} of the files that the user sent to the keyboard from a song of the history. Versions before 0.25
+    could send a style only."""
+    sent = info.get("sent") or {}
+    return {"style": sent} if "state" in sent else sent
 
 
 def _kinds(prefs: dict) -> list[str]:
@@ -223,6 +252,9 @@ class Backend:
         self.sent: dict[str, dict] = {}       # {"style" or "lyrics": {"name", "state"}}: what the user sent to the keyboard
         self.lyrics: dict | None = None       # the words of this song from LRCLIB (lyrics.find), when the user asked for them
         self.usb = None                       # usb.Watcher: the keyboard on the USB cable (the program starts it, not the tests)
+        self.learned: dict[str, list[str]] = {}       # {model: what its test showed}
+        self.copied: int | None = None        # the per cent of a file that comes from the keyboard now
+        self.from_keyboard = ""               # the last file that came from it
         self.style: dict | None = None        # the user's choices on the keyboard style page of this result
         self.yamaha_choice: dict = {}         # the sections, key and parts of the last "Print chords"
         self.job: dict = {}                   # the choices of the last conversion (a reloaded page needs them)
@@ -848,7 +880,34 @@ class Backend:
 
         model = self.usb.model if self.usb is not None else ""
         known = model.rstrip("+")                    # the PSR-SX720+ has the sounds of the PSR-SX720
-        return {"model": model, "keyboard": known if known in KEYBOARDS else OTHER} if model else None
+        return {"model": model, "keyboard": known if known in KEYBOARDS else OTHER, "tested": self._abilities() is not None,
+                "copied": self.copied} if model else None
+
+    def _abilities(self) -> list[str] | None:
+        """What the user can do with the files of this keyboard (usb.Watcher.learn). None: SongToMIDI did not test it yet. A keyboard that passed
+        the complete test gets no other one; else SongToMIDI tests it again after the next start."""
+        from ..usb import FUNCTIONS
+
+        passed = self.settings.data.get("keyboards")
+        return list(FUNCTIONS) if isinstance(passed, list) and self.usb.model in passed else self.learned.get(self.usb.model)
+
+    def _learn(self) -> dict:
+        """The first time with a keyboard: test it. -> {"can": the functions, "left": the names that the test could not delete again}"""
+        from ..usb import FUNCTIONS, NOT_THERE
+
+        can, left = self._abilities(), []
+        if can is None:
+            model = self.usb.model
+            with self.save_lock:
+                can, left = self.usb.learn()
+            if self.usb.model != model:                                # the cable was pulled out in the middle
+                raise ApiError(NOT_THERE, status=409, code="keyboard")
+            self.learned[model] = can
+            if can == list(FUNCTIONS):
+                passed = self.settings.data.get("keyboards")
+                self.settings.set("keyboards", [*(passed if isinstance(passed, list) else []), model])
+                self._save_settings()
+        return {"can": can, "left": left}
 
     def _on_keyboard(self, step):
         from ..usb import NOT_THERE, UsbError
@@ -863,9 +922,6 @@ class Backend:
 
     def keyboard_files(self, folder: str) -> dict:
         """The contents of a folder of the keyboard. folder: its path as hexadecimal digits (a name can have any bytes), "" for all drives."""
-        def rows(path: bytes, entries) -> list[dict]:
-            return [{"name": e.title, "folder": (path + e.name + b"\\").hex() if e.folder else "", "bytes": e.size} for e in entries]
-
         def drives(k) -> list[dict]:
             out = []
             for n in range(3):
@@ -873,18 +929,102 @@ class Backend:
                 if not name:
                     break
                 path = f"{n}:\\".encode("ascii")
-                out.append({"name": name, "free": k.free(n), "rows": rows(path, k.folder(path))})
+                out.append({"name": name, "free": k.free(n), "path": path[:-1].hex(), "rows": self._rows(path[:-1], k)})
             return out
 
-        if not folder:
-            return {"drives": self._on_keyboard(drives)}
+        if folder:
+            path = _on_drive(folder)
+            return {"rows": self._on_keyboard(lambda k: self._rows(path, k))}
+        found = self._on_keyboard(drives)                              # first, so a keyboard that does not answer gets no test
+        return {"drives": found, **self._learn()}
+
+    @staticmethod
+    def _rows(path: bytes, k) -> list[dict]:
+        """fixed: the user cannot rename, move or delete it. takes: the user can put new things in this folder."""
+        from ..usb import Entry, fixed
+
+        path += b"\\"
+        return [{"name": e.title, "path": (path + e.name).hex(), "folder": e.folder, "bytes": e.size, "fixed": fixed(path + e.name, e),
+                 "takes": e.folder and not fixed(path + e.name + b"\\x", Entry(b"x", True, 0))} for e in k.folder(path)]
+
+    def keyboard_do(self, body: dict) -> dict:
+        """One change on the keyboard: body["do"] is "delete", "rename", "folder" (a new one) or "move", or "copy" a file to this computer.
+        path: the file or folder. name: its new name, without the ending. to: the folder where it goes. -> where it is now, and the new contents of
+        the folders that changed"""
+        do, path = body.get("do"), _on_drive(body.get("path"))
+        if self._plugged() and do not in (self._abilities() or ()):
+            raise ApiError("SongToMIDI cannot do this on this keyboard.", status=409, code="keyboard")
+        if do == "copy":
+            return self._copy_from_keyboard(path)
+        parent, _, old = path.rpartition(b"\\")
+        name = _keyboard_name(body.get("name")) if do in ("rename", "folder") else old
+        to = path if do == "folder" else _on_drive(body.get("to")) if do == "move" else parent
+        if do == "move" and (to.lower() + b"\\").startswith(path.lower() + b"\\"):
+            raise ApiError("A folder cannot go into itself.")
+
+        def step(k):
+            new = to + b"\\" + name
+            if do == "delete":
+                k.delete(path)
+            elif do == "folder":
+                k.make_folder(new)
+            else:
+                e = k.entry(path)
+                end = os.path.splitext(old)[1] if do == "rename" and e and not e.folder else b""
+                new = new[:len(to) + 51 - len(end)].rstrip() + end
+                k.rename(path, new)
+            return new, [{"path": x.hex(), "rows": self._rows(x, k)} for x in ({parent, to} if do == "move" else {to})]
+
+        with self.save_lock:                          # the window closes only when the keyboard is ready
+            new, folders = self._on_keyboard(step)
+        return {"path": new.hex(), "folders": folders, "files": self._files() if do != "folder" and self._not_sent(path) else []}
+
+    def _not_sent(self, path: bytes) -> bool:
+        """A file that SongToMIDI sent is not in its place any more: the user can send it again, also from the history. -> it is of this song"""
+        from ..usb import STYLES, TEXTS
+
+        places, gone = {"style": STYLES, "lyrics": TEXTS}, path.lower() + b"\\"
+
+        def still(sent: dict) -> dict:
+            return {k: x for k, x in sent.items() if not (places[k] + x["name"].encode() + b"\\").lower().startswith(gone)}
+
+        with self.lock:
+            for info in self.history.songs():
+                sent = _sent(info)
+                if len(still(sent)) < len(sent):
+                    self.history.update(info["id"], sent=still(sent))
+            before, self.sent = self.sent, still(self.sent)
+            return len(self.sent) < len(before)
+
+    def _copy_from_keyboard(self, path: bytes) -> dict:
+        """A file of the keyboard goes into the folder for the files. -> {"name", "folder"}"""
+        from ..audio import safe_file_name, unique_path
+        from ..usb import BIGGEST, UsbError
+
+        def told(part: float):
+            self.copied = round(100 * part)
+
+        def step(k):
+            e = k.entry(path)
+            if not e or e.folder:
+                raise UsbError("This is not on the keyboard any more.")
+            if e.size > BIGGEST:
+                raise UsbError("This file is too large for the USB cable. Copy it with a USB flash drive on the keyboard.")
+            return e.title, k.read(path, e.size, told)
+
+        folder = self.check_folder(self.output_dir())["folder"]
         try:
-            path = bytes.fromhex(folder)
-        except ValueError:
-            path = b""
-        if not re.fullmatch(rb"\d:\\([^\x00-\x1f\\]+\\)*", path):
-            raise ApiError("There is no such folder.", status=404)
-        return {"rows": rows(path, self._on_keyboard(lambda k: k.folder(path)))}
+            with self.save_lock:
+                name, content = self._on_keyboard(step)
+                target = unique_path(os.path.join(folder, safe_file_name(name)))
+                write_whole(target, content)
+        except OSError as e:
+            log.warning("the copy of a file of the keyboard was not written: %s", e)
+            raise ApiError("SongToMIDI could not write the file. Choose another folder, then try again.", code="folder") from e
+        finally:
+            self.copied = None
+        self.from_keyboard = target
+        return {"name": os.path.basename(target), "folder": folder}
 
     def keyboard_send(self, body: dict) -> dict:
         """Send the style of the result, or its lyrics with chords (body["kind"]), to the keyboard. It needs no file on this computer."""
@@ -1052,8 +1192,7 @@ class Backend:
             self.entry, self.song, self.sid = sid, song, self._keep_song(song)["id"]
             self.want_score, self.result_seen = self.prefs()["score"] == "on", True
             self.saved, self.last_saved, self.style, self.yamaha_choice = _saved(info), "", info.get("style"), {}
-            sent = info.get("sent") or {}
-            self.sent = {"style": sent} if "state" in sent else sent          # versions before 0.25 could send a style only
+            self.sent = _sent(info)
             self.lyrics = info.get("lyrics")
             self.job = info.get("job") or {}
         return self.snapshot([])
@@ -1267,8 +1406,8 @@ class Backend:
         open_folder(path)
 
     def open_folder(self, body: dict) -> dict:
-        """body["kind"]: the kind of file to show; else the last one that the user saved."""
-        own = (self.saved.get(str(body.get("kind") or "")) or {}).get("path")
+        """body["kind"]: the kind of file to show ("keyboard": the last copy from the keyboard); else the last one that the user saved."""
+        own = self.from_keyboard if body.get("kind") == "keyboard" else (self.saved.get(str(body.get("kind") or "")) or {}).get("path")
         self._show([own] if own else [self.last_saved, *(x["path"] for x in self.saved.values())])
         return {"ok": True}
 
@@ -1650,6 +1789,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                            "print-score": backend.print_score,
                            "save": lambda: backend.save(body),
                            "keyboard-send": lambda: backend.keyboard_send(body),
+                           "keyboard-do": lambda: backend.keyboard_do(body),
                            "yamaha-piece": lambda: backend.yamaha_piece(body),
                            "yamaha-app": backend.yamaha_app,
                            "yamaha-choice": lambda: backend.yamaha_choice_keep(body),

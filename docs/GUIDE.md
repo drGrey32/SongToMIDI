@@ -106,6 +106,10 @@ is not a Yamaha product.
 Click the name of the keyboard at the top to see all its files, and its free space. While SongToMIDI reads or sends, the keyboard does not play
 for a moment. SongToMIDI never replaces a file on the keyboard: a second style of the same song gets the number 2.
 
+**Copy, rename, move or delete a file of the keyboard:** open the folder, and click the file. **Copy to computer** puts it in the folder for your
+files. For **Move**, open the new folder and click **Move here**. **Delete** asks first, because the keyboard cannot bring a file back. The first time,
+SongToMIDI tests these functions with its own small file. Your files do not change.
+
 **With a USB flash drive**
 
 1. When the song is converted, choose **Keyboard style** under **Save as**. The first time, choose your keyboard next to it: each model

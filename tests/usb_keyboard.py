@@ -1,5 +1,6 @@
 """A Yamaha keyboard on a USB cable for the tests: it answers as the PSR-SX720 did in the recording of 2026-12-25 (EXPERTS, "The keyboard on
-the USB cable"). It uses nothing from the program, and it refuses each message that is not in the recording."""
+the USB cable"). It uses nothing from the program, and it refuses each message that is not in the recordings. Yamaha's program Musicsoft
+Downloader worked with it (2026-12-26): it showed the folders, wrote files, and took a file from it. Only the answers to the changes are not known."""
 import queue
 
 CLOCK = b"2024 1 1 0 022"
@@ -40,6 +41,8 @@ class Instrument:
         self.connected = self.silent = False
         self.list = self.file = None
         self.heard, self.opens, self.refuse, self.lose = [], 0, None, False
+        self.reading, self.damage = None, None         # damage: the number of the packet that arrives with an error
+        self.cannot, self.quiet = set(), False         # the changes (0 to 3) that it does not make, and: it makes them, but it does not answer
 
     def answer(self, m):
         """-> the answer, or None"""
@@ -58,6 +61,10 @@ class Instrument:
         if body == b"\0\0\7\1":
             name = high(self.model.encode() + b"\0")
             return b"\xF0\x43\x50\0\0\7\2" + bytes([len(name)]) + name + b"\xF7"
+        if body[:4] == b"\0\6\0\1":
+            return self._read(body[4:])
+        if body[:2] == b"\0\3" and self.reading:
+            return self._more(body[2])
         if body[0] == 1 or body[1] in (3, 6):
             return self._write(body)
         assert body[1] == 5 and body[3] == 0, "an unknown message: " + m.hex(" ")
@@ -69,6 +76,10 @@ class Instrument:
             return None
         say = lambda x: b"\xF0\x43\x50\0\5" + bytes([operation, 1]) + x + b"\xF7"
         no = lambda code: b"\xF0\x43\x50\0\5\x7F\1\1\1" + bytes([code]) + b"\0\0\xF7"
+        if operation < 4:
+            assert data[0] == 1
+            done = operation not in self.cannot and self._change(operation, *paths(data[1:]))
+            return None if self.quiet else say(b"") if done else no(0x35)
         if operation == 0x0B:
             names = ["USER"] + ["USB1"] * (self.stick is not None)
             return say(b"\x42\0" + text(names[data[0]].encode(), end=b"")) if data[0] < len(names) else None
@@ -91,6 +102,49 @@ class Instrument:
         name, content = self.list.pop(0)
         entry = bytes([0x10 if content is None else 0]) + CLOCK + size(4096 if content is None else len(content)) + text(name)
         return say(entry + (b"" if name == b"." else b"\0"))
+
+    def _change(self, operation, path, new=None):
+        """0: a new folder, 1: delete a file, 2: rename, 3: delete a folder with all that is in it"""
+        inside = [k for k in self.files if k.startswith(path + b"\\")]
+        if operation == 0:
+            if path in self.files or path.rpartition(b"\\")[0] not in self.files:
+                return False
+            self.files[path] = None
+            return True
+        if path not in self.files or (operation in (1, 3) and (self.files[path] is None) != (operation == 3)):
+            return False
+        if operation == 2:
+            if new in self.files or new.rpartition(b"\\")[0] not in self.files:
+                return False
+            for k in (path, *inside):
+                self.files[new + k[len(path):]] = self.files.pop(k)
+            return True
+        for k in (path, *inside):
+            del self.files[k]
+        return True
+
+    def _read(self, data):
+        """A file for the computer, with the same messages as in the other direction. The computer answers each one."""
+        (path,) = paths(data)
+        content = self.files.get(path)
+        if content is None:
+            return b"\xF0\x43\x50\0\5\x7F\1\1\1\x35\0\0\xF7"
+        self.reading = [high(content[i:i + 210]) for i in range(0, len(content), 210)], 0
+        return b"\xF0\x43\x50\0\6\1\0" + b"\5" + size(len(content))[1:].rjust(5, b"\0") + b"\5\0\0\0\0\0" + text(path) + b"\0\xF7"
+
+    def _more(self, said):
+        packets, n = self.reading
+        if said == 3:                                                # the computer has all of it
+            assert n > len(packets)
+            self.reading = None
+            return None
+        assert said == 0
+        self.reading = packets, n + 1
+        if n == len(packets):
+            return b"\xF0\x43\x50\0\3\2\xF7"
+        body = bytes([2, 2, n % 128]) + packets[n]
+        check = (-sum(body) + (n == self.damage)) % 128
+        return b"\xF0\x43\x50\1" + bytes([len(body) // 128, len(body) % 128]) + body + bytes([check, 0xF7])
 
     def _write(self, body):
         say = lambda x: b"\xF0\x43\x50\0\3" + bytes([x]) + b"\xF7"
@@ -118,6 +172,18 @@ class Instrument:
             self.files[self.file["path"]] = self.file["data"]
         self.file = None
         return say(3)
+
+
+def paths(data):
+    """The texts in a message, one after the other"""
+    out = []
+    while data:
+        n = data[0] * 128 + data[1]
+        assert len(data) >= 2 + n
+        out.append(low(data[2:2 + n]))
+        data = data[2 + n:]
+    assert all(x.endswith(b"\0") and x.count(b"\0") == 1 for x in out)
+    return [x[:-1] for x in out]
 
 
 def text(raw, end=b"\0"):

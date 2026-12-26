@@ -91,8 +91,9 @@ change the window. These values override your own taste.
   for their own song only: never start another song with them. `yamaha.piece` is what the style page plays: the notes, volumes and
   places of the file with an example of each chosen sound, and 2 s in which it rings out. A fill ends with the crash that lands on the Main (`_landing`).
 - `usb.py`: the Yamaha keyboard on a USB cable (DESIGN.md 4.19, EXPERTS). `Watcher` looks for it all the time and sets the model; `Keyboard` reads its
-  folders and sends a style. Yamaha does not publish these messages: use only the ones that a recording of a real keyboard has. **Never send an unknown number:
-  it can delete files.** Read each list to its end, else the keyboard stops answering. `tests/usb_keyboard.py` is the simulated keyboard.
+  folders, sends a file, and copies, renames, moves and deletes files (`static/keyboard.js`). Yamaha does not publish these messages: use only the ones that a recording
+  of a real keyboard or of Yamaha's program has (EXPERTS). **Never send an unknown number: it can format the memory.** `Watcher.learn` tests the changes with an own file
+  before the user gets them. Read each list to its end, else the keyboard stops answering. `tests/usb_keyboard.py` is the simulated keyboard.
 - `lyrics.py`: the lyrics with the chords over the words, from LRCLIB (title and artist only, and only when the user wants the lyrics). Window, print page
   (`static/lyrics.js`, `lyrics.css`), text file, and the TEXT folder of the keyboard. Never put real lyrics into the repository, a test or the test page: invent words.
 - Safety and privacy (`SECURITY.md`, keep it true): signed updates (`sign.py`: Ed25519 and the file list;

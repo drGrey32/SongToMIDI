@@ -233,12 +233,23 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | `00 06 01 00`, number (size), number (0), path, `00` | `00 03 00` | A new file. A style goes to `0:\STYLE\`, a text to `0:\TEXT\` (0.25): both folders are in the list of the owner's keyboard |
   | `01`, length, `02 02`, count, data, checksum | `00 03 00` | 210 bytes of the file. The checksum makes the sum from `02 02` on a multiple of 128 |
   | `00 03 02` | `00 03 03` | The file is complete |
+  | `00 06 00 01`, path | `00 06 01 00`, number (size), number, path | Read a file (0.26). The keyboard then sends the same messages as SongToMIDI for a new file, and SongToMIDI answers: `00 03 00` for each one, `00 03 03` at the end |
+  | `00 05 00 00 01`, path | not known | A new folder (0.26) |
+  | `00 05 01 00 01`, path | not known | Delete a file (0.26) |
+  | `00 05 02 00 01`, path, new path | not known | Rename (0.26). With a path in another folder, SongToMIDI uses it to move |
+  | `00 05 03 00 01`, path | not known | Delete a folder (0.26) |
+
+  **The messages of 0.26** come from Yamaha's Musicsoft Downloader 5.7.6 (Windows), which ran with the simulated keyboard of the tests (2026-12-26, with the permission of
+  the owner; only the MIDI messages were recorded). It showed the folders, wrote two files, and confirmed each packet of a file that the simulated keyboard sent in the same form as SongToMIDI sends one. After the end of a file that it read, it
+  waited for one more message; this message is not known, so `Keyboard.read` waits 0.5 s for it and goes on. The answers to the four changes are not known: 13 forms gave
+  "Communication error". So SongToMIDI takes each answer, or none, and looks in the folder if the change is there. **Not tested on a real keyboard**: for that, `Watcher.learn`
+  tests each function on the user's keyboard with an own file of 512 bytes, only on the family `44 42` (PSR-SX, Genos).
 
   A number: how many bytes, then 7 bits in each byte. A text: its length in 2 bytes, then the text with a zero at its end, with one byte of high bits before each
   7 bytes. An entry: attributes (`10` folder, `01` read-only), 14 characters of date and time, the size (number), the name (text). The dates are not used:
   the keyboard has no clock, and most files are of 1 January 2024. When a list is left before its end, the keyboard gives no more answers until it is
   connected again. After packet 127, the count starts at 0 again. **Tested on the owner's PSR-SX720** (2026-12-25): a style of 74,346 bytes in 355 packets
-  arrived complete in 0.9 s. SongToMIDI looks at the size of the new file in the folder afterwards. **Not tested on a real keyboard:** a text file (it uses the same messages with another path). **Not known:** the messages to read, replace and delete a file.
+  arrived complete in 0.9 s. SongToMIDI looks at the size of the new file in the folder afterwards. **Not tested on a real keyboard:** a text file (it uses the same messages with another path). **Not known:** what the keyboard does when a new file has the name of an old one; SongToMIDI never does that.
 - **History** (`history.py`): the last 3 results in the cache folder, `history/<id>`: `info.json` (the song, the saved files,
   the choices on the style page), `result.json.gz` (the window's data, the score, the style), `song.mid`, and `sound/` (the recording as it was
   downloaded, and the sound of each instrument and part as Ogg Vorbis). The WAV files of **Instrument sounds** are made from these Ogg files;

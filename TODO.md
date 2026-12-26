@@ -46,12 +46,10 @@ The owner (2026-12-25): connect the keyboard at any time, the app knows which on
 - [x] The owner's PSR-SX720 takes a style of 355 packets complete, sent from a test page with the same messages as `usb.py` (2026-12-25).
 - [x] The program itself finds a keyboard that is connected later, reads it and sends a style: on a real Mac of GitHub with a simulated keyboard behind real MIDI
       ports (0.23.0).
-- [ ] **The control of the keyboard's own file manager** (owner, 2026-12-26): copy to the computer, replace, rename, new folder, move and delete. The keyboard has
-      messages for this: Yamaha's Musicsoft Downloader (Windows) and MusicSoft Manager (iPhone, iPad) use them. No public source has them, and the PSR-SX720 has no
-      storage mode. One recording gives them all (the owner, 2026-12-25: "just give all of the tests you could possibly want so it can be done all at once"): the page
-      "Keyboard session" on a Windows PC, with Musicsoft Downloader and loopMIDI, 7 steps with one test file. **Never send an unknown number to a real keyboard: it can
-      be "delete" or "format".** Then add these functions to the list of the files; **Delete** asks first. Do not ask the owner for more tests at the keyboard.
-      Yamaha does not list Musicsoft Downloader for the PSR-SX720; one owner in the PSR Tutorial forum says that it works. No "Add files" (owner, 2026-12-26).
+- [x] **The control of the keyboard's own file manager** (owner, 2026-12-26): copy to the computer, rename, move, new folder and delete (0.26.0). The messages come from
+      Yamaha's Musicsoft Downloader, which ran here with the simulated keyboard ("Record it here"). No "Add files" (owner, 2026-12-26). Do not ask the owner for tests at
+      the keyboard: SongToMIDI tests the functions by itself the first time (`Watcher.learn`). **Never send an unknown number to a real keyboard: it can be "format".**
+- [ ] When the owner says that a function does not show on the PSR-SX720: the log has the answers of the keyboard ("change 1: the keyboard answered ...").
 - [ ] Python 3.13: `python-rtmidi` has no file for it yet, so the keyboard is not found there. The installer uses Python 3.12 when it can choose.
 - Do not use StylePlayer.io as a source: its terms forbid access by programs.
 

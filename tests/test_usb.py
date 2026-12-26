@@ -1,6 +1,7 @@
 """The keyboard on a USB cable (usb.py), with the simulated keyboard (usb_keyboard.py)."""
 import sys
 import time
+from pathlib import Path
 
 import pytest
 from test_history import finished, raw, show  # noqa: F401  (raw is a fixture)
@@ -140,6 +141,108 @@ def test_a_list_that_is_not_complete_makes_the_keyboard_silent():
     assert w.use(lambda x: len(x.folder(b"0:\\"))) == 5                       # a new connection helps
 
 
+def test_the_messages_of_musicsoft_downloader():
+    """The bytes that Yamaha's Musicsoft Downloader sent to the simulated keyboard, 2026-12-26."""
+    check = "00 23 00 30 3A 5C 53 54 59 4C 00 45 5C 53 6F 6E 67 54 00 6F 4D 49 44 49 20 63 00 68 65 63 6B 2E 73 74 00 79 00"
+    new = "00 20 00 30 3A 5C 53 54 59 4C 00 45 5C 53 6F 6E 67 54 00 6F 4D 49 44 49 20 6E 00 65 77 2E 73 74 79 00"
+    box = "00 1F 00 30 3A 5C 53 54 59 4C 00 45 5C 53 6F 6E 67 54 00 6F 4D 49 44 49 20 66 00 6F 6C 64 65 72 00"
+    path = STYLES + b"SongToMIDI check.sty"
+    k = Instrument({path: bytes(range(256)) * 3})
+    w = watch(Ports(k))
+    w.use(lambda x: x.make_folder(STYLES + b"SongToMIDI folder"))
+    assert w.use(lambda x: x.read(path, 768)) == bytes(range(256)) * 3
+    w.use(lambda x: x.rename(path, STYLES + b"SongToMIDI new.sty"))
+    w.use(lambda x: x.rename(STYLES + b"SongToMIDI new.sty", path))
+    w.use(lambda x: x.delete(path))
+    w.use(lambda x: x.delete(STYLES + b"SongToMIDI folder"))
+    for message in (f"00 05 00 00 01 {box}", f"00 05 01 00 01 {check}", f"00 05 02 00 01 {check} {new}", f"00 05 03 00 01 {box}",
+                    f"00 06 00 01 {check}", "00 03 03"):
+        assert k.heard.count(hexes(f"F0 43 50 {message} F7")) == 1, message
+    assert k.heard.count(hexes("F0 43 50 00 03 00 F7")) == 5                 # one for the start, and one for each of the 4 packets
+
+
+@pytest.mark.parametrize("n", [0, 1, 210, 211, 30_000])
+def test_a_file_comes_to_the_computer(n):
+    data, parts = bytes(i * 13 % 256 for i in range(n)), []
+    w = watch(Ports(Instrument({STYLES + b"a.sty": data})))
+    assert w.use(lambda k: k.read(STYLES + b"a.sty", n, parts.append)) == data
+    assert parts == sorted(parts) and (not n or parts[-1] == 1)
+
+
+def test_a_file_that_does_not_arrive():
+    k = Instrument({STYLES + b"a.sty": b"x" * 1000})
+    w = watch(Ports(k))
+    for size, name in ((999, b"a.sty"), (1001, b"a.sty"), (5, b"none.sty")):
+        with pytest.raises(UsbError, match="did not arrive"):
+            w.use(lambda x, size=size, name=name: x.read(STYLES + name, size))
+        k.reading = None
+    k.damage = 2
+    with pytest.raises(UsbError, match="did not arrive correctly"):
+        w.use(lambda x: x.read(STYLES + b"a.sty", 1000))
+
+
+def test_what_the_user_cannot_change():
+    files = {rb"0:\Expansion\Pack": None, rb"0:\Expansion\Pack\a.sty": b"a", rb"0:\STYLE\Mine": None, rb"0:\STYLE\Mine\Deep": None,
+             rb"0:\STYLE\Mine\Deep\b.sty": b"b", rb"0:\STYLE\c.sty": b"c"}
+    k = Instrument(files, stick={b"Songs": None, b"Songs\\d.mid": b"d"})
+    w, before = watch(Ports(k)), dict(k.files)
+    for path in (b"0:\\STYLE", b"0:\\Expansion", b"0:\\Expansion\\Pack", b"0:\\Expansion\\Pack\\a.sty"):
+        with pytest.raises(UsbError, match="cannot change it"):
+            w.use(lambda x, path=path: x.delete(path))
+        with pytest.raises(UsbError, match="cannot change it"):
+            w.use(lambda x, path=path: x.rename(path, b"0:\\STYLE\\new"))
+    with pytest.raises(UsbError, match="not on the keyboard any more"):
+        w.use(lambda x: x.delete(STYLES + b"none.sty"))
+    for change in (lambda x: x.rename(STYLES + b"c.sty", b"0:\\Expansion\\c.sty"), lambda x: x.make_folder(b"0:\\New")):
+        with pytest.raises(UsbError, match="cannot put anything"):
+            w.use(change)
+    for change in (lambda x: x.rename(STYLES + b"c.sty", STYLES + b"MINE"), lambda x: x.make_folder(STYLES + b"mine")):
+        with pytest.raises(UsbError, match="this name already"):
+            w.use(change)
+    assert k.files == before
+    w.use(lambda x: x.delete(STYLES + b"Mine"))
+    w.use(lambda x: x.delete(b"1:\\Songs"))                                    # a folder of the user on a USB flash drive
+    assert set(before) - set(k.files) == {rb"0:\STYLE\Mine", rb"0:\STYLE\Mine\Deep", rb"0:\STYLE\Mine\Deep\b.sty", b"1:\\Songs", b"1:\\Songs\\d.mid"}
+
+
+ALL = ["copy", "delete", "rename", "folder", "move"]
+
+
+@pytest.mark.parametrize(("cannot", "quiet", "can", "left"), [
+    (set(), False, ALL, []), (set(), True, ALL, []),                                                   # it works, also when the keyboard says nothing
+    ({1}, False, ["copy"], ["SongToMIDI test.txt"]), ({2}, False, ["copy", "delete", "folder"], []),
+    ({0}, False, ["copy", "delete", "rename"], []), ({3}, False, ["copy", "delete", "rename"], ["SongToMIDI test"])])
+def test_the_keyboard_is_tested_with_a_file_of_songtomidi(monkeypatch, cannot, quiet, can, left):
+    monkeypatch.setattr(usb.Keyboard, "_ask", quick(usb.Keyboard._ask))
+    k = Instrument({STYLES + b"a.sty": b"mine", rb"0:\TEXT\b.txt": b"mine"})
+    k.cannot, k.quiet = cannot, quiet
+    before = dict(k.files)
+    w = watch(Ports(k))
+    assert w.learn() == (can, left) and w.learn() == (can, left)
+    assert {p: x for p, x in k.files.items() if b"SongToMIDI" not in p} == before and len(k.files) == len(before) + len(left) and k.opens == 0
+
+
+def test_a_keyboard_of_another_family_gets_no_test():
+    k = Instrument(identity="4300 555510 02000001", model="PSR-E999")
+    w = watch(Ports(k))
+    heard = len(k.heard)
+    assert w.model == "PSR-E999" and w.learn() == ([], []) and len(k.heard) == heard
+
+
+def quick(ask):
+    return lambda self, message, *answers, wait=0: ask(self, message, *answers, wait=min(wait or 2, 0.05))
+
+
+def test_the_test_leaves_the_files_of_the_user_alone(monkeypatch):
+    monkeypatch.setattr(usb.Keyboard, "_ask", quick(usb.Keyboard._ask))
+    k = Instrument({rb"0:\TEXT\SongToMIDI test": None, rb"0:\TEXT\SongToMIDI test\mine.txt": b"mine", rb"0:\STYLE\SongToMIDI test.txt": b"mine"})
+    before = dict(k.files)
+    assert watch(Ports(k)).learn() == ([], []) and k.files == before
+    k.files = {rb"0:\TEXT": None}                                              # no folder for styles, and it takes no file
+    k.refuse = 0
+    assert watch(Ports(k)).learn() == ([], []) and list(k.files) == [rb"0:\TEXT"]
+
+
 def test_no_midi_on_this_computer():
     def broken():
         raise ImportError("no rtmidi")
@@ -183,18 +286,111 @@ def test_the_window_sends_the_style(tmp_path, monkeypatch, raw):  # noqa: F811
 
 def test_the_window_knows_the_keyboard(tmp_path, monkeypatch, raw):  # noqa: F811
     b = window(tmp_path, monkeypatch, raw, Instrument({b"0:\\STYLE\\Mine": None, b"0:\\STYLE\\Mine\\a.sty": b"abc"}))
-    assert b.ping()["keyboard"] == b.hello()["keyboard"] == {"model": "PSR-SX720", "keyboard": "PSR-SX720"}
-    (drive,) = b.keyboard_files("")["drives"]
+    here = {"model": "PSR-SX720", "keyboard": "PSR-SX720", "copied": None}
+    assert b.ping()["keyboard"] == b.hello()["keyboard"] == {**here, "tested": False}
+    r = b.keyboard_files("")
+    assert (r["can"], r["left"]) == (ALL, []) and b.ping()["keyboard"] == {**here, "tested": True}
+    (drive,) = r["drives"]
     assert drive["name"] == "USER" and drive["free"] == 1061703680
     style = next(r for r in drive["rows"] if r["name"] == "STYLE")
-    (mine,) = b.keyboard_files(style["folder"])["rows"]
-    assert b.keyboard_files(mine["folder"])["rows"] == [{"name": "a.sty", "folder": "", "bytes": 3}]
-    for bad in ("zz", b"STYLE".hex(), b"0:\\STYLE".hex(), b"0:\\\\".hex(), b"0:\\A\nB\\".hex()):
-        with pytest.raises(ApiError, match="no such folder"):
+    assert style["folder"] and style["fixed"]
+    (mine,) = b.keyboard_files(style["path"])["rows"]
+    assert b.keyboard_files(mine["path"])["rows"] == [
+        {"name": "a.sty", "path": b"0:\\STYLE\\Mine\\a.sty".hex(), "folder": False, "bytes": 3, "fixed": False, "takes": False}]
+    assert style["takes"] and mine["takes"] and not next(r for r in drive["rows"] if r["name"] == "Expansion")["takes"]
+    for bad in ("zz", b"STYLE".hex(), b"0:\\STYLE\\".hex(), b"0:\\".hex(), b"0:\\A\nB".hex(), b"0:\\STYLE\\*.*".hex(), b"0:\\STYLE\\..\\SONG".hex()):
+        with pytest.raises(ApiError, match="no such file or folder"):
             b.keyboard_files(bad)
+        with pytest.raises(ApiError, match="no such file or folder"):
+            b.keyboard_do({"do": "delete", "path": bad})
     for model, value in (("PSR-SX720+", "PSR-SX720"), ("PSR-S999", "other"), ("Genos2", "Genos2")):
         b.usb.model = model
-        assert b.ping()["keyboard"] == {"model": model, "keyboard": value}
+        assert b.ping()["keyboard"] == {"model": model, "keyboard": value, "tested": False, "copied": None}
+
+
+def test_the_window_changes_the_files_of_the_keyboard(tmp_path, monkeypatch, raw):  # noqa: F811
+    mine = b"0:\\STYLE\\Mine"
+    k = Instrument({mine: None, mine + b"\\a.sty": b"abc", STYLES + b"b.sty": bytes(range(256)) * 9})
+    b = window(tmp_path, monkeypatch, raw, k)
+    b.settings.last_output_dir = tmp_path / "Music"
+
+    def do(what, path, **more):
+        return b.keyboard_do({"do": what, "path": path.hex(), **more})
+
+    def names(folder):
+        return [r["name"] for r in folder["rows"]]
+
+    with pytest.raises(ApiError, match="cannot do this"):                      # the test comes first
+        do("delete", mine)
+    assert b.keyboard_files("")["can"] == ALL
+    r = do("copy", STYLES + b"b.sty")
+    again = do("copy", STYLES + b"b.sty")["name"]
+    assert (r["name"], again) == ("b.sty", "b (2).sty")
+    assert all((Path(r["folder"]) / x).read_bytes() == k.files[STYLES + b"b.sty"] for x in (r["name"], again)) and b.copied is None
+    shown = []
+    monkeypatch.setattr("songtomidi.app.open_folder", shown.append)
+    b.open_folder({"kind": "keyboard"})
+    assert shown == [str(Path(r["folder"]) / again)]
+    r = do("rename", STYLES + b"b.sty", name="Für / Elise ")
+    (style,) = r["folders"]
+    assert bytes.fromhex(r["path"]) == STYLES + b"Fur   Elise.sty"
+    assert style["path"] == b"0:\\STYLE".hex() and names(style) == ["Mine", "Fur   Elise.sty"]
+    (style,) = do("rename", STYLES + b"Fur   Elise.sty", name="x" * 80)["folders"]
+    long = "x" * 46 + ".sty"
+    assert names(style) == ["Mine", long]
+    folders = {bytes.fromhex(f["path"]): names(f) for f in do("move", STYLES + long.encode(), to=mine.hex())["folders"]}
+    assert folders == {b"0:\\STYLE": ["Mine"], mine: ["a.sty", long]}
+    (inside,) = do("folder", mine, name="Waltz")["folders"]
+    assert names(inside) == ["Waltz", "a.sty", long]
+    for to in (mine, mine + b"\\Waltz"):
+        with pytest.raises(ApiError, match="into itself"):
+            do("move", mine, to=to.hex())
+    with pytest.raises(ApiError, match="Type a name"):
+        do("rename", mine, name=" ?* ")
+    with pytest.raises(ApiError, match="cannot change it"):
+        do("delete", b"0:\\STYLE")
+    assert names(do("delete", mine)["folders"][0]) == [] and not [p for p in k.files if p.startswith(mine)]
+    with pytest.raises(ApiError, match="not on the keyboard any more"):
+        do("copy", mine)
+    k.files[STYLES + b"large.wav"] = b"x" * 3
+    monkeypatch.setattr(usb, "BIGGEST", 2)
+    with pytest.raises(ApiError, match="too large"):
+        do("copy", STYLES + b"large.wav")
+    b.usb.at, b.usb.model = None, ""
+    with pytest.raises(ApiError, match="not connected"):
+        do("copy", STYLES + b"large.wav")
+
+
+def test_a_style_that_left_its_place_can_be_sent_again(tmp_path, monkeypatch, raw):  # noqa: F811
+    k = Instrument({b"0:\\STYLE\\Mine": None})
+    b = window(tmp_path, monkeypatch, raw, k)
+    b.keyboard_files("")
+    path = STYLES + b.keyboard_send({})["name"].encode()
+    entry = b.entry
+    assert sent(b) and b.keyboard_do({"do": "delete", "path": (STYLES + b"Mine").hex()})["files"] == [] and sent(b)
+    r = b.keyboard_do({"do": "delete", "path": path.hex()})
+    assert not sent(b) and not next(f for f in r["files"] if f["kind"] == "style")["sent"] and b.history_list()["songs"][0]["unsaved"]
+    b.keyboard_send({})
+    show(b, finished(tmp_path, raw, "Other"), Song("Other", "", "", 3.0, "https://y"))
+    assert b.keyboard_do({"do": "rename", "path": path.hex(), "name": "New"})["files"] == []        # it is of another song
+    b.history_open(entry)
+    assert not sent(b)
+
+
+def test_the_test_of_the_keyboard_is_done_one_time(tmp_path, monkeypatch, raw):  # noqa: F811
+    monkeypatch.setattr(usb.Keyboard, "_ask", quick(usb.Keyboard._ask))
+    k = Instrument()
+    k.cannot = {1}
+    b = window(tmp_path, monkeypatch, raw, k)
+    r = b.keyboard_files("")
+    assert (r["can"], r["left"]) == (["copy"], ["SongToMIDI test.txt"]) and b.ping()["keyboard"]["tested"]
+    k.cannot, heard = set(), len(k.heard)
+    assert b.keyboard_files("")["can"] == ["copy"] and not any(m[3:7] == b"\0\5\1\0" for m in k.heard[heard:])
+    b.learned = {}                                                               # the next start tries it again, and it finds its old file
+    assert not b.ping()["keyboard"]["tested"] and b.keyboard_files("")["can"] == ALL
+    assert not [p for p in k.files if b"SongToMIDI" in p]
+    b.learned = {}
+    assert b.ping()["keyboard"]["tested"]                                        # all functions work: no test again
 
 
 def test_no_keyboard_and_no_style(tmp_path, monkeypatch, raw):  # noqa: F811

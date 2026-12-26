@@ -115,7 +115,7 @@ def build() -> str:
     html = html.replace('<link rel="stylesheet" href="app.css">', f"<style>\n{text('app.css')}\n</style>")
     for name in ("panel.css", "lyrics.css"):
         html = html.replace(f'<link rel="stylesheet" href="{name}">', f"<style>\n{text(name)}\n</style>")
-    for name in ("vexflow/vexflow.js", "score.js", "lyrics.js", "yamaha.js", "app.js"):
+    for name in ("vexflow/vexflow.js", "score.js", "lyrics.js", "yamaha.js", "keyboard.js", "app.js"):
         before = f"<script>\n{example}\n</script>\n" if name == "app.js" else ""
         html = html.replace(f'<script src="{name}"></script>', f"{before}<script>\n{text(name)}\n</script>")
     html = html.replace("<title>SongToMIDI</title>", "<title>SongToMIDI window: navigation test</title>\n" + SEARCH + VIEWER)

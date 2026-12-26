@@ -230,7 +230,7 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    have one", which hides the two files for a Yamaha keyboard (4.18). The style page repeats the list, because it changes the sounds there.
 4. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
-5. **Version**: "SongToMIDI 0.25.0", "By Michael Lucena" and "Not a Yamaha product" under it (the one place that says so), **Check for updates** or **Install update**, and the
+5. **Version**: "SongToMIDI 0.26.0", "By Michael Lucena" and "Not a Yamaha product" under it (the one place that says so), **Check for updates** or **Install update**, and the
    update line.
 6. **Repair SongToMIDI** (installed copy only), the last group: one text says when to use it and what it does, because it
    closes the app. A problem that a repair can fix also shows this button at the problem.
@@ -412,7 +412,15 @@ to the keyboard only with a click. The app shows all files, not only styles.
   user opens it, because the keyboard cannot play while it is read. The dates do not show: the keyboard has no clock, so they are not true.
 - **The lyrics with chords** go to the keyboard in the same way (owner, 2026-12-26): **Send to PSR-SX720** in their row, or **Send lyrics** on the style page. They are a text
   file in the folder TEXT, with at most 42 characters on a line and only simple letters. One line says where they are: "touch MENU and Text Viewer".
-- **No file is replaced or deleted.** A second style with the same name gets a number. Delete and copy to the computer come when their messages are known (TODO).
+- **The files of the keyboard (0.26, `keyboard.js`):** a click on a file shows its functions under it: **Copy to computer**, **Rename**, **Move**, **Delete**. One file
+  has them at a time. An open folder has its functions on top of its list: **New folder**, and for a folder of the user also Rename, Move and Delete. They are quiet
+  buttons: the list stays a list. A copy goes into the folder for the files, and the note has **Show in folder**; it never replaces a file. For **Move**, the user
+  opens the new folder and clicks **Move here**, as on the keyboard itself. **Delete** asks first, because the keyboard cannot bring a file back ("Keep file",
+  "Delete file"). The keyboard's own folders and the Expansion Packs have no Rename, Move and Delete. The note stays on top while the list scrolls.
+- **The test of the keyboard.** These messages were never on a real keyboard (EXPERTS). So the first time that the user opens the list, SongToMIDI tests each function
+  with a small file and a folder of its own, and deletes them again. That needs 1 to 2 s, and the note says so. Only the functions that worked show. The user does
+  nothing for it. A function that did not work: one line says which one, and SongToMIDI tests again after its next start.
+- **Send to** never replaces a file: a second style with the same name gets a number. A style that the user renames, moves or deletes on the keyboard can be sent again.
 - A problem shows where the user clicked, with the next step ("The keyboard did not answer. Stop the style and the song on the keyboard, then try again.").
 
 ## 5. Signature moment
@@ -472,7 +480,7 @@ Added for crash safety and updates:
 - **Start notice** (Song view, under the title): surface-1, 1 px line border, `--radius-control`. One row: one sentence and at
   most one action. "SongToMIDI closed before <song> was finished." with **Convert it again**; the result of an update. It
   shows one time and has **Close**.
-- **Version and update** (Settings, last group): "SongToMIDI 0.25.0", one status line, and one secondary button
+- **Version and update** (Settings, last group): "SongToMIDI 0.26.0", one status line, and one secondary button
   (**Check for updates** or **Install update**). It is not an accent fill: the main action of the view keeps it.
 - **Close dialog**: "Close SongToMIDI" while a conversion runs. **Keep converting** has the focus; **Stop and close**
   is the danger button.
@@ -624,6 +632,7 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-26 | The files of the keyboard: copy to the computer, rename, move, delete and new folder, after a test that SongToMIDI does by itself (4.19). Withdrawn: "No file is deleted" | Owner: "how to get the same level of control as the keyboard's file manager", "wat about delete and copy? can you make it automatic so it does everything by itself" |
 | 2026-12-26 | The style page: the song on top, the panel under it with real-looking buttons, then a mixer with a switch, a sound and a level slider for each instrument. Withdrawn: "Sounds, volumes and key" behind a click, the typed volume that stayed for a sound in each song, the names of the parts under A to D (4.16) | Owner: "waveform up top, buttons below", "as realistic as possible", "layout like daw without being complicated", "Level sliders, instrument selections and toggles" |
 | 2026-12-26 | All instruments of a style are equally loud while they play. Withdrawn: the balance of the recording | Owner: "Auto adjust levels to be relatively the same (no loud or quiet instruments)" |
 | 2026-12-26 | Lyrics with chords: in the result, on paper, as a text file, and on the display of the keyboard. The words come from LRCLIB, only when the user wants them (4.15) | Owner: "option to show chords with lyrics like ultimate guitar", "Import to keyboard the lyrics with chords" |

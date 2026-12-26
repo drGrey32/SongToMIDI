@@ -151,6 +151,7 @@ tests["the files of the keyboard"] = async (p) => {
   await p.click("summary:has-text('SONG')");
   await p.click("summary:has-text('MISC_IMP')");
   await p.waitForSelector(".file:has-text('Old demo.mid')");
+  assert.equal(await p.locator("li:has(> details > summary:has-text('SONG')) > details > ul > .file-do .btn").allTextContents().then((x) => x.join()), "New folder", "the keyboard needs its own folders");
   await p.click("summary:has-text('MULTI PAD')");
   await p.waitForSelector(".file-none");
   await patch(p, "keyboardFiles", '() => Promise.reject(Object.assign(new Error("The keyboard did not answer."), { hint: "" }))');
@@ -162,6 +163,66 @@ tests["the files of the keyboard"] = async (p) => {
   await p.click("#plug-close");
   await closed(p, "#plug");
   assert.equal(await p.evaluate(() => document.activeElement.id), "history-btn");
+};
+
+const noteIs = (p, words) => p.waitForFunction((w) => document.querySelector("#plug-note").textContent.includes(w), words);
+const doOn = (p, name) => p.click(`.file-do .btn:text-is("${name}")`);
+tests["the user copies, renames, moves and deletes files on the keyboard"] = async (p) => {
+  await plug(p, "PSR-SX720");
+  await p.click("#plug-btn");
+  await noteIs(p, "SongToMIDI tests it with its own small file");
+  await p.click("summary:has-text('STYLE')");
+  await p.click(".file-row:has-text('60s Shuffle')");
+  assert.deepEqual(await p.locator(".file .file-do .btn").allTextContents(), ["Copy to computer", "Rename", "Move", "Delete"]);
+  await doOn(p, "Copy to computer");
+  await noteIs(p, "“60s Shuffle.sty” is in the folder “SongToMIDI”.");
+  assert.equal(await p.locator("#plug-note .btn").textContent(), "Show in folder");
+  await doOn(p, "Rename");
+  assert.equal(await p.inputValue("#file-name"), "60s Shuffle");
+  await p.keyboard.press("Escape");
+  assert.ok(await p.locator("#plug").evaluate((d) => d.open), "Escape closes only the name field");
+  await doOn(p, "Rename");
+  await p.fill("#file-name", "Take It Easy - Eagles");
+  await p.keyboard.press("Enter");
+  await noteIs(p, "this name already");
+  await p.fill("#file-name", "Shuffle");
+  await p.keyboard.press("Enter");
+  await noteIs(p, "“60s Shuffle.sty” is now “Shuffle.sty”.");
+  assert.match(await p.evaluate(() => document.activeElement.textContent), /^Shuffle\.sty/);
+  await p.click(".file-do .btn:text-is('New folder')");
+  await p.fill("#file-name", "Mine");
+  await p.click("button:text-is('Make folder')");
+  await p.waitForSelector("summary:text-is('Mine')");
+  await p.click(".file-row:has-text('Shuffle.sty')");
+  await doOn(p, "Move");
+  await noteIs(p, "Open the new folder for “Shuffle.sty”");
+  assert.equal(await p.locator(".btn:text-is('Move here')").count(), 0, "it is in this folder already");
+  await p.click("summary:text-is('Mine')");
+  await p.click(".btn:text-is('Move here')");
+  await noteIs(p, "is in its new folder");
+  assert.match(await text(p, "li:has(> details > summary:text-is('Mine')) .file"), /Shuffle\.sty/);
+  await p.click("li:has(> details > summary:text-is('Mine')) > details > ul > .file-do .btn:text-is('Delete')");
+  await p.waitForSelector("#erase-dialog[open]");
+  assert.match(await text(p, "#erase-text"), /The folder and all files in it are deleted from the PSR-SX720/);
+  await p.click("#erase-cancel");
+  await closed(p, "#erase-dialog");
+  assert.equal(await p.locator("summary:text-is('Mine')").count(), 1);
+  await p.click("li:has(> details > summary:text-is('Mine')) > details > ul > .file-do .btn:text-is('Delete')");
+  await p.click("#erase-confirm");
+  await noteIs(p, "“Mine” is deleted.");
+  assert.equal(await p.locator("summary:text-is('Mine')").count(), 0);
+  await p.click("#plug-close");
+  await closed(p, "#plug");
+};
+
+tests["a keyboard that did not pass the test has only the functions that work"] = async (p) => {
+  await plug(p, "PSR-SX720");
+  await patch(p, "keyboardFiles", "async (path) => { const r = await old(path); return path ? r : Object.assign(r, { can: ['copy'], left: ['SongToMIDI test.txt'] }); }");
+  await p.click("#plug-btn");
+  await noteIs(p, "cannot do this on this keyboard: delete files, rename files, make folders, move files. “SongToMIDI test.txt” from the test stays on the keyboard.");
+  await p.click("summary:has-text('STYLE')");
+  await p.click(".file-row:has-text('60s Shuffle')");
+  assert.deepEqual(await p.locator(".file-do .btn").allTextContents(), ["Copy to computer"]);
 };
 
 tests["a problem of the transfer shows, and the button is there again"] = async (p) => {

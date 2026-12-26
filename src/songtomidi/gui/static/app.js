@@ -59,6 +59,7 @@
       yamahaApp: () => post("/api/yamaha-app"),
       keyboardFiles: (folder) => get("/api/keyboard-files?folder=" + x(folder)),
       keyboardSend: (kind, choice) => post("/api/keyboard-send", { kind, choice }),
+      keyboardDo: (body) => post("/api/keyboard-do", body),
       lyrics: (choice) => post("/api/lyrics", choice),
       printLyrics: (choice) => post("/api/print-lyrics", choice),
       yamahaSounds: () => get("/api/yamaha-sounds"),
@@ -287,15 +288,16 @@
   /* A keyboard comes and goes while the window is open (the ping says which one is there). It is then the keyboard of the styles. */
   function setPlugged(now) {
     const was = state.plugged;
-    if ((now && now.model) === (was && was.model)) return;
     state.plugged = now;
+    keyboard.copied(now && now.copied);
+    if ((now && now.model) === (was && was.model)) return;
     $("plug-btn").hidden = !now;
     if (now) {
       setText($("plug-name"), now.model);
       say(now.model + " is connected");
       if (state.keyboard !== now.keyboard) setKeyboard(now.keyboard);
     }
-    if (plug.open) fillDrives();
+    keyboard.changed();
     if (state.run && state.run.final) renderSave();
     yamaha.renderSend();
   }
@@ -2147,53 +2149,9 @@
   }
   pastBtn.addEventListener("click", openHistory);
 
-  // ---- The keyboard on the USB cable: its files ---------------------------------------------------------------------
-  const plug = $("plug"), plugBtn = $("plug-btn");
-  let drivesAsked = 0;
-  /* A folder reads its contents when it opens: the keyboard cannot play while it is read, and a drive can have thousands of files. */
-  function fillFolder(list, rows) {
-    list.replaceChildren(...rows.map((r) => {
-      const li = el("li");
-      if (!r.folder) {
-        li.className = "file";
-        li.append(el("span", "file-name", r.name), el("span", "file-size num", size(r.bytes)));
-        return li;
-      }
-      const box = el("details"), inside = el("ul");
-      box.append(el("summary", null, r.name), inside);
-      box.addEventListener("toggle", async () => {
-        if (!box.open || inside.childElementCount) return;
-        setText($("plug-note"), "");
-        try { fillFolder(inside, (await api.keyboardFiles(r.folder)).rows); }
-        catch (e) { box.open = false; setProblem($("plug-note"), words(e)); }
-      });
-      li.append(box);
-      return li;
-    }));
-    if (!rows.length) list.append(el("li", "file-none", "Empty"));
-  }
-  async function fillDrives() {
-    const mine = ++drivesAsked, box = $("drives");
-    if (state.plugged) setText($("plug-h"), state.plugged.model);
-    box.replaceChildren();
-    setText($("plug-note"), state.plugged ? "Reading the keyboard…" : "The keyboard is not connected.");
-    if (!state.plugged) return;
-    let drives = [], problem = "";
-    try { drives = (await api.keyboardFiles("")).drives; } catch (e) { problem = words(e); }
-    if (mine !== drivesAsked) return;
-    setProblem($("plug-note"), problem);
-    box.replaceChildren(...drives.map((d) => {
-      const part = el("section", "drive"), head = el("div", "drive-head"), name = el("h3", null, d.name), list = el("ul");
-      name.id = "drive-" + d.name;
-      part.setAttribute("aria-labelledby", name.id);
-      head.append(name, el("span", "file-size num", size(d.free) + " free"));
-      fillFolder(list, d.rows);
-      part.append(head, list);
-      return part;
-    }));
-  }
-  plugBtn.addEventListener("click", () => { fillDrives(); openModal(plug, $("plug-h")); });
-  closesWith(plug, $("plug-close"), () => closeModal(plug, plugBtn.hidden ? $("history-btn") : plugBtn));
+  // The files of the keyboard on the USB cable (keyboard.js)
+  const keyboard = window.SongToMIDIKeyboard.start({ $, el, api, state, size, words, setText, setProblem, openModal, closeModal, closesWith, folderName, showFolder,
+    filesOf: (files) => { if (state.run && state.run.final) { state.run.final.files = files; yamaha.filesSaved(files); renderSave(); } } });
   closesWith(past, $("history-close"), closeHistory);
 
   // ---- Version, updates, notices from the last session, closing --------------------------------------------------------

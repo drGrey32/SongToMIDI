@@ -51,11 +51,18 @@
   let keyboard = "", hidden = [], chosen = null;        // the settings of the user
   /* The keyboard on the USB cable. In the artifact (a page in a frame), one comes after 8 s. */
   let plugged = null;
-  const plug = (model) => { plugged = model ? { model, keyboard: model } : null; };
+  const plug = (model) => { plugged = model ? { model, keyboard: model, tested: false, copied: null } : null; };
   if (window !== window.top) setTimeout(plug, 8000, "PSR-SX720");
-  const row = (name, bytes) => ({ name, folder: "", bytes }), dir = (name) => ({ name, folder: name, bytes: 4096 });
-  const onKeyboard = { SONG: [dir("MISC_IMP"), row("My waltz.mid", 41200)], STYLE: [row("60s Shuffle.sty", 48211), row("Take It Easy - Eagles.sty", 39870)], REGIST: [row("Sunday.rgt", 212400)],
-    "MULTI PAD": [], TEXT: [], PLAYLIST: [row("Band night.plt", 5200)], MISC_IMP: [row("Old demo.mid", 11841)] };
+  /* { path: size, or null for a folder }. The paths go to the page as in the app: hexadecimal digits */
+  const onKeyboard = { "0:\\Expansion": null, "0:\\MULTI PAD": null, "0:\\PLAYLIST": null, "0:\\REGIST": null, "0:\\SONG": null, "0:\\STYLE": null, "0:\\TEXT": null, "0:\\SONG\\MISC_IMP": null,
+    "0:\\SONG\\My waltz.mid": 41200, "0:\\SONG\\MISC_IMP\\Old demo.mid": 11841, "0:\\STYLE\\60s Shuffle.sty": 48211, "0:\\STYLE\\Take It Easy - Eagles.sty": 39870,
+    "0:\\REGIST\\Sunday.rgt": 212400, "0:\\PLAYLIST\\Band night.plt": 5200 };
+  const FUNCTIONS = ["copy", "delete", "rename", "folder", "move"];
+  const hex = (text) => Array.from(text, (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join(""), unhex = (path) => path.replace(/../g, (x) => String.fromCharCode(parseInt(x, 16)));
+  const inFolder = (path) => Object.keys(onKeyboard).filter((p) => p.startsWith(path + "\\") && !p.slice(path.length + 1).includes("\\")).map((p) => {
+    const isFolder = onKeyboard[p] === null, pack = p.includes("Expansion");
+    return { name: p.slice(path.length + 1), path: hex(p), folder: isFolder, bytes: isFolder ? 4096 : onKeyboard[p], fixed: pack || (isFolder && path === "0:"), takes: isFolder && !pack };
+  }).sort((a, b) => b.folder - a.folder || a.name.localeCompare(b.name));
   const kinds = () => chosen || (keyboard && keyboard !== "none" ? ["midi", "style"] : ["midi"]);
   let nextId = 1, firstUse = true, folder = "C:\\Users\\You\\Music\\SongToMIDI", run = null;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -532,15 +539,32 @@
     async keyboardFiles(path) {
       await wait(120);
       if (!plugged) fail("The keyboard is not connected.");
-      return path ? { rows: onKeyboard[path] } : { drives: [{ name: "USER", free: 1061703680, rows: ["MULTI PAD", "PLAYLIST", "REGIST", "SONG", "STYLE", "TEXT"].map(dir) }] };
+      if (path) return { rows: inFolder(unhex(path)) };
+      if (!plugged.tested) await wait(900);
+      plugged.tested = true;
+      return { drives: [{ name: "USER", free: 1061703680, path: hex("0:"), rows: inFolder("0:") }], can: FUNCTIONS, left: [] };
+    },
+    async keyboardDo(body) {
+      await wait(500);
+      if (!plugged) fail("The keyboard is not connected.");
+      const path = unhex(body.path), at = path.lastIndexOf("\\"), parent = path.slice(0, at), old = path.slice(at + 1), end = onKeyboard[path] === null ? "" : (old.match(/\.[^.]*$/) || [""])[0];
+      if (body.do === "copy") return { name: old, folder };
+      const to = body.do === "folder" ? path : body.do === "move" ? unhex(body.to) : parent, named = to + "\\" + (body.do === "move" ? old : (body.name || "").trim() + (body.do === "rename" ? end : ""));
+      if (body.do !== "delete" && named !== path && named in onKeyboard) fail("There is a file or a folder with this name already. Use another name.");
+      if (body.do === "folder") onKeyboard[named] = null;
+      else for (const p of Object.keys(onKeyboard).filter((x) => (x + "\\").startsWith(path + "\\"))) {
+        const bytes = onKeyboard[p];
+        delete onKeyboard[p];
+        if (body.do !== "delete") onKeyboard[named + p.slice(path.length)] = bytes;
+      }
+      return { path: hex(named), folders: [...new Set(body.do === "move" ? [parent, to] : [to])].map((x) => ({ path: hex(x), rows: inFolder(x) })), files: [] };
     },
     async keyboardSend(kind, choice) {
       if (choice) await this.yamahaKeep(choice);
       await wait(900);
       if (!plugged) fail("The keyboard is not connected.");
-      const words = kind === "lyrics", name = niceName(run.song).replace(/\.mid$/, words ? ".txt" : ".sty"), rows = onKeyboard[words ? "TEXT" : "STYLE"];
-      rows.push(row(name, words ? 3120 : 44120));
-      rows.sort((a, b) => a.name.localeCompare(b.name));
+      const words = kind === "lyrics", name = niceName(run.song).replace(/\.mid$/, words ? ".txt" : ".sty");
+      onKeyboard["0:\\" + (words ? "TEXT" : "STYLE") + "\\" + name] = words ? 3120 : 44120;
       run.sent = Object.assign({}, run.sent, { [kind]: stateOf(kind) });
       return { files: filesOf(run), name };
     },
