@@ -42,10 +42,13 @@ class FakeUpdater:
 
 @pytest.fixture()
 def server(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    from songtomidi import settings as places
     from songtomidi.gui import server as srv
     from songtomidi.settings import Settings
+
+    # Windows does not look at XDG_CACHE_HOME: without this, a test finds the files of the conversions before it
+    monkeypatch.setattr(places, "user_cache_dir", lambda *a, **k: str(tmp_path / "cache"))
+    monkeypatch.setattr(places, "user_config_dir", lambda *a, **k: str(tmp_path / "config"))
 
     made = []
 

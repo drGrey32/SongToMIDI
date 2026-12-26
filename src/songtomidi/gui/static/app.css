@@ -674,7 +674,8 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
   align-items: flex-start;
   cursor: default;
 }
-@media (hover: hover) { .yam-block:not(:disabled):hover { background: var(--surface-2); color: var(--text); } }
+/* The waveform is under the parts: a hover must never cover it */
+@media (hover: hover) { .yam-block:not(:disabled):hover { background: color-mix(in oklab, var(--text), transparent 93%); color: var(--text); } }
 .yam-block[data-on] { color: var(--text); font-weight: var(--weight-strong); }
 .yam-here { position: absolute; top: 0; bottom: 0; border: 2px solid var(--accent); border-radius: var(--radius-mark); pointer-events: none; }
 .yam-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); pointer-events: none; will-change: transform; }      /* its own layer: the pictures under it are not painted again */

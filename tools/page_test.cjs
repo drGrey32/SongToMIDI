@@ -1035,6 +1035,34 @@ tests["the level sliders"] = async (p) => {
   assert.equal(await level.count(), rows - 1);
 };
 
+tests["the mouse over a part of the song does not cover its waveform"] = async (p) => {
+  await openStyle(p);
+  await p.waitForTimeout(300);
+  // how many points of a picture are clearly darker or lighter than the background
+  const seen = (picture) => p.evaluate(async (data) => {
+    const image = document.createElement("img"), canvas = document.createElement("canvas");
+    image.src = "data:image/png;base64," + data;
+    await image.decode();
+    [canvas.width, canvas.height] = [image.width, image.height];
+    const c = canvas.getContext("2d");
+    c.drawImage(image, 0, 0);
+    const { data: d } = c.getImageData(0, 0, image.width, image.height);
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) n += Math.abs(d[i] - d[0]) > 10;
+    return n;
+  }, picture.toString("base64"));
+  const parts = p.locator(".yam-block:not(:disabled):not([data-on])");
+  for (let i = 0; i < await parts.count(); i++) {
+    const box = await parts.nth(i).boundingBox(), clip = { x: box.x + 4, y: box.y + 30, width: box.width - 8, height: box.height - 32 };
+    await p.mouse.move(2, 2);
+    const before = await seen(await p.screenshot({ clip }));
+    await p.mouse.move(box.x + box.width / 2, box.y + 10);
+    await p.waitForTimeout(50);
+    const after = await seen(await p.screenshot({ clip }));
+    assert.ok(before > 20 && after > 0.8 * before, `part ${i}: ${after} of ${before} points of the waveform`);
+  }
+};
+
 tests["the song is on top, the buttons of the keyboard under it, then the mixer"] = async (p) => {
   await openStyle(p);
   const top = await p.evaluate(() => ["yam-song", "panel", "yam-now", "yam-strips"].map((id) => document.getElementById(id).getBoundingClientRect().top));
