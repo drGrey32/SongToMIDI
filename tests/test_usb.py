@@ -62,7 +62,9 @@ def test_the_contents_of_the_keyboard():
     assert [(e.title, e.folder, e.size) for e in w.use(lambda k: k.folder(STYLES))] == [
         ("Mine", True, 4096), ("b.sty", False, 300), ("Ärger.sty", False, 20_000)]
     assert w.use(lambda k: [e.title for e in k.folder(b"0:\\STYLE\\Mine\\")]) == ["a.sty"]
-    assert w.use(lambda k: k.folder(b"0:\\Nothing\\")) == [] and w.use(lambda k: k.free(0)) == 1061703680
+    assert w.use(lambda k: k.free(0)) == 1061703680
+    with pytest.raises(UsbError, match="not on the keyboard any more"):                               # never an empty list
+        w.use(lambda k: k.folder(b"0:\\Nothing\\"))
     assert w.use(lambda k: ([k.drive(n) for n in range(2)], [e.title for e in k.folder(b"1:\\")])) == (["USER", "USB1"], ["old.mid"])
     assert watch(Ports(Instrument())).use(lambda k: (k.folder(b"0:\\") and k.drive(1), k.free(0))) == ("", 1061703680)
 
@@ -147,6 +149,24 @@ def test_problems_of_a_transfer(monkeypatch):
     with pytest.raises(UsbError, match="did not answer"):
         w.use(pull)
     assert time.monotonic() - start < 2 and w.lock.acquire(blocking=False)
+
+
+def test_a_refused_list_is_not_an_empty_folder():
+    """The owner's keyboard, 2026-12-26: "This keyboard has no folder for this file" for each file. SongToMIDI asked for the first list too early."""
+    for folder in (STYLES, usb.TEXTS):
+        k = Instrument()
+        w = watch(Ports(k))
+        k.starting = 1                                       # it needs a moment
+        assert w.use(lambda x, folder=folder: x.send(folder, "a.txt", b"mine")) == "a.txt" and k.files[folder + b"a.txt"] == b"mine"
+        lists = [m[3:6] for m in k.heard if m[3:5] == b"\0\5"]
+        assert lists[0] == b"\0\5\x0B", "the drive comes before the first list"
+    k = Instrument()
+    del k.files[usb.TEXTS[:-1]]
+    before = dict(k.files)
+    with pytest.raises(UsbError, match="has no folder for this file"):
+        watch(Ports(k)).use(lambda x: x.send(usb.TEXTS, "a.txt", b"mine"))
+    k.starting = 1000
+    assert watch(Ports(k)).learn() == ([], []) and k.files == before, "it writes nothing in a folder that it cannot see"
 
 
 def test_a_list_that_is_not_complete_makes_the_keyboard_silent():
@@ -237,6 +257,14 @@ def test_the_keyboard_is_tested_with_a_file_of_songtomidi(monkeypatch, cannot, q
     w = watch(Ports(k))
     assert w.learn() == (can, left) and w.learn() == (can, left)
     assert {p: x for p, x in k.files.items() if b"SongToMIDI" not in p} == before and len(k.files) == len(before) + len(left) and k.opens == 0
+
+
+def test_the_file_of_an_earlier_test_goes_away(monkeypatch):
+    """SongToMIDI 0.26 to 0.28.1 did not see its own file in the list, and left it in both folders."""
+    monkeypatch.setattr(usb.Keyboard, "_ask", quick(usb.Keyboard._ask))
+    old = {folder + b"SongToMIDI test.txt": bytes(range(256)) * 2 for folder in (STYLES, usb.TEXTS)}
+    k = Instrument({STYLES + b"a.sty": b"mine", **old})
+    assert watch(Ports(k)).learn() == (ALL, []) and not any(b"SongToMIDI" in x for x in k.files) and k.files[STYLES + b"a.sty"] == b"mine"
 
 
 def test_a_keyboard_of_another_family_gets_no_test():

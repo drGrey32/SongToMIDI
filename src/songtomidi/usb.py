@@ -26,7 +26,7 @@ WHO = bytes.fromhex("F07E7F0601F7")
 YAMAHA = bytes.fromhex("F07E7F06024300")           # the start of the answer of a Yamaha instrument
 MODELS = {(0x44, 0x42, 0x1F): "PSR-SX720", (0x44, 0x42, 0x1C): "Genos"}       # known without a connection: the keyboard can play on
 FAMILY = b"\x44\x42"            # the keyboards of the recordings: only these get the test, and then the changes
-END_OF_LIST = 0x42
+END_OF_LIST, NO_SUCH = 0x42, 0x35                              # what the keyboard says in place of an entry
 RAW = 210                      # bytes of a file in one packet, as Yamaha's app sends them
 FUNCTIONS = ("copy", "delete", "rename", "folder", "move")         # what the user can do with the files of a keyboard that passed the test
 MAKE, DELETE, RENAME, REMOVE = range(4)       # changes: a new folder, delete a file, rename (also into another folder), delete a folder
@@ -41,6 +41,15 @@ LIKE_YAMAHA = re.compile(r"yamaha|digital (keyboard|workstation|piano)|\b(PSR|YP
 
 class UsbError(Exception):
     """A problem in words for the user."""
+
+
+class Refused(UsbError):
+    """The keyboard answered with an error in place of what SongToMIDI wants."""
+
+    def __init__(self, code: int = 0):
+        super().__init__("This is not on the keyboard any more." if code == NO_SUCH
+                         else "The keyboard did not show its files. Switch it off and on, then try again.")
+        self.code = code
 
 
 NOT_THERE = "The keyboard is not connected."
@@ -128,6 +137,7 @@ def fixed(path: bytes, entry: Entry) -> bool:
 class Keyboard:
     """The keyboard behind a port (Port, or the simulated keyboard of the tests)."""
 
+    AGAIN_S = 0.3                  # the pause before a second try
     change_s = 5.0                 # how long it can need for a change. A keyboard that gives no answer to a change: 1 s from then on
 
     def __init__(self, port):
@@ -138,6 +148,7 @@ class Keyboard:
         try:
             if self._ask(b"\0\0\1\0\1", b"\0\0\1\2")[-2] != 1:
                 raise UsbError(SILENT)
+            self.drive(0)                                    # as in each recording: without it, the keyboard gives no list of its files
         except BaseException:
             self.port.close()
             raise
@@ -166,13 +177,14 @@ class Keyboard:
         return unpack(answer[8:8 + answer[7]]).split(b"\0")[0].decode("latin-1")
 
     def _file(self, operation: int, message: bytes = b"", wait: float = 0) -> bytes | None:
-        """An operation of the file system. None: the keyboard says that there is no such thing, or that the list is at its end."""
+        """An operation of the file system. None: the list is at its end."""
         answer = self._ask(bytes([0, 5, operation, 0]) + message, bytes([0, 5, operation, 1]), b"\0\5\x7F", wait=wait)
         if answer[5] != 0x7F:
             return answer
-        if answer[9] != END_OF_LIST:
-            log.info("the keyboard answered %s", answer.hex(" "))
-        return None
+        if answer[9] == END_OF_LIST:
+            return None
+        log.warning("the keyboard refused %s: %s", (bytes([operation]) + message).hex(" "), answer.hex(" "))
+        raise Refused(answer[9])
 
     def drive(self, n: int) -> str:
         """The name of a drive: 0 is the memory of the keyboard ("USER"), the next ones are its USB flash drives. "": there is none."""
@@ -183,7 +195,11 @@ class Keyboard:
         return _string(answer, 9).decode("latin-1") if answer else ""
 
     def free(self, drive: int) -> int:
-        answer = self._file(0x06, bytes([drive]))
+        """The free space of a drive in bytes. 0: not known"""
+        try:
+            answer = self._file(0x06, bytes([drive]))
+        except Refused:
+            return 0
         return _number(answer, 7)[0] if answer else 0
 
     def folder(self, path: bytes) -> list[Entry]:
@@ -191,13 +207,25 @@ class Keyboard:
         when a list is left before its end, the keyboard gives no other answer until it is connected again."""
         if path in self.listed:
             return self.listed[path]
+        try:
+            out = self._list(path)
+        except Refused:                          # it can still be busy with its drive
+            time.sleep(self.AGAIN_S)
+            self.free(path[0] - ord("0"))
+            out = self._list(path)
+        self.listed[path] = sorted((e for e in out if e.name.strip(b".")), key=lambda e: (not e.folder, e.title.casefold()))
+        return self.listed[path]
+
+    def _list(self, path: bytes) -> list[Entry]:
         out = []
         answer = self._file(0x04, b"\x3F" + _text(path + b"*.*"))
         while answer:
             out.append(_entry(answer))
             answer = self._file(0x05)
-        self.listed[path] = sorted((e for e in out if e.name.strip(b".")), key=lambda e: (not e.folder, e.title.casefold()))
-        return self.listed[path]
+        if not out and (len(path) > 3 or path[:1] == b"0"):
+            log.warning("the keyboard gave an empty list of %s", path)
+            raise Refused()                      # a folder has at least itself (".") in its list. Only an empty USB flash drive has nothing
+        return out
 
     def write(self, path: bytes, content: bytes):
         """Put a new file on the keyboard. It answers each packet, so nothing is sent faster than it can write."""
@@ -309,12 +337,14 @@ class Keyboard:
     def send(self, folder: bytes, name: str, content: bytes) -> str:
         """Put a file in a folder that the keyboard has (STYLES, TEXTS), under a name that is free there. -> the name. The keyboard has it for sure:
         its size is in the folder afterwards."""
-        drive, inside = folder[:3], folder[3:].rstrip(b"\\")
-        if not any(e.folder and e.name.upper() == inside for e in self.folder(drive)):
-            raise UsbError("This keyboard has no folder for this file. Save the file, and copy it to a USB flash drive for the keyboard.")
-        if self.free(0) < len(content) + (1 << 20):
+        if 0 < self.free(0) < len(content) + (1 << 20):
             raise UsbError("The keyboard has no space for this file. Delete files on the keyboard, then send it again.")
-        there = {e.title.casefold() for e in self.folder(folder)}
+        try:
+            there = {e.title.casefold() for e in self.folder(folder)}
+        except Refused as e:
+            if e.code != NO_SUCH:
+                raise
+            raise UsbError("This keyboard has no folder for this file. Save the file, and copy it to a USB flash drive for the keyboard.") from e
         (stem, end), k, free = name.rsplit(".", 1), 1, name
         while free.casefold() in there:
             k += 1
@@ -527,11 +557,18 @@ class Watcher:
             k.rename(other, box + b"\\" + TEST + b".txt")
 
         def clean(k: Keyboard, path: bytes):
-            if k.entry(path) and ours(k, path):
+            try:
+                there = k.entry(path) and ours(k, path)
+            except Refused:                                # the keyboard does not have this folder
+                return
+            if there:
                 k.delete(path)
 
+        def names(place: bytes) -> tuple[bytes, bytes, bytes]:
+            return place + TEST + b".txt", place + TEST + b" 2.txt", place + TEST
+
         for place in (TEXTS, STYLES):                      # the folder of the text files has the fewest files
-            mine = file, other, box = place + TEST + b".txt", place + TEST + b" 2.txt", place + TEST
+            mine = file, other, box = names(place)
             if step("write", put):
                 break
         else:
@@ -541,7 +578,8 @@ class Watcher:
             renamed = step("rename", lambda k: k.rename(file, other))
             if step("folder", folder) and renamed:
                 step("move", move)
-        left = [x.rpartition(b"\\")[2].decode("ascii") for x in mine if not self._did(lambda k, x=x: clean(k, x))]
+        # in both folders: SongToMIDI 0.26 to 0.28.1 could leave its file on the keyboard, because it did not see it in the list
+        left = [x.rpartition(b"\\")[2].decode("ascii") for x in (*names(TEXTS), *names(STYLES)) if not self._did(lambda k, x=x: clean(k, x))]
         log.info("%s can: %s, left: %s", self.model, can, left)
         return [x for x in FUNCTIONS if x in can], left
 

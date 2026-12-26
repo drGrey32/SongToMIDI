@@ -253,6 +253,10 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   "Communication error". So SongToMIDI takes each answer, or none, and looks in the folder if the change is there. **Not tested on a real keyboard**: for that, `Watcher.learn`
   tests each function on the user's keyboard with an own file of 512 bytes, only on the family `44 42` (PSR-SX, Genos).
 
+  **The order counts.** In each recording, a question about a drive (`0B` or `06`) comes after "connect" and before the first list. SongToMIDI 0.25 to 0.28.1
+  asked for a list at once before it sent a file, and the owner's keyboard gave none ("This keyboard has no folder for this file"). So `Keyboard.__enter__` asks for the
+  drive first, a list that is refused gets a second try, and a refused list is an error (`Refused`), never an empty folder.
+
   A number: how many bytes, then 7 bits in each byte. A text: its length in 2 bytes, then the text with a zero at its end, with one byte of high bits before each
   7 bytes. An entry: attributes (`10` folder, `01` read-only), 14 characters of date and time, the size (number), the name (text). The dates are not used:
   the keyboard has no clock, and most files are of 1 January 2024. When a list is left before its end, the keyboard gives no more answers until it is

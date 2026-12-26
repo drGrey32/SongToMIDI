@@ -39,6 +39,7 @@ class Instrument:
         self.identity, self.model, self.stick, self.room = bytes.fromhex(identity), model, stick, room
         self.files.update({b"1:\\" + k: v for k, v in (stick or {}).items()})
         self.connected = self.silent = False
+        self.asked, self.starting = False, 0           # asked for a drive since it was connected; how many lists it refuses first
         self.list = self.file = None
         self.heard, self.opens, self.refuse, self.lose = [], 0, None, False
         self.reading, self.damage = None, None         # damage: the number of the packet that arrives with an error
@@ -53,7 +54,7 @@ class Instrument:
         assert m[:3] == b"\xF0\x43\x50", m.hex(" ")
         body = m[3:-1]
         if body[:4] == b"\0\0\1\0":
-            self.connected, self.silent, self.list = bool(body[4]), False, None
+            self.connected, self.silent, self.list, self.asked = bool(body[4]), False, None, False
             return b"\xF0\x43\x50\0\0\1\2" + body[4:5] + b"\xF7"
         assert self.connected, "the keyboard is not connected"
         if self.silent:
@@ -80,6 +81,12 @@ class Instrument:
             assert data[0] == 1
             done = operation not in self.cannot and self._change(operation, *paths(data[1:]))
             return None if self.quiet else say(b"") if done else no(0x35)
+        # In each recording, a question about a drive comes before the first list. SongToMIDI 0.25 to 0.28.1 did not ask one before it sent a file,
+        # and it got no list from the owner's keyboard (2026-12-26)
+        self.asked = self.asked or operation in (6, 0x0B)
+        if operation == 4 and (not self.asked or self.starting):
+            self.starting = max(0, self.starting - 1)
+            return no(0x35)
         if operation == 0x0B:
             names = ["USER"] + ["USB1"] * (self.stick is not None)
             return say(b"\x42\0" + text(names[data[0]].encode(), end=b"")) if data[0] < len(names) else None
