@@ -36,6 +36,14 @@ def raw():
     return raw_of()[0]
 
 
+def with_sounds(state, opts, stems, wav, folder):
+    """The part of the work of Combine that writes the sound of the instruments."""
+    beside = P.Beside(state, opts, stems, wav, folder)
+    beside.folder.mkdir()
+    beside.sounds = beside.pool.submit(P._sounds, beside.folder, P._heard_files(state, stems, wav))
+    return beside
+
+
 @pytest.fixture()
 def result(tmp_path, monkeypatch, raw):
     """The window shows the result of a conversion: (backend, the folder for the files, the state of the engine)."""
@@ -57,7 +65,8 @@ def result(tmp_path, monkeypatch, raw):
     pm.instruments.append(pretty_midi.Instrument(0, name="Bass"))
     pm.instruments[0].notes = [pretty_midi.Note(80, 40, 1.0, 1.5)]
     opts = P.Options(song=Song("Song", "Band", "Album", 3.0, "https://x"), quality="fast", out_dir=None, file_name="Song - Band.mid")
-    P._save(state, opts, pm, stems)
+    with with_sounds(state, opts, stems, "", tmp_path) as beside:
+        P._save(state, opts, pm, stems, beside)
     b = backend(tmp_path, monkeypatch, raw)
     b.save_prefs({"keyboard": "PSR-SX720"})
     run = finished(tmp_path, raw, score=state.score)
@@ -179,30 +188,34 @@ def test_a_save_that_waits_belongs_to_its_own_song(result, raw, monkeypatch):
     assert b.yamaha()["choice"]["shift"] == 4 and b.yamaha()["saved"] == {"name": "Song - Band.sty", "old": False}
 
 
-def test_a_dropped_file_is_kept_with_the_result(tmp_path, monkeypatch):
-    """The copy of a file that the user dropped into the window is deleted after a day."""
+def keep(state, opts, path, folder):
+    """What the pipeline does at the end (_save): the result of a recording that was not separated."""
     import pretty_midi
 
+    with with_sounds(state, opts, {}, path, folder) as beside:
+        return P._keep(state, opts, pretty_midi.PrettyMIDI(), beside)
+
+
+def test_a_dropped_file_is_kept_with_the_result(tmp_path, monkeypatch):
+    """The copy of a file that the user dropped into the window is deleted after a day."""
     monkeypatch.setattr(P, "cache_dir", lambda: tmp_path / "cache")
     (tmp_path / "cache" / "dropped" / "ab").mkdir(parents=True)
     path = click(tmp_path / "cache" / "dropped" / "ab" / "mine.wav")
     state = RunState("Song")
     state.song_seconds, state.original = 3.0, path
     opts = P.Options(song=Song("mine", path=path), quality="none", out_dir=None, file_name="mine.mid")
-    kept = P._keep(state, opts, pretty_midi.PrettyMIDI(), {}, path)
+    kept = keep(state, opts, path, tmp_path)
     assert kept["song"] == "song.wav" and os.path.exists(path) and os.path.isfile(os.path.join(kept["folder"], "song.wav"))
 
 
 def test_a_file_of_the_user_is_not_moved(tmp_path, monkeypatch):
     """The user opened an audio file: it stays where it is, and SongToMIDI only remembers its place."""
-    import pretty_midi
-
     monkeypatch.setattr(P, "cache_dir", lambda: tmp_path / "cache")
     path = click(tmp_path / "mine.wav")
     state = RunState("Song")
     state.song_seconds, state.original = 3.0, path
     opts = P.Options(song=Song("mine", path=path), quality="none", out_dir=None, file_name="mine.mid")
-    kept = P._keep(state, opts, pretty_midi.PrettyMIDI(), {}, path)
+    kept = keep(state, opts, path, tmp_path)
     assert os.path.exists(path) and kept["song"] == path and set(kept["files"]) == {"song"} and kept["parts"] == {}
 
 

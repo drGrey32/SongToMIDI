@@ -15,7 +15,7 @@ from songtomidi.merge import MergeLine, Part, _fold_strangers
 from songtomidi.search import Song
 from songtomidi.separate import SplitModel, needs_download, passes
 from songtomidi.settings import Settings
-from songtomidi.state import RunState, Stem
+from songtomidi.state import RunState, Stem, Stopped
 
 
 # ---- graphics cards ---------------------------------------------------------------------------------------------------
@@ -679,8 +679,9 @@ def test_a_short_clip_keeps_its_few_notes(tmp_path, monkeypatch):
     _short_clip(monkeypatch)
     state = _state_with_stems(["piano", "bass"])
     few = lambda n, pitch: [Part("piano", 0, np.array([[i, i + 0.4, pitch, 80.0] for i in range(n)]))]
-    pm = pipeline._combine(state, _opts(tmp_path), {"piano": few(7, 60), "bass": few(4, 40)}, Settings(tmp_path / "s.json"), None,
-                           "song.wav", {"piano": "p.wav", "bass": "b.wav"})
+    opts, stems = _opts(tmp_path), {"piano": "p.wav", "bass": "b.wav"}
+    with pipeline.Beside(state, opts, stems, "song.wav", tmp_path) as beside:
+        pm = pipeline._combine(state, opts, {"piano": few(7, 60), "bass": few(4, 40)}, Settings(tmp_path / "s.json"), None, stems, beside)
     assert sum(len(i.notes) for i in pm.instruments) == 11 and len(state.final_tracks) == 2
 
 
@@ -690,13 +691,17 @@ def test_the_combine_bar_never_goes_back(tmp_path):
     time.sleep(0.05)                                                # the clock of Windows moves in steps of 16 ms
     step = state.step("combine")
     assert step.fraction() == 0.95                                  # the time estimate is over already
-    seen = []
+    seen, beside = [], pipeline.Beside(state, _opts(tmp_path), {}, "song.wav", tmp_path)
     for a, b in ((0.6, 0.92), (0.92, 0.97)):
-        on_piece = pipeline._pieces(state, a, b)
+        on_piece = beside._pieces(a, b)
         for i in range(5):
             on_piece(i, 4)
             seen.append(step.progress)
     assert seen == sorted(seen) and seen[0] == 0.95 and seen[-1] == 0.97
+    with beside:
+        pass
+    with pytest.raises(Stopped):                                    # the song is done: what still runs ends
+        on_piece(0, 4)
 
 
 def test_a_full_disk_is_not_a_bad_file(tmp_path, monkeypatch):
@@ -724,3 +729,43 @@ def test_the_folder_that_the_user_chooses_during_a_run_stays(tmp_path, monkeypat
     monkeypatch.setattr(pipeline, "_find", user_chooses)
     pipeline.run(RunState("Song"), _opts(tmp_path), Settings(tmp_path / "s.json"))
     assert Settings(tmp_path / "s.json").last_output_dir == tmp_path / "New folder"
+
+
+def test_a_damaged_list_of_models_goes_away(tmp_path):
+    """A page of a company network in place of the list, or half a file after a power cut: each conversion would stop until the user deletes it."""
+    from songtomidi.separate import _drop_damaged_lists
+
+    bad, half, good = (tmp_path / n for n in ("download_checks.json", "vr_model_data.json", "mdx_model_data.json"))
+    bad.write_text("<html>Access denied</html>")
+    half.write_text('{"a": ')
+    good.write_text('{"a": 1}')
+    _drop_damaged_lists(str(tmp_path))
+    assert not bad.exists() and not half.exists() and good.read_text() == '{"a": 1}'
+    _drop_damaged_lists(str(tmp_path / "not there"))
+
+
+def test_the_memory_of_the_processor_is_full():
+    from songtomidi.notes import out_of_memory
+
+    assert out_of_memory(RuntimeError("[enforce fail] DefaultCPUAllocator: can't allocate memory: you tried to allocate 9 bytes"))
+    assert out_of_memory(MemoryError()) and out_of_memory(RuntimeError("CUDA out of memory")) and not out_of_memory(ValueError("no memory of it"))
+
+
+def test_an_error_of_the_driver_goes_to_the_processor():
+    from songtomidi import card
+
+    for text in ("cuDNN error: CUDNN_STATUS_INTERNAL_ERROR", "unable to find an engine to execute this convolution", "CUDA error: launch failure"):
+        assert card.gave_up(RuntimeError(text), "cuda") and not card.gave_up(RuntimeError(text), "cpu")
+    assert not card.gave_up(ValueError("a wrong file"), "cuda") and not card.gave_up(Stopped(), "cuda")
+
+
+def test_a_recording_with_one_channel_upside_down_is_not_silent(tmp_path):
+    import soundfile as sf
+
+    from songtomidi import audio
+
+    x = 0.3 * np.sin(np.arange(44100) / 20)
+    sf.write(tmp_path / "a.wav", np.stack([x, -x], 1), 44100)
+    sf.write(tmp_path / "b.wav", np.stack([x, 0.2 * x], 1), 44100)
+    assert audio.rms(audio.read_mono(str(tmp_path / "a.wav"))[0]) == pytest.approx(audio.rms(x), rel=0.01)
+    assert audio.rms(audio.read_mono(str(tmp_path / "b.wav"))[0]) == pytest.approx(0.6 * audio.rms(x), rel=0.01)       # the middle, as always

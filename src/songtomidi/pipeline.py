@@ -8,6 +8,7 @@ import shutil
 import tempfile
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -129,9 +130,11 @@ def run(state: RunState, opts: Options, settings: Settings):
         fade = functools.cache(lambda: _find_fade(state, wav))
         parts = _notes(state, opts, stems, settings, fade)
         state.check_stop()
-        pm = _combine(state, opts, parts, settings, fade(), wav, stems)
-        state.check_stop()
-        _save(state, opts, pm, stems, wav)
+        fading = D.played(fade(), [np.asarray(p.notes, np.float64) for each in parts.values() for p in each])
+        with Beside(state, opts, stems, wav, work) as beside:
+            pm = _combine(state, opts, parts, settings, fading, stems, beside)
+            state.check_stop()
+            _save(state, opts, pm, stems, beside)
         _save_settings(settings)      # the speeds that this run measured
         state.finished = True
     except Stopped:
@@ -568,10 +571,16 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
     step.phase, step.detail, step.now = "Measuring each instrument", "", {"key": "measure", **more}
     mix_rms = state.song_rms or 1e-9
     found = []
-    for k, path in stems.items():
+
+    def measured(path: str) -> tuple[float, np.ndarray]:
         x, _ = A.read_mono(path)
+        return min(1.0, A.rms(x) / mix_rms), _picture(state, x)
+
+    with ThreadPoolExecutor(3 if secs <= LISTEN_MAX else 1) as pool:             # each one is in the memory for that time
+        rows = list(pool.map(measured, stems.values()))
+    for (k, path), (presence, picture) in zip(stems.items(), rows):
         st = state.stems.get(k) or Stem(k)
-        st.path, st.presence, st.envelope = path, min(1.0, A.rms(x) / mix_rms), _picture(state, x)
+        st.path, st.presence, st.envelope = path, presence, picture
         if st.presence < QUIET_STEM:
             st.skipped_reason = "almost silent: this song has no real part for it"
         else:
@@ -638,7 +647,13 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
                     step.left = ((time.monotonic() - t_bar[0]) * (1 - fraction) / fraction, time.monotonic())
 
         try:
-            lead, backing = split_voices(vocals.path, str(work / "voices"), choice, models_dir, progress, device=device)
+            try:
+                lead, backing = split_voices(vocals.path, str(work / "voices"), choice, models_dir, progress, device=device)
+            except Exception as e:
+                if not card.gave_up(e, device):
+                    raise
+                log.warning("the graphics card gave up on the voices; the processor splits them: %s", e)
+                lead, backing = split_voices(vocals.path, str(work / "voices"), choice, models_dir, progress, device="cpu")
             if t_work[0] is not None:
                 settings.learn_rate(rate_key, time.monotonic() - t_work[0], secs)
             share = A.rms(A.read_mono(backing)[0]) / max(1e-9, A.rms(A.read_mono(vocals.path)[0]))
@@ -653,7 +668,7 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
                 raise Stopped() from e
             log.warning("could not split the lead and backing vocals: %s\n%s", e, traceback.format_exc())
             state.add_note("SongToMIDI could not download the voices model, so the lead and backing vocals are one part."
-                           if first else "SongToMIDI could not split the lead and backing vocals, so they are one part.")
+                           if needs_download(voices, models_dir) else "SongToMIDI could not split the lead and backing vocals, so they are one part.")
             shutil.rmtree(work / "voices", ignore_errors=True)
     guitar = state.stems.get("guitar")
     if guitar and guitar.path and not guitar.skipped_reason:
@@ -865,11 +880,75 @@ def _audio_files(state: RunState) -> dict[tuple[str, str], str]:
     return files
 
 
-def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], settings: Settings, fade, wav: str,
-             stems: dict[str, str]):
+class Beside:
+    """The work of Combine that needs only the audio files, not the notes. It runs next to the clean-up of the notes, which takes about a third of
+    the time away (measured: 50 s, then 34 s, with the same result): what the networks hear of the beats and of the parts of the song, and the sound
+    of the instruments for the result."""
+
+    def __init__(self, state: RunState, opts: Options, stems: dict[str, str], wav: str, work: Path):
+        self.state, self.opts, self.stems, self.wav, self.folder = state, opts, stems, wav, work / "result"
+        # a long recording needs much memory: then one after the other
+        self.pool = ThreadPoolExecutor(3 if (state.song_seconds or 0) <= LISTEN_MAX else 1)
+        self.beats = self.parts = self.sounds = None
+        self.over = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.over = True                                       # nobody needs what still runs, for example in a song without a steady beat
+        self.pool.shutdown(cancel_futures=True)                # the work folder goes after this
+
+    def start(self):
+        from . import beats
+
+        device, share = _small_model_device(self.opts), 0.35 if self.opts.style else 0.9
+        self.beats = self.pool.submit(beats.listen, self.wav, device, self._pieces(0.0, share))
+        if self.opts.out_dir is None and (self.state.song_seconds or 0) <= LISTEN_MAX:
+            self.folder.mkdir(exist_ok=True)
+            self.sounds = self.pool.submit(_sounds, self.folder, _heard_files(self.state, self.stems, self.wav))
+        if self.opts.style:
+            self.parts = self.pool.submit(self._parts, device, self._pieces(share, 0.95))
+
+    def _parts(self, device: str, on_piece) -> dict | None:
+        """The parts of the song (intro, verse, chorus ...) that the network hears in the separated instruments (sections.hear). None: the
+        song is not separated; then they come from the phrases that sound alike."""
+        from . import sections
+
+        self.beats.exception()                                 # one network at a time
+        try:
+            return sections.hear(self.stems, device, on_piece)
+        except Stopped:
+            raise
+        except Exception:
+            log.exception("could not listen for the parts of the song; the phrases give the sections")
+            return None
+
+    def _pieces(self, start: float, end: float):
+        """on_piece(i, n) for a network that listens in n pieces: on the processor, which needs the most time for it, they are the part from start to
+        end of the Combine bar. The bar never goes back (the time estimate can be further already)."""
+        step = self.state.step("combine")
+
+        def on_piece(i, n):
+            self.state.check_stop()
+            if self.over:
+                raise Stopped()
+            if _small_model_device(self.opts) == "cpu":
+                step.progress = max(step.fraction(), start + (end - start) * i / n)
+        return on_piece
+
+
+def _heard_files(state: RunState, stems: dict[str, str], wav: str) -> dict[tuple[str, str], str]:
+    """{(instrument, part): the file with its sound}, for the result."""
+    subs = {(k, group): sub for k, st in state.stems.items() for group, sub in st.subs if group and sub and os.path.exists(sub)}
+    return {**{(k, ""): p for k, p in (stems or {"song": wav}).items()}, **subs}
+
+
+def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], settings: Settings, fade, stems: dict[str, str], beside: Beside):
     """The MIDI file (pretty_midi) with the tracks that stay. Also the beats, the score sheet and the sections."""
     started = time.monotonic()
     state.start("combine", phase="Joining the tracks and removing leaks")
+    beside.start()
     step = state.step("combine")
     step.now = {"key": "combine"}
     # The leak check between tracks listens to the separated audio of each track (and of each part of a split track).
@@ -901,12 +980,12 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
     state.final_tracks = [(line.name, line.notes, density(p.notes, secs, ENV_COLUMNS), stem)
                           for stem, p, line in planned if line.kept]
     step.phase, step.now = "Finding the tempo and the beats", {"key": "beats"}
-    grid, spec = _beats(state, opts, planned, wav)
+    grid, spec = _beats(planned, beside)
     song_chords = _chords(planned, grid)
     state.score = _score(opts, planned, grid, song_chords)
     if grid is not None and state.score and opts.style:
         step.now = {"key": "sections"}
-        state.yamaha = _sections(state, opts, planned, grid, spec, song_chords, fade is not None, stems)
+        state.yamaha = _sections(state, opts, planned, grid, spec, song_chords, fade is not None, stems, beside)
     kept = sum(1 for line in state.merge_lines if line.kept)
     folded = [line for line in state.merge_lines if line.into]
     removed = [line for line in state.merge_lines if not line.kept and not line.into and line.notes]
@@ -966,18 +1045,7 @@ def _small_model_device(opts: Options) -> str:
     return "cuda" if opts.device == "cuda" else "cpu"
 
 
-def _pieces(state: RunState, start: float, end: float):
-    """on_piece(i, n) for a model that listens in n pieces: they are the part from start to end of the Combine bar. The bar
-    never goes back (the time estimate can be further already)."""
-    step = state.step("combine")
-
-    def on_piece(i, n):
-        state.check_stop()
-        step.progress = max(step.fraction(), start + (end - start) * i / n)
-    return on_piece
-
-
-def _beats(state: RunState, opts: Options, planned, wav: str):
+def _beats(planned, beside: Beside):
     """(the beats and bar lines heard in the recording, its spectrogram), or (None, None): then the notes alone give the
     beats (score.find_beats)."""
     parts = _note_parts(planned)
@@ -985,10 +1053,9 @@ def _beats(state: RunState, opts: Options, planned, wav: str):
         return None, None
     from . import beats
 
-    on_piece = _pieces(state, 0.6, 0.92)
-
     try:
-        grid, spec = beats.find(wav, parts, _small_model_device(opts), on_piece)
+        spec, heard = beside.beats.result()
+        grid = beats.find(heard, parts)
     except Stopped:
         raise
     except Exception:
@@ -1013,13 +1080,13 @@ def _chords(planned, grid) -> list:
         return []
 
 
-def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords: list, fades: bool, stems) -> dict | None:
+def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords: list, fades: bool, stems, beside: Beside) -> dict | None:
     """What the Yamaha screen needs: the sections, the chords and the notes. It is extra: the MIDI file is saved without
     it, too."""
     from . import sections, yamaha
 
     try:
-        found = sections.choose(spec, grid, _note_parts(planned), fades, _parts_heard(state, opts, stems))
+        found = sections.choose(spec, grid, _note_parts(planned), fades, beside.parts.result())
         if not found:
             return None
         out = yamaha.prepare(planned, grid, found, found_chords, state.score["key"],
@@ -1030,20 +1097,6 @@ def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords:
         raise
     except Exception:
         log.exception("could not find the sections")
-        return None
-
-
-def _parts_heard(state: RunState, opts: Options, stems: dict[str, str]) -> dict | None:
-    """The parts of the song (intro, verse, chorus ...) that the network hears in the separated instruments (sections.hear). None: the
-    song is not separated; then the sections come from the phrases that sound alike."""
-    from . import sections
-
-    try:
-        return sections.hear(stems, _small_model_device(opts), _pieces(state, 0.92, 0.97))
-    except Stopped:
-        raise
-    except Exception:
-        log.exception("could not listen for the parts of the song; the phrases give the sections")
         return None
 
 
@@ -1088,7 +1141,7 @@ def _copy_audio(src: str, dst: str, shift: float):
         shutil.copyfile(src, dst)
 
 
-def _keep(state: RunState, opts: Options, pm, stems: dict[str, str], wav: str) -> dict:
+def _keep(state: RunState, opts: Options, pm, beside: Beside) -> dict:
     """The window: the result stays in the cache folder, and the user chooses which files to save (saving.py). The window process moves
     the folder into the history. -> {"folder", "midi", "files": {instrument: file name}, "parts": {"Vocals - lead": file name}, "song": the
     recording (a file name, or the path of the user's own file), "shift": seconds that the notes moved}."""
@@ -1112,10 +1165,13 @@ def _keep(state: RunState, opts: Options, pm, stems: dict[str, str], wav: str) -
             kept["song"] = name
         except OSError as e:          # the other files are there: no failure
             log.warning("could not keep the recording: %s", e)
-    if (state.song_seconds or 0) <= LISTEN_MAX:
-        subs = {(k, group): sub for k, st in state.stems.items() for group, sub in st.subs if group and sub and os.path.exists(sub)}
-        use = {**{(k, ""): p for k, p in (stems or {"song": wav}).items()}, **subs}
-        for (k, group), name in _sounds(folder, use).items():
+    if beside.sounds is not None:
+        for (k, group), name in beside.sounds.result().items():
+            try:
+                shutil.move(beside.folder / name, folder / name)
+            except OSError as e:
+                log.warning("could not keep the sound of %s: %s", k, e)
+                continue
             if group:
                 kept["parts"][f"{stem_title(k)} - {group}"] = name
             else:
@@ -1126,8 +1182,6 @@ def _keep(state: RunState, opts: Options, pm, stems: dict[str, str], wav: str) -
 def _sounds(folder: Path, use: dict[tuple[str, str], str]) -> dict[tuple[str, str], str]:
     """The sound of each instrument as Ogg Vorbis (about 1 MB a minute): for the buttons on the style page, and for the instrument tracks that the
     user saves. An instrument that is not in the song has no file."""
-    from concurrent.futures import ThreadPoolExecutor
-
     import soundfile as sf
 
     def write(item):
@@ -1151,7 +1205,7 @@ def _sounds(folder: Path, use: dict[tuple[str, str], str]) -> dict[tuple[str, st
         return {}
 
 
-def _save(state: RunState, opts: Options, pm, stems: dict[str, str], wav: str = ""):
+def _save(state: RunState, opts: Options, pm, stems: dict[str, str], beside: Beside | None = None):
     state.start("save", phase="Writing the MIDI file")
     state.step("save").now = {"key": "save"}
     if state.score:
@@ -1165,7 +1219,7 @@ def _save(state: RunState, opts: Options, pm, stems: dict[str, str], wav: str = 
         except Exception:  # the file still plays the same with the plain 120 BPM grid
             log.exception("could not write the beats into the MIDI file")
     if opts.out_dir is None:
-        state.kept = _keep(state, opts, pm, stems, wav)
+        state.kept = _keep(state, opts, pm, beside)
         state.output_path = os.path.join(state.kept["folder"], state.kept["midi"])
         state.finish("save", "Ready")
         return

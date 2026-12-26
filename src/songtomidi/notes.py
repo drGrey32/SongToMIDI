@@ -169,7 +169,7 @@ def _use_local(paths: dict[tuple[str, str], str]):
 
 def out_of_memory(e: BaseException) -> bool:
     text = f"{type(e).__name__}: {e}".lower()
-    return "out of memory" in text or "outofmemory" in text
+    return isinstance(e, MemoryError) or any(x in text for x in ("out of memory", "outofmemory", "not enough memory", "allocate memory"))
 
 
 # ---- skipping the silent parts of a track ----------------------------------------------------------------------------

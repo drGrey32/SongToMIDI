@@ -127,34 +127,28 @@ def _path(value: np.ndarray, steps: np.ndarray, move: np.ndarray):
     """The best count. value: (frames, m), what each frame is worth as beat 1, 2, ... m of a bar.
     Score[t, b, s]: the best count that ends with beat b at frame t, when the next beat is steps[s] frames later."""
     n, m = value.shape
-    k = len(steps)
-    cols = np.arange(k)
-    last = int(steps[-1])
-    ring = last + 1                                          # only the last frames of the score are needed (2 h of sound)
+    k, block = len(steps), int(steps[0])
+    cols, last = np.arange(k), int(steps[-1])
+    ring = last + block                                      # only the last frames of the score are needed (2 h of sound)
     score = np.full((ring, m, k), -1e9)
     came = np.full((n, m, k), -1, np.int8)                   # the length of the beat before; -1: the count starts here
     ended = np.zeros((n, k), np.int8)                        # before a bar line: the number of the last beat of the bar
-    early = np.full(m, SHORT_BAR)
+    early = np.full((m, 1), SHORT_BAR)
     early[-1] = 0.0
-    for t in range(n):
-        before = np.full((m, k), -1e9)
-        i = t - steps
-        ok = i >= 0
-        if ok.any():
-            before[:, ok] = score[i[ok] % ring, :, cols[ok]].T
-        into = np.empty((m, k))
-        into[1:] = before[:-1]
-        close = before + early[:, None]
-        ended[t] = np.argmax(close, 0)
-        into[0] = close[ended[t], cols]
-        way = into[:, :, None] + move[None]
-        j = np.argmax(way, 1)
-        v = np.take_along_axis(way, j[:, None, :], 1)[:, 0, :]
-        if t < last:
-            new = v < 0
-            v, j = np.where(new, 0.0, v), np.where(new, -1, j)
-        score[t % ring] = v + value[t][:, None]
-        came[t] = j
+    back, room = move.T.copy(), np.empty((block, m, k, k))
+    for a in range(0, n, block):                             # no beat is shorter than a block, so its frames do not need each other
+        t = np.arange(a, min(n, a + block))
+        i = t[:, None] - steps
+        before = np.where((i >= 0)[:, None], score[i % ring, :, cols].transpose(0, 2, 1), -1e9)
+        close = before + early
+        ended[t] = first = np.argmax(close, 1)
+        into = np.concatenate([np.take_along_axis(close, first[:, None], 1), before[:, :-1]], 1)
+        way = np.add(into[:, :, None], back, out=room[:len(t)])                  # (frame, beat, length, length before); always the same memory
+        j = np.argmax(way, 3)
+        v = np.take_along_axis(way, j[..., None], 3)[..., 0]
+        new = (v < 0) & (t < last)[:, None, None]
+        score[t % ring] = np.where(new, 0.0, v) + value[t][:, :, None]
+        came[t] = np.where(new, -1, j)
     at = max(0, n - last)
     ends = np.arange(at, n)
     tail = np.where((ends[:, None] + steps[None] >= n)[:, None, :], score[ends % ring], -1e9)
@@ -248,15 +242,14 @@ def smooth(grid: Grid) -> Grid:
     return Grid(np.array([float(at(i)) for i in range(len(grid.times))]), grid.numbers, grid.meter, grid.sure, grid.eighths)
 
 
-def find(path: str, parts, device: str, on_piece) -> tuple[Grid | None, np.ndarray]:
-    """(the beats and bar lines of a recording, its spectrogram). parts: its notes (score.PartIn), at the same times."""
-    spec, heard = listen(path, device, on_piece)
+def find(heard: np.ndarray, parts) -> Grid | None:
+    """The beats and bar lines of a recording. heard: what the network heard (`listen`); parts: its notes (score.PartIn), at the same times."""
     grid = count(heard, parts)
     ends = [np.asarray(p.notes, np.float64) for p in parts if len(p.notes)]
     if grid is None or not ends:
-        return None, spec
+        return None
     grid = smooth(refine(grid, parts))
-    return cover(grid, min(float(n[:, 0].min()) for n in ends), max(float(n[:, 1].max()) for n in ends)), spec
+    return cover(grid, min(float(n[:, 0].min()) for n in ends), max(float(n[:, 1].max()) for n in ends))
 
 
 def cover(grid: Grid, start: float, end: float) -> Grid:

@@ -296,6 +296,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 - The conversion runs in its own process. **Stop** asks the process to stop and ends it after 4 s. A crash of the
   process shows its exit code. A step that sends no report for 60 s, or that takes 2.5 times its estimate, shows a
   note. A journal (`run.json`) tells the next start that a conversion did not finish.
+- In Combine, the networks for the beats and for the parts of the song, and the writer of the sound files, work next to the clean-up of the notes
+  (`pipeline.Beside`): 34 s in place of 50 s for a song of 5 minutes on 4 processor cores, with the same result. A recording of more than 30 minutes
+  does one after the other, because of the memory.
 - One copy runs at a time (an OS file lock on `instance.lock`). Files are written to a temporary name and then
   renamed, so a crash never leaves half a MIDI file. Settings are merged on save. Work folders and half-downloaded
   models of a crashed run are removed at the next start. `crash.log` keeps the stack of a hard crash.

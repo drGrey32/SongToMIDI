@@ -170,7 +170,7 @@ class History:
                     kept["folder"] = ""                                 # from now on: History.sound
                 keep = {k: v for k, v in data.items() if any(k == x or (x.endswith(":") and k.startswith(x)) for x in KEYS)}
                 with gzip.open(here / "result.json.gz", "wt", encoding="utf-8", compresslevel=5) as f:
-                    json.dump({"view": view, "data": keep}, f, default=_encode, separators=(",", ":"))
+                    f.write(json.dumps({"view": view, "data": keep}, default=_encode, separators=(",", ":")))
                 now = time.time()
                 self._write(here, {"format": FORMAT, "id": sid, "made": now, "used": now, "song": asdict(song), "job": job,
                                    "saved": {}, "style": None})

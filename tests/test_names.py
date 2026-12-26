@@ -49,7 +49,8 @@ def test_two_guitars_have_two_names():
 def test_the_other_instruments():
     p = lambda name, program, kind="chords", **kw: Part(name, program, rows(kind), **kw)
     assert named(("vocals", p("voice", 52, "line", group="lead")), ("vocals", p("voice", 53, "line", group="backing")),
-                 ("drums", p("Drums", 0, is_drum=True)), ("bass", p("electric bass", 33, "line")), ("piano", p("piano", 0)), ("other", p("strings", 48))) == [
+                 ("drums", p("Drums", 0, is_drum=True)),
+                 ("bass", p("electric bass", 33, "line")), ("piano", p("piano", 0)), ("other", p("strings", 48))) == [
         "Lead vocals", "Backing vocals", "Drums", "Bass", "Piano", "Strings"]
     assert named(("vocals", p("voice", 52, "line"))) == ["Vocals"]
     assert named(("piano", p("piano", 0, "line")), ("other", p("piano", 0))) == ["Piano melody", "Piano chords"]

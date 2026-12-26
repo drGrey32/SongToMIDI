@@ -198,6 +198,15 @@ def find_fade(levels: np.ndarray) -> Fade | None:
                 db[lo: end + 1].copy())
 
 
+def played(fade: Fade | None, parts) -> Fade | None:
+    """The fade, when the band plays in it. No note starts in it: it is the last chord that rings out, and not a fade-out (The Boxer).
+    parts: arrays of notes."""
+    if fade is None or any(((n[:, 0] > fade.start + FADE_SMOOTH_S / 2) & (n[:, 0] < fade.end)).any() for n in parts if len(n)):
+        return fade
+    log.info("no fade-out: no note starts in it")
+    return None
+
+
 # ---- velocities ------------------------------------------------------------------------------------------------------
 
 def velocities(notes: np.ndarray, levels: np.ndarray, fade: Fade | None = None) -> np.ndarray:

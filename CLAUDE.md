@@ -69,6 +69,8 @@ change the window. These values override your own taste.
   Filipino first, then Spanish, no songs from India: owner, 2026-12-26). The wide search adds YouTube and
   SoundCloud through yt-dlp. `preview.py`: **Listen** on a result; yt-dlp finds the stream and the window server passes it on (`/api/preview-audio`, HTTP Range). `download.py` picks the stream (`FORMAT`, `FORMAT_SORT`) and
   classifies errors (`problem()`); `pipeline._download_some_copy` tries other copies after a failed download.
+- `pipeline.Beside`: what needs only the audio files (the beats, the parts of the song, the sound files) runs next to the clean-up of the notes: Combine and Save
+  need a third less time. The result must stay the same as one after the other.
 - `names.py`: the names of the tracks, as on the mixer of a studio ("Strummed acoustic guitar", "Low strings"). Two tracks never have the same name.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last

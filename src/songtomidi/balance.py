@@ -137,10 +137,11 @@ def measure(x: np.ndarray, rate: int) -> float:
 
 def heard(paths: dict[str, str], times) -> dict[str, list[float]]:
     """How loud each instrument track of the recording is in each bar: {track: [dB]}. times: s, the bar lines."""
+    from concurrent.futures import ThreadPoolExecutor
+
     import soundfile as sf
 
-    out = {}
-    for stem, path in paths.items():
+    def measured(path: str) -> list[float]:
         with sf.SoundFile(path) as f:
             row = []
             for a, b in pairwise(times):
@@ -151,8 +152,10 @@ def heard(paths: dict[str, str], times) -> dict[str, list[float]]:
                 w = weighting(size, f.samplerate)
                 power = sum(float((np.abs(np.fft.rfft(c, size)) ** 2 * w).sum()) for c in x.T) if len(x) else 0.0
                 row.append(round(float(_db(2 * power / size / n)), 1))
-            out[stem] = row
-    return out
+            return row
+
+    with ThreadPoolExecutor(3) as pool:
+        return dict(zip(paths, pool.map(measured, paths.values())))
 
 
 # ---- the volumes and velocities of a style --------------------------------------------------------------------------------

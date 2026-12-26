@@ -118,10 +118,14 @@ def wav_seconds(path: str) -> float:
 
 
 def read_mono(path: str) -> tuple[np.ndarray, int]:
+    """(both channels as one, samples a second). A recording with one channel upside down would be silent then: its left channel."""
     import soundfile as sf
 
     x, rate = sf.read(path, dtype="float32", always_2d=True)
-    return x.mean(1), int(rate)
+    both = x.mean(1)
+    if x.shape[1] == 2 and rms(both[::16]) < 0.05 * rms(x[::16, 0]):
+        both = x[:, 0].copy()
+    return both, int(rate)
 
 
 def stereo_spread(path: str) -> float:
@@ -159,6 +163,7 @@ class PitchLevels:
         self.paths = dict(paths)
         self._files: dict = {}
         self._seen: dict = {}       # a note that matches notes of several tracks is measured once
+        self._waves: dict = {}      # the waves for `rise`: the pitches of a song come again and again
 
     def _file(self, stem: str, group: str):
         path = self.paths.get((stem, group)) or self.paths.get((stem, ""))
@@ -219,27 +224,40 @@ class PitchLevels:
         try:
             rate = f.samplerate
             n = int((0.093 if pitch >= 52 else 0.186) * rate)
-            size, f0 = 4 * n, 440.0 * 2 ** ((pitch - 69) / 12)
+            waves, spans = self._wave(pitch, rate, n)
 
             def sound(start: int) -> float:
                 first = max(0, start)
                 f.seek(min(first, f.frames))
                 x = f.read(max(0, start + n - first), dtype="float32", always_2d=True).mean(1)
                 x = np.pad(x, (first - start, 0))
-                mag = np.abs(np.fft.rfft(np.pad(x, (0, n - len(x))) * np.hanning(n), size))
-                total = 0.0
-                for h in self.RISE_HARMONICS:
-                    lo, hi = int(h * f0 * 0.98 * size / rate), int(np.ceil(h * f0 * 1.02 * size / rate)) + 1
-                    if hi < len(mag):
-                        total += float(mag[lo:hi].max())
-                return total
+                re, im = (waves @ np.pad(x, (0, n - len(x)))).reshape(2, -1)
+                mag = np.hypot(re, im)
+                return sum(float(mag[a:b].max()) for a, b in spans)
             before = sound(int((onset - self.RISE_LEAD_S) * rate) - n)
             after = sound(int((onset + self.RISE_AFTER_S) * rate))
             return 20 * float(np.log10((after + 1e-4) / (before + 1e-4)))
         except Exception:  # noqa: BLE001  (a file that cannot be read: no check for this note)
             return None
 
+    def _wave(self, pitch: int, rate: int, n: int) -> tuple[np.ndarray, list[tuple[int, int]]]:
+        """(the waves of the frequencies near the odd harmonics of a pitch, which rows belong to each harmonic): the few values of an FFT of
+        4 * n points that `rise` needs, 4 times as fast as the whole FFT."""
+        key = pitch, rate, n
+        if key not in self._waves:
+            size, f0, rows, spans = 4 * n, 440.0 * 2 ** ((pitch - 69) / 12), [], []
+            for h in self.RISE_HARMONICS:
+                lo, hi = int(h * f0 * 0.98 * size / rate), int(np.ceil(h * f0 * 1.02 * size / rate)) + 1
+                if hi < size // 2 + 1:
+                    spans.append((sum(map(len, rows)), sum(map(len, rows)) + hi - lo))
+                    rows.append(np.arange(lo, hi))
+            at = np.outer(np.concatenate(rows) if rows else np.zeros(0, int), np.arange(n)) % size
+            turn = 2 * np.pi / size * np.arange(size)
+            self._waves[key] = (np.concatenate([np.cos(turn)[at], np.sin(turn)[at]]) * np.hanning(n)).astype(np.float32), spans
+        return self._waves[key]
+
     def close(self):
+        self._waves.clear()
         for f in self._files.values():
             try:
                 if f is not None:

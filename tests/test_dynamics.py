@@ -164,3 +164,12 @@ def test_a_fade_never_gets_louder_again():
         assert fade is not None
         values = [v for _, v in D.expression(fade)]
         assert values == sorted(values, reverse=True) and values[-1] < 40
+
+
+def test_a_last_chord_that_rings_out_is_no_fade_out():
+    """The Boxer: the MIDI file got quiet under the last chord."""
+    none = np.zeros(4)
+    fade = D.Fade(300.0, 308.0, none, none, none, (280.0, 300.0), none)
+    band = np.array([[298.0, 308.0, 60, 80], [299.9, 308.0, 64, 80]])
+    assert D.played(fade, [band, np.zeros((0, 4))]) is None and D.played(None, [band]) is None
+    assert D.played(fade, [np.concatenate([band, [[304.0, 305.0, 62, 80]]])]) is fade

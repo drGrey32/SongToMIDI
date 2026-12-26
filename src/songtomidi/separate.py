@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import importlib.util
+import json
 import logging
 import os
 import re
@@ -351,6 +352,7 @@ def _run(filename: str, wav: str, out_dir: str, models_dir: str, on_progress, de
                 sep = Separator(log_level=logging.ERROR, model_file_dir=models_dir, output_dir=out_dir,
                                 output_format="WAV", use_soundfile=True)
             _no_telemetry()
+            _drop_damaged_lists(models_dir)
             require_checksum(sep, filename)
             sep.load_model(model_filename=filename)
             _same_each_time()
@@ -373,6 +375,24 @@ def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,
     found = _run(choice.filename, wav, out_dir, models_dir, on_progress, device, on_sound)
     # "instrumental": everything but the vocals, not a single instrument
     return {k: path for k, path in found.items() if k not in ("instrumental", "instrum", "no vocals")}
+
+
+def _drop_damaged_lists(models_dir: str):
+    """audio-separator keeps three lists from the internet and never checks them. A page of a company network, or half a file after a power cut,
+    would stop every conversion: such a file goes, and audio-separator gets it again."""
+    for name in ("download_checks.json", "vr_model_data.json", "mdx_model_data.json"):
+        path = os.path.join(models_dir, name)
+        try:
+            with open(path, encoding="utf-8") as f:
+                good = isinstance(json.load(f), dict)
+        except OSError:
+            continue
+        except ValueError:
+            good = False
+        if not good:
+            log.warning("%s is damaged: it is downloaded again", name)
+            with contextlib.suppress(OSError):
+                os.remove(path)
 
 
 def require_checksum(sep, filename: str):
