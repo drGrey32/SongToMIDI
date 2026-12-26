@@ -338,7 +338,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   graphics part stops, PyTorch prints it and goes on with wrong numbers. So each long work ends with a small sum (`still_works`); if it is wrong, the
   processor does the work again.
 - **Real computers.** `.github/workflows/computers.yml` installs SongToMIDI as a user does it on Macs (Intel, Apple chip) and Windows (10, 11, ARM), runs all tests,
-  converts a short song in the Quick and the Best quality, compares the notes with the notes of the song (`tools/computer_test.py`) and opens the window. On the Macs, `tests/virtual_keyboard.py` puts the simulated keyboard behind real MIDI ports.
+  converts a short song, compares the notes with the notes of the song (`tools/computer_test.py`) and opens the window. On the Macs, `tests/virtual_keyboard.py` puts the simulated keyboard behind real MIDI ports.
 - Safety: signed updates (`sign.py`, `tools/release.py`, signed on GitHub by `.github/workflows/sign-release.yml`), pinned model files (`notes.PINS`), links to public hosts only
   (`netguard.py`), a log with no user name (`system.private`). The details are in [SECURITY.md](../SECURITY.md).
 

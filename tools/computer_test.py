@@ -27,7 +27,8 @@ def run_all(*qualities: str):
     start, me = time.monotonic(), [sys.executable, str(Path(__file__))]
     clock = lambda what: print(f"{what}: {time.monotonic() - start:.0f} s after the start", flush=True)
     with open("tests.txt", "w+", encoding="utf-8") as out:
-        tests = subprocess.Popen([sys.executable, "-m", "pytest", "-q", "-n", "auto", "--ignore=tests/test_usb_mac.py"], cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT)
+        tests = subprocess.Popen([sys.executable, "-m", "pytest", "-q", "-n", "auto", "--ignore=tests/test_usb_mac.py"], cwd=ROOT, env=env,
+                                 stdout=out, stderr=subprocess.STDOUT)
         try:
             subprocess.run([*me, "make", "song.wav"], env=env, check=True)
             for quality in qualities:

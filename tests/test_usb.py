@@ -188,13 +188,40 @@ def test_the_window_knows_the_keyboard(tmp_path, monkeypatch, raw):  # noqa: F81
     assert drive["name"] == "USER" and drive["free"] == 1061703680
     style = next(r for r in drive["rows"] if r["name"] == "STYLE")
     (mine,) = b.keyboard_files(style["folder"])["rows"]
-    assert b.keyboard_files(mine["folder"])["rows"] == [{"name": "a.sty", "folder": "", "bytes": 3}]
+    assert b.keyboard_files(mine["folder"])["rows"] == [{"name": "a.sty", "folder": "", "bytes": 3, "add": ""}]
     for bad in ("zz", b"STYLE".hex(), b"0:\\STYLE".hex(), b"0:\\\\".hex(), b"0:\\A\nB\\".hex()):
         with pytest.raises(ApiError, match="no such folder"):
             b.keyboard_files(bad)
     for model, value in (("PSR-SX720+", "PSR-SX720"), ("PSR-S999", "other"), ("Genos2", "Genos2")):
         b.usb.model = model
         assert b.ping()["keyboard"] == {"model": model, "keyboard": value}
+
+
+def test_the_user_adds_files_to_the_folders_of_the_keyboard(tmp_path, monkeypatch, raw):  # noqa: F811
+    k = Instrument({b"0:\\STYLE\\Mine": None, b"0:\\STYLE\\Mine\\a.sty": b"abc", b"0:\\SYSTEM": None}, stick={b"SONG": None})
+    b = window(tmp_path, monkeypatch, raw, k)
+    user, stick = b.keyboard_files("")["drives"]
+    folders = {r["name"]: r for r in user["rows"]}
+    assert {n for n, r in folders.items() if r["add"]} == {"SONG", "STYLE", "TEXT", "MULTI PAD"} and folders["SONG"]["add"].startswith(".mid,")
+    (mine,) = b.keyboard_files(folders["STYLE"]["folder"])["rows"]
+
+    def add(folder, name, content=b"x" * 500, size=None):
+        return b.keyboard_add(folder, name, lambda n: content[:n], len(content) if size is None else size)
+    got = add(mine["folder"], "C:\\Me\\Früh am Morgen.STY")
+    assert got["name"] == "Fruh am Morgen.sty" and [r["name"] for r in got["rows"]] == ["a.sty", "Fruh am Morgen.sty"]
+    assert k.files[b"0:\\STYLE\\Mine\\Fruh am Morgen.sty"] == b"x" * 500
+    assert add(mine["folder"], "A.sty")["name"] == "A 2.sty" and k.files[b"0:\\STYLE\\Mine\\a.sty"] == b"abc"          # it never replaces a file
+    assert add(stick["rows"][0]["folder"], "waltz.mid")["name"] == "waltz.mid" and b"1:\\SONG\\waltz.mid" in k.files
+    before = dict(k.files)
+    for folder, name, more, words in (
+            (folders["SYSTEM"]["folder"], "a.sty", {}, "does not add"), (b"0:\\".hex(), "a.sty", {}, "does not add"),
+            (folders["STYLE"]["folder"], "a.exe", {}, "that end with .sty or .sst or .prs"), (folders["STYLE"]["folder"], "sty", {}, "that end with"),
+            (folders["SONG"]["folder"], "a.mid", {"content": b""}, "empty"), (folders["SONG"]["folder"], "a.mid", {"size": 30 << 20}, "20 MB"),
+            (folders["SONG"]["folder"], "a.mid", {"size": 900}, "completely"),
+            (b"0:\\STYLE\\Gone\\".hex(), "a.sty", {}, "no folder"), ("zz", "a.sty", {}, "no such")):
+        with pytest.raises(ApiError, match=words):
+            add(folder, name, **more)
+    assert k.files == before and not k.connected and not b.save_lock.locked()
 
 
 def test_no_keyboard_and_no_style(tmp_path, monkeypatch, raw):  # noqa: F811

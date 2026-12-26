@@ -58,6 +58,7 @@
       yamahaKeep: (choice) => post("/api/yamaha-choice", choice),
       yamahaApp: () => post("/api/yamaha-app"),
       keyboardFiles: (folder) => get("/api/keyboard-files?folder=" + x(folder)),
+      keyboardAdd: (folder, file) => sendFile("/api/keyboard-add?folder=" + x(folder), file),
       keyboardSend: (kind, choice) => post("/api/keyboard-send", { kind, choice }),
       lyrics: (choice) => post("/api/lyrics", choice),
       printLyrics: (choice) => post("/api/print-lyrics", choice),
@@ -2151,8 +2152,8 @@
   const plug = $("plug"), plugBtn = $("plug-btn");
   let drivesAsked = 0;
   /* A folder reads its contents when it opens: the keyboard cannot play while it is read, and a drive can have thousands of files. */
-  function fillFolder(list, rows) {
-    list.replaceChildren(...rows.map((r) => {
+  function fillFolder(list, rows, folder) {
+    list.replaceChildren(...(folder && folder.add ? [addRow(list, folder)] : []), ...rows.map((r) => {
       const li = el("li");
       if (!r.folder) {
         li.className = "file";
@@ -2164,7 +2165,7 @@
       box.addEventListener("toggle", async () => {
         if (!box.open || inside.childElementCount) return;
         setText($("plug-note"), "");
-        try { fillFolder(inside, (await api.keyboardFiles(r.folder)).rows); }
+        try { fillFolder(inside, (await api.keyboardFiles(r.folder)).rows, r); }
         catch (e) { box.open = false; setProblem($("plug-note"), words(e)); }
       });
       li.append(box);
@@ -2172,6 +2173,38 @@
     }));
     if (!rows.length) list.append(el("li", "file-none", "Empty"));
   }
+  /* "Add files" in a folder: the files of the computer go to the keyboard, one after the other. The user can also drop them on the button. */
+  function addRow(list, folder) {
+    const li = el("li"), b = el("button", "btn quiet"), input = el("input"), note = $("plug-note");
+    b.type = "button";
+    b.append(icon("plus"), "Add files");
+    input.type = "file";
+    input.multiple = true;
+    input.accept = folder.add;
+    input.hidden = true;
+    const add = async (files) => {
+      if (!files.length || b.disabled) return;
+      b.disabled = true;
+      const done = [];
+      let rows = null, problem = "";
+      for (const file of files) {
+        const wait = file.size / KEYBOARD_SPEED;
+        setText(note, "Sending “" + file.name + "”" + (wait > 20 ? ", " + about(Math.ceil(wait / 60) * 60) : "") + "…");
+        try { const r = await api.keyboardAdd(folder.folder, file); rows = r.rows; done.push(r.name); }
+        catch (e) { problem = "“" + file.name + "”: " + words(e); break; }
+      }
+      b.disabled = false;
+      if (rows) { fillFolder(list, rows, folder); list.querySelector("button").focus(); }
+      if (problem) setProblem(note, problem); else setText(note, "Added: " + done.join(", ") + ".");
+    };
+    b.addEventListener("click", () => input.click());
+    input.addEventListener("change", () => { add(Array.from(input.files)); input.value = ""; });
+    b.addEventListener("dragover", (e) => e.preventDefault());
+    b.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); add(Array.from(e.dataTransfer.files)); });
+    li.append(b, input);
+    return li;
+  }
+  const KEYBOARD_SPEED = 82000;        // bytes in one second, measured on a PSR-SX720
   async function fillDrives() {
     const mine = ++drivesAsked, box = $("drives");
     if (state.plugged) setText($("plug-h"), state.plugged.model);
@@ -2182,6 +2215,7 @@
     try { drives = (await api.keyboardFiles("")).drives; } catch (e) { problem = words(e); }
     if (mine !== drivesAsked) return;
     setProblem($("plug-note"), problem);
+    $("plug-hint").hidden = !drives.length;
     box.replaceChildren(...drives.map((d) => {
       const part = el("section", "drive"), head = el("div", "drive-head"), name = el("h3", null, d.name), list = el("ul");
       name.id = "drive-" + d.name;

@@ -782,7 +782,7 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 #history-note .btn { vertical-align: middle; }
 
 /* ---- The keyboard on the USB cable: its drives, folders and files ------------------------------------------------- */
-.drive { padding-top: var(--space-4); }
+.drive, #plug-hint { padding-top: var(--space-4); }
 #plug-name { white-space: nowrap; }
 .drive-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); padding-bottom: var(--space-2); }
 .drive > ul { border-top: 1px solid var(--line); }

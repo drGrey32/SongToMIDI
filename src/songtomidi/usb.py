@@ -27,6 +27,9 @@ END_OF_LIST = 0x42
 RAW = 210                      # bytes of a file in one packet, as Yamaha's app sends them
 ANSWER_S = 2.0
 STYLES, TEXTS = b"0:\\STYLE\\", b"0:\\TEXT\\"
+# The folders where the user can add files, and the endings of the files that the keyboard shows there. Not the others: SYSTEM has its settings
+ADD = {b"SONG": ".mid,.mp3,.wav", b"STYLE": ".sty,.sst,.prs,.bcs,.pst,.pcs,.fps", b"TEXT": ".txt", b"MULTI PAD": ".pad", b"REGIST": ".rgt"}
+LARGEST = 20 << 20             # bytes: a larger file takes more than 4 minutes, and the keyboard cannot play in that time
 # Ports with no instrument behind them. The question "who are you" is a standard message, so the other ports can get it.
 VIRTUAL = re.compile(r"\bIAC\b|loopMIDI|Microsoft GS|Midi Through|virtual|RtMidi", re.I)
 LIKE_YAMAHA = re.compile(r"yamaha|digital (keyboard|workstation|piano)|\b(PSR|YPT|DGX|CVP|EZ|Genos|Tyros)\b", re.I)
@@ -194,12 +197,12 @@ class Keyboard:
             raise UsbError("The keyboard did not take the file. Try again.")
 
     def send(self, folder: bytes, name: str, content: bytes) -> str:
-        """Put a file in a folder that the keyboard has (STYLES, TEXTS), under a name that is free there. -> the name. The keyboard has it for sure:
-        its size is in the folder afterwards."""
-        drive, inside = folder[:3], folder[3:].rstrip(b"\\")
-        if not any(e.folder and e.name.upper() == inside for e in self.folder(drive)):
+        """Put a file in a folder that the keyboard has, under a name that is free there. -> the name. The keyboard has it for sure: its size is in
+        the folder afterwards."""
+        above, inside = folder[:-1].rsplit(b"\\", 1)
+        if not any(e.folder and e.name.upper() == inside.upper() for e in self.folder(above + b"\\")):
             raise UsbError("This keyboard has no folder for this file. Save the file, and copy it to a USB flash drive for the keyboard.")
-        if self.free(0) < len(content) + (1 << 20):
+        if self.free(int(folder[:1])) < len(content) + (1 << 20):
             raise UsbError("The keyboard has no space for this file. Delete files on the keyboard, then send it again.")
         there = {e.title.casefold() for e in self.folder(folder)}
         (stem, end), k, free = name.rsplit(".", 1), 1, name
