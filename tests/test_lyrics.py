@@ -148,7 +148,7 @@ def test_the_text_fits_on_the_display_of_the_keyboard():
                        ["C", "running over all of the stones and away"], ["G", ""]]},
             {"bars": [["G"], ["D", "C"], []]}]}]}
     text = L.text(page)
-    assert text.startswith("Ärger & “Ruhm” - Bjørn\r\nG major, 4/4, tempo 96\r\n\r\n[Verse]\r\n") and "| G | D C | % |\r\n" in text
+    assert text.startswith("Ärger & “Ruhm” - Bjørn\r\nG major, 4/4, tempo 96\r\n\r\n[Verse]\r\n") and "| G | D C | N.C. |\r\n" in text
     rows = text.split("\r\n")
     assert max(map(len, rows)) <= L.WIDTH
     over, under = rows[4], rows[5]

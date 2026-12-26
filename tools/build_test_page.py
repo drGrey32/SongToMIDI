@@ -87,7 +87,7 @@ def example_yamaha() -> dict:
              ("Strummed acoustic guitar", "guitar", 25, "Chd1"), ("Strings", "other", 48, "Pad")]
     raw = {"title": "", "artist": "", "seconds": 0, "beats": [], "lines": [], "meter": 4, "compound": False, "sure": 0.98,
            "tempo": 96, "key": {"fifths": 1, "mode": "major", "name": "G major"}, "sections": [], "phrases": [], "roles": {},
-           "looks": {}, "places": [0.0],
+           "looks": {}, "final": None, "stop": -1, "places": [0.0],
            "chords": [[7, 0, -1], [2, 0, -1], [4, 1, -1], [0, 0, -1]],
            "tracks": [{"id": i, "name": n, "stem": s, "drums": s == "drums", "program": p, "part": part,
                        "notes": np.zeros((9, 4)).tolist()} for i, (n, s, p, part) in enumerate(names)]}

@@ -26,6 +26,7 @@ log = logging.getLogger("songtomidi")
 
 API = "https://lrclib.net/api/search?"
 HEADERS = {"User-Agent": "lyrics-client/1.0"}      # no name of a person or a project
+OTHER = 0.25                    # an entry whose length differs by more than this part of the song is another recording
 SAME = 2.0                      # s: two entries of this difference in length are the same recording
 FAR = 20.0                      # s: the most silence that a video has before the song
 WIDTH = 42                      # characters on a line: the text display of the PSR-SX720 in its largest letters (EXPERTS)
@@ -71,14 +72,15 @@ def find(title: str, artist: str, seconds: float, ask=None) -> dict:
         if any(e.get("hasWordSync") for e in known.values()):
             break
     away = lambda e: abs(float(e.get("duration") or 0) - seconds) if seconds else 0.0
-    entries = sorted(known.values(), key=away)
+    same = lambda e: fold(plain_title(str(e.get("trackName") or ""), str(e.get("artistName") or ""))) == fold(short)
+    entries = sorted(known.values(), key=lambda e: (not same(e), away(e)))
     lines, words = {}, {}
     for e in entries:
         rows = _words(e.get("lyricsfile") or "") if e.get("hasWordSync") else []
         for _, text, times in rows:
             words.setdefault(fold(text), times)
         lines[e["id"]] = [(t, text) for t, text, _ in rows] or _lines(e.get("syncedLyrics") or "")
-    timed = [e for e in entries if any(text for _, text in lines[e["id"]])]
+    timed = [e for e in entries if any(text for _, text in lines[e["id"]]) and (not seconds or away(e) <= OTHER * seconds)]
     if not timed:
         raise LyricsError(NONE)
     # of the entries of this recording, the one with the most lines whose words have a time: all of them, or a part
@@ -102,7 +104,11 @@ def _ask(words: dict) -> list:
 
 def _fits(entry: dict, title: str, artist: str) -> bool:
     name, by = str(entry.get("trackName") or ""), str(entry.get("artistName") or "")
-    return same_name(plain_title(name, by), title) and (not artist or same_name(by, artist) or bool(set(_names(by)) & set(_names(artist))))
+    numbers = lambda text: re.findall(r"\d+", text)              # "Pt. 1" and "Pt. 2" are two songs
+    name = plain_title(name, by)
+    if not same_name(name, title) or numbers(name) != numbers(title):
+        return False
+    return not artist or same_name(by, artist) or bool(set(_names(by)) & set(_names(artist)))
 
 
 def _names(artist: str) -> list[str]:
@@ -316,7 +322,7 @@ def text(page: dict, width: int = WIDTH, plain: bool = False) -> str:
         out += ["", f"[{part['name']}]"]
         for line in part["lines"]:
             if "bars" in line:
-                out.append("| " + " | ".join(" ".join(bar) or "%" for bar in line["bars"]) + " |")
+                out.append("| " + " | ".join(" ".join(bar) or "N.C." for bar in line["bars"]) + " |")
             else:
                 out += _two_lines(line["cells"], width)
     body = "\r\n".join(row.rstrip() for row in out) + "\r\n"

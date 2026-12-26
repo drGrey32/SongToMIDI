@@ -45,7 +45,7 @@
       checkFolder: (folder) => post("/api/check-folder", { folder }),
       options: (song) => get("/api/options?song=" + x(song)),
       start: (job) => post("/api/start", job),
-      run: (have) => get("/api/run?have=" + x(have.join(","))),
+      run: (have) => post("/api/run", { have }),           // not in the address: it can be longer than an address may be
       stop: () => post("/api/stop"),
       save: (job) => post("/api/save", job),
       openFolder: (kind) => post("/api/open-folder", { kind }),
@@ -225,6 +225,7 @@
     keyboard: "",        // the Yamaha keyboard (Settings): "" (not chosen yet), "none", "other" (not in the list), or a model
     plugged: null,       // the keyboard on the USB cable: { model: its own name, keyboard: its value in the list }
     sending: "",         // the kind of file that goes to the keyboard now: "style" or "lyrics"
+    sendingFor: null,    // ... and its song
     lyrics: null,        // the lyrics with chords that this result shows: { key: the key and first beat they are for }
     styleOpen: false,    // the user made a keyboard style from this result: step 4 shows
     native: false,       // the pywebview window, which cannot print: printing goes to the web browser
@@ -310,12 +311,13 @@
   async function sendToKeyboard(kind) {
     const song = state.song, note = $("save-note");
     state.sending = kind;
+    state.sendingFor = song;
     setText(note, "");
     renderSave();
     let problem = "", files = [];
     try { files = (await api.keyboardSend(kind, yamaha.choices())).files; } catch (e) { problem = words(e); }
     state.sending = "";
-    if (state.song !== song) return;                // the window shows another song now
+    if (state.song !== song) { if (state.run && state.run.final) renderSave(); return; }                // the window shows another song now
     if (files.length) state.run.final.files = files;
     renderSave();
     if (problem) setProblem(note, problem); else setText(note, SENT[kind]);
@@ -606,7 +608,7 @@
 
   let searchAbort = null;
 
-  // ---- The quick list: the songs that YouTube Music shows under its own search field (about 0.1 s). They show at
+  // ---- The quick list: the most-played songs for these letters, from the list in the app (some ms). They show at
   // once; the full search (about 0.5 s) keeps them in place, adds their lengths and puts more songs below them.
   let quickSeq = 0, quickShown = 0, fullFor = "", quickWaits = [];
   async function runQuick(text) {
@@ -1215,7 +1217,8 @@
     check: "Checking the graphics part of this Mac, one time only",
     load: "Loading the instrument separator", "load-voices": "Loading the voice separator", "load-writer": "Loading the note writer",
     listen: "Separating the instruments", measure: "Measuring each instrument", tracks: "Finishing the instrument tracks",
-    voices: "Splitting the lead and backing vocals", combine: "Putting the tracks together", sounds: "Finding the nearest sounds",
+    sides: "Splitting the left and the right guitar", voices: "Splitting the lead and backing vocals", combine: "Removing notes that leaked between the tracks",
+    tunes: "Splitting melody and chords, and removing leaks", sounds: "Finding the nearest sounds",
     beats: "Finding the tempo and the beats", sections: "Finding the chords and the sections", save: "Getting the files ready to save",
   };
   const WRITE = ["Finding the notes", "Checking the notes", "Sorting the notes", "Finding the drum hits"];
@@ -1458,7 +1461,7 @@
       at = key === "drums" ? null : now.at === undefined ? 0 : now.at;
       text = stem && stem.found ? amount(stem.found, "note") : "";
     } else if (now.key === "listen") { work = "Listening"; mode = key === "song" ? "read" : "fill"; at = now.at; }
-    else if (now.key === "voices" && mine) { work = "Splitting"; mode = "read"; at = now.at; }
+    else if ((now.key === "voices" || now.key === "sides") && mine) { work = "Splitting"; mode = "read"; at = now.at; }
     else if (key === "song" && !state.data["env:song"]) { mode = "get"; at = now.key === "song" ? now.at || 0 : null; }
     else if (stem && stem.status === "waiting") {
       work = "Waiting";
@@ -1826,7 +1829,7 @@
   }
   function sendButton(f) {
     if (!state.plugged || f.sent) return [];
-    const send = el("button", "btn secondary", state.sending === f.kind ? "Sending…" : "Send to " + state.plugged.model);
+    const send = el("button", "btn secondary", state.sending === f.kind && state.sendingFor === state.song ? "Sending…" : "Send to " + state.plugged.model);
     send.type = "button";
     send.id = "send-" + f.kind;
     send.disabled = !!state.sending;
@@ -1882,7 +1885,7 @@
     b.removeAttribute("aria-busy");
     clearTimeout(late);
     busy.remove();                             // it is gone already when the button got another text
-    if (state.song !== song) return;           // the window shows another song now
+    if (state.song !== song) { if (!$("save").hidden && state.run && state.run.final) paintSave(); return; }      // the window shows another song now
     paintSave();
     setProblem($("save-note"), problem);
     if (problem) $("save-note").scrollIntoView({ block: "nearest" });
@@ -2083,7 +2086,7 @@
   });
 
   // The keyboard style page (yamaha.js)
-  const yamaha = window.SongToMIDIYamaha.start({ $, el, icon, api, state, colour, clock, words, setText, setProblem, amount, trackName, folderName, show, artNode, toneOf, swatch, listenButton, paintListen,
+  const yamaha = window.SongToMIDIYamaha.start({ $, el, icon, api, state, colour, clock, words, setText, setProblem, amount, trackName, show, artNode, toneOf, swatch, listenButton, paintListen,
     openModal, closeModal, closesWith, refreshDone });
 
   $("again").addEventListener("click", () => {

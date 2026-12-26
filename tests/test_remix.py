@@ -29,7 +29,8 @@ def level(x, a, b):
 
 
 def test_the_voice_is_not_in_the_mix_and_a_pause_is_silent():
-    bass, rest = 0.2 * np.sin(2 * np.pi * 100 * T) * (T < 4), 0.02 * np.sin(2 * np.pi * 700 * T)       # rest: a soft rest of the voice in the bass track
+    # rest: a soft rest of the voice in the bass track
+    bass, rest = 0.2 * np.sin(2 * np.pi * 100 * T) * (T < 4), 0.02 * np.sin(2 * np.pi * 700 * T)
     sounds = {"bass": two(bass + rest), "vocals": two(0.5 * np.sin(2 * np.pi * 700 * T))}
     x, rate = M.mix(reader(sounds), list(sounds), [track("bass", (0, 4)), track("vocals", (0, 8))], 1.0, 7.0)
     assert rate == RATE and x.shape == (6 * RATE, 2)
@@ -46,7 +47,7 @@ def test_the_instruments_are_about_equally_loud():
 
 def test_the_echo_of_the_drums_gets_softer():
     rng = np.random.default_rng(1)
-    hit, echo = (0.3 * rng.normal(size=len(T)) * np.exp(-(T % 2) * k) * (T % 2 > d) for k, d in ((40, 0), (3.5, 0.02)))
+    hit, echo = (0.3 * rng.normal(size=len(T)) * np.exp(-(T % 2) * k) * (d < T % 2) for k, d in ((40, 0), (3.5, 0.02)))
     x = two(hit + 0.3 * echo)
     got = M.clean(x, RATE, "drums", [track("drums", (0, 0.1), (2, 2.1), (4, 4.1), (6, 6.1), drums=True)], 0.0)[:, 0]
     fall = lambda y: level(y, 4.3, 4.5) - level(y, 4.0, 4.05)

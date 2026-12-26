@@ -283,6 +283,8 @@ def _free_memory():
 
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+        if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+            torch.mps.empty_cache()
     except Exception:  # noqa: BLE001
         pass
 
@@ -360,6 +362,8 @@ def _run(filename: str, wav: str, out_dir: str, models_dir: str, on_progress, de
                 files = sep.separate(wav)
             card.must_work(device)
             del sep
+    except SystemExit as e:            # audio-separator ends the program when a model does not load, for example on a full graphics card
+        raise (e.__context__ or RuntimeError("the separation model could not be loaded")) from None
     finally:
         _Hub.callback = None
         restore()

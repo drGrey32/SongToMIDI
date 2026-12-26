@@ -87,6 +87,15 @@ def _keyboard_name(text) -> bytes:
     return name.encode("ascii")
 
 
+def _stamp(path: str) -> list[int] | None:
+    """What changes in a file when somebody writes it. None: it is no file."""
+    try:
+        there = os.stat(path)
+    except OSError:
+        return None
+    return None if os.path.isdir(path) else [there.st_size, int(there.st_mtime)]
+
+
 def _saved(info: dict) -> dict[str, dict]:
     """{kind: {"path", "state"}} of the files that the user saved from a song of the history. Versions before 0.21 have a list of paths."""
     if isinstance(info.get("saved"), dict):
@@ -246,6 +255,7 @@ class Backend:
         self.placeholder: dict | None = None  # what the window shows before the conversion process reports
         self.song = None
         self.sid = ""
+        self.asked = ""                       # the song that the Quality view shows
         self.want_score = False               # "Show score sheet" now: it can change in a run and after it
         self.saved: dict[str, dict] = {}      # {kind of file: {"path", "state"}}: what the user saved from this result (saving.KINDS)
         self.last_saved = ""                  # the file that "Show in folder" shows
@@ -315,7 +325,7 @@ class Backend:
             self.songs[sid] = song
             if len(self.songs) > 500:          # search results pile up while typing; keep the newest, and the one in use
                 for old in list(self.songs)[:250]:
-                    if old not in (self.sid, self.again):
+                    if old not in (self.sid, self.again, self.asked):
                         self.songs.pop(old, None)
         return self.song_json(sid, song)
 
@@ -387,7 +397,8 @@ class Backend:
 
     @property
     def running(self) -> bool:
-        return self.run is not None and self.run.alive
+        """A conversion works. Its process can exist for a moment after the end: that is no work."""
+        return self.run is not None and self.run.alive and not self._over()
 
     def prefs(self) -> dict:
         p = self._stored_prefs()
@@ -624,6 +635,7 @@ class Backend:
         from ..settings import models_folder
 
         song = self._song(sid)
+        self.asked = sid                         # the page shows this song: its number must stay valid, also after a long search
         if not self.running:
             self._name_window("SongToMIDI")
         hw = self._hardware()
@@ -663,7 +675,7 @@ class Backend:
         from ..worker import ProcessRun, view_of
 
         with self.lock:
-            if self.running and self._over():
+            if self.run is not None and self.run.alive and self._over():
                 self.run.end()                 # it has reported its end: do not wait until it has deleted its work folder
             if self.running:
                 raise ApiError("A conversion is already running.", status=409, code="running")
@@ -914,7 +926,8 @@ class Backend:
                 if not name:
                     break
                 path = b"%d:" % n
-                out.append({"name": name, "free": k.free(n), "path": path.hex(), "folders": [] if n else [r for r in self._rows(path, k) if r["folder"]]})
+                folders = [] if n else [r for r in self._rows(path, k) if r["folder"]]
+                out.append({"name": name, "free": k.free(n), "path": path.hex(), "folders": folders})
             return out
 
         if not folder:
@@ -1094,13 +1107,15 @@ class Backend:
         full, no_lyrics = "The disk is full. Make space on it, then save again.", ""
         for kind in kinds:
             path = (saved.get(kind) or {}).get("path") or ""
-            if os.path.dirname(path) != folder:
-                path = ""
+            if os.path.dirname(path) != folder or (saved.get(kind) or {}).get("stamp") not in (None, _stamp(path)):
+                path = ""                                          # another folder, or the user changed this file: a new one
             try:
                 if not path or not os.path.exists(path) or kind in saving.CHANGE:
                     path = path or unique_path(os.path.join(folder, saving.file_name(kind, name)), folder=kind == "tracks")
                     saving.write(kind, path, result)
-                saved[kind] = {"path": path, "state": self._state(kind, result), **({"choice": result.choice} if kind == "style" else {})}
+                saved[kind] = {"path": path, "state": self._state(kind, result), "stamp": _stamp(path)}
+                if kind == "style":
+                    saved[kind]["choice"] = result.choice
                 log.info("saved %s", path)
             except OSError as e:
                 log.warning("could not save %s: %s", path, e)
@@ -1159,7 +1174,7 @@ class Backend:
             files = [x["path"] for x in _saved(info).values()]
             songs.append({"id": info["id"], "made": info.get("made"), "unsaved": not files and not info.get("sent"),
                           "bytes": self.history.bytes(info["id"]),
-                          "song": self.song_json("", Song(**fields)), "open": info["id"] == self.entry,
+                          "song": self.song_json("", Song(**fields)),
                           "there": any(os.path.exists(f) for f in files)})
         return {"songs": songs, "busy": self.running}
 
@@ -1236,8 +1251,9 @@ class Backend:
 
         raw = self._yamaha()
         style = self._style(raw)
-        chosen = style.get("chosen")
-        kept = set(chosen.values()) if isinstance(chosen, dict) else set()
+        others = style.get("others")                                 # the sounds that the user chose for other keyboards
+        lists = [style.get("chosen"), *(others.values() if isinstance(others, dict) else [])]
+        kept = {x for chosen in lists if isinstance(chosen, dict) for x in chosen.values() if isinstance(x, str)}
         keyboard = self._model()
         names = {v["id"]: v["name"] for drums in (False, True) for _, rows in groups(keyboard, drums) for v in rows if v["id"] in kept}
         return {**view(raw, self._yamaha_choice(style)), "audio": sorted(self._sounds(raw)), "soundNames": names, "choice": style}
@@ -1738,8 +1754,6 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                     return backend.options(q("song"))
                 if name == "preview":
                     return backend.preview(q("song"), q("warm") == "1")
-                if name == "run":
-                    return backend.snapshot([k for k in q("have").split(",") if k])
                 if name == "score":
                     return backend.score()
                 if name == "yamaha":
@@ -1770,7 +1784,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                            "pick-file": backend.pick_file,
                            "pick-folder": lambda: backend.pick_folder(body.get("current") or ""),
                            "check-folder": lambda: backend.check_folder(body.get("folder") or ""),
-                           "start": lambda: backend.start(body), "stop": backend.stop,
+                           "start": lambda: backend.start(body), "stop": backend.stop, "run": lambda: backend.snapshot(body.get("have")),
                            "open-folder": lambda: backend.open_folder(body), "open-log": backend.open_log,
                            "print-score": backend.print_score,
                            "save": lambda: backend.save(body),
@@ -2332,7 +2346,7 @@ def _show(backend: Backend, url: str) -> int:
             # A conversion that ended while the window was closed: wait 10 minutes for the window to open again
             grace = 8 if backend.result_seen else 600
             return now - max(backend.bye_at, ended["at"]) > grace
-        return now - backend.last_seen > 15 * 60      # an open page asks every 20 s; no question for 15 min: it is gone
+        return now - backend.last_seen > 15 * 60      # an open page asks every 3 s; no question for 15 min: it is gone
 
     try:
         main_thread.loop(should_stop)

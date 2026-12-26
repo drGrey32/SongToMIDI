@@ -311,6 +311,5 @@ def choose(planned, paths: dict, seconds: float, stop):
             right = "acoustic guitar" if kinds[0] in library.ACOUSTIC else "electric guitar"
         for i in members:
             stem, p, line = planned[i]
-            line.name = line.name.replace(name, right)
             out[i] = (stem, replace(p, program=best, name=right, pan=SIDES.get(p.group, at), near=tuple(kinds)), line)
     return out

@@ -131,10 +131,10 @@ left hand. To make the file for the app, choose **MIDI file for Yamaha's app** u
 **Utilize Song Meta Events for assigning Sections/Parts** must be on. Now open the file with "(Yamaha)" in its name. It has the whole song, and the app
 shows each section at its place in the song. If two sections have the same bar, for example a fill at the end of a verse, a copy comes after the song.
 
-**Which bars of the song are in the style?** Each button of the keyboard has one part of the song in which the band plays the same all the time:
-4 or 8 bars, which repeat while you play. So you can play along with any button, in any order. **A** is the verse, **B** often the verse with more
-instruments, **C** the chorus, and **D** another part. If the song has a verse without drums and a verse with drums, they are two buttons. A fill has 1 bar, and
-goes on with the band of its button. The ending goes to the last chord, which rings until it is silent. The strong bars in the
+**Which bars of the song are in the style?** Each button of the keyboard has a piece of the song itself, and goes into the next one as in the song.
+**A** to **D** have 4 or 8 bars in which the band plays the same all the time. They repeat while you play, so you can play along with any button, in any order. **A** is the verse, **B** often
+the verse with more instruments, **C** the chorus, and **D** another part. If the song has a verse without drums and a verse with drums, they are two buttons. A fill is the bar of the song before
+its button. The ending has the last chord of the song. A song that fades out has no last chord: SongToMIDI then writes one in the key of the song. The strong bars in the
 picture of the song are on the buttons. The faint bars are the other verses and choruses: a part has only one button. For them, press the
 button of that part again.
 
@@ -143,13 +143,13 @@ A new page opens: step 4, **Keyboard style**.
 
 1. You see the buttons of your keyboard, and they do what the real ones do: choose a button, then click **START/STOP**. To hear a part at once, click it in the
    picture of the song.
-   - **Intro** plays one time, then **A** starts. **I** is the intro of the song. **II** is one bar of drums that counts in. **III** is another start from
-     the song.
+   - **Intro** plays one time, then **A** starts. **I** is the intro of the song. **II** is its last bars: a short start. **III** is the whole of a
+     long intro, or another start from the song.
    - **A**, **B**, **C** and **D** repeat while you play. The line under the buttons says which part of the song it is, for example "Main A is the verse
      without drums".
    - **Fill** is one bar that leads to its letter. When you go from A to C, you hear the fill of C first.
-   - **Break** is one bar: the band stops, and the drums go on. Then the button that played before goes on.
-   - **Ending** plays one time, then the style stops. **I** leads to the last chord. **II** is only the last chord. **III** is longer.
+   - **Break** is one bar in which the song stops, or its best drum fill. If the song has no such bar, the band stops and the drums go on. Then the button that played before goes on.
+   - **Ending** plays one time, then the style stops. **I** is the end of the song with its last chord. **II** is short: one bar and the last chord. **III** is longer.
 
    You hear **The style**: the notes of the style, with the sounds and volumes that the file gets. Choose **The original song** to
    compare: these are the instruments of the recording without the voice, in a new mix with less echo. It is cleanest with **Best quality**. The green line shows where in the song the button comes from. The strong bars of the song are in the style, the faint

@@ -79,5 +79,11 @@ def give(planned) -> None:
         else:
             for word, i in zip(ORDER, sorted(same, key=lambda i: -len(kept[i][1].notes))[1:]):
                 names[i] = f"{word} {lower}"
-    for (_, _, line), name in zip(kept, names):
-        line.name = name
+    new = {id(line): name for (_, _, line), name in zip(kept, names)}
+    old = now = ""
+    for _, _, line in planned:                                   # the notes that were left out of a track come after it, with its name
+        if id(line) in new:
+            old, line.name = line.name, new[id(line)]
+            now = line.name
+        elif old and line.name == old:
+            line.name = now

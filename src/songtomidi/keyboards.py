@@ -23,7 +23,7 @@ KIT_GROUP = "Drum kits"
 # In each area of sounds, the first rule that fits counts: (words in the name, the kind). "" = never chosen by SongToMIDI.
 _RULES: dict[str, list[tuple[str, str]]] = {
     "piano": [
-        ("honky|saloon|ragtime", "honky"), ("cp ?80|electric ?grand|egrand", "egrand"),
+        ("honky|saloon|ragtime", "honky"), ("cp ?80|electric ?grand|\\begrand", "egrand"),
         ("octave|comp ?&|vibes|toy|hit", ""), ("&|pad|syn|orchestra|strings|dream|sweep|stack", "pianostrings"), ("upright", "upright"), ("ambient|hall", "ambientpiano"),
         ("warm|mellow|ballad|soft|cocktail|dark|chillout", "mellowpiano"), ("bright|rock|pop|house|dance|midi", "brightpiano"), ("", "grand")],
     "epiano": [
@@ -86,7 +86,7 @@ _RULES: dict[str, list[tuple[str, str]]] = {
     "synth": [
         ("hit|noise|crowd|\\bjs$|voice|orches|yipping|cyclist", ""), ("bell", "crystal"), ("strings", "synthstrings1"), ("brass", "synthbrass1"), ("pad|atmos", "warmpad"),
         ("pluck|pick|perc|stacc|short|step|arp|seq|stick|comp\\b|muted|wood", "synthpluck"), ("fifth|5th", "fifths"), ("sine|whistle|soft ?lead|theremin", "sinelead"),
-        ("square|pulse|pwm|vintage|mini|bit|chip|cheap", "squarelead"), ("trance|rave|hands ?up|super|unison|big|stack|power|club|dance|dancy|edm", "supersaw"),
+        ("square|pulse|pwm|vintage|(?<!ge)mini|bit|chip|cheap", "squarelead"), ("trance|rave|hands ?up|super|unison|big|stack|power|club|dance|dancy|edm", "supersaw"),
         ("lead|saw|sync|mono|solo|wire|line|hook|dyna|gemini|oxygen|wheel", "sawlead"), ("poly|chord|comp|1984|interlude", "polysynth"), ("", "")],
     "percussion": [
         ("&|oud|hit|applause|sea|helicopter|gun|noise|timp.*roll", ""), ("vib", "vibes"), ("marimba", "marimba"), ("xylo", "xylophone"), ("glock", "glocken"), ("celesta", "celesta"),
@@ -115,7 +115,7 @@ _HAS = {"choir": ("strings", "pad"), "epiano": ("piano", "epiano"), "accordion":
 _BASIC = re.compile(r"^(GM|XG)", re.I)                   # the simple sounds that all keyboards have
 # a name that is more special than its kind, and names that say exactly what the kind is
 _SPECIAL = re.compile(r"growl|fast|tack|stab|cornet|fl[ue]+gel|hard|fake|demo|detuned|key ?off|ksp| JS$| SW$|\\+|vel|pitchy|slide|pulse|swell|open$|lo-?fi|ahh ?lead|wild|vibra?$|ko$", re.I)
-_BEST = {"808kit": "t8|808", "dancekit": "t9|909", "kit": "^(standard|real)", "brushkit": "real", "strings": "^(studio|concert|seattle)? ?strings",
+_BEST = {"808kit": "t8|808", "dancekit": "t9|909", "kit": "^(standard|real)", "brushkit": "real", "strings": "^(studio|concert|seattle)? ?strings", "cellos": "cellos|celli",
          "trumpet": "trumpet$", "tuba": "tuba", "choirooh": "ooh|uuh", "theatreorgan": "theatre$", "subbass": "sub ?bass",
          "horn": "^(french|symphony|mellow) ?horn", "steel12": "12 ?str", "grand": "concert ?grand|^grand ?piano", "mellowpiano": "warm ?(grand|piano)",
          "rhodes": "suitcase ?(ep|clean|soft|jazz)|^(cool! )?(electric|galaxy)", "clean": "clean|vintage(stage|amp|pure)", "choiraah": "choir|gospel ?voices",

@@ -184,7 +184,7 @@ def test_search_options_and_a_whole_run(window):
     assert status == 200
     have, snap = [], None
     for _ in range(200):
-        snap = call("/api/run?have=" + ",".join(have))[1]
+        snap = call("/api/run", {"have": have})[1]
         have += list(snap["data"])
         if snap["status"] != "running":
             break
@@ -211,7 +211,7 @@ def test_a_run_with_the_score_sheet(window):
     assert call("/api/start", {"song": song["id"], "quality": "best"})[0] == 200
     have, snap, data = [], None, {}
     for _ in range(200):
-        snap = call("/api/run?have=" + ",".join(have))[1]
+        snap = call("/api/run", {"have": have})[1]
         have += list(snap["data"])
         data.update(snap["data"])
         if snap["status"] != "running":
@@ -220,7 +220,7 @@ def test_a_run_with_the_score_sheet(window):
     assert snap["final"]["score"] is True
     view = data["score"]
     assert view["title"] == "Hotel California" and view["time"] == [4, 4] and view["parts"][0]["name"] == "Vocals"
-    assert call("/api/run?have=" + ",".join(have))[1]["data"] == {}        # sent once
+    assert call("/api/run", {"have": have})[1]["data"] == {}        # sent once
     assert call("/api/score")[1] == view
 
 
@@ -232,21 +232,21 @@ def test_show_score_sheet_applies_at_once(window):
     assert call("/api/start", {"song": song["id"], "quality": "best"})[0] == 200
     have, snap = [], None
     for _ in range(200):
-        snap = call("/api/run?have=" + ",".join(have))[1]
+        snap = call("/api/run", {"have": have})[1]
         have += list(snap["data"])
         if snap["status"] != "running":
             break
         time.sleep(0.02)
     assert snap["final"]["score"] is False and "score" not in have
     call("/api/prefs", {"score": "on"})                     # turned on in the result view
-    snap = call("/api/run?have=" + ",".join(have))[1]
+    snap = call("/api/run", {"have": have})[1]
     assert snap["final"]["score"] is True and snap["data"]["score"]["title"] == "Hotel California"
     assert not list(tmp_path.rglob("*.musicxml"))
     have += list(snap["data"])
     call("/api/prefs", {"score": "off"})
-    assert call("/api/run?have=" + ",".join(have))[1]["final"]["score"] is False
+    assert call("/api/run", {"have": have})[1]["final"]["score"] is False
     call("/api/prefs", {"score": "on"})
-    snap = call("/api/run?have=" + ",".join(have))[1]
+    snap = call("/api/run", {"have": have})[1]
     assert snap["final"]["score"] is True and snap["data"] == {}
 
 
@@ -265,7 +265,7 @@ def test_the_parts_in_the_score(window, monkeypatch):
     assert call("/api/start", {"song": song["id"], "quality": "best"})[0] == 200
     have, snap = [], None
     for _ in range(200):
-        snap = call("/api/run?have=" + ",".join(have))[1]
+        snap = call("/api/run", {"have": have})[1]
         have += list(snap["data"])
         if snap["status"] != "running":
             break
@@ -299,7 +299,7 @@ def test_stop(window, monkeypatch):
     assert call("/api/start", {"song": song["id"], "quality": "fast"})[0] == 409
     call("/api/stop", {})
     for _ in range(200):
-        snap = call("/api/run")[1]
+        snap = call("/api/run", {})[1]
         if snap["status"] == "stopped":
             break
         time.sleep(0.02)
@@ -339,7 +339,7 @@ def test_split_instruments_into_parts(window):
             body["split"] = split
         assert call("/api/start", body)[0] == 200
         for _ in range(200):
-            if call("/api/run")[1]["status"] != "running":
+            if call("/api/run", {})[1]["status"] != "running":
                 break
             time.sleep(0.02)
     assert seen == [True, False]

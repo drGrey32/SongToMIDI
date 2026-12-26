@@ -1,11 +1,11 @@
 """The original song on the style page as a clean minus one: a new mix of the separated instruments, without the voice.
 
-The instruments as the separation leaves them do not sound like a studio mix: a soft rest of the voice and its echo is in each of them, the room of the
-recording is in all of them, and the background gets darker each time somebody sings. So this mix does what a sound engineer does:
+The instruments as the separation leaves them do not sound like a studio mix: a soft rest of the voice and its echo is in each of them, the room of
+the recording is in all of them, and the background gets darker each time somebody sings. So this mix does what a sound engineer does:
 
 1. Each instrument is open only while it plays. The notes of the song say when that is: in the pauses, only the rest of the others is left.
-2. Echo and background noise get softer (`dry`): in each narrow band of tones, what is far under its last loud moment goes down more. A note that is held
-   stays as it is.
+2. Echo and background noise get softer (`dry`): in each narrow band of tones, what is far under its last loud moment goes down more. A note that is
+   held stays as it is.
 3. The instruments are about equally loud, as in the style (`balance`), but no one gets more than LIFT: a very soft track has more faults than music.
 
 It needs only what the history keeps, so it works for the songs of older versions too, and numpy only: the window process makes it."""
@@ -60,14 +60,14 @@ def dry(power: np.ndarray, much: float, memory: float, step: float) -> np.ndarra
 
 def clean(x: np.ndarray, rate: int, stem: str, tracks: list[dict], start: float) -> np.ndarray | None:
     """One instrument, dry and with soft pauses. x: (samples, channels), from `start` (s) on. None: it does not play there."""
-    step, w = HOP / rate, np.sqrt(np.hanning(SIZE + 1)[:SIZE])[:, None]
+    step, w = HOP / rate, np.sqrt(np.hanning(SIZE + 1)[:SIZE])[:, None].astype(np.float32)
     padded = np.pad(x, ((SIZE, SIZE + HOP), (0, 0)))
     at = np.arange(0, len(padded) - SIZE, HOP)
     gate = opened(tracks, start - SIZE / 2 / rate, len(at), step) if tracks else np.ones(len(at))
     if gate is None:
         return None
     f = np.stack([np.fft.rfft(padded[a: a + SIZE] * w, axis=0) for a in at])                         # (pieces, bands, channels)
-    f *= (dry((np.abs(f) ** 2).sum(2), *DRY.get(stem, GENTLE), step) * gate[:, None])[:, :, None]
+    f *= (dry((np.abs(f) ** 2).sum(2), *DRY.get(stem, GENTLE), step) * gate[:, None])[:, :, None].astype(np.float32)
     out = np.zeros_like(padded, dtype=np.float64)
     for a, piece in zip(at, f):
         out[a: a + SIZE] += np.fft.irfft(piece, SIZE, axis=0) * w
@@ -95,6 +95,7 @@ def mix(read, stems: list[str], tracks: list[dict], start: float, end: float) ->
     loud = {k: loudness(x, rate) for k, (x, _) in parts.items()}
     top = max(loud.values(), default=-120.0)
     keep = [k for k, (_, known) in parts.items() if loud[k] > top - (45.0 if known else UNKNOWN)]
-    middle = float(np.median([loud[k] for k in keep])) if keep else 0.0
-    out = sum(parts[k][0] * 10 ** (float(np.clip(middle - loud[k], -LIFT, LIFT)) / 20) for k in keep) if keep else np.zeros((int(round((end - start) * rate)), 2))
-    return out, rate
+    if not keep:
+        return np.zeros((int(round((end - start) * rate)), 2)), rate
+    middle = float(np.median([loud[k] for k in keep]))
+    return sum(parts[k][0] * 10 ** (float(np.clip(middle - loud[k], -LIFT, LIFT)) / 20) for k in keep), rate

@@ -88,8 +88,9 @@ change the window. These values override your own taste.
   onto the notes; `score.build(..., grid)` and `sections.py` use them. `sections.hear` listens to
   the separated instruments with `allin1/` (All-In-One, weights MIT, no download, made by `tools/section_weights.py`): the parts of the
   song. `variations.py` makes the buttons from them (owner, 2026-12-26: "consistent parts of the song in different variations that i can play along with"):
-  Main A to D with 4 or 8 bars in which the band stays the same, the ones that differ the most (a verse without drums and one with drums are two); fills that lead
-  back to the groove of their Main; an ending that goes to the chord of the key, which rings and dies away. Each song fills all buttons: three intros, the break and three endings (owner, 2026-12-26). It needs only the data of the history: when its rules
+  Main A to D with a whole phrase of 4 or 8 bars in which the band stays the same, the ones that differ the most (a verse without drums and one with drums are two). Each button is a piece of the
+  song itself and goes into the next one as in the recording (owner, 2026-12-26: "I want it to sound like an actual real song"): a fill is the bar before its Main, an ending has the last chord of the song. Never put
+  made-up notes where the song has its own; only a hole of the note writer, a song with no break and a song that fades out get some. Each song fills all buttons (owner, 2026-12-26). It needs only the data of the history: when its rules
   change, add 1 to `yamaha.PLAN`, and the songs of older versions get the new buttons.
   Measure a change on songs with known parts before you keep it (EXPERTS, Sections). `chords.py`, `sections.py`, `variations.py` and `yamaha.py` make
   `RunState.yamaha`; the window process writes the file, so it needs no PyTorch: `stylefile.style` makes the style file (the band follows the

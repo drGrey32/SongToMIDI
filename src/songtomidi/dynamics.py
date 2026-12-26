@@ -18,6 +18,7 @@ and the last notes of a part that ring on after the note writer stopped them.
 """
 from __future__ import annotations
 
+import functools
 import logging
 from dataclasses import dataclass
 
@@ -49,6 +50,7 @@ RING_DROP_DB = 30.0     # ... while it is less than this much below its level at
 RING_MAX_S = 10.0       # a note rings on by this much at most
 
 
+@functools.lru_cache(16)                       # the fade-out and the velocities need the same files
 def piece_levels(path: str) -> np.ndarray:
     """The RMS level of each PIECE_S piece of the file, all channels together. The file is read in blocks, so a long song
     does not fill the memory."""

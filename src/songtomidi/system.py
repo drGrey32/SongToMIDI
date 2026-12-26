@@ -257,7 +257,10 @@ def setup_logging(log_path: Path, append: bool = False) -> str:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     if not append:
         rotate_logs(log_path)
-    handler = logging.FileHandler(log_path, mode="a" if append else "w", encoding="utf-8")
+        with contextlib.suppress(OSError):          # the old log is still here when another program holds it
+            os.truncate(log_path, 0)
+    # "a": a conversion process writes to the same file, and "w" would write over its lines
+    handler = logging.FileHandler(log_path, mode="a", encoding="utf-8")
     handler.setFormatter(PrivateFormatter("%(asctime)s %(process)d %(levelname)s %(name)s: %(message)s"))
     root = logging.getLogger()
     root.handlers[:] = [handler]

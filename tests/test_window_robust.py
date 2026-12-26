@@ -179,7 +179,7 @@ def test_start_says_when_a_conversion_runs_or_the_downloader_updates(server):
     assert status == 200
     status, body = call("/api/start", {"song": sid, "quality": MODELS[0].key})
     assert status == 409 and body["code"] == "running"
-    status, snap = call("/api/run")
+    status, snap = call("/api/run", {})
     assert snap["job"]["quality"] == MODELS[0].key       # a page that opens again knows the choices
     status, body = call("/api/repair", {})
     assert status == 409                                  # no repair during a conversion
@@ -389,7 +389,7 @@ def test_try_again_right_after_a_failure(server):
     sid = backend._keep_song(FakeSearcher().search("x")[0])["id"]
     body = {"song": sid, "quality": "fast"}
     assert call("/api/start", body)[0] == 200
-    while call("/api/run")[1]["status"] != "failed":
+    while call("/api/run", {})[1]["status"] != "failed":
         time.sleep(0.01)
     first = backend.run
     monkey = first.end

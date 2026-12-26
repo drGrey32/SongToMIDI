@@ -212,8 +212,8 @@ strong, b { font-weight: var(--weight-strong); }
   color: var(--text-2);
 }
 /* Running text: at most about 75 characters on a line */
-.field-help, .hint, .choice-desc, .group-note > span, .now-note > span, .action-result, .removed .why { max-width: 36em; }
-.field-help, .hint {
+.field-help, .choice-desc, .group-note > span, .now-note > span, .action-result, .removed .why { max-width: 36em; }
+.field-help {
   font-size: var(--type-label);
   line-height: var(--lh-label);
   color: var(--text-2);
@@ -902,7 +902,6 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 .set-group:not(:has(h3)) .switch-row { margin-top: 0; }
 .set-group .switch-row + .inline { margin-top: var(--space-1); }
 .set-group .switch-row + .switch-row { margin-top: 0; }
-.opts { margin-top: var(--space-2); }
 /* Colours and Motion: the name and the choices on one row. */
 .inline { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; padding: 0; border: 0; }
 .inline legend { float: left; width: 5em; padding: 0; color: var(--text-2); }
@@ -1076,7 +1075,6 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
   .yam-from { flex: 1 1 100%; }
   .yam-from .select { flex: 1; min-width: 0; }
   .pair .btn { flex: 1; min-width: 0; padding: 0 var(--space-3); }
-  .yam-track { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--space-2) 0; }
 }
 
 @media (forced-colors: active) {

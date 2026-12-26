@@ -21,6 +21,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
+from itertools import product
 
 log = logging.getLogger("songtomidi")
 
@@ -374,9 +375,15 @@ class Keyboard:
         while free.casefold() in there:
             k += 1
             free = f"{stem} {k}.{end}"
-        self.write(folder + free.encode("ascii"), content)
+        lost = f"The keyboard did not keep the file. Delete “{free}” on the keyboard if it is there, then send it again."
+        try:
+            self.write(folder + free.encode("ascii"), content)
+        except Silent as e:
+            if self.changed:                                     # it stopped in the middle of the file
+                raise UsbError(lost) from e
+            raise
         if not any(e.title == free and e.size == len(content) for e in self.folder(folder)):
-            raise UsbError(f"The keyboard did not keep the file. Delete “{free}” on the keyboard if it is there, then send it again.")
+            raise UsbError(lost)
         return free
 
 
@@ -523,8 +530,10 @@ class Watcher:
 
     def _find(self, inputs: list[str], outputs: list[str], first: bool) -> tuple[tuple[str, str], str] | None:
         """Ask each pair of ports who is there, the ones with a name of Yamaha first. A keyboard that starts answers late: its answer can come while
-        another output is asked. So the pair must also answer the question about the files, or say its name after a connection."""
-        pairs = sorted(((a, b) for a in inputs for b in outputs), key=lambda x: -sum(bool(LIKE_YAMAHA.search(name)) for name in x))
+        another output is asked. So the pair must also answer the question about the files, or say its name after a connection. first: these ports are
+        new; after that, only the ports with a name of Yamaha get the question again."""
+        like = lambda pair: sum(bool(LIKE_YAMAHA.search(name)) for name in pair)
+        pairs = sorted((pair for pair in product(inputs, outputs) if first or like(pair) == 2), key=lambda pair: -like(pair))
         for pair in pairs[:12]:
             try:
                 answer, sure = self._who(pair)

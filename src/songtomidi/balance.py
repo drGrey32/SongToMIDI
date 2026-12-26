@@ -179,7 +179,8 @@ def level(sections: list[dict], kinds: dict[str, str], beat_s: float) -> dict[st
         mains = {s["name"][-1]: x for s, x in zip(rows, need) if s["name"].startswith("Main")}
         # a fill goes from its Main to its Main: the same volume, and busy drums are louder in it, as in the song. "short": a break, one bar of
         # drums before the style and the last chord alone have the volume of the Mains too: a few hits are no reason to turn an instrument up
-        need = [mains.get(s["name"][-1], x) if s["name"].startswith("Fill") else float(np.median(list(mains.values()))) if s.get("short") and mains else x
+        middle = float(np.median(list(mains.values()))) if mains else None
+        need = [mains.get(s["name"][-1], x) if s["name"].startswith("Fill") else middle if s.get("short") and mains else x
                 for s, x in zip(rows, need)]
         most = max((x for s, x in zip(rows, need) if s["name"]), default=None)
         if most is None:

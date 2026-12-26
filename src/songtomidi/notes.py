@@ -177,7 +177,7 @@ def out_of_memory(e: BaseException) -> bool:
 # singing in the intro and the solo, no piano in the verses), so only the parts with sound go to the note writer, with
 # 1 s of silence between them. The note times are then moved back to their place in the song.
 
-QUIET_DB = 45.0         # a piece this much below the track's loud parts (its 95th percentile) counts as silence
+QUIET_DB = 45.0         # a piece this much below the track's loud parts (the 95th percentile of what sounds) counts as silence
 PAD_S = 0.5             # sound kept before and after each part with sound (soft starts and long endings)
 GAP_S = 3.0             # silence shorter than this stays in, so the note writer keeps its context
 JOIN_S = 1.0            # silence put between two parts with sound
@@ -190,12 +190,11 @@ def sound_spans(x: np.ndarray, rate: int) -> list[tuple[int, int]] | None:
     level = piece_rms(x, step)
     if len(level) < 4:
         return None
-    loud = float(np.percentile(level, 95))
-    if loud <= 0:
+    least = 10 ** (-QUIET_DB / 20)
+    heard = level[level > least * level.max()]                  # an instrument that plays some seconds in a long song: the silence says nothing
+    if not len(heard):
         return None
-    on = np.flatnonzero(level > loud * 10 ** (-QUIET_DB / 20))
-    if not len(on):
-        return None
+    on = np.flatnonzero(level > least * float(np.percentile(heard, 95)))
     pad, gap = int(PAD_S / PIECE_S), int(GAP_S / PIECE_S)
     spans, a, b = [], on[0], on[0]
     for i in on[1:]:
@@ -313,6 +312,21 @@ class Piece:
         return notes if self.where is None else restore(notes, self.where)
 
 
+def _join_pieces(tracks: dict, heard: dict[tuple, set[int]]):
+    """A long song goes to the note writer in pieces, and one guitar can be "acoustic guitar" in the first piece and "electric guitar" in the next.
+    Two instruments of one family that are never in the same piece are one instrument, with the name that has the most notes. heard: the pieces of
+    each track. Changes both."""
+    from .merge import FAMILIES
+
+    family = lambda key: next((name for name, (programs, _) in FAMILIES.items() if key[1] in programs), key[1] // 8)
+    for key in sorted(tracks, key=lambda k: len(tracks[k].notes)):
+        others = [k for k in tracks if k != key and not key[2] and not k[2] and family(k) == family(key) and not heard[k] & heard[key]]
+        if others:
+            host = max(others, key=lambda k: len(tracks[k].notes))
+            tracks[host].notes = np.concatenate([tracks[host].notes, tracks.pop(key).notes])
+            heard[host] |= heard.pop(key)
+
+
 class NoteWriter:
     measures = False       # True: on_draft() is called, so the progress is measured
     on_draft = None        # optional (notes (N, 3), how far 0..1, where in the track s): the first draft, piece by piece
@@ -428,7 +442,7 @@ class NoteWriter:
         if spans is not None:
             x, where = compact(x, rate, spans)
             log.info("note writer: %s has sound in %.0f of %.0f s; the rest is skipped", os.path.basename(path), len(x) / rate, seconds)
-        result, tracks = None, {}
+        result, tracks, heard = None, {}, {}
         pieces = long_pieces(x, rate)
         for i, (a, b) in enumerate(pieces):
             self._piece = Piece(i, len(pieces), a / rate, (b - a) / rate, where)
@@ -437,10 +451,12 @@ class NoteWriter:
             for t in result.tracks:
                 t.notes = self._piece.in_song(t.notes)
                 key = (t.name, t.program, t.is_drum)
+                heard.setdefault(key, set()).add(i)
                 if key in tracks:
                     tracks[key].notes = np.concatenate([tracks[key].notes, t.notes])
                 else:
                     tracks[key] = t
+        _join_pieces(tracks, heard)
         result.tracks, result.seconds = list(tracks.values()), seconds
         return result
 
@@ -453,3 +469,5 @@ class NoteWriter:
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+        if self.device == "mps":
+            torch.mps.empty_cache()

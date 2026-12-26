@@ -84,8 +84,34 @@ def test_a_fill_leads_to_its_main():
     assert all(n == 1 for name, (_, n) in at.items() if name.startswith("Fill"))
 
 
+def with_last_chord(bars=2):
+    """The song with C on beat 1 after its last bar, and this chord rings."""
+    raw, end = song(), 128.0
+    for t in raw["tracks"]:
+        keys = (36,) if t["name"] in "db" else (48, 52, 55)
+        t["notes"] = t["notes"] + [[end, end + (0.1 if t["drums"] else 2 * bars), p, 90] for p in keys]
+    raw["beats"] += [end + (k + 1) * 0.5 for k in range(4 * bars)]
+    raw["lines"] += [raw["lines"][-1] + 4 * (k + 1) for k in range(bars)]
+    raw["chords"] += [[0, 0, -1]] * 4 * bars
+    raw["phrases"][-1][1] += bars
+    raw["loud"] = {k: v + [-24.0] * bars for k, v in raw["loud"].items()}
+    return raw
+
+
+def test_an_ending_has_the_last_chord_of_the_song():
+    """The last bars of the song, each from the start of a phrase, and the chord that rings after them."""
+    found = V.choose(with_last_chord())
+    at = by_name(found)
+    assert found["final"] == [64, 66]
+    assert at["Ending 1"] == (60, 6) and at["Ending 2"] == (63, 3) and at["Ending 3"] == (56, 10)
+    assert V.choose(song())["final"] is None                                          # all play to the last beat, and no chord rings
+    quiet = with_last_chord()
+    quiet["loud"] = {k: v[:50] + [x - 3 * k for k, x in enumerate(v[50:])] for k, v in quiet["loud"].items()}
+    assert V.choose(quiet)["final"] is None                                           # a fade-out
+
+
 def test_the_ending_goes_to_the_chord_of_the_key():
-    """4 bars of the song that lead to C, here with G before it; then 1 bar for the chord, or 2 bars in a fast song."""
+    """A song without a last chord: 4 bars that lead to C, here with G before it; then 1 bar for the chord, or 2 bars in a fast song."""
     raw = song()
     for bpm, ring in ((120.0, 2), (80.0, 1)):
         a, n = by_name(V.choose({**raw, "tempo": bpm}))["Ending 1"]
@@ -128,21 +154,33 @@ def test_an_intro_from_the_song():
             ("chorus", 8, "dbgs", 4, False)]
     assert sum(by_name(V.choose(song(late)))["Intro 1"]) == 24                         # the solo that leads to the verse
     a, n = by_name(V.choose(song([p for p in late if p[0] != "solo"])))["Intro 1"]
-    assert (a + n) in (8, 16, 24) and n == 4                                            # no bars without a voice: the end of a part that leads to the next one
+    assert (a + n) in (8, 16, 24) and n == 4                             # no bars without a voice: the end of a part that leads to the next one
 
 
 def test_each_song_fills_all_buttons():
     """In 57 of 62 real styles, no button is empty (owner, 2026-12-26: "I have never seen the app fill in intro II, III, break, ending II, III")."""
     at = by_name(V.choose(song()))
     assert list(at) == list(V.NAMES)
-    assert at["Intro 2"] == (at["Fill A"][0], 1)                                        # one bar of drums
-    a, n = at["Intro 3"]
-    assert n in (4, 8) and a >= 4 and (a + n) % 4 == 0                                  # another start than the intro of the song
-    (a, n), (last, ring), (first, long) = (at[f"Ending {k}"] for k in (1, 2, 3))
-    assert last + ring == a + n and ring in (1, 2) and long - ring == 2 * (n - ring)
-    assert at["Break"] == (at["Main C"][0], 1)                                          # the fullest Main
+    assert at["Intro 1"] == (0, 4) and at["Intro 2"] == (2, 2) and at["Intro 3"] == (44, 8)      # the intro, its end, and the solo
+    (a, n), (last, short), (first, long) = (at[f"Ending {k}"] for k in (1, 2, 3))
+    assert last + short == a + n and short == 3 and n == 6 and long == 10
     without = by_name(V.choose(song([(role, n, who.replace("d", ""), louder, False) for role, n, who, louder, _ in SONG])))
-    assert without["Intro 2"][1] == 2 and set(without) == set(V.NAMES) - ({"Main D", "Fill D"} - set(without))      # no drums: the last 2 bars of the intro
+    assert set(without) == set(V.NAMES) - ({"Main D", "Fill D"} - set(without))
+
+
+def test_each_button_goes_on_as_in_the_song():
+    """The fill is the bar before its Main, the intro ends where Main A starts, and each Main starts with a phrase."""
+    at = by_name(V.choose(song()))
+    assert sum(at["Intro 1"]) == sum(at["Intro 2"]) == at["Main A"][0]
+    phrases = set(range(4, 60, 4))
+    assert all(at[name][0] in phrases for name in V.MAINS)
+    assert all(at["Fill " + x][0] + 1 in phrases for x in "ABCD")
+    assert all(at["Fill " + x][0] + 1 == at["Main " + x][0] for x in "CD")
+
+
+def test_a_long_intro_is_on_two_buttons():
+    at = by_name(V.choose(song([("intro", 12, "g", 0, False), *SONG[1:]])))
+    assert at["Intro 1"] == (4, 8) and at["Intro 2"] == (8, 4) and at["Intro 3"] == (0, 12)
 
 
 def test_a_break_stops_the_band_and_the_drums_go_on():
@@ -181,33 +219,32 @@ def groove(bars=4):
     return np.array(sorted(rows + [[b * 4 + k / 2, b * 4 + k / 2 + 0.1, 42, 80] for b in range(bars) for k in range(8)]), float)
 
 
-def test_a_real_fill_that_fits_stays():
-    main, straight = groove(), [0, 0.25, 0.5, 0.75]
-    bar = main[main[:, 0] < 4]
-    real = np.concatenate([bar, [[2 + k / 4, 2.1 + k / 4, 45, 100] for k in range(8)]])
-    assert V.fill_in(real, main, 4, straight, 0.5) is real
+def test_a_fill_that_the_note_writer_missed():
+    """Two beats without a hit, and the recording has drums there. When the band of the song stops, it is no hole."""
+    bar = groove(1)
+    raw = {"meter": 4, "loud": {"drums": [-20.0, -20.0, -21.0, -45.0]}}
+    assert not V.hole(raw, 2, bar) and V.hole(raw, 2, bar[bar[:, 0] < 2]) and not V.hole(raw, 3, bar[bar[:, 0] < 2])
+    assert V.hole(raw, 2, np.zeros((0, 4))) and V.hole({"meter": 4}, 2, bar[bar[:, 0] < 2])
 
 
-@pytest.mark.parametrize("own", ["the groove itself", "nothing", "another groove"])
-def test_else_the_main_goes_on_with_a_short_fill(own):
+def test_then_the_main_goes_on_with_a_short_fill():
     main, straight = groove(), [0, 0.25, 0.5, 0.75]
     bar = main[main[:, 0] < 4]
-    rows = {"the groove itself": bar, "nothing": np.zeros((0, 4)), "another groove": np.array([[k + 0.5, k + 0.6, 45, 100] for k in range(4)])}[own]
-    x = V.fill_in(rows, main, 4, straight, 0.5)
+    x = V.fill_in(main, 4, straight, 0.5)
     same = lambda y: sorted(map(tuple, y[y[:, 0] < 3 - 0.01].tolist()))
     assert same(x) == same(bar)                                                      # three beats of the Main
     last = x[x[:, 0] >= 3 - 0.01]
     assert last[:, 0].tolist() == [3, 3.25, 3.5, 3.75] and set(last[:, 2]) <= {38, 45, 43} and (np.diff(last[:, 3]) > 0).all()
-    fast = V.fill_in(rows, main, 4, straight, 0.3)                                   # a fast song: eighths on two beats
+    fast = V.fill_in(main, 4, straight, 0.3)                                   # a fast song: eighths on two beats
     assert fast[fast[:, 0] >= 2 - 0.01][:, 0].tolist() == [2, 2, 2.5, 3, 3.5] or fast[fast[:, 0] >= 2 - 0.01][:, 0].tolist() == [2, 2.5, 3, 3.5]
-    swing = V.fill_in(rows, main, 4, [0, 0.66], 0.5)
+    swing = V.fill_in(main, 4, [0, 0.66], 0.5)
     assert np.allclose(swing[swing[:, 0] >= 3 - 0.01][:, 0], [3, 3 + 1 / 3, 3 + 2 / 3])
 
 
 def test_a_main_without_drums_has_a_fill_without_drums():
-    assert not len(V.fill_in(groove(1), np.zeros((0, 4)), 4, [0, 0.25, 0.5, 0.75], 0.5))
+    assert not len(V.fill_in(np.zeros((0, 4)), 4, [0, 0.25, 0.5, 0.75], 0.5))
     shaker = np.array([[k / 2, k / 2 + 0.1, 70, 80] for k in range(16)])               # a shaker goes on
-    assert V.fill_in(np.zeros((0, 4)), shaker, 4, [0, 0.5], 0.5)[:, 0].tolist() == [k / 2 for k in range(8)]
+    assert V.fill_in(shaker, 4, [0, 0.5], 0.5)[:, 0].tolist() == [k / 2 for k in range(8)]
 
 
 def test_the_last_chord():

@@ -191,14 +191,14 @@ class History:
         return sid
 
     def _tidy(self, new: str, song):
-        """Only KEEP songs, and each recording one time. An older copy that has changes for the keyboard style stays. Songs with a saved file
-        go first, then the ones that were not used for the longest time."""
+        """Only KEEP songs, and each recording one time. An older copy that has changes for the keyboard style stays. Songs that are saved, with no
+        changes since then, go first, then the ones that were not used for the longest time."""
         def same(old: dict) -> bool:
             return bool(song.url and _recording(old.get("url")) == _recording(song.url)) or bool(song.path and old.get("path") == song.path)
 
         old = [info for info in self.songs() if info["id"] != new]
         go = [info for info in old if same(info["song"]) and not info.get("style")]
-        rest = sorted((info for info in old if info not in go), key=lambda info: bool(info.get("saved")))
+        rest = sorted((info for info in old if info not in go), key=lambda info: bool(info.get("saved")) and not info.get("style"))
         for info in go + rest[KEEP - 1:]:
             shutil.rmtree(self.folder / info["id"], ignore_errors=True)
         self.purge()

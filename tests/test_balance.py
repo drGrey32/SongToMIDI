@@ -61,17 +61,18 @@ MIXES = [{"drums": -20, "bass": -20, "piano": -20}, {"drums": -45, "bass": -42, 
 def test_no_instrument_is_loud_or_quiet_next_to_the_others(raw, mix):
     """While they play, all instruments are equally loud in each section, also when the recording has one in front (owner, 2026-12-26)."""
     c = Y.check(with_mix(raw, **mix), {})
-    sections, _, auto, _ = Y._levelled(raw, c)
+    sections, _, auto, _, _ = Y._levelled(raw, c)
     beat_s, kinds = Y._beat_s(raw), Y._arrange(raw, c)[2]
     for s in (s for s in sections if s["name"].startswith("Main")):
-        loud = {p: BA.playing(kinds[p], [(x, s["beats"])], beat_s) + 40 * np.log10(auto[p] / 100 * s["expression"][p] / 127) for p, x in s["notes"].items()}
+        loud = {p: BA.playing(kinds[p], [(x, s["beats"])], beat_s) + 40 * np.log10(auto[p] / 100 * s["expression"][p] / 127)
+                for p, x in s["notes"].items()}
         assert loud and max(abs(x - BA.EACH) for x in loud.values()) < 0.7, (s["name"], loud)
     assert BA.level([], {}, 1.0) == {}
 
 
 def test_an_instrument_that_is_switched_off_changes_no_other_one(raw):
     c = Y.check(raw, {})
-    _, _, auto, _ = Y._levelled(raw, c)
+    _, _, auto, _, _ = Y._levelled(raw, c)
     for t in (t for t in raw["tracks"] if t["part"]):
         less = volumes(raw, {"parts": {str(t["id"]): ""}})
         assert less == {p: v for p, v in auto.items() if p != t["part"]}
@@ -80,7 +81,8 @@ def test_an_instrument_that_is_switched_off_changes_no_other_one(raw):
 def test_a_section_with_few_notes_is_as_loud_as_a_full_one():
     """The volume is for the softest section, and the expression turns the part down in the others."""
     chord = lambda pitches: np.array([[b, b + 1, p, 90] for b in range(16) for p in pitches], float)
-    rows = [{"name": n, "beats": 16, "notes": {"Chd1": chord(p)}} for n, p in (("Main A", (60,)), ("Main B", (48, 52, 55, 60, 64)), ("Fill A", (48, 52, 55, 60)))]
+    rows = [{"name": n, "beats": 16, "notes": {"Chd1": chord(p)}}
+            for n, p in (("Main A", (60,)), ("Main B", (48, 52, 55, 60, 64)), ("Fill A", (48, 52, 55, 60)))]
     volume = BA.level(rows, {"Chd1": "clean"}, 0.5)["Chd1"]
     turned = [s["expression"]["Chd1"] for s in rows]
     assert turned[0] == turned[2] == 127 and turned[1] < 115 and volume < 127                # a fill has the volume of its Main
@@ -121,7 +123,8 @@ def test_a_level_that_the_user_moved_goes_into_the_file_and_stays_with_the_song(
     assert b.yamaha_loud(choice)["loud"] == b.yamaha_loud({})["loud"]              # the automatic level stays
     # another sound: as much softer as before
     other = {**choice, "chosen": {bass: "0/112/35"}}
-    assert 40 * np.log10(in_file(other)["Bass"] / volumes(raw, {**other, "keyboard": "PSR-SX720"})["Bass"]) == pytest.approx(choice["levels"][bass], abs=0.4)
+    moved = 40 * np.log10(in_file(other)["Bass"] / volumes(raw, {**other, "keyboard": "PSR-SX720"})["Bass"])
+    assert moved == pytest.approx(choice["levels"][bass], abs=0.4)
     assert "levels" not in backend(tmp_path, monkeypatch, raw).yamaha()["choice"]                                  # the next song
 
 
@@ -134,7 +137,7 @@ def test_a_level_that_is_not_a_number(raw, tmp_path, monkeypatch):
         with pytest.raises(ApiError):
             b.yamaha_loud({"levels": bad})
     for level, value in ((999, 127), (-999, 1), (float("inf"), 127), (float("nan"), None)):
-        _, _, auto, final = Y._levelled(raw, Y.check(raw, {"levels": {str(bass): level, "77": 5}}))
+        _, _, auto, final, _ = Y._levelled(raw, Y.check(raw, {"levels": {str(bass): level, "77": 5}}))
         assert final == {**auto, "Bass": value or auto["Bass"]}
 
 

@@ -156,6 +156,21 @@ def _import(target: str):
     return getattr(importlib.import_module(mod), fn)
 
 
+def _step_back():
+    """The programs that the user works with come first: a conversion takes only the time of the processor that they do not need."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            kernel = ctypes.windll.kernel32
+            kernel.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()), 0x4000)          # "below normal"
+        else:
+            os.nice(10)
+    except Exception as e:  # noqa: BLE001
+        log.info("the usual priority stays: %s", e)
+
+
 # ---- a conversion in a process of its own --------------------------------------------------------------------------
 
 def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates: dict, label: str):
@@ -166,6 +181,7 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
             os.setpgid(0, 0)       # a group of its own: a forced stop also ends the programs it started (ffmpeg)
         except OSError:
             pass
+    _step_back()
     if opts.device == "cpu":
         os.environ["CUDA_VISIBLE_DEVICES"] = ""   # a graphics card this PyTorch cannot use must stay unseen
     from .cli import _quiet_libraries, _system_certificates

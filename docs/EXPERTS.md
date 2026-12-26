@@ -118,8 +118,8 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   bars before the singer are the intro, the bars after the last word are the ending, and a "chorus" with no voice is an
   interlude. SongToMIDI has its own code for the network (`allin1/`), so it needs no other library. A song that was not separated has no such parts:
   then phrases that sound alike give them.
-- **The buttons** (`variations.py`, 0.28). A style is no copy of the song: the player uses its buttons in any order and holds any chord. The 39 different style files of Yamaha
-  keyboards that JJazzLab has give the measure:
+- **The buttons** (`variations.py`, 0.34). Each button is a piece of the song itself, and it joins the next one as in the recording (owner, 2026-12-26: "I want it to sound like
+  an actual real song"). The player still uses the buttons in any order and holds any chord. The 39 different style files of Yamaha keyboards that JJazzLab has give the lengths:
 
   | In Yamaha's styles | |
   |---|---|
@@ -127,41 +127,37 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | Fill In | 1 bar, always; the band goes on in it |
   | Ending | 1 to 3 bars (I), 2 to 8 (II): the last chord on beat 1 of the last bar in most of them, and it rings for the whole bar |
 
-  So `variations.py` looks at what the band does in each bar: which instruments play (from the level of each separated track), how loud, and the pattern
+  `variations.py` looks at what the band does in each bar: which instruments play (from the level of each separated track), how loud, and the pattern
   of the drums. A part of the song where the band changes is cut in two. Parts with the same name and the same band are one group. A to D are the groups that
-  differ the most, first a verse and a chorus; the one with fewer instruments comes first. Each gets the 4 or 8 bars in which the band stays the same, with no
-  drum fill inside; 8 only when the chords need them. When two places are about equally good, the one wins whose notes agree with the other bars of the song that play the same (`agreement`): a wrong
-  note is usually wrong one time only. An instrument that plays in fewer than 30 % of the bars of a Main is not in it. A pre-chorus is a verse that comes after another verse and goes to the chorus, each time.
-  A **fill** of the song stays when it starts with the groove of its Main and gets busier (40 of 103). Else the Main goes on with a short fill on the last beat: snare, then toms, a
-  little louder each time (`fill_in`). A Main without drums has a fill without drums. An **ending** has 4 bars of the song (2 in a slow one) that lead to the chord of the key: in 22 of 27 songs from the V, IV
-  or bVII. Then each instrument plays this chord near the place where its notes are (`last_chord`), the root at the bottom, the strings of a guitar one after the other. It rings for 1 bar, or 2 in a fast song,
-  and dies away in its second half (controller 11). An intro has 8 bars at most. A song that starts with the singer gets its intro from the bars without a voice that lead to a verse or a chorus.
+  differ the most, first a verse and a chorus; of two verses, the one after the intro comes first, then the one with fewer instruments.
 
-  **The other intros and endings, and the break** (0.33; owner, 2026-12-26: "I have never seen the app fill in intro II, III, break, ending II, III with any song"). Up to 0.32, Break was filled
-  only when the drums of the song stop for one bar, and the other four never. 57 of 62 real styles have all of them:
-
-  | Button | Real styles (57) | SongToMIDI |
-  |---|---|---|
-  | Intro I | 1 bar (49 styles) or 2; mostly drums | The intro of the song, 8 bars at most: the player expects the song here |
-  | Intro II | 4 bars (24) or 2 (18), with the band | One bar of drums: the fill that leads into Main A. When Main A has no drums, the side stick on each beat |
-  | Intro III | 4 bars (27) or 8 (18), the fullest one | Another start (`way_in`): 4 bars, or 8 where the band plays alone, that lead to a verse or a chorus and to the chord of the key |
-  | Break | 1 bar. The drums go on in 53, and in 34 the band has at most a tenth of its notes in the second half | The bar of the song where the drums stop. Else `stop`: the band plays beat 1 of a bar of the fullest Main and stops, the drums go on with a short fill |
-  | Ending I | 1 to 3 bars: the last chord | 4 bars of the song (2 in a slow one) and the last chord, as before |
-  | Ending II | 2 to 4 bars | Only the last chord |
-  | Ending III | 3 to 8 bars, the fullest one | As Ending I, with a way to the last chord that is two times as long |
-
-  All 28 songs of the measurement get all of them. The break, one bar of drums and the last chord alone have the volume of the Mains ("short" in `balance.level`): a few hits are no reason to turn an instrument up.
-  Measured on 27 full pop songs with parts marked by people (RWC Popular Music Database with the AIST annotation, only for this test;
-  the notes had 20 % errors on purpose; version 0.27 with whole parts in brackets):
-
-  | Mains | Result |
+  | Button | What it is |
   |---|---|
-  | Bars in which another band plays than in the rest of the Main | 4 % (19 %) |
-  | Inside one part of the song | 97 % (84 %) |
-  | Start on a phrase | 89 % (83 %) |
-  | A verse and a chorus are there | 98 % (98 %) |
-  | Bars | 5.4 (11.0), 8 at most (32) |
-  | How different two Mains are (instruments that play in only one of them) | 4.2 (3.7) |
+  | Main A to D | A whole phrase of 8 or 4 bars that starts where a phrase of the song starts, with the same band in all its bars and no drum fill inside, best one after which the song starts the same phrase again (`window`). Of two good places, the first one after the intro, or the one whose notes agree with the other bars of the song that play the same (`agreement`). An instrument that plays in fewer than 30 % of the bars is not in it |
+  | Fill In | The bar before the phrase of its Main, with all its instruments and its own drums (`fill`). When another phrase of the same part has a clearer drum fill and the same band before it: that bar |
+  | Intro I, II, III | They end where a verse or a chorus starts (`intros`). I: the intro of the song, 8 bars at most. II: its last 4 or 2 bars. III: all of an intro that is longer than 8 bars (16 at most), else the next place where the band plays alone before the singer |
+  | Break | The bar of the song where the drums or the band stop and start again, or its clearest drum fill (`pause`). Only when there is none: the band plays beat 1 of a bar and stops, and the drums go on with a short fill (`stop`) |
+  | Ending I, II, III | The last bars of the song with its own last chord (`final`): about 4 bars before it (2 in a slow song), 1 bar, about 8 bars, I and III from the start of a phrase. A song that fades out or stops with no last chord: the bars that lead best to the chord of the key, and this chord for each instrument (`ending`, `last_chord`), which rings for 1 bar, or 2 in a fast song, and dies away |
+
+  Measured on 28 full pop songs (27 of the RWC Popular Music Database with the parts that people marked, only for this test, with 20 % errors in the notes on purpose) and on the real notes of 4 of them:
+
+  | | 0.33 | 0.34 |
+  |---|---|---|
+  | Notes in a fill that the song has at that place | 56 % | 99 % |
+  | The same in the endings | 72 % | 94 % |
+  | The same in the second intro | 52 % | 100 % |
+  | Fills that are the bar before their Main | 35 % | 73 % (the others lead into another place of the same part) |
+  | The intro goes on into Main A as in the song | 22 % | 50 % (the others go into a chorus, or into another verse) |
+  | After the last bar of a Main, the song itself plays its first chord again | 46 % | 63 % |
+  | Mains that start where people say that a part starts | 67 % | 75 % |
+  | Mains inside one part of the song | 97 % | 96 % |
+  | Bars in which another band plays than in the rest of the Main | 4 % | 6 % |
+
+  Up to 0.33, a fill of the song stayed only when it started with the groove of its Main (40 of 103), and the last bar of the Main gave the band. The reason was that the note writer
+  could be wrong in a fill. It is not: in 4 real songs, 81 to 90 % of the drum hits are found in the bars before a new part, and 82 to 94 % in the others (a fast metal song: 43 and 50 %). A **hole** is the exception:
+  no hit for two beats, while the recording has drums as loud as in other bars (`hole`, 8 of 123 fills). Then the Main goes on with a short fill on the last beat: snare, then toms, a little louder each time (`fill_in`).
+  **Tested and not used:** a vote of the repeats of a verse or chorus about each note (a note that only one of them has goes away, a note that most have is added). In 4 real songs, the notes got no better
+  (drums 0.4 to 4 % worse, the others within 1 %): the note writer makes the same errors each time, and a band does not play each verse the same.
 
 - **The style file** (`stylefile.py`): a MIDI file of one track and the block CASM, which says how the keyboard changes the notes for the chord that
   the player holds. The format is SFF: Yamaha's specification of the PSR-SX720 names SFF and SFF GE. The first user of SongToMIDI put Yamaha's app next to the window: "completely
@@ -188,8 +184,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   with its measured ratio). A note that is held into a section starts again with it. `saving.py` writes both files when the user chooses them.
 - **What a style needs that a song does not have** (`yamaha._arrange`, `yamaha.assign`): the instruments that play in the chosen bars get the
   parts, not the ones with the most notes in the song; two instruments of one family that never play together share a part; a second
-  bass fills the gaps of the first one. A fill has the pitched instruments of its Main: a player also presses the button of the Main that
-  already plays, and in 66 fills of 22 real style files the band goes on (3.9 parts, 4.1 in the Mains). A crash that opens a part of the song is not on the
+  bass fills the gaps of the first one. A crash that opens a part of the song is not on the
   first beat of a Main, because it would come back in each round. It is the last moment of the fill (0.01 beat before its end), so it sounds on beat 1 of
   the Main one time: 45 of the 66 real fills do this, with velocity 71 in the middle. The note writer misses this crash in 2 of 4 songs; in their true
   notes 21 of 24 fills have it, so a fill of a drum kit gets a soft one (`yamaha._landing`). All
@@ -367,9 +362,10 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the same recording. Spotify's page of a song has no data for programs since 2026: SongToMIDI reads the page of Spotify's small player for other web sites
   (`open.spotify.com/embed/...`), and Spotify's public oEmbed answer when that page has another form.
 - **Download:** yt-dlp with Deno (installed with SongToMIDI) for the full YouTube format list and full speed; Node.js
-  is used when Deno is not available. The format order is original language, YouTube's quality mark (no DRC), then
-  the bit rate, in 10 MB parts. After a failed download, up to 3 other copies are tried (YouTube Music, YouTube,
-  SoundCloud) with the same title, artist and a length within 3 %; not after a network or disk problem.
+  is used when Deno is not available. The format order is original language, YouTube's quality mark (no DRC), 256 kbps with Premium, Opus, then
+  the bit rate, in 10 MB parts. A short break of the connection: the download waits up to 8 s and goes on. The length of the sound must be the length that the website says (3 % or 3 s less at
+  most), and no part can be missing: else the same address one more time, then up to 3 other copies (YouTube Music, YouTube,
+  SoundCloud) with the same title, artist, kind of recording (no live, karaoke or remix copy of a studio recording) and a length within 3 %; not after a network or disk problem.
 - **YouTube Music Premium (256 kbps):** export the cookies of a browser that is signed in to YouTube Music Premium to
   a `cookies.txt` file (Netscape format), and put it in the settings folder. SongToMIDI then downloads the 256 kbps
   formats. Keep this file private: it gives access to your account. SongToMIDI makes the file readable for you only,

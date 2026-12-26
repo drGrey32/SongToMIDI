@@ -248,6 +248,16 @@ def _altered(song: Song, qw: list[str]) -> bool:
 _GUEST = re.compile(r"\s*[\(\[](feat|ft|featuring|with|from)\b[^\)\]]*[\)\]]", re.I)
 
 
+_EDIT = re.compile(r"\s+-\s+[^-]*\b(version|edit|mix|mono|stereo|remaster(ed)?)\b[^-]*$", re.I)       # Spotify: "Something - 2019 Mix"
+_TAKES = frozenset({"live", "cover", "karaoke", "instrumental", "acoustic", "demo", "remix", "8d", "slowed", "sped", "nightcore", "reverb", "loop",
+                    "hour", "hours", "mashup", "drumless", "extended"})
+
+
+def _takes(title: str) -> frozenset[str]:
+    """The words in a title that say that this is another recording of the song."""
+    return _TAKES & set(fold(title).split())
+
+
 def _same(song: Song) -> tuple[str, str]:
     """The same song from two lists has the same key (not one version of it from another: see core_title)."""
     return core_title(_GUEST.sub("", song.title), song.artist), fold(song.artist.split(",")[0])
@@ -398,21 +408,22 @@ class Searcher:
                 pass
         return found.songs
 
-    def find(self, query: str, limit: int = SHOWN, versions: bool = False) -> Found:
-        """The songs for the words. versions: also the other recordings of a song (with another length)."""
+    def find(self, query: str, limit: int = SHOWN, versions: bool = False, without: frozenset = frozenset()) -> Found:
+        """The songs for the words. versions: also the other recordings of a song (with another length). without: links that are not wanted."""
         q = clean_query(query)
         if not q:
             return Found([])
-        return self._whole(("find", fold(q) or q.lower(), limit, versions), lambda: self._find(q, limit, versions))
+        return self._whole(("find", fold(q) or q.lower(), limit, versions, without), lambda: self._find(q, limit, versions, without))
 
-    def find_wide(self, query: str, limit: int = SHOWN, patience: float | None = None) -> Found:
+    def find_wide(self, query: str, limit: int = SHOWN, patience: float | None = None, versions: bool = False,
+                  without: frozenset = frozenset()) -> Found:
         """The quick search plus all of YouTube and SoundCloud. patience: the most seconds to wait for SoundCloud after
         YouTube answered (None: wait for it); when it is not ready, the result has pending=True, and the same call a
-        little later gives the complete result."""
+        little later gives the complete result. versions, without: see find."""
         q = clean_query(query)
         if not q:
             return Found([], wide=True)
-        return self._whole(("wide", fold(q) or q.lower(), limit), lambda: self._find_wide(q, limit, patience))
+        return self._whole(("wide", fold(q) or q.lower(), limit, versions, without), lambda: self._find_wide(q, limit, patience, versions, without))
 
     def _whole(self, key, search) -> Found:
         """The result of search(), kept only when every source answered."""
@@ -501,7 +512,7 @@ class Searcher:
                         f.cancel()
                     self._waiting.pop(q, None)
 
-    def _find(self, q: str, limit: int, versions: bool = False) -> Found:
+    def _find(self, q: str, limit: int, versions: bool, without: frozenset) -> Found:
         known = self._popular(q)
         if len(fold(q)) <= 2 and len(known) >= limit:         # one or two letters: the internet knows nothing better
             return self._rank(q, known, limit, one_each=True)
@@ -516,7 +527,7 @@ class Searcher:
             lists, errors = self._lists(q, {t: {"filter": "songs", "limit": 20} for t in hint.searches(q)})
             lengths = job.result() if job else {}
             cands = known + [(replace(s, seconds=lengths.get(s.url)), i) for s, i in cands] + _songs_in(lists.values())
-            found = self._rank(q, cands, limit, artist=hint.artist, one_each=not versions)
+            found = self._rank(q, cands, limit, artist=hint.artist, one_each=not versions, without=without)
             if found.sure and len(found.songs) >= 3:
                 found.partial = bool(errors)
                 return found
@@ -538,7 +549,7 @@ class Searcher:
             found.partial = True
             return found
         cands = (cands or known) + _songs_in(lists.get(name, []) for name in ("songs", "videos", "top"))
-        found = self._rank(q, cands, limit, top=lists.get("top", []), artist=hint.artist, one_each=not versions)
+        found = self._rank(q, cands, limit, top=lists.get("top", []), artist=hint.artist, one_each=not versions, without=without)
         found.partial = bool(errors)
         return found
 
@@ -600,7 +611,10 @@ class Searcher:
                 running = True
                 continue
             if not job.done():
-                running = running or p != "ytsearch"
+                if p == "ytsearch":                           # it needs too long: this result is not complete, so it is not kept
+                    errors.append(TimeoutError("YouTube did not answer in time"))
+                else:
+                    running = True
                 continue
             try:
                 for i, e in enumerate(job.result() or []):
@@ -614,22 +628,22 @@ class Searcher:
             raise errors[0]
         return cands, running, bool(errors)
 
-    def _find_wide(self, q: str, limit: int, patience: float | None) -> Found:
+    def _find_wide(self, q: str, limit: int, patience: float | None, versions: bool, without: frozenset) -> Found:
         try:
-            first = self.find(q, limit)
+            first = self.find(q, limit, versions, without)
         except Exception as e:  # noqa: BLE001
             log.info("wide search without YouTube Music: %s", e)
             first = Found([], partial=True)
         extra, running, failed = self._wide_entries(q, patience=patience)
         cands = [(s, i) for i, s in enumerate(first.songs)] + extra
-        found = self._rank(q, cands, limit, artist=first.artist)
+        found = self._rank(q, cands, limit, artist=first.artist, without=without)
         found.wide, found.pending, found.partial = True, running, failed or first.partial
         if not running and (not found.songs or found.weak):
             found.suggestions = self.suggestions(q)
         return found
 
     def _rank(self, q: str, cands: list[tuple[Song, int]], limit: int, top=(), artist: str = "",
-              one_each: bool = False) -> Found:
+              one_each: bool = False, without: frozenset = frozenset()) -> Found:
         from .popular import of
 
         qw = words(q)
@@ -637,6 +651,8 @@ class Searcher:
         artist_mode = bool(artist) and match(qw, artist) >= 0.8 and len(qw) <= len(words(artist))
         scored = []
         for song, i in cands:
+            if song.url in without:
+                continue
             fits = strength(typed(q), typed(plain_title(song.title, song.artist)), typed(song.artist))
             m = 1.0 if fits else match(qw, f"{song.title} {song.artist}")
             m = max(m, 0.9 * match(qw, f"{song.title} {song.artist} {song.album}"))
@@ -669,6 +685,11 @@ class Searcher:
                 continue                                  # hardly anybody played it: a song that only has the same words
             song = replace(song, seconds=song.seconds or lengths.get(song.url))
             key = _same(song)
+            video = next((k for k, x in enumerate(seen) if x[0] == key and x[2] == "Video"), None)
+            if one_each and video is not None and song.kind == "Song" and song.source == "YouTube Music":
+                out[video], seen[video] = song, (key, song.seconds, song.kind)          # the record, not its video with a long story
+                seen_urls.add(song.url)
+                continue
             if any(key == k and (one_each or not song.seconds or not secs or abs(song.seconds - secs) <= 3 or
                                  (kind == "Song" and song.kind == "Video" and song.source == "YouTube Music"))
                    for k, secs, kind in seen):
@@ -684,24 +705,21 @@ class Searcher:
     # -- the same recording somewhere else (a pasted Spotify link, or a download that did not work)
     def match(self, title: str, artist: str = "", seconds: float | None = None, exclude=(), wide: bool = False,
               strict: bool = True) -> list[Song]:
-        """Recordings of this song, the closest first. strict: only ones with the same title, artist and length."""
+        """Recordings of this song, the closest first: the same title and artist, and the same kind of recording (a studio recording has no live or
+        karaoke copy). strict: also the same length."""
         query = f"{title} {artist}".strip()
-        found = self.find_wide(query, 12) if wide else self.find(query, 12, versions=True)
-        tw, aw = words(core_title(title)), words(artist)
+        find, without = self.find_wide if wide else self.find, frozenset(exclude)
+        tw, aw, takes = words(core_title(_EDIT.sub("", _GUEST.sub("", title)))), words(artist), _takes(title)
         scored = []
-        for song in found.songs:
-            if song.url in exclude:
-                continue
+        for song in find(query, 12, versions=True, without=without).songs:
             tm = match(tw, core_title(song.title, song.artist) + " " + song.title)
             am = match(aw, f"{song.artist} {song.title}") if aw else 1.0
-            close = 1.0
-            if seconds and song.seconds:
-                d = abs(song.seconds - seconds) / max(seconds, 1)
-                close = 1.0 if d <= 0.03 or abs(song.seconds - seconds) <= 3 else 0.5 if d <= 0.08 else -1.0
-            if strict and (tm < 0.75 or am < 0.5 or close < 0):
+            away = abs(song.seconds - seconds) if seconds and song.seconds else None
+            if tm < 0.75 or am < 0.5 or (strict and (_takes(song.title) != takes or (away is not None and away > max(3.0, 0.03 * seconds)))):
                 continue
+            close = 0.0 if away is None else 1.0 - min(2.0, away / 10)
             score = 2 * tm + am + close + (0.3 if song.kind == "Song" else 0) - (0.2 if song.source == "SoundCloud" else 0)
-            scored.append((score, song))
+            scored.append((score - len(_takes(song.title) ^ takes), song))
         scored.sort(key=lambda x: -x[0])
         return [s for _, s in scored]
 
@@ -918,18 +936,14 @@ def looks_like_url(text: str) -> bool:
 
 
 def song_from_file(text: str) -> Song:
-    path = os.path.abspath(_file_path(text))
-    title = os.path.splitext(os.path.basename(path))[0]
-    artist = ""
-    if " - " in title:
-        artist, title = (p.strip() for p in title.split(" - ", 1))
-    seconds = None
-    try:
-        import soundfile as sf
+    from .audio import about
 
-        seconds = sf.info(path).duration
-    except Exception:  # noqa: BLE001
-        pass
+    path = os.path.abspath(_file_path(text))
+    title, artist, seconds = about(path)
+    if not title or not artist:                    # the file says nothing: its name
+        title, artist = os.path.splitext(os.path.basename(path))[0], ""
+        if " - " in title:
+            artist, title = (p.strip() for p in title.split(" - ", 1))
     return Song(title, artist, "", seconds, path=path)
 
 
@@ -1013,7 +1027,7 @@ def _closest(searcher: Searcher, title: str, artist: str, seconds: float | None,
     if not found:
         found = searcher.match(title, artist, seconds, wide=True)
     if not found:
-        found = searcher.match(title, artist, None, wide=True, strict=False)
+        found = searcher.match(title, artist, seconds, wide=True, strict=False)
     if not found:
         raise SongError(f"SongToMIDI could not find “{title}” to download. Type the song name and the artist "
                          "instead, or open an audio file of the song.")

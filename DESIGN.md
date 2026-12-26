@@ -226,8 +226,8 @@ kept in the user's settings file (COMP-28). It is the one home of each setting (
    times and the one-time downloads with the switch as it is now (the voices model: 127 MB, 913 MB for Best). A
    conversion in progress uses the new value in the steps that did not start yet.
 2. **Show score sheet** (switch, section 4.15).
-3. **Yamaha keyboard** (list): "Choose your model" (until the user chooses), the 16 models whose sounds SongToMIDI knows, "Another model", or "I do not
-   have one", which hides the two files for a Yamaha keyboard (4.18). The style page repeats the list, because it changes the sounds there.
+3. **Yamaha keyboard** (list): "Automatic: connect your keyboard" (until the user chooses), the 16 models whose sounds SongToMIDI knows, "Another model", or "I do not
+   have one", which hides the two files for a Yamaha keyboard (4.18).
 4. **Display**: Large text (switch, off), Colours (System, Light, Dark), Motion (System, Reduced, Off). Applied before
    the first paint.
 5. **Version**: "SongToMIDI 0.26.0", "By Michael Lucena" and "Not a Yamaha product" under it (the one place that says so), **Check for updates** or **Install update**, and the
@@ -303,7 +303,7 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
    the rest of the song is faint (`--line`): the other verses and choruses, which have the same button.
 2. **Change this piece** (at the right end over the song) opens the editor under the song: **Main A** or **Fill A** (for a letter), **Place in the song** (a list of all parts with
    their names and times; the parts in the picture of the song do the same), **Earlier / Later**, **Shorter / Longer**, **Beat 1**, the frame with two handles over
-   the notes, **Restore A** (only after a change) and **Remove A**. Another part gives a letter the best 4 or 8 bars of that part, and its fill goes
+   the notes, **Restore A** (only after a change) and **Remove A**. Another part gives a letter the best phrase of 4 or 8 bars of that part, and its fill goes
    with it if the user did not move the fill; a fill gets the bar that leads into the part. The piece then plays as a loop, and each change plays at once. Only now, a button with no content has a plus: a click adds its piece. Without a
    Main, its fill goes away too. A caution line shows when a fill or the break is inside a letter that the user changed (it repeats), or
    when two letters have the same bars. There is no mark "probably wrong": the doubt of the network does not predict the errors
@@ -325,10 +325,11 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
    While it plays: an intro plays one time and goes to the Main; a Main repeats; the change is at once within the first beat of a bar, else on the next bar line; with
    AUTO FILL IN the fill of the new Main plays first; the Main that plays, pressed again, plays its fill; an ending stops the style, and pressed again it gets slower to
    its end (rit.); then the Main before it is chosen. ACMP off: only the drums play. SYNC START stops the style and waits; START/STOP starts it. All changes are exact to
-   the sample (Web Audio, each piece is started ahead of time). At a change, held notes stop and cymbals ring out over the next piece (`yamaha.piece`, `ring`): nothing
+   the sample (Web Audio, each piece is started ahead of time, and each time is on a whole sample: else the browser mixes two samples, and a Main loses its high tones in each round). A clock of 250 ms, and not the
+   pictures of the window, starts what comes next: a minimized window has no pictures. 3 s after the last sound, the sound card rests. At a change, held notes stop and cymbals ring out over the next piece (`yamaha.piece`, `ring`): nothing
    is cut. A click on a part of the song above plays it at once: the short way to hear it.
-5. **One sentence** under the panel says what the chosen button does: "Main A is the verse without drums. It repeats until you press another button.", "Intro II is one bar of drums. Then Main A
-   starts.", "Ending II is only the last chord. Then the style stops.", "Break is one bar with a short stop. Then Main A goes on." Each song fills all buttons (EXPERTS, Sections) So the words of the song (verse, chorus) and the words of the keyboard (Main, fill, break) are together.
+5. **One sentence** under the panel says what the chosen button does: "Main A is the verse without drums. It repeats until you press another button.", "Intro II plays 4 bars. Then Main A
+   starts.", "Ending II plays 2 bars, with the last chord of the song. Then the style stops.", "Break is one bar of the song. Then Main A goes on." Each song fills all buttons with its own bars (EXPERTS, The buttons). So the words of the song (verse, chorus) and the words of the keyboard (Main, fill, break) are together.
    The intros and the endings have their own chords, so their sentence also says which chord to hold ("Hold G with your left hand.").
 6. **Instruments**, the mixer: one row (64 px) for each instrument, with nothing behind a click. From the left:
    - **The switch**, the icon in the colour of the instrument, and the name. Off, on, and a new sound work at once, in the middle of a bar: only this instrument
@@ -367,7 +368,7 @@ keep the notes, the edits and the sound (about 6 MB a minute), not the full WAV 
 - A result that the user did not save is here too: nothing is lost when the window closes. **Show files** shows only when a file is in its folder.
 - **Remove** has **Undo**, no question. The files of the user are never deleted.
 - During a conversion, **Open** is off, and one line says when it works again.
-- A fourth song replaces a song with a saved file first, then the song that was not used for the longest time. The same recording is in the list one
+- A seventh song replaces a song that is saved, with no changes since then, first, then the song that was not used for the longest time. The same recording is in the list one
   time; an older copy stays when the user changed its style.
 - When the disk is full and the history cannot keep a song, the result says so: "Save the files before you convert another one."
 - The next start says one time when the last song was not saved, with **Open it**.
@@ -660,6 +661,9 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-26 | The buttons of the style are the song itself: whole phrases for the Mains, the bar before each one as its fill, the intro and its end, the last bars with the last chord of the song, a real break (4.16, EXPERTS). Withdrawn: one bar of drums as Intro II, the last chord alone as Ending II, a fill with the groove of the Main and a made roll | Owner: "I want it to sound like an actual real song, not a soundboard stitching random clips together". 44 % of the notes in the fills were not in the song |
+| 2026-12-26 | While SongToMIDI splits the instruments into parts, the line goes over each track that it splits: first the guitar, then the vocals (5). The words of Combine say that melody and chords are split | Owner: "The cursor is going through vocals to split them into parts, when done other stems have also been split" |
+| 2026-12-26 | Each quality says which tracks it makes and how clean they are, with measured numbers behind it (EXPERTS, How exact) | Owner: "The quality descriptions are not even close to being accurate" |
 | 2026-12-26 | Each song fills all buttons: Intro II (one bar of drums), Intro III (another start), Break (the band stops, the drums go on), Ending II (the last chord) and Ending III (a longer way to it). The mixer names only the Mains where an instrument plays (4.16) | Owner: "I have never seen the app fill in intro II, III, break, ending II, III with any song". 57 of 62 real styles have all of them |
 | 2026-12-26 | Each function has one place. Withdrawn: the buttons at the bottom of the file manager, the menu on its free space, the path as buttons and the folders of the keyboard as tiles (4.19); Save style, Send to, Send lyrics and Steps for the keyboard on the style page (4.16); Choose another song in the Quality view; Go to score sheet; Show lyrics when the score sheet shows | Owner: "There are a lot of duplicated functions in the app, especially in the file manager" |
 | 2026-12-26 | The file manager looks at the keyboard again when the user comes back to the mouse, never by a clock (4.19) | Owner: "doing something in the keyboard's file manager does not instantly reflect". A look every few seconds would stop the screen and the music of the keyboard each time |

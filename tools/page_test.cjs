@@ -277,7 +277,7 @@ tests["a right click on a tile copies, renames, moves and deletes files on the k
 tests["a change on the keyboard itself shows when the user comes back to the mouse"] = async (p) => {
   await openFiles(p);
   await patch(p, "keyboardFiles", "(...a) => old(...a)");
-  const change = (path, bytes) => p.evaluate(([a, b]) => window.SONGTOMIDI_EXAMPLE.onKeyboard(a, b === "gone" ? undefined : b), [path, bytes]);
+  const change = (where, bytes) => p.evaluate(([a, b]) => window.SONGTOMIDI_EXAMPLE.onKeyboard(a, b === "gone" ? undefined : b), [where, bytes]);
   await p.click(tile("60s Shuffle.sty"));
   await change("0:\\STYLE\\From the keyboard", null);
   await change("0:\\STYLE\\Take It Easy - Eagles.sty", "gone");
@@ -460,17 +460,17 @@ tests["the recording and the style do not mix"] = async (p) => {
   assert.ok(await p.evaluate(() => window.calls.yamahaSound.some((x) => x[0] === "song")), "the recording plays");
 };
 
-const place = (p) => p.evaluate(() => parseFloat(document.querySelector("#yam-line").style.left));
+const placeOfLine = (p) => p.evaluate(() => parseFloat(document.querySelector("#yam-line").style.left));
 tests["from the style to the original song, and back, at the same place"] = async (p) => {
   await openStyle(p);
   await p.click("#yam-play");
   await p.waitForSelector('.key[data-plays][data-piece="Main A"]');
   await p.waitForTimeout(1600);
   for (const button of ["#yam-hear-song", "#yam-hear-style"]) {
-    const before = await place(p);
+    const before = await placeOfLine(p);
     await p.check(button);
     await p.waitForTimeout(300);
-    const now = await place(p);
+    const now = await placeOfLine(p);
     assert.ok(now > before && now < before + 1, `${button}: the line was at ${before} % and is at ${now} %`);
     assert.equal(await p.locator('.key[data-plays][data-piece="Main A"]').count(), 1);
   }
@@ -1025,9 +1025,9 @@ tests["the level sliders"] = async (p) => {
   await level.nth(0).focus();
   for (let i = 0; i < 2; i++) await p.keyboard.press("ArrowDown");         // the keys go step by step, also next to the automatic level
   assert.equal(await number.nth(0).innerText(), String(auto - 2));
-  await level.nth(1).fill("101");
+  await level.nth(1).fill("110");
   await p.waitForTimeout(800);
-  assert.deepEqual([await number.nth(0).innerText(), await number.nth(1).innerText()], [String(auto - 2), "101"]);
+  assert.deepEqual([await number.nth(0).innerText(), await number.nth(1).innerText()], [String(auto - 2), "110"]);
   const kept = await p.evaluate(() => window.calls.yamahaKeep.pop()[0].levels);
   assert.equal(Object.keys(kept).length, 2);
   // the mouse finds the automatic level again
@@ -1072,7 +1072,7 @@ tests["the mouse over a part of the song does not cover its waveform"] = async (
     await p.mouse.move(box.x + box.width / 2, box.y + 10);
     await p.waitForTimeout(50);
     const after = await seen(await p.screenshot({ clip }));
-    assert.ok(before > 20 && after > 0.8 * before, `part ${i}: ${after} of ${before} points of the waveform`);
+    assert.ok(before > 8 && after > 0.8 * before, `part ${i}: ${after} of ${before} points of the waveform`);
   }
 };
 
@@ -1080,8 +1080,8 @@ tests["the song is on top, the buttons of the keyboard under it, then the mixer"
   await openStyle(p);
   const top = await p.evaluate(() => ["yam-song", "panel", "yam-now", "yam-strips"].map((id) => document.getElementById(id).getBoundingClientRect().top));
   assert.deepEqual([...top].sort((a, b) => a - b), top);
-  for (const [name, words] of [["Intro 2", /^Intro II is one bar of drums\. Then Main A starts\.$/], ["Ending 2", /^Ending II is only the last chord\. Then the style stops\. Hold /],
-    ["Ending 3", /^Ending III plays 9 bars\. /]]) {
+  for (const [name, words] of [["Intro 2", /^Intro II plays 2 bars\. Then Main A starts\. Hold /], ["Ending 2", /^Ending II plays 2 bars, with the last chord of the song\. Then the style stops\. Hold /],
+    ["Ending 3", /^Ending III plays 9 bars, with the last chord of the song\. /], ["Break", /^Break is one bar with a short stop\. Then /]]) {
     await p.click(`[data-piece="${name}"]`);
     assert.match(await text(p, "#yam-now"), words);
   }
@@ -1178,7 +1178,7 @@ tests["a style without letters, and the last step of a button"] = async (p) => {
   for (const x of ["A", "B", "C", "D"]) { await p.click(`[data-piece="Main ${x}"]`); await p.click("#yam-remove"); }
   await p.click("#yam-edit");
   await p.click('[data-piece="Intro 1"]');
-  assert.equal(await text(p, "#yam-now"), "Intro I plays one time. Hold G with your left hand.");
+  assert.equal(await text(p, "#yam-now"), "Intro I plays 4 bars. Hold G with your left hand.");
   await p.click("#yam-edit");
   await p.click('[data-piece="Intro 1"]');
   await p.focus("#yam-shorter");

@@ -46,7 +46,8 @@ import numpy as np
 
 from .state import MergeLine
 
-MIN_NOTES = 8
+MIN_NOTES = 8           # a part with fewer notes is no part...
+MIN_NOTES_S = 40.0      # ... in a recording of at least this length (s); in a shorter one, fewer notes are enough
 
 STEM_NAMES = {"vocals": "Vocals", "drums": "Drums", "bass": "Bass", "guitar": "Guitar", "piano": "Piano",
               "other": "Other", "song": "Song"}
@@ -141,22 +142,45 @@ def daw_name(name: str) -> str:
 def fold(host: np.ndarray, extra: np.ndarray) -> tuple[np.ndarray, int]:
     """host + the notes of extra that don't overlap a host note of the same pitch. -> (notes, how many were added)."""
     host = np.asarray(host, np.float64).reshape(-1, 4)
-    extra = np.asarray(extra, np.float64).reshape(-1, 4)
+    more = _new(host, extra)
+    if not len(more):
+        return host, 0
+    out = np.concatenate([host, more])
+    return out[np.argsort(out[:, 0], kind="stable")], len(more)
+
+
+def _new(host: np.ndarray, extra: np.ndarray) -> np.ndarray:
+    """The notes of extra that don't overlap a note of the same pitch in host, or in extra before them."""
     by_pitch: dict[int, list[tuple[float, float]]] = {}
-    for on, off, pitch, _ in host:
+    for on, off, pitch, _ in np.asarray(host, np.float64).reshape(-1, 4):
         by_pitch.setdefault(int(pitch), []).append((on, off))
     keep = []
-    for row in extra:
-        on, off, pitch = row[0], row[1], int(row[2])
-        spans = by_pitch.setdefault(pitch, [])
-        if any(on < b and off > a for a, b in spans):
+    for row in np.asarray(extra, np.float64).reshape(-1, 4):
+        spans = by_pitch.setdefault(int(row[2]), [])
+        if not any(row[0] < b and row[1] > a for a, b in spans):
+            spans.append((row[0], row[1]))
+            keep.append(row)
+    return np.array(keep, np.float64).reshape(-1, 4)
+
+
+def one_key_at_a_time(notes: np.ndarray) -> np.ndarray:
+    """The notes of a part in which each key sounds one time at each moment, as on a keyboard. The note writer has two voices for a key: when a
+    string is
+    struck again, the first note still sounds in it. In a MIDI file, its end would then stop the new note too soon (one in five notes of a
+    picked guitar). So the first note stops when the next one starts, and the new one sounds as long as the longer of the two."""
+    notes = np.asarray(notes, np.float64).reshape(-1, 4)
+    order = np.lexsort((notes[:, 0], notes[:, 2]))
+    x, keep = notes[order].copy(), np.ones(len(notes), bool)
+    for k in range(1, len(x)):
+        if x[k, 2] != x[k - 1, 2] or x[k, 0] >= x[k - 1, 1]:
             continue
-        spans.append((on, off))
-        keep.append(row)
-    if not keep:
-        return host, 0
-    out = np.concatenate([host, np.array(keep)])
-    return out[np.argsort(out[:, 0], kind="stable")], len(keep)
+        x[k, 1] = max(x[k, 1], x[k - 1, 1])
+        if x[k, 0] - x[k - 1, 0] < CHORD_GAP / 2:                  # the same stroke, written two times
+            x[k, 0], x[k, 3], keep[k - 1] = x[k - 1, 0], max(x[k, 3], x[k - 1, 3]), False
+        else:
+            x[k - 1, 1] = x[k, 0]
+    x = x[keep]
+    return x[np.argsort(x[:, 0], kind="stable")]
 
 
 def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: bool = False,
@@ -168,6 +192,8 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
     is in that track's audio just after onset (None: not known); without it, there is no leak check between tracks.
     rise(stem, group, onset, pitch) -> how much louder (dB) that pitch gets at onset; without it, no check of the strikes."""
     has_drum_stem = "drums" in parts_by_stem
+    length = max((float(np.max(np.asarray(p.notes)[:, 1])) for parts in parts_by_stem.values() for p in parts if len(p.notes)), default=0.0)
+    least = max(3, round(MIN_NOTES * min(1.0, length / MIN_NOTES_S)))
     out: list[tuple[str, Part, MergeLine]] = []
     by_stem: dict[str, list] = {}
     removed: list[tuple[MergeLine, np.ndarray, str]] = []      # (the part's line, notes taken out, why)
@@ -185,7 +211,7 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
                     line.kept, line.reason = False, "The sound of drums, heard as notes"
             if stem in FAMILIES:
                 rows = [r for g in _groups(rows) for r in _fold_strangers(stem, g)]
-            rows = _join_sides(stem, rows)
+            rows = _join_sides(stem, rows, level)
             if stem == "vocals":
                 rows = _join_voices(stem, rows, level, removed)
             if clean_up and rise is not None and stem not in ("vocals", "drums", "song"):
@@ -194,13 +220,13 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
                 rows = _one_key(rows, removed)
             rows = _drop_ghosts(rows, removed)
             for p, line in rows:
-                if line.kept and len(p.notes) < MIN_NOTES:
+                if line.kept and len(p.notes) < least:
                     line.kept, line.reason = False, "Too few notes for a part"
             if split and stem in SPLIT_STEMS:
                 rows = _split_chords(stem, rows)
         by_stem[stem] = rows
     if clean_up and level is not None and len(by_stem) > 1:
-        by_stem = _drop_leaks(by_stem, level, removed)
+        by_stem = _drop_leaks(by_stem, level, removed, least)
     for stem, rows in by_stem.items():
         for p, line in rows:
             if len(p.notes) == 0 and line.kept:
@@ -311,7 +337,7 @@ def _drop_ghosts(rows, removed):
     return out
 
 
-def _drop_leaks(by_stem: dict, level, removed) -> dict:
+def _drop_leaks(by_stem: dict, level, removed, least: int) -> dict:
     """A note that another track plays at the same pitch and time, much louder, is that track's instrument heard here.
     All decisions are made first, then applied, so the order of the tracks does not matter."""
     pitched = [(stem, i, p) for stem, rows in by_stem.items() if stem not in ("drums", "song")
@@ -340,7 +366,7 @@ def _drop_leaks(by_stem: dict, level, removed) -> dict:
         why = f"Notes that leaked in from the {names} track"
         removed.append((line, notes[drop], why))
         by_stem[stem][i] = (replace(p, notes=notes[~drop]), line)
-        if len(notes) - drop.sum() < MIN_NOTES:                 # what is left is no part: the whole track is this leak
+        if len(notes) - drop.sum() < least:                     # what is left is no part: the whole track is this leak
             line.kept, line.reason = False, why
     return by_stem
 
@@ -372,40 +398,73 @@ def same_notes(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return out
 
 
-def _join_sides(stem: str, rows):
+def _all(rows) -> np.ndarray:
+    return np.concatenate([np.asarray(p.notes, np.float64).reshape(-1, 4) for p, _ in rows])
+
+
+def _sides(rows, one: str, two: str) -> tuple[list, list]:
+    """The parts of both halves of a split track, the one with the most notes first. The note writer can find two instruments in one half."""
+    return tuple(sorted((r for r in rows if r[0].group == g and r[1].kept and not r[0].is_drum), key=lambda r: -len(r[0].notes)) for g in (one, two))
+
+
+def _as_one(rows, stays: list, goes: list, why: str, into: str, more: np.ndarray):
+    """The two halves are one instrument: the parts of `goes` are not in the file; their new notes (more) go to the first part of `stays`."""
+    halves, gone = {id(line) for _, line in stays + goes}, {id(line) for _, line in goes}
+    for _, line in goes:
+        line.kept, line.into, line.reason = False, into, why
+    return [(replace(p, notes=fold(p.notes, more)[0] if line is stays[0][1] else p.notes, group=""), line)
+            if id(line) in halves - gone else (p, line) for p, line in rows]
+
+
+def _partner(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """For each note of b: the number of the same note in a (pitch, and a start within SAME_ONSET), -1 when there is none."""
+    out = np.full(len(b), -1)
+    for pitch in np.unique(b[:, 2]):
+        there, here = np.flatnonzero(a[:, 2] == pitch), np.flatnonzero(b[:, 2] == pitch)
+        if len(there):
+            far = np.abs(a[there, 0][None] - b[here, 0][:, None])
+            k = far.argmin(1)
+            out[here] = np.where(far[np.arange(len(here)), k] <= SAME_ONSET, there[k], -1)
+    return out
+
+
+def _join_sides(stem: str, rows, level):
     """Left and right guitar: notes in both channels stay in the louder one. Mostly the same notes, or one side with
     almost nothing: one guitar, so the two sides become one part again."""
-    left = [r for r in rows if r[0].group == "left" and r[1].kept and not r[0].is_drum]
-    right = [r for r in rows if r[0].group == "right" and r[1].kept and not r[0].is_drum]
+    left, right = _sides(rows, "left", "right")
     if not left or not right:
         return [(replace(p, group="") if p.group in ("left", "right") else p, line) for p, line in rows]
-    (lp, ll), (rp, rl) = (max(side, key=lambda r: len(r[0].notes)) for side in (left, right))
-    a, b = np.asarray(lp.notes, np.float64), np.asarray(rp.notes, np.float64)
+    a, b = _all(left), _all(right)
     a_in_b, b_in_a = same_notes(a, b), same_notes(b, a)        # per note of a / of b: the other side has it too
     total = len(a) + len(b) - int(a_in_b.sum())
     smaller = min(len(a), len(b))
     shared = max(int(a_in_b.sum()), int(b_in_a.sum())) / smaller if smaller else 1.0
-    rows = list(rows)
     if shared >= SAME_PART or smaller < MIN_SIDE * max(1, total):
-        notes, _added = fold(a if len(a) >= len(b) else b, b if len(a) >= len(b) else a)
-        host, other = (ll, rl) if len(a) >= len(b) else (rl, ll)
-        other.kept, other.into = False, stem_title(stem)
-        other.reason = "The same guitar in both channels" if shared >= SAME_PART else "The same guitar, heard on the other side"
-        for i, (p, line) in enumerate(rows):
-            if line is host:
-                rows[i] = (replace(p, notes=notes, group=""), line)
-            elif p.group in ("left", "right") and line.kept:
-                rows[i] = (replace(p, group=""), line)
-        return rows
-    # two guitars: a note heard in both channels belongs to the side where it is louder
-    keep_b = ~(b_in_a & (_velocity_at(a, b) >= b[:, 3]))       # louder (or as loud) on the left: stays left
-    keep_a = ~(a_in_b & (_velocity_at(b, a) > a[:, 3]))
-    for i, (p, line) in enumerate(rows):
-        if line is ll:
-            rows[i] = (replace(p, notes=a[keep_a]), line)
-        elif line is rl:
-            rows[i] = (replace(p, notes=b[keep_b]), line)
-    return rows
+        stays, goes = (left, right) if len(a) >= len(b) else (right, left)
+        why = "The same guitar in both channels" if shared >= SAME_PART else "The same guitar, heard on the other side"
+        return _as_one(rows, stays, goes, why, stem_title(stem), _new(_all(stays), _all(goes)))
+    # two guitars: a note heard in both channels belongs to the side where it is louder. (Its velocity says only how sure the note writer is)
+    keep_a, keep_b, twin = np.ones(len(a), bool), np.ones(len(b), bool), _partner(a, b)
+    for k in np.flatnonzero(twin >= 0):
+        m = twin[k]
+        here = [level(stem, side, a[m, 0], int(a[m, 2])) if level is not None else None for side in ("left", "right")]
+        here = here if None not in here else (a[m, 3], b[k, 3])
+        if here[0] >= here[1]:
+            keep_b[k] = False
+        else:
+            keep_a[m] = False
+    return _only(rows, (left, keep_a), (right, keep_b))
+
+
+def _only(rows, *sides):
+    """The rows with only some notes of each half: (its parts, for each note of `_all` of them: it stays)."""
+    new = {}
+    for parts, keep in sides:
+        at = 0
+        for p, line in parts:
+            new[id(line)] = replace(p, notes=np.asarray(p.notes, np.float64).reshape(-1, 4)[keep[at: at + len(p.notes)]])
+            at += len(p.notes)
+    return [(new.get(id(line), p), line) for p, line in rows]
 
 
 def heard_in(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -429,26 +488,13 @@ def _join_voices(stem: str, rows, level, removed):
     singers, but also the lead sung a second time (a double), its echo and its reverb. When most backing notes are lead
     notes again, there is one singer: the two parts become one part. Otherwise a backing note that the lead also sings
     is left out of the backing part when it is not louder there."""
-    lead = [r for r in rows if r[0].group == "lead" and r[1].kept and not r[0].is_drum]
-    back = [r for r in rows if r[0].group == "backing" and r[1].kept and not r[0].is_drum]
+    lead, back = _sides(rows, "lead", "backing")
     if not lead or not back:
         return rows
-    (lp, ll), (bp, bl) = (max(side, key=lambda r: len(r[0].notes)) for side in (lead, back))
-    a = np.asarray(lp.notes, np.float64).reshape(-1, 4)
-    b = np.asarray(bp.notes, np.float64).reshape(-1, 4)
+    a, b = _all(lead), _all(back)
     echo = heard_in(a, b)
-    share = float(echo.mean()) if len(b) else 1.0
-    rows = list(rows)
-    if share >= SAME_PART:
-        notes, _added = fold(a, b[~echo])
-        bl.kept, bl.into = False, stem_title(stem)
-        bl.reason = "The lead voice again, or its echo"
-        for i, (p, line) in enumerate(rows):
-            if line is ll:
-                rows[i] = (replace(p, notes=notes, group=""), line)
-            elif p.group in ("lead", "backing") and line.kept:
-                rows[i] = (replace(p, group=""), line)
-        return rows
+    if not len(b) or float(echo.mean()) >= SAME_PART:
+        return _as_one(rows, lead, back, "The lead voice again, or its echo", stem_title(stem), _new(a, b[~echo]))
     drop = np.zeros(len(b), bool)
     for k in np.flatnonzero(echo):
         on, pitch = b[k, 0], int(b[k, 2])
@@ -456,25 +502,9 @@ def _join_voices(stem: str, rows, level, removed):
         there = level(stem, "lead", on, pitch) if level is not None else None
         drop[k] = here is None or there is None or here <= there
     if drop.any():
-        removed.append((bl, b[drop], "The lead voice, heard in the backing part"))
-        i = next(k for k, r in enumerate(rows) if r[1] is bl)
-        rows[i] = (replace(bp, notes=b[~drop]), bl)
+        removed.append((back[0][1], b[drop], "The lead voice, heard in the backing part"))
+        rows = _only(rows, (back, ~drop))
     return rows
-
-
-def _velocity_at(where: np.ndarray, notes: np.ndarray) -> np.ndarray:
-    """For each note: the velocity of the same note (pitch, onset within SAME_ONSET) in `where`, 0 when none."""
-    out = np.zeros(len(notes))
-    for pitch in np.unique(notes[:, 2]) if len(notes) else []:
-        w = where[where[:, 2] == pitch]
-        if not len(w):
-            continue
-        for i in np.flatnonzero(notes[:, 2] == pitch):
-            d = np.abs(w[:, 0] - notes[i, 0])
-            k = int(np.argmin(d))
-            if d[k] <= SAME_ONSET:
-                out[i] = w[k, 3]
-    return out
 
 
 def chord_mask(notes: np.ndarray) -> np.ndarray:

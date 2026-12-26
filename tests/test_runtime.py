@@ -759,13 +759,41 @@ def test_an_error_of_the_driver_goes_to_the_processor():
     assert not card.gave_up(ValueError("a wrong file"), "cuda") and not card.gave_up(Stopped(), "cuda")
 
 
-def test_a_recording_with_one_channel_upside_down_is_not_silent(tmp_path):
+def test_a_recording_with_one_channel_upside_down_is_turned(tmp_path):
+    """Both channels together would be silent."""
     import soundfile as sf
 
     from songtomidi import audio
 
     x = 0.3 * np.sin(np.arange(44100) / 20)
-    sf.write(tmp_path / "a.wav", np.stack([x, -x], 1), 44100)
-    sf.write(tmp_path / "b.wav", np.stack([x, 0.2 * x], 1), 44100)
-    assert audio.rms(audio.read_mono(str(tmp_path / "a.wav"))[0]) == pytest.approx(audio.rms(x), rel=0.01)
-    assert audio.rms(audio.read_mono(str(tmp_path / "b.wav"))[0]) == pytest.approx(0.6 * audio.rms(x), rel=0.01)       # the middle, as always
+    turned, usual = str(tmp_path / "a.wav"), str(tmp_path / "b.wav")
+    sf.write(turned, np.stack([x, -x], 1), 44100)
+    sf.write(usual, np.stack([x, 0.2 * x], 1), 44100)
+    assert audio.upside_down(turned) and not audio.upside_down(usual)
+    audio.turn_right_side(turned)
+    assert not audio.upside_down(turned) and audio.rms(audio.read_mono(turned)[0]) == pytest.approx(audio.rms(x), rel=0.01)
+    assert audio.rms(audio.read_mono(usual)[0]) == pytest.approx(0.6 * audio.rms(x), rel=0.01)                  # the middle
+
+
+def test_the_two_sides_of_a_guitar_track(tmp_path):
+    import soundfile as sf
+
+    from songtomidi import audio
+
+    a, b = (0.3 * np.sin(np.arange(600_000) / k) for k in (20, 31))
+    left, right, seen = str(tmp_path / "l.wav"), str(tmp_path / "r.wav"), []
+    for name, sides, spread in (("two", (a, b), 1.0), ("middle", (a, a), 0.0)):
+        sf.write(tmp_path / f"{name}.wav", np.stack(sides, 1), 44100)
+        assert audio.split_sides(str(tmp_path / f"{name}.wav"), left, right, seen.append) == pytest.approx(spread, abs=0.02)
+    sf.write(tmp_path / "two.wav", np.stack([a, b], 1), 44100)
+    audio.split_sides(str(tmp_path / "two.wav"), left, right)
+    assert np.allclose(sf.read(left)[0], a, atol=1e-4) and np.allclose(sf.read(right)[0], b, atol=1e-4) and seen[-1] == 1.0
+
+
+def test_an_instrument_that_plays_only_the_intro_is_in_the_song():
+    """8 s of piano alone in a song of 4 minutes is less than 3 % of its loudness."""
+    piano, band, noise = np.zeros(240), np.full(240, 0.2), np.full(240, 0.002)
+    piano[:8], band[:8] = 0.03, 0.0
+    mix = float(np.sqrt(np.mean(piano ** 2 + band ** 2)))
+    assert np.sqrt(np.mean(piano ** 2)) / mix < pipeline.QUIET_STEM
+    assert pipeline._alone([piano, band, noise], mix) == [True, True, False]

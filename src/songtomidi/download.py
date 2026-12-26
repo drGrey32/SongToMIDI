@@ -27,10 +27,15 @@ from collections.abc import Callable
 log = logging.getLogger("songtomidi")
 
 # Original language first (no dubbed track), then YouTube's own quality mark (it puts the compressed "DRC" copy and
-# the low formats lower), then the bit rate.
-FORMAT = "bestaudio[format_id!*=drc]/bestaudio/best"
+# the low formats lower), then the bit rate. YouTube gives AAC and Opus the same mark, and Opus sounds better at the same bit rate: it comes first,
+# but not before 256 kbps AAC (YouTube Premium) and not when it has less than 90 kbps (SoundCloud: 64).
+FORMAT = ("bestaudio[format_id!*=drc][abr>=200]/bestaudio[format_id!*=drc][acodec=opus][abr>=90]/bestaudio[format_id!*=drc]/bestaudio/best")
 FORMAT_SORT = ["lang", "quality", "abr", "asr"]
 MAX_BYTES = 1_500_000_000     # 2 hours of WAV is about 1.3 GB; a compressed stream is less than 300 MB
+
+
+class Incomplete(Exception):
+    """A part of the song is missing in the file."""
 
 
 class TooLarge(Exception):
@@ -57,6 +62,7 @@ class Downloaded:
     codec: str          # "opus", "mp4a.40.2", ...
     kbps: float | None  # bit rate of the downloaded stream
     bytes: int
+    seconds: float | None = None    # how long the recording is, as its website says
 
 
 def cookies_file() -> str | None:
@@ -126,6 +132,8 @@ def options(folder: str, name: str, hook, cookies: str | None = None) -> dict:
         "noprogress": True,
         "progress_hooks": [hook],
         "logger": QuietLogger(),
+        "skip_unavailable_fragments": False,    # a song with a hole in it is no song: another copy is better
+        "retry_sleep_functions": dict.fromkeys(("http", "fragment", "extractor"), lambda n: min(8, 2 ** n)),      # s: a short break of the connection
         "retries": 5,
         "fragment_retries": 5,
         "extractor_retries": 2,
@@ -170,7 +178,7 @@ def download(url: str, folder: str, on_progress: Callable[[int, int | None, floa
     except BaseException:
         remove_parts(folder, name)        # a part file of this copy must not mix into the next copy
         raise
-    return Downloaded(path, info.get("acodec") or "", info.get("abr"), os.path.getsize(path))
+    return Downloaded(path, info.get("acodec") or "", info.get("abr"), os.path.getsize(path), info.get("duration"))
 
 
 def remove_parts(folder: str, name: str):
@@ -182,10 +190,12 @@ def remove_parts(folder: str, name: str):
 
 
 def problem(e: BaseException) -> str:
-    """What went wrong, in one word: network, blocked, age, region, gone, disk, large, live or other."""
+    """What went wrong, in one word: network, blocked, age, region, gone, disk, large, live, part or other."""
     from .search import is_network_error
 
     text = str(e).lower()
+    if isinstance(e, Incomplete):
+        return "part"
     if isinstance(e, TooLarge) or "larger than 1.5 gb" in text or "larger than max-filesize" in text:
         return "large"
     if "live stream" in text or "live event" in text:
@@ -226,6 +236,8 @@ PROBLEMS = {
               "Choose another version of the song, or open an audio file of it."),
     "live": ("This is a live stream, and SongToMIDI found no other copy. SongToMIDI needs a recorded song.",
              "Choose another version of the song, or open an audio file of it."),
+    "part": ("Only a part of this recording arrived, and SongToMIDI found no other copy.",
+             "Try again in a few minutes, choose another version of the song, or open an audio file of it."),
     "other": ("The song could not be downloaded, and SongToMIDI found no other copy.",
               "Try again in a few minutes, choose another version of the song, or open an audio file of it."),
 }

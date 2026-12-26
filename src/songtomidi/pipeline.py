@@ -18,7 +18,7 @@ from . import audio as A
 from . import card, names, sounds
 from . import dynamics as D
 from .live import LiveNotes, LiveSound
-from .merge import Part, build_midi, density, plan, stem_title
+from .merge import Part, build_midi, density, one_key_at_a_time, plan, stem_title
 from .search import Song, clock
 from .settings import Settings, cache_dir, models_folder, notes_rate
 from .state import UNEXPECTED, RunState, Status, Stem, Stopped
@@ -191,7 +191,7 @@ def _explain(e: Exception) -> tuple[str, str]:
     if any(w in low for w in ("connection", "timed out", "getaddrinfo", "network", "ssl", "http error")):
         return "The internet connection dropped.", "Check that the computer is online, then try again."
     if isinstance(e, PermissionError) or "permission denied" in low or "access is denied" in low:
-        return ("Windows or another program did not let SongToMIDI use a file.",
+        return ("The system or another program did not let SongToMIDI use a file.",
                 "Close programs that can use the file (a music player, a cloud folder), then try again.")
     return UNEXPECTED
 
@@ -210,7 +210,7 @@ def _find(state: RunState, opts: Options):
 def _download(state: RunState, opts: Options, work: Path) -> str:
     """The song as a WAV file in the work folder."""
     s = opts.song
-    step = state.step("download")
+    step, wav = state.step("download"), str(work / "song.wav")
     want_mp3 = opts.keep in ("mp3", "all")
     if s.path:
         state.start("download", phase="Reading your audio file")
@@ -230,7 +230,7 @@ def _download(state: RunState, opts: Options, work: Path) -> str:
                 parts.append(f"{speed / 1e6:.1f} MB/s")
             step.detail = " · ".join(parts)
 
-        got, used, note = _download_some_copy(state, s, work, progress)
+        got, used, note = _download_some_copy(state, s, work, progress, wav)
         if used is not s:            # the Done view says where the song came from
             state.add_note(f"The chosen recording could not be downloaded, so SongToMIDI used another copy of the song: "
                            f"“{used.title}”" + (f" by {used.artist}" if used.artist else "")
@@ -243,16 +243,15 @@ def _download(state: RunState, opts: Options, work: Path) -> str:
     state.original = original
     step.phase, step.sub, step.now = "Getting the audio ready for the next step", 2, {"key": "ready"}
     step.progress = 0.85 if step.progress is not None else None
-    wav = str(work / "song.wav")
     try:
-        # one second more than the limit is enough to know that a recording is too long, and keeps the disk free
-        A.to_wav(original, wav, max_seconds=MAX_SECONDS + 1)
-        seconds = A.wav_seconds(wav)
+        seconds = _to_wav(original, wav) if s.path else A.wav_seconds(wav)
     except Exception as e:
         log.warning("could not read %s as audio: %s", original, e)
         if "no space left" in str(e).lower():
             raise                       # not the fault of the file (_explain)
         raise FriendlyError("This file could not be read as audio.", "Try a different file (MP3, WAV, FLAC or M4A).") from e
+    if s.path and _is_part(seconds, s.seconds):
+        state.add_note(f"This file is damaged: SongToMIDI could read only {clock(seconds)} of {clock(s.seconds)}.")
     problem = length_problem(seconds)
     if problem:
         raise FriendlyError(*problem)
@@ -322,25 +321,52 @@ def _get_note_writer(state: RunState):
         step.detail = ""
 
 
-def _download_some_copy(state: RunState, s: Song, work: Path, progress):
-    """Download the chosen recording. When that does not work (YouTube blocks it, it was removed, it is not available
-    in this country), download the same song from another copy: YouTube Music, YouTube, then SoundCloud. Only copies
+def _to_wav(original: str, wav: str) -> float:
+    """-> the length of the WAV file (s)."""
+    # one second more than the limit is enough to know that a recording is too long, and keeps the disk free
+    A.to_wav(original, wav, max_seconds=MAX_SECONDS + 1)
+    if A.upside_down(wav):
+        A.turn_right_side(wav)
+    return A.wav_seconds(wav)
+
+
+def _is_part(seconds: float, whole: float | None) -> bool:
+    """The end of the recording is missing."""
+    return bool(whole) and whole <= MAX_SECONDS and seconds < whole - max(3.0, 0.03 * whole)
+
+
+def _download_some_copy(state: RunState, s: Song, work: Path, progress, wav: str):
+    """Download the chosen recording, and make the WAV file of it. When that does not work (YouTube blocks it, it was removed, it is not available
+    in this country, a part of it is missing), download the same song from another copy: YouTube Music, YouTube, then SoundCloud. Only copies
     with the same title, artist and length (within 3 %) are used. Returns (Downloaded, the Song used, a note)."""
-    from .download import PROBLEMS, download, problem
+    from .download import PROBLEMS, Incomplete, download, problem
 
     step = state.step("download")
-    try:
-        return download(s.url, str(work), progress), s, ""
-    except Stopped:
-        raise
-    except Exception as e:
-        first = problem(e)
-        log.warning("download failed (%s): %s", first, e)
-        state.check_stop()
-        if first in ("network", "disk") or not s.title:
-            msg, hint = PROBLEMS[first]
-            raise FriendlyError(msg, hint) from e
-        details = str(e)
+
+    def get(song: Song, name: str):
+        got = download(song.url, str(work), progress, name=name)
+        step.now = {"key": "ready"}
+        seconds = _to_wav(got.path, wav)
+        if _is_part(seconds, got.seconds or song.seconds):
+            raise Incomplete(f"{seconds:.0f} s of {got.seconds or song.seconds:.0f} s")
+        return got
+
+    for again in (False, True):
+        try:
+            return get(s, "original-again" if again else "original"), s, ""
+        except Stopped:
+            raise
+        except Exception as e:
+            first = problem(e)
+            log.warning("download failed (%s): %s", first, e)
+            state.check_stop()
+            if first in ("part", "other") and not again:            # a new answer of the website has new addresses for the sound
+                continue
+            if first in ("network", "disk") or not s.title:
+                msg, hint = PROBLEMS[first]
+                raise FriendlyError(msg, hint) from e
+            details = str(e)
+            break
     step.phase, step.detail, step.progress = "Looking for another copy of the song", "", None
     step.now = {}
     try:
@@ -358,7 +384,7 @@ def _download_some_copy(state: RunState, s: Song, work: Path, progress):
         step.phase = f"Downloading another copy of the song from {where}"
         log.info("trying another copy: %s (%s)", other.label, other.url)
         try:
-            got = download(other.url, str(work), progress, name=f"original-{n}")
+            got = get(other, f"original-{n}")
         except Stopped:
             raise
         except Exception as e:  # noqa: BLE001
@@ -466,9 +492,9 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
     from .notes import out_of_memory
     from .separate import first_use_seconds, model, needs_download, passes, separate, voices_model
 
-    choice = model(opts.quality)
+    choice, split = model(opts.quality), opts.split              # the user can change this setting during the step: it counts from the next step on
     secs = state.song_seconds or 180
-    voices = voices_model(choice) if opts.split and "vocals" in choice.stems else None
+    voices = voices_model(choice) if split and "vocals" in choice.stems else None
     if opts.device == "mps":
         _check_card(state, opts, wav, work, settings, [m for m in (choice, voices) if m and m.filename])
     if choice.filename is None:
@@ -477,7 +503,7 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
         state.skip("split", "Skipped: the whole song goes to the note writer at once")
         return {"song": wav}
 
-    problem = space_problem(work, secs, len(choice.stems), opts.split)
+    problem = space_problem(work, secs, len(choice.stems), split)
     if problem:
         raise FriendlyError(*problem)
     for k in choice.stems:
@@ -572,16 +598,17 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
     mix_rms = state.song_rms or 1e-9
     found = []
 
-    def measured(path: str) -> tuple[float, np.ndarray]:
-        x, _ = A.read_mono(path)
-        return min(1.0, A.rms(x) / mix_rms), _picture(state, x)
+    def measured(path: str) -> tuple[float, np.ndarray, np.ndarray]:
+        x, rate = A.read_mono(path)
+        return min(1.0, A.rms(x) / mix_rms), _picture(state, x), A.piece_rms(x, rate)
 
     with ThreadPoolExecutor(3 if secs <= LISTEN_MAX else 1) as pool:             # each one is in the memory for that time
         rows = list(pool.map(measured, stems.values()))
-    for (k, path), (presence, picture) in zip(stems.items(), rows):
+    alone = _alone([level for _, _, level in rows], mix_rms)
+    for (k, path), (presence, picture, _), on_its_own in zip(stems.items(), rows, alone):
         st = state.stems.get(k) or Stem(k)
         st.path, st.presence, st.envelope = path, presence, picture
-        if st.presence < QUIET_STEM:
+        if st.presence < QUIET_STEM and not on_its_own:
             st.skipped_reason = "almost silent: this song has no real part for it"
         else:
             found.append(stem_title(k))
@@ -592,10 +619,23 @@ def _split(state: RunState, opts: Options, wav: str, work: Path, settings: Setti
         if k not in stems:
             state.stem_order.remove(k)
             state.stems.pop(k, None)
-    split_into = _split_parts(state, choice, work, settings, device, main_share) if opts.split else []
+    split_into = _split_parts(state, choice, work, settings, device, main_share) if split else []
     state.finish("split", f"Separated {len(stems)} tracks; heard {', '.join(found) or 'nothing clear'}"
                  + (f"; split {' and '.join(split_into)}" if split_into else ""))
     return stems
+
+
+# an instrument that has this part of the sound for so many seconds is in the song, also when it is silent after that
+ALONE_S, ALONE_SHARE = 3, 0.3
+
+
+def _alone(levels: list[np.ndarray], mix_rms: float) -> list[bool]:
+    """For each track: it is a clear part of the song for some seconds, for example a piano that plays only the intro. levels: RMS of each second."""
+    n = min(map(len, levels), default=0)
+    power = np.array([x[:n] ** 2 for x in levels])
+    whole = power.sum(0)
+    heard = whole > (0.05 * mix_rms) ** 2                       # not the noise before and after the song
+    return [int(np.sum(heard & (row >= ALONE_SHARE * whole))) >= ALONE_S for row in power]
 
 
 def _picture(state: RunState, x: np.ndarray) -> np.ndarray:
@@ -618,6 +658,27 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
     step = state.step("split")
     secs = state.song_seconds or 180
     done: list[str] = []
+    guitar = state.stems.get("guitar")
+    if guitar and guitar.path and not guitar.skipped_reason:            # first: it takes some seconds, and the vocals some minutes
+        (work / "sides").mkdir(exist_ok=True)
+        left, right = str(work / "sides" / "guitar_left.wav"), str(work / "sides" / "guitar_right.wav")
+
+        def on_share(share):
+            state.check_stop()
+            step.now = {"key": "sides", "stem": "guitar", "at": share}
+
+        try:
+            step.phase, step.detail = "Splitting the left and the right guitar", ""
+            on_share(0.0)
+            spread = A.split_sides(guitar.path, left, right, on_share)
+            log.info("guitar stereo spread: %.2f", spread)
+            if spread >= SPREAD_MIN:
+                _open_parts(state, guitar, [("left", left), ("right", right)])
+                done.append("the left and right guitar")
+        except Stopped:
+            raise
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not split the guitar channels: %s", e)
     vocals = state.stems.get("vocals")
     voices = voices_model(choice)
     if voices and vocals and vocals.path and not vocals.skipped_reason:
@@ -626,7 +687,7 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
         rate_key = f"voices:{choice.key}:{device}"
         now = _Model(step, "voices", first, ("voices-model", "load-voices"), {"stem": "vocals"})
         step.left = (settings.estimate("split", rate_key, secs) + first_use_seconds(voices, models_dir), time.monotonic())
-        t_work, t_bar, short = [None], [None], bars_before(voices)
+        t_work, t_bar, short, slow = [None], [None], bars_before(voices), {}
 
         def progress(kind, n, total):
             state.check_stop()
@@ -637,26 +698,31 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
             step.phase, step.detail = "Splitting lead and backing vocals", ""
             if total:
                 if now.turn(n) < short:
-                    step.now = {"key": "voices", "at": None, "stem": "vocals"}
+                    step.now = {"key": "voices", "at": None, "stem": "vocals", **slow}
                     return
                 t_bar[0] = t_bar[0] or time.monotonic()
                 fraction = min(1.0, n / total)
                 step.progress = max(step.progress or 0.0, main_share + (1 - main_share) * fraction * 0.95)
-                step.now = {"key": "voices", "at": fraction, "stem": "vocals"}
+                step.now = {"key": "voices", "at": fraction, "stem": "vocals", **slow}
                 if fraction > 0.04:
                     step.left = ((time.monotonic() - t_bar[0]) * (1 - fraction) / fraction, time.monotonic())
 
         try:
             try:
                 lead, backing = split_voices(vocals.path, str(work / "voices"), choice, models_dir, progress, device=device)
+                if t_work[0] is not None:
+                    settings.learn_rate(rate_key, time.monotonic() - t_work[0], secs)
             except Exception as e:
                 if not card.gave_up(e, device):
                     raise
                 log.warning("the graphics card gave up on the voices; the processor splits them: %s", e)
+                now.turns, now.last = 0, None
+                t_work[0] = t_bar[0] = step.left = None
+                slow["slow"] = True
                 lead, backing = split_voices(vocals.path, str(work / "voices"), choice, models_dir, progress, device="cpu")
-            if t_work[0] is not None:
-                settings.learn_rate(rate_key, time.monotonic() - t_work[0], secs)
-            share = A.rms(A.read_mono(backing)[0]) / max(1e-9, A.rms(A.read_mono(vocals.path)[0]))
+                state.add_note("The graphics card was full or did not answer, so SongToMIDI split the vocals on the processor.")
+            whole = vocals.presence * state.song_rms if vocals.presence and state.song_rms else A.rms(A.read_mono(vocals.path)[0])
+            share = A.rms(A.read_mono(backing)[0]) / max(1e-9, whole)
             log.info("backing vocals: %.2f of the Vocals track", share)
             if share >= VOICES_MIN:
                 _open_parts(state, vocals, [("lead", lead), ("backing", backing)])
@@ -670,19 +736,6 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
             state.add_note("SongToMIDI could not download the voices model, so the lead and backing vocals are one part."
                            if needs_download(voices, models_dir) else "SongToMIDI could not split the lead and backing vocals, so they are one part.")
             shutil.rmtree(work / "voices", ignore_errors=True)
-    guitar = state.stems.get("guitar")
-    if guitar and guitar.path and not guitar.skipped_reason:
-        try:
-            spread = A.stereo_spread(guitar.path)
-            log.info("guitar stereo spread: %.2f", spread)
-            if spread >= SPREAD_MIN:
-                (work / "sides").mkdir(exist_ok=True)
-                left, right = str(work / "sides" / "guitar_left.wav"), str(work / "sides" / "guitar_right.wav")
-                A.write_channels(guitar.path, left, right)
-                _open_parts(state, guitar, [("left", left), ("right", right)])
-                done.append("the left and right guitar")
-        except Exception as e:  # noqa: BLE001
-            log.warning("could not split the guitar channels: %s", e)
     return done
 
 
@@ -917,7 +970,8 @@ class Beside:
 
         self.beats.exception()                                 # one network at a time
         try:
-            return sections.hear(self.stems, device, on_piece)
+            vocals = self.state.stems.get("vocals")
+            return sections.hear(self.stems, device, on_piece, sings=not (vocals and vocals.skipped_reason))
         except Stopped:
             raise
         except Exception:
@@ -950,7 +1004,7 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
     state.start("combine", phase="Joining the tracks and removing leaks")
     beside.start()
     step = state.step("combine")
-    step.now = {"key": "combine"}
+    step.now = {"key": "tunes" if opts.split else "combine"}
     # The leak check between tracks listens to the separated audio of each track (and of each part of a split track).
     files = _audio_files(state)
     paths = {key: path for key, path in files.items() if key[0] != "song"}
@@ -1005,7 +1059,6 @@ def _dynamics(state: RunState, planned, fade, levels, files: dict[tuple[str, str
     (see dynamics.py; the fade of the pitched tracks is an expression curve, added in _combine). Each part keeps its
     notes when its track cannot be read."""
     secs = state.song_seconds or 0.0
-    piece_levels: dict[str, np.ndarray] = {}
     out, longer = [], 0
     for stem, p, line in planned:
         if not line.kept or not len(p.notes):
@@ -1021,13 +1074,11 @@ def _dynamics(state: RunState, planned, fade, levels, files: dict[tuple[str, str
                     notes, n = D.ring_out(notes, functools.partial(levels, stem, p.group), secs)
                     longer += n
                 if path:
-                    if path not in piece_levels:
-                        piece_levels[path] = D.piece_levels(path)
-                    notes[:, 3] = D.velocities(notes, piece_levels[path], fade)
+                    notes[:, 3] = D.velocities(notes, D.piece_levels(path), fade)
         except Exception as e:  # noqa: BLE001
             log.warning("could not measure the level of %s: %s", line.name or stem, e)
             notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
-        out.append((stem, replace(p, notes=notes), line))
+        out.append((stem, replace(p, notes=notes if p.is_drum else one_key_at_a_time(notes)), line))
     if longer:
         log.info("%d last notes ring on", longer)
     return out
@@ -1090,7 +1141,7 @@ def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords:
         if not found:
             return None
         out = yamaha.prepare(planned, grid, found, found_chords, state.score["key"],
-                             opts.song.title or "", opts.song.artist or "", state.song_seconds or 0.0, _loud(grid, stems))
+                             opts.song.title or "", opts.song.artist or "", state.song_seconds or 0.0, _loud(state, grid, stems))
         log.info("sections: %s", ", ".join(f"{s['name']} {s['bar'] + 1}+{s['bars']}" for s in out["sections"]))
         return out
     except Stopped:
@@ -1100,11 +1151,11 @@ def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords:
         return None
 
 
-def _loud(grid, stems: dict[str, str]) -> dict:
+def _loud(state: RunState, grid, stems: dict[str, str]) -> dict:
     """How loud each instrument track is in each bar, for the balance of the style. {}: the usual balance."""
     from . import balance
     try:
-        paths = {k: p for k, p in stems.items() if k not in ("vocals", "song")}
+        paths = {k: p for k, p in stems.items() if k not in ("vocals", "song") and not state.stems[k].skipped_reason}
         return balance.heard(paths, grid.times[grid.bars].tolist())
     except Exception:
         log.exception("could not measure the instrument tracks; the style gets the usual balance")

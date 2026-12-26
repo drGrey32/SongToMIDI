@@ -164,12 +164,14 @@ def song_card(song: Song) -> Panel:
 def ask_quality(hw: Hardware, settings: Settings, seconds: float | None, split: bool = True) -> str:
     secs = seconds or 210
     rec = auto_quality(hw, settings, seconds, split)
-    models_dir = models_folder()
+    from .notes import download_mb
+
+    models_dir, writer_mb = models_folder(), download_mb()
     options = []
     for m in MODELS:
         eta = screen.about(sum(step_estimates(m, hw.device, settings, secs, local=False, split=split).values()))
         stars = "★" * m.stars + "☆" * (5 - m.stars)
-        mb = first_download_mb(m, models_dir, split)
+        mb = first_download_mb(m, models_dir, split) + writer_mb
         rec_tag = "  <style fg='#00d75f'><b>← recommended</b></style>" if m.key == rec else ""
         first_note = f" First use downloads {mb} MB." if mb else ""
         label = (f"<b>{m.label:<15}</b> <style fg='#ffd700'>{stars}</style>  <style fg='#5fd7ff'>{eta}</style>{rec_tag}\n"

@@ -25,8 +25,8 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
   /* Can these files and folders go into this folder? */
   const fits = (to, list) => { const f = known.get(to); return !!f && f.takes && list.length > 0 && list.every((r) => parentOf(r.path) !== to && !within(to, r.path)); };
 
-  function press(name, look, act) {
-    const b = el("button", "btn " + look, name);
+  function press(name, kind, act) {
+    const b = el("button", "btn " + kind, name);
     b.type = "button";
     b.addEventListener("click", act);
     return b;
@@ -91,7 +91,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
   }
   /* The selection, the bottom of the window, and New folder */
   function paint() {
-    const now = selected(), focus = tileOf(first) || grid.firstElementChild;
+    const focus = tileOf(first) || grid.firstElementChild;
     for (const t of grid.children) {
       t.setAttribute("aria-selected", String(chosen.has(t.dataset.path)));
       t.tabIndex = t === focus ? 0 : -1;

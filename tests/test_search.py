@@ -269,10 +269,43 @@ def test_failed_download_uses_another_copy(monkeypatch, tmp_path: Path):
 
     monkeypatch.setattr("songtomidi.search.Searcher", Other)
     monkeypatch.setattr(D, "download", fake_download)
+    monkeypatch.setattr(P, "_to_wav", lambda original, wav: 200.0)
     s = Song("Song", "Artist", "", 200, "https://music.youtube.com/watch?v=blocked")
-    got, used, note = P._download_some_copy(FakeState(), s, tmp_path, lambda *a: None)
+    got, used, note = P._download_some_copy(FakeState(), s, tmp_path, lambda *a: None, "song.wav")
     assert used.source == "SoundCloud" and "SoundCloud" in note
     assert [n for _, n in tried] == ["original", "original-1", "original-2"]
+
+
+def test_half_a_song_is_no_song(monkeypatch, tmp_path: Path):
+    """A file with its end missing: the same address again, then another copy (owner, 2026-12-26: "accurate song downloads")."""
+    from songtomidi import download as D
+    from songtomidi import pipeline as P
+
+    tried = []
+
+    class Other:
+        def match(self, title, artist, seconds, exclude=(), wide=False):
+            return [Song(title, artist, "", 200, "https://x/2", source="YouTube")]
+
+    monkeypatch.setattr("songtomidi.search.Searcher", Other)
+    monkeypatch.setattr(D, "download",
+                        lambda url, folder, progress, name="original": tried.append(name) or D.Downloaded(name, "opus", 135.0, 9, 200.0))
+    monkeypatch.setattr(P, "_to_wav", lambda original, wav: 100.0 if "again" in original or original == "original" else 199.0)
+    got, used, _ = P._download_some_copy(FakeState(), Song("Song", "Artist", "", 200, "https://x/1"), tmp_path, lambda *a: None, "song.wav")
+    assert tried == ["original", "original-again", "original-1"] and used.url == "https://x/2"
+
+
+def test_another_copy_is_the_same_recording():
+    """The length decides, a live or karaoke copy is another recording, and "- 2019 Mix" or "(feat. X)" does not hide the song."""
+    row = lambda title, url, seconds, kind="Song": (Song(title, "Band", "", seconds, url, kind=kind, source="YouTube Music"), 0)
+    rows = [row("Yellow (Live in Rome)", "live", 267), row("Yellow (Karaoke Version)", "karaoke", 267), row("Yellow", "far", 275),
+            row("Yellow", "near", 268), row("Yellow", "gone", 267)]
+    s = Searcher(None, None)
+    s.find = lambda q, limit, versions, without: s._rank(q, rows, limit, without=without)
+    got = lambda title, seconds, **more: [x.url for x in s.match(title, "Band", seconds, **more)]
+    assert got("Yellow (feat. X) - 2019 Mix", 267, exclude={"gone"}) == ["near", "far"]
+    assert got("Yellow", 200) == [] and got("Yellow - Live", 267) == ["live"]
+    assert S._closest(s, "Yellow", "Band", 267.0, "Spotify").url in ("near", "gone")          # 1 s apart: one recording
 
 
 def test_no_internet_does_not_try_other_copies(monkeypatch, tmp_path: Path):
@@ -289,7 +322,7 @@ def test_no_internet_does_not_try_other_copies(monkeypatch, tmp_path: Path):
     monkeypatch.setattr("songtomidi.search.Searcher", Other)
     monkeypatch.setattr(D, "download", fake_download)
     with pytest.raises(P.FriendlyError, match="internet connection"):
-        P._download_some_copy(FakeState(), Song("A", "B", "", 200, "https://x/y"), tmp_path, lambda *a: None)
+        P._download_some_copy(FakeState(), Song("A", "B", "", 200, "https://x/y"), tmp_path, lambda *a: None, "song.wav")
 
 
 def test_no_other_copy_gives_a_clear_message(monkeypatch, tmp_path: Path):
@@ -306,7 +339,7 @@ def test_no_other_copy_gives_a_clear_message(monkeypatch, tmp_path: Path):
     monkeypatch.setattr("songtomidi.search.Searcher", Other)
     monkeypatch.setattr(D, "download", fake_download)
     with pytest.raises(P.FriendlyError, match="not available any more") as e:
-        P._download_some_copy(FakeState(), Song("A", "B", "", 200, "https://x/y"), tmp_path, lambda *a: None)
+        P._download_some_copy(FakeState(), Song("A", "B", "", 200, "https://x/y"), tmp_path, lambda *a: None, "song.wav")
     assert "open an audio file" in e.value.hint
 
 

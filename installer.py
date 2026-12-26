@@ -1175,8 +1175,8 @@ def gpu_check_needed(result: dict, previous: dict, force: bool = False) -> bool:
     return True                                    # a new card, or an installer that did not record the card
 
 
-def install_usual(py: Path, source: Path):
-    """All parts but PyTorch, which is there already."""
+def install_usual(py: Path, source: Path) -> bool:
+    """All parts but PyTorch, which is there already. -> True: in the versions that SongToMIDI was tested with"""
     say("Installing the other parts of SongToMIDI...")
     with tempfile.TemporaryDirectory() as tmp:
         req, pins = Path(tmp) / "requirements.txt", Path(tmp) / "constraints.txt"
@@ -1188,7 +1188,8 @@ def install_usual(py: Path, source: Path):
         # First the versions that SongToMIDI was tested with. When one of them is not made for this computer, the
         # newest versions that fit the parts list.
         pins.write_text(torch_pin + "".join(t + "\n" for t in tested), encoding="utf-8")
-        code = pip(py, "install", "-r", req, "-c", pins, tries=1 if tested else 2)
+        code = pip(py, "install", "-r", req, "-c", pins, tries=2)
+        as_tested = code == 0
         if code != 0 and tested:
             # Some computers need this (a part with no tested version for this system). The parts list and the
             # package server stay the same: only the tested versions are not used.
@@ -1200,6 +1201,7 @@ def install_usual(py: Path, source: Path):
         if code != 0:
             raise Failed("Some parts of SongToMIDI could not be installed (see the messages above).",
                          "Check the internet connection, then start the installer again.")
+    return as_tested
 
 
 def install_old_mac(py: Path, source: Path):
@@ -1228,7 +1230,8 @@ def install_parts(home: Path, source: Path, repair: bool, force_gpu: bool = Fals
             raise Failed(f"SongToMIDI needs about {need} GB of free disk space. The disk has "
                          f"{free_gb(home):.0f} GB free.", "Delete files that you do not need, then try again.")
         say("Making the program's Python folder (.venv)...")
-        r = run([sys.executable, "-m", "venv", home / ".venv"])
+        # not sys.executable: when the installer runs with the Python of .venv, that one is deleted now
+        r = run([getattr(sys, "_base_executable", "") or sys.executable, "-m", "venv", home / ".venv"])
         if r.returncode != 0 or not py.exists():
             raise Failed("The program's Python folder could not be made.")
         made = True
@@ -1260,7 +1263,8 @@ def install_parts(home: Path, source: Path, repair: bool, force_gpu: bool = Fals
     else:
         new_torch, gpu_setup = install_torch(py, tag, previous, force_gpu)
         ensure_compiler(py)
-        install_usual(py, source)
+        if not install_usual(py, source):
+            stamp += " not as tested"              # so the next update tries the tested versions again
     if pip(py, "install", "--quiet", "pywebview>=5", tries=2) != 0:
         say("The window part did not install. SongToMIDI opens in your web browser instead.", "warn")
     say("Checking that everything works...")

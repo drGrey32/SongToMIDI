@@ -444,6 +444,9 @@ def refresh_downloader(settings, force: bool = False, run=subprocess.run, latest
         _remember(settings, downloader_checked_at=time.time())
         if result.returncode:
             log.info("the downloader update failed: %s", (result.stderr or "")[-500:])
+        else:                                       # this process can have the old one: its other parts would come from the new files
+            for name in [m for m in sys.modules if m.startswith("yt_dlp")]:
+                del sys.modules[name]
         return result.returncode == 0
     except Exception as e:  # noqa: BLE001
         log.info("the downloader update failed: %s", e)

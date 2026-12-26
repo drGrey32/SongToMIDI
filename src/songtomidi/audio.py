@@ -3,6 +3,7 @@ pictures."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -109,6 +110,27 @@ def to_wav(src: str, dst: str, max_seconds: float):
     _run(["-i", src, "-vn", "-t", f"{max_seconds:.0f}", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", dst])
 
 
+def about(path: str) -> tuple[str, str, float | None]:
+    """What an audio file says about itself: (title, artist, seconds). "" and None: it does not say it."""
+    try:
+        import soundfile as sf
+
+        with sf.SoundFile(path) as f:
+            title, artist, seconds = f.title, f.artist, f.frames / f.samplerate
+    except Exception:  # noqa: BLE001  (M4A and others: ffmpeg knows them)
+        try:
+            run = subprocess.run([ffmpeg_exe(), "-hide_banner", "-nostdin", "-i", path, "-f", "ffmetadata", "-"], capture_output=True, timeout=10,
+                                 creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+        except Exception:  # noqa: BLE001
+            return "", "", None
+        said = dict(re.findall(r"(?im)^(title|artist)=(.*)$", run.stdout.decode(errors="replace").replace("\r", "")))
+        title, artist = (re.sub(r"\\(.)", r"\1", said.get(k, "")) for k in ("title", "artist"))
+        clock = re.search(rb"Duration: (\d+):(\d+):([\d.]+)", run.stderr)
+        seconds = sum(float(x) * k for x, k in zip(clock.groups(), (3600, 60, 1))) if clock else None
+    title, artist = ("" if "\ufffd" in x else " ".join(x.split())[:200] for x in (title or "", artist or ""))
+    return title, artist, seconds
+
+
 def wav_seconds(path: str) -> float:
     """The length of a WAV file, from its header (nothing is read into memory)."""
     import soundfile as sf
@@ -117,38 +139,64 @@ def wav_seconds(path: str) -> float:
     return info.frames / float(info.samplerate or 1)
 
 
+BLOCK = 1 << 18             # samples: a file is read in pieces of this size, so that a long song needs little memory
+
+
 def read_mono(path: str) -> tuple[np.ndarray, int]:
-    """(both channels as one, samples a second). A recording with one channel upside down would be silent then: its left channel."""
+    """(both channels as one, samples a second)."""
     import soundfile as sf
 
-    x, rate = sf.read(path, dtype="float32", always_2d=True)
-    both = x.mean(1)
-    if x.shape[1] == 2 and rms(both[::16]) < 0.05 * rms(x[::16, 0]):
-        both = x[:, 0].copy()
-    return both, int(rate)
+    with sf.SoundFile(path) as f:
+        out, at = np.empty(f.frames, np.float32), 0
+        for block in f.blocks(BLOCK, dtype="float32", always_2d=True):
+            out[at: at + len(block)] = block.mean(1)
+            at += len(block)
+        return out[:at], int(f.samplerate)
 
 
-def stereo_spread(path: str) -> float:
-    """How different the left and the right channel are: RMS of the side signal / RMS of the mid signal. 0 for a
-    sound in the middle; about 1 when the two channels hold two different sounds (two guitars panned apart)."""
+def upside_down(path: str) -> bool:
+    """One channel of this recording is the other one upside down: both together would be silent."""
     import soundfile as sf
 
-    x, _ = sf.read(path, dtype="float32", always_2d=True)
-    if x.shape[1] < 2 or not len(x):
-        return 0.0
-    left, right = x[:, 0].astype(np.float64), x[:, 1].astype(np.float64)
-    mid = rms((left + right) / 2)
-    return rms((left - right) / 2) / mid if mid > 1e-6 else 0.0
+    both = left = 0.0
+    with sf.SoundFile(path) as f:
+        if f.channels != 2:
+            return False
+        for block in f.blocks(BLOCK, dtype="float32", always_2d=True):
+            both += float(np.sum(np.square(block.mean(1), dtype=np.float64)))
+            left += float(np.sum(np.square(block[:, 0], dtype=np.float64)))
+    return both < 0.05 ** 2 * left
 
 
-def write_channels(path: str, left_path: str, right_path: str):
-    """The left and the right channel of a stereo file as two mono files (same rate and sample format)."""
+def turn_right_side(path: str):
+    """Turns the right channel of a stereo WAV file over (upside_down)."""
+    turned = path + ".turned.wav"
+    _run(["-i", path, "-af", "pan=stereo|c0=c0|c1=-1*c1", "-c:a", "pcm_s16le", turned])
+    os.replace(turned, path)
+
+
+def split_sides(path: str, left_path: str, right_path: str, on_share=None) -> float:
+    """The left and the right channel of a stereo file as two mono files, and how different they are: RMS of the side signal / RMS of the
+    mid signal. 0 for a sound in the middle; about 1 when the two channels hold two different sounds (two guitars panned apart).
+    on_share: gets how much of the file is done, 0 to 1."""
     import soundfile as sf
 
-    info = sf.info(path)
-    x, rate = sf.read(path, dtype="float32", always_2d=True)
-    for i, dst in ((0, left_path), (1, right_path)):
-        sf.write(dst, x[:, min(i, x.shape[1] - 1)], rate, subtype=info.subtype, format="WAV")
+    mid = side = 0.0
+    with sf.SoundFile(path) as f:
+        if f.channels < 2 or not f.frames:
+            return 0.0
+        with (sf.SoundFile(left_path, "w", f.samplerate, 1, f.subtype, format="WAV") as left,
+              sf.SoundFile(right_path, "w", f.samplerate, 1, f.subtype, format="WAV") as right):
+            for n, block in enumerate(f.blocks(BLOCK, dtype="float32", always_2d=True), 1):
+                a, b = block[:, 0].astype(np.float64), block[:, 1].astype(np.float64)
+                mid += float(np.sum(np.square((a + b) / 2)))
+                side += float(np.sum(np.square((a - b) / 2)))
+                left.write(block[:, 0])
+                right.write(block[:, 1])
+                if on_share:
+                    on_share(min(1.0, n * BLOCK / f.frames))
+        mid, side = (float(np.sqrt(v / f.frames)) for v in (mid, side))
+    return side / mid if mid > 1e-6 else 0.0
 
 
 class PitchLevels:
@@ -280,7 +328,8 @@ def envelope(x: np.ndarray, columns: int) -> np.ndarray:
 
 
 def rms(x: np.ndarray) -> float:
-    return float(np.sqrt(np.mean(x.astype(np.float64) ** 2))) if len(x) else 0.0
+    total = sum(float(np.sum(np.square(x[i: i + BLOCK], dtype=np.float64))) for i in range(0, len(x), BLOCK))
+    return float(np.sqrt(total / len(x))) if len(x) else 0.0
 
 
 PIECE_S = 0.05          # the level of a track is measured in pieces of 50 ms

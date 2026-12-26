@@ -68,9 +68,10 @@ def alike(bars: np.ndarray) -> np.ndarray:
 
 # ---- 2. the parts of the song: what the network hears ------------------------------------------------------------------
 
-def hear(files: dict[str, str], device: str, on_piece) -> dict | None:
+def hear(files: dict[str, str], device: str, on_piece, sings: bool = True) -> dict | None:
     """What the network hears in the separated instruments {track: path}: {"new": how sure a new part starts at each hundredth of a
-    second, "label": the parts (allin1.LABELS), "voice": how loud the vocals are}. None: the song is not separated."""
+    second, "label": the parts (allin1.LABELS), "voice": how loud the vocals are}. None: the song is not separated. sings: False when the Vocals
+    track has only what leaked into it: then nobody sings."""
     from . import allin1
 
     if "drums" not in files or "vocals" not in files:
@@ -85,7 +86,7 @@ def hear(files: dict[str, str], device: str, on_piece) -> dict | None:
             x[:len(y)] += y
         if track == "vocals":
             hop = max(1, rate // 10)
-            voice = np.sqrt(np.add.reduceat(np.square(x), np.arange(0, len(x), hop)) / hop) if len(x) else np.zeros(1)
+            voice = np.sqrt(np.add.reduceat(np.square(x), np.arange(0, len(x), hop)) / hop) if len(x) and sings else np.zeros(1)
         rows.append(allin1.spectrogram(x, rate))
     n = max(len(r) for r in rows)
     spec = np.array([np.pad(r, ((0, n - len(r)), (0, 0))) for r in rows])
@@ -178,7 +179,7 @@ def phrases(a: np.ndarray) -> list[tuple[int, int]]:
     return list(pairwise(cut))
 
 
-# ---- 3. the Mains ------------------------------------------------------------------------------------------------------
+# ---- 3. the parts with their names ------------------------------------------------------------------------------------------------------
 
 def _match(a: np.ndarray, x: tuple[int, int], y: tuple[int, int]) -> float:
     n = min(x[1] - x[0], y[1] - y[0])
@@ -252,8 +253,7 @@ def _voice(level: np.ndarray, grid: Grid) -> np.ndarray:
 
 
 def _music(parts, grid: Grid, n: int) -> tuple[int, int]:
-    """The first bar with music in at least half of its beats, the bar after the one where the last note starts, and in how many more
-    bars the last chord still sounds."""
+    """The first bar with music in at least half of its beats, and the bar after the one where the last note starts."""
     lines = grid.bars
     on = [np.asarray(p.notes, np.float64)[:, 0] for p in parts if len(p.notes)]
     if not on:

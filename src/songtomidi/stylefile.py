@@ -106,7 +106,7 @@ def style(raw: dict, choice: dict) -> bytes:
         raise ValueError("no sections")
     meter, compound = raw["meter"], raw["compound"]
     beat_ticks = PPQ * 3 // 2 if compound else PPQ
-    sections, sounds, _, volume = _levelled(raw, c)
+    sections, sounds, _, volume, _ = _levelled(raw, c)
     sections.sort(key=lambda s: ORDER.index(s["name"]))
     root, minor = tonic(raw, c["shift"])
     parts = [p for p in PARTS if p[0] in sounds]

@@ -94,7 +94,7 @@ def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, 
     b = backend(tmp_path, monkeypatch, raw)
     show(b, finished(tmp_path, raw), Song("Dreams", "Band", "", 30.0, "https://youtu.be/1"))
     one = b.history_list()
-    assert len(one["songs"]) == 1 and one["songs"][0]["song"]["title"] == "Dreams" and one["songs"][0]["open"]
+    assert len(one["songs"]) == 1 and one["songs"][0]["song"]["title"] == "Dreams"
     assert one["songs"][0]["bytes"] > 10_000 and one["songs"][0]["unsaved"] and not one["songs"][0]["there"]        # nothing is saved by itself
     b.snapshot([])
     assert len(b.history_list()["songs"]) == 1                                     # each conversion one time
@@ -109,7 +109,7 @@ def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, 
     again = backend(tmp_path, monkeypatch, raw)                                    # SongToMIDI starts again
     again.run = None
     row = again.history_list()["songs"][0]
-    assert not row["open"] and row["there"] and not row["unsaved"] and row["made"]
+    assert row["there"] and not row["unsaved"] and row["made"]
     snap = again.history_open(row["id"])
     assert snap["status"] == "finished" and snap["song"]["title"] == "Dreams" and snap["title"] == "Ready: Dreams"
     assert [f["name"] for f in snap["final"]["files"] if f["name"]] == ["Dreams - Band.mid", name]
@@ -147,7 +147,8 @@ def test_an_unsaved_song_stays_longer_than_a_saved_one(tmp_path, monkeypatch, ra
         show(b, finished(tmp_path, raw, f"S{i}"), Song(f"S{i}", "", "", 30.0, f"https://youtu.be/{i}"))
         if i == 1:
             save(b, tmp_path / "Music", "midi")
-    assert [s["song"]["title"] for s in b.history_list()["songs"]] == [f"S{i}" for i in reversed(range(KEEP + 1)) if i != 1]      # S1 is on the disk of the user
+    here = [s["song"]["title"] for s in b.history_list()["songs"]]
+    assert here == [f"S{i}" for i in reversed(range(KEEP + 1)) if i != 1]                # S1 is on the disk of the user
 
 
 def test_the_song_on_the_screen_can_be_saved_after_two_removals(tmp_path, monkeypatch, raw):
