@@ -279,18 +279,18 @@
       keys.forEach((k) => {
         if (k === "vocals" && R.split) {
           const { lead, backing } = halves;
-          final.tracks.push({ name: "Vocals · lead", notes: lead.length / 3, stem: k }, { name: "Vocals · backing", notes: backing.length / 3, stem: k });
+          final.tracks.push({ name: "Lead vocals", notes: lead.length / 3, stem: k }, { name: "Backing vocals", notes: backing.length / 3, stem: k });
           add("final:" + (final.tracks.length - 2), lead);
           add("final:" + (final.tracks.length - 1), backing);
         } else if (k === "guitar" && R.split) {
           // ... and the Guitar track into melody and chords
           const all = R.rolls[k], melody = [], chords = [];
           for (let j = 0; j < all.length; j += 3) (all[j] < secs * 0.35 ? melody : chords).push(...all.slice(j, j + 3));
-          final.tracks.push({ name: "Guitar · melody", notes: melody.length / 3, stem: k }, { name: "Guitar · chords", notes: chords.length / 3, stem: k });
+          final.tracks.push({ name: "Electric lead guitar", notes: melody.length / 3, stem: k }, { name: "Strummed acoustic guitar", notes: chords.length / 3, stem: k });
           add("final:" + (final.tracks.length - 2), melody);
           add("final:" + (final.tracks.length - 1), chords);
         } else {
-          final.tracks.push({ name: TITLES[k], notes: R.rolls[k].length / 3, stem: k });
+          final.tracks.push({ name: k === "other" ? "Strings" : TITLES[k], notes: R.rolls[k].length / 3, stem: k });
           add("final:" + (final.tracks.length - 1), R.rolls[k]);
         }
       });
@@ -353,17 +353,15 @@
     const count = Math.floor((secs - 1) / beat / 4), beats = [], lines = [], chords = [], phrases = [];
     for (let i = 0; i <= count * 4; i++) { beats.push(0.8 + i * beat); if (i % 4 === 0) lines.push(i); }
     for (let i = 0; i < count * 4; i++) chords.push([[7, 0, -1], [2, 0, -1], [4, 1, -1], [0, 0, -1]][Math.floor(i / 4) % 4]);
-    const order = ["intro", "A", "A", "C", "A", "C", "B", "C"];
-    for (let b = 0, i = 0; b < count; i++) { const n = i ? Math.min(8, count - b) : 4; const tag = b + n >= count ? "ending" : order[i] || "D"; phrases.push([b, b + n, tag, { intro: "intro", ending: "ending", A: "verse", B: "bridge", C: "chorus" }[tag] || "solo", b, n, Math.max(0, b - 1)]); b += n; }
-    // the whole part for a button: with the neighbours of the same letter, up to 32 bars
-    phrases.forEach((p, i) => { for (let k = i + 1; k < phrases.length && phrases[k][2] === p[2] && phrases[k][1] - p[0] <= 32; k++) p[5] = phrases[k][1] - p[0]; });
+    const order = ["intro", "A", "B", "C", "B", "C", "D", "C"];
+    for (let b = 0, i = 0; b < count; i++) { const n = i ? Math.min(8, count - b) : 4; const tag = b + n >= count ? "ending" : order[i] || "BC"[i % 2]; phrases.push([b, b + n, tag, { intro: "intro", ending: "ending", D: "solo", C: "chorus" }[tag] || "verse", b, n, Math.max(0, b - 1)]); b += n; }
     const at = (tag) => (phrases.find((p) => p[2] === tag) || phrases[1]);
     const mine = Object.values((kept && kept.chosen) || {}), every = ofKeyboard(SOUNDS);
     const names = Object.fromEntries([...every.notes, ...every.drums].flatMap((g) => g[1]).filter((x) => mine.includes(x[0])).map((x) => [x[0], x[1]]));
     const sections = [{ name: "Intro 1", bar: 0, bars: 4 }];
-    for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[4], bars: at(x)[5] }, { name: "Fill " + x, bar: at(x)[1] - 1, bars: 1 });
-    sections.push({ name: "Ending 1", bar: count - 4, bars: 4 });
-    return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "bridge", "Main C": "chorus", "Main D": "solo" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept || {},
+    for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[4], bars: at(x)[5] }, { name: "Fill " + x, bar: at(x)[6], bars: 1 });
+    sections.push({ name: "Ending 1", bar: count - 5, bars: 5 });
+    return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "verse", "Main C": "chorus", "Main D": "solo" }, looks: { "Main A": "without drums", "Main B": "with drums" }, title: run.song.title, seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept || {},
       audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)), saved: styleFile(), sent: isSent(run) });
   }
 
@@ -511,12 +509,13 @@
     async yamaha() { await wait(60); return yamaha(); },
     async yamahaSounds() { await wait(60); return ofKeyboard(SOUNDS); },
     async yamahaExample(track) { return this.yamahaSound(yamaha().tracks.find((t) => t.id === track).stem, 13.3, 21.3); },
-    async yamahaPiece(choice, name, part, line = null, slow = null) {      // the same simple sounds, one tone for each part; then 2 s in which they ring out
+    async yamahaPiece(choice, name, part, line = null, slow = null) {      // simple sounds, another tone for each sound that the user chooses; then 2 s in which they ring out
       const y = yamaha(), s = choice.sections.find((x) => x.name === name), at = (b) => y.beats[y.lines[b] + (choice.beat || 0)];
       const t = y.tracks.find((q) => choice.parts[q.id] === part);
       const from = at(s.bar), end = at(s.bar + (line === null ? s.bars : line)), beat = 60 / 96;
-      if (slow !== null) return this.yamahaSound(t.stem, from, end + 2, end, 0, slow);
-      return line === null ? this.yamahaSound(t.stem, from, end + 2, end) : this.yamahaSound(t.stem, end - beat, end + 2, end, beat);
+      const id = (choice.chosen || {})[t.id] || "", quiet = name === "Main A" && t.drums, more = { tone: [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 97, 0) / 97, quiet, home: name.startsWith("Ending") ? end - from - 4 * beat : null };
+      if (slow !== null) return this.yamahaSound(t.stem, from, end + 2, end, 0, slow, more);
+      return line === null ? this.yamahaSound(t.stem, from, end + 2, end, 0, null, more) : this.yamahaSound(t.stem, end - beat, end + 2, end, beat, null, more);
     },
     async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { saved: styleFile(), sent: isSent(run) }; },
     async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
@@ -525,15 +524,20 @@
       const base = STYLE[""].volumes;
       return { volumes: Object.fromEntries(Object.values(choice.parts).filter(Boolean).map((part) => [part, base[part] || 66])) };
     },
-    async yamahaSound(stem, from, to, end = to, skip = 0, slow = null) {   // end: no new notes after it. slow: it gets slower from here to its end (yamaha.slower)
+    /* end: no new notes after it. slow: it gets slower from here to its end (yamaha.slower). tone: the sound of the keyboard, 0 to 1. home: where
+       the last chord of an ending starts */
+    async yamahaSound(stem, from, to, end = to, skip = 0, slow = null, { tone = 0, quiet = false, home = null } = {}) {
       // simple sounds, exact in time: drums, bass, chords and a tune over G D Em C, so that each piece and each switch can be heard
       await wait(40);
-      const beat = 60 / 96, sin = (f, t) => Math.sin(2 * Math.PI * f * t), first = Math.round((from - 0.8) / beat);
+      const beat = 60 / 96, sin = (f, t) => (Math.sin(2 * Math.PI * f * t) + 0.8 * tone * Math.sin(4 * Math.PI * f * t) + (tone > 0.5 ? 0.5 * Math.sin(6 * Math.PI * f * t) : 0)) / (1 + tone), first = Math.round((from - 0.8) / beat);
       const chords = [[98, 1, 1.25, 1.5], [73.4, 1, 1.26, 1.5], [82.4, 1, 1.19, 1.5], [65.4, 1, 1.26, 1.5]];
       const long = end - from - slow, back = (t) => (slow === null || t <= slow ? t : t >= slow + 1.35 * long ? t - 0.35 * long : slow + (long / 0.7) * (Math.sqrt(1 + (1.4 * (t - slow)) / long) - 1));
       return wave(to - from - skip + (slow === null ? 0 : 0.35 * long), (time) => {
         const t = back(time + skip), stops = Math.exp(-12 * Math.max(0, t + from - end));
-        const k = Math.min(Math.floor(t / beat + 1e-6), Math.max(1, Math.round((end - from) / beat)) - 1), u = t - k * beat, h = u % (beat / 2), b = (first + k) % 16, c = chords[Math.floor(b / 4)];
+        if (quiet) return 0;
+        const last = home !== null && t >= home, fades = last ? Math.min(1, Math.max(0, 2 - (t - home) / (2 * beat))) : 1;
+        const k = last ? Math.round(home / beat) : Math.min(Math.floor(t / beat + 1e-6), Math.max(1, Math.round((end - from) / beat)) - 1), u = t - k * beat, h = last ? u : u % (beat / 2), b = last ? 0 : (first + k) % 16, c = chords[Math.floor(b / 4)];
+        if (last && stem !== "drums") return 0.16 * fades * (stem === "bass" ? 3 * sin(c[0], u) : [1, 2, 3].reduce((a, j) => a + sin(c[0] * 4 * c[j], u), 0)) * Math.exp(-1.2 * u) * stops;
         if (stem === "drums") return (b % 2 ? 0.5 * (Math.random() - 0.5) * Math.exp(-18 * u) : sin(55, u) * Math.exp(-9 * u)) + 0.12 * (Math.random() - 0.5) * Math.exp(-90 * h);
         if (stem === "bass") return 0.7 * sin(c[0], u) * Math.exp(-3 * u) * stops;
         if (stem === "guitar") return 0.16 * [1, 2, 3].reduce((a, j) => a + sin(c[0] * 4 * c[j], h), 0) * Math.exp(-6 * h) * stops;
@@ -542,8 +546,7 @@
       });
     },
     async lyrics(choice) { if (choice.sections) await this.yamahaKeep(choice); await wait(600); return lyrics(choice); },
-    async printLyrics() { fail("Example only: in the app, this opens the lyrics in the web browser."); },
-    async printChords() { fail("Example only: in the app, this opens the chords in the web browser."); },
+    async printLyrics() { fail("Example only: in the app, this opens the chords in the web browser."); },
     async ping() { return { ok: true, current: true, keyboard: plugged }; },
     plug,
     async keyboardFiles(path) {

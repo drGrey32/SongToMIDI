@@ -396,7 +396,8 @@ def _let_the_mac_look():
 class Watcher:
     """Looks for a keyboard as long as SongToMIDI is open: it can be connected at any time."""
     EVERY_S = 2.0
-    AGAIN_S = 10.0                 # a port that looks like a keyboard but did not answer: it can still be starting, or another program has it
+    AGAIN_S = 10.0                 # a port that looks like a keyboard but did not answer: it can still be starting, or another program has it.
+    OFTEN = 5                      # After so many tries each pause is 2 times as long: it is another instrument, and other programs need its port
 
     def __init__(self, ports=Ports):
         self.make_ports = ports
@@ -406,7 +407,7 @@ class Watcher:
         self.at: tuple[str, str] | None = None     # the names of its ports
         self.family = b""
         self.seen: tuple = ()
-        self.next_try = 0.0
+        self.next_try, self.tries = 0.0, 0
 
     def start(self):
         threading.Thread(target=self._run, daemon=True, name="keyboard on USB").start()
@@ -434,7 +435,9 @@ class Watcher:
         again = time.monotonic() >= self.next_try and any(LIKE_YAMAHA.search(x) for x in inputs)
         if self.at or (now == self.seen and not again):
             return
-        first, self.seen, self.next_try = now != self.seen, now, time.monotonic() + self.AGAIN_S
+        first, self.seen = now != self.seen, now
+        self.tries = 1 if first else self.tries + 1
+        self.next_try = time.monotonic() + self.AGAIN_S * 2 ** min(max(0, self.tries - self.OFTEN), 6)
         with self.lock:
             found = self._find(inputs, outputs, first)
         if found:

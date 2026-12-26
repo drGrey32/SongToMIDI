@@ -71,6 +71,7 @@ window.SongToMIDIYamaha = (function () {
           state.styleOpen = true;
           render();
           app.show("yamaha");
+          if (hasSound() && active) fetchPiece(active).catch(() => {});             // START/STOP then starts it at once
         }
       } catch (e) {
         app.show("done");
@@ -98,7 +99,7 @@ window.SongToMIDIYamaha = (function () {
     function role(name) {
       const s = find(name), first = found(name);
       if (!s || !known()) return "";
-      if (first && s.bar === first.bar) return ROLES[v.roles[name]] || "";
+      if (first && s.bar === first.bar) { const look = v.looks[name] || ""; return (ROLES[v.roles[name]] || "") + (look.startsWith("with") ? " " : look && ", ") + look; }
       const p = partAt(s.bar);
       return p ? partName(p) : "";
     }
@@ -587,8 +588,9 @@ window.SongToMIDIYamaha = (function () {
 
     // ---- The player: it does what the keyboard does -----------------------------------------------------------------------
     /* now: the piece that sounds. next: the piece that starts at an exact moment (a bar line, or the end of `now`).
-       queued: the button that the user pressed, until its piece starts. sounding: all that sounds or will sound, also what rings out. */
-    const player = { audio: null, stems: new Map(), now: null, next: null, queued: "", loading: "", loaded: new Map(), sounding: new Set(), left: 0, asked: 0, tick: 0, ahead: 0 };
+       queued: the button that the user pressed, until its piece starts. sounding: all that sounds or will sound, also what rings out.
+       changes: how many times the user changed the sound of the style. */
+    const player = { audio: null, out: null, stems: new Map(), now: null, next: null, queued: "", loading: "", loaded: new Map(), sounding: new Set(), left: 0, asked: 0, changes: 0, tick: 0, ahead: 0 };
     /* What plays: "style", the notes of the style with the chosen sounds, or "song", the recording */
     const hear = () => ($("yam-hear-song").checked && v.audio.length ? "song" : "style");
     const hasSound = () => v.tracks.some((t) => t.notes);
@@ -601,8 +603,13 @@ window.SongToMIDIYamaha = (function () {
       return main(player.lastMain || "Main A");
     }
 
+    const RATE = 44100;
     function context() {
-      if (!player.audio) player.audio = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
+      if (!player.audio) {
+        player.audio = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: RATE });
+        player.out = player.audio.createGain();                       // the whole style: silent while an example of a sound plays
+        player.out.connect(player.audio.destination);
+      }
       if (player.audio.state === "suspended") player.audio.resume();
       return player.audio;
     }
@@ -613,7 +620,7 @@ window.SongToMIDIYamaha = (function () {
         meter.fftSize = 512;
         gain.gain.value = loudness(key);
         gain.connect(meter);
-        meter.connect(a.destination);
+        meter.connect(player.out);
         if (v.parts.some((p) => p[0] === key)) {                      // the keyboard has a little room on each sound
           const send = a.createGain();
           send.gain.value = v.drumParts.includes(key) ? 0.05 : 0.12;
@@ -633,7 +640,7 @@ window.SongToMIDIYamaha = (function () {
         soft.type = "lowpass";
         soft.frequency.value = 5000;
         player.reverb.connect(soft);
-        soft.connect(a.destination);
+        soft.connect(player.out);
       }
       return player.reverb;
     }
@@ -655,7 +662,7 @@ window.SongToMIDIYamaha = (function () {
     /* The sound of a piece, one buffer for each instrument: [[key, buffer]] */
     function fetched(key, get) {
       if (!player.loaded.has(key)) {
-        const one = get().then((x) => context().decodeAudioData(x)).then((x) => { weigh(one, x); return x; });
+        const one = get().then((x) => (player.audio || new OfflineAudioContext(2, 1, RATE)).decodeAudioData(x)).then((x) => { weigh(one, x); return x; });
         player.loaded.set(key, one);
         one.catch(() => player.loaded.delete(key));
       }
@@ -673,32 +680,41 @@ window.SongToMIDIYamaha = (function () {
     }
     /* what: "style" or "song". Of a piece of the style: line, only what still sounds after this bar line; slow, it gets slower from this place (s) */
     function fetchPiece(name, what = hear(), line = null, slow = null) {
-      const s = find(name), here = [state.song.id, s.bar, s.bars, beat].join("|");
-      // a fill has the instruments of its Main, and its notes when they do not play in the fill (yamaha._arrange)
-      const own = isFill(name) && find("Main " + letter(name)), more = own ? [own.bar + own.bars, JSON.stringify(parts)].join() : name.slice(0, 4);
       if (what === "song") {
-        const from = timeOf(s.bar), to = timeOf(s.bar + s.bars);
-        return Promise.all(v.audio.map(async (k) => [k, await fetched([here, k].join("|"), () => api.yamahaSound(k, from, to))]));
+        const s = find(name), from = timeOf(s.bar), to = timeOf(s.bar + s.bars);
+        return Promise.all(v.audio.map(async (k) => [k, await fetched([state.song.id, s.bar, s.bars, beat, k].join("|"), () => api.yamahaSound(k, from, to))]));
       }
-      const now = choice(), used = v.parts.map((p) => p[0]).filter((p) => playersOf(p).length);
-      return Promise.all(used.map(async (p) => {
-        const mine = v.tracks.filter((t) => parts[t.id] === p).map((t) => t.id + "=" + soundOf(t).id);
-        return [p, await fetched([here, p, shift, mine.join(), more, line, slow].join("|"), () => api.yamahaPiece(now, name, p, line, slow))];
-      }));
+      const used = v.parts.map((p) => p[0]).filter((p) => playersOf(p).length);
+      return Promise.all(used.map(async (p) => [p, await fetchPart(name, p, sounds, line, slow)]));
+    }
+    /* One instrument of a piece of the style, with these sounds */
+    function fetchPart(name, part, chosen, line = null, slow = null) {
+      const mine = v.tracks.filter((t) => parts[t.id] === part).map((t) => t.id + "=" + soundOf(t, chosen).id), now = choice();
+      // the bars of the other pieces count too: a fill has the instruments of its Main (yamaha._arrange)
+      const key = [state.song.id, name, JSON.stringify([sections, parts]), beat, shift, part, mine.join(), line, slow].join("|");
+      return fetched(key, () => api.yamahaPiece(Object.assign(now, { chosen: Object.assign({}, chosen) }), name, part, line, slow));
+    }
+    /* The sound that the user has chosen last: a change while it was on its way gets it again. */
+    async function latest(get) {
+      for (;;) {
+        const before = player.changes, got = await get();
+        if (before === player.changes) return got;
+      }
     }
     /* A piece that is ready to start. Its buffers can be longer than the piece: the rest is what rings out after its end. */
-    function piece(name, buffers, what = hear()) {
+    function piece(name, buffers, what = hear(), slow = null) {
       const s = find(name), l = lines(), from = timeOf(s.bar), to = timeOf(s.bar + s.bars), song = what === "song";
       // In the style each bar is a whole bar: a short bar of the song plays its beats again
       const seconds = song ? (buffers.length ? buffers[0][1].duration : to - from) : s.bars * v.meter * beatS();
-      const p = { name, song, buffers, seconds, loop: repeats(name), from, scale: (to - from) / seconds, out: [], bars: [], rings: new Map(), inSong: (at) => at };
+      const p = { name, song, buffers, seconds, loop: repeats(name), from, scale: (to - from) / seconds, out: [], bars: [], rings: new Map(), inSong: (at) => at,
+        again: () => fetchPiece(name, what, null, slow) };
       for (let b = s.bar; b <= s.bar + s.bars; b++) p.bars.push(song ? v.beats[l[b]] - from : ((b - s.bar) / s.bars) * seconds);
       return p;
     }
     const SOFT = 0.02;               // s: from one sound to another in the middle of a bar
     /* One sound at an exact time of the sound card. skip: s, from this place in the buffer */
     function emit(key, buffer, begins, skip, loop = 0) {
-      const a = player.audio, source = a.createBufferSource(), fade = a.createGain(), one = { source, fade };
+      const a = player.audio, source = a.createBufferSource(), fade = a.createGain(), one = { key, source, fade };
       source.buffer = buffer;
       source.loop = loop > 0;
       source.loopEnd = loop;
@@ -714,8 +730,11 @@ window.SongToMIDIYamaha = (function () {
       p.begins = begins;
       p.at = begins - skip;                                     // when its start is (or was)
       p.out = p.buffers.map(([key, buffer]) => emit(key, buffer, begins, skip, p.loop ? p.seconds : 0));
-      if (skip) for (const { fade } of p.out) { fade.gain.setValueAtTime(0, begins); fade.gain.linearRampToValueAtTime(1, begins + SOFT); }
+      if (skip) fadeIn(p.out, begins);
       return p;
+    }
+    function fadeIn(list, at) {
+      for (const { fade } of list) { fade.gain.setValueAtTime(0, at); fade.gain.linearRampToValueAtTime(1, at + SOFT); }
     }
     function fadeOut(list, at, long) {
       for (const { source, fade } of list) {
@@ -758,7 +777,7 @@ window.SongToMIDIYamaha = (function () {
       player.loading = name;
       paintPlay();
       try {
-        const buffers = await fetchPiece(name);
+        const buffers = await latest(() => fetchPiece(name));
         if (mine !== player.asked) return;
         const a = context(), at = a.currentTime + 0.04;
         fadeOut(player.sounding, a.currentTime + 0.03, 0.03);
@@ -778,23 +797,28 @@ window.SongToMIDIYamaha = (function () {
       const bar = Math.max(0, Math.min(p.bars.length - 2, p.bars.findLastIndex((x) => x <= at + 1e-6)));
       return { bar, share: Math.min(1, (at - p.bars[bar]) / (p.bars[bar + 1] - p.bars[bar])), before: p.at + round + p.bars[bar], after: p.at + round + p.bars[bar + 1] };
     }
-    /* Another sound, or an instrument on or off: the piece goes on with it at the next bar */
+    /* Another sound, or an instrument on or off: the piece that plays goes on with it at once, and so does the one that comes next */
     async function renew() {
-      if (hear() === "song") return;
-      if (player.loading) { begin(player.loading); return; }        // the sound that is on its way is the old one:
-      if (!player.now) return;
-      if (player.queued) { queue(player.queued); return; }          // get it again
-      const mine = ++player.asked, name = player.now.name;
+      const mine = ++player.changes, done = new Set();
       try {
-        const buffers = await fetchPiece(name);
-        if (mine !== player.asked || !player.now || player.now.name !== name) return;
-        const now = player.now, here = placeIn(now, player.audio.currentTime + 0.06), last = here.bar + 2 > now.bars.length - 1;
-        halt(player.next, player.audio.currentTime);
-        player.next = null;
-        if (!now.loop && last) { chain(now); return; }                // its last bar: the next piece gets the change
-        leave(now, here.after, here.bar + 1);
-        player.next = launch(piece(name, buffers), here.after, last ? 0 : now.bars[here.bar + 1]);
-      } catch (e) { if (mine === player.asked) setProblem($("yam-note"), words(e, NO_SOUND)); }
+        for (let p; (p = [player.now, player.next].find((x) => x && !x.song && !done.has(x)));) {
+          const buffers = await p.again();
+          if (mine !== player.changes) return;
+          if (p === player.now || p === player.next) exchange(p, buffers);
+          done.add(p);
+        }
+      } catch (e) { if (mine === player.changes) setProblem($("yam-note"), words(e, NO_SOUND)); }
+    }
+    /* `p` goes on with these buffers at the same place. Only the instruments that changed start again. */
+    function exchange(p, buffers) {
+      const at = Math.max(p.begins, player.audio.currentTime + 0.01), had = new Map(p.buffers), has = new Map(buffers), skip = at - p.at;
+      const other = (key) => had.get(key) !== has.get(key);
+      fadeOut(p.out.filter((x) => other(x.key)), at + SOFT, SOFT);
+      const more = buffers.filter(([key]) => other(key)).map(([key, buffer]) => emit(key, buffer, at, p.loop ? skip % p.seconds : skip, p.loop ? p.seconds : 0));
+      if (skip) fadeIn(more, at);
+      p.out = p.out.filter((x) => !other(x.key)).concat(more);
+      p.buffers = buffers;
+      if (p === player.now && player.left > at + SOFT) fadeOut(more, player.left, 0.004);           // the next piece starts there
     }
     /* ENDING/rit.: the button of the ending that plays, pressed again, makes it slower and slower to its end (owner's manual, page 59). From the
        next beat; as yamaha.slower. */
@@ -805,9 +829,9 @@ window.SongToMIDIYamaha = (function () {
       if (now.song || now.slow || long < one) return;
       now.slow = true;
       try {
-        const buffers = await fetchPiece(now.name, "style", null, from);
+        const buffers = await latest(() => fetchPiece(now.name, "style", null, from));
         if (mine !== player.asked || player.now !== now) return;
-        const p = piece(now.name, buffers), later = (at) => at + (at > from ? (RIT * (at - from) ** 2) / long : 0), t = a.currentTime + 0.03;
+        const p = piece(now.name, buffers, "style", from), later = (at) => at + (at > from ? (RIT * (at - from) ** 2) / long : 0), t = a.currentTime + 0.03;
         Object.assign(p, { slow: true, seconds: later(p.seconds), bars: p.bars.map(later), inSong: (at) => (at > from ? from + (long / (2 * RIT)) * (Math.sqrt(1 + (4 * RIT * (at - from)) / long) - 1) : at) });
         halt(now, t + SOFT, SOFT);
         player.next = launch(p, t, later(t - now.at));
@@ -819,7 +843,7 @@ window.SongToMIDIYamaha = (function () {
       if (!player.now) return;
       const mine = ++player.asked, name = player.now.name;
       try {
-        const buffers = await fetchPiece(name);
+        const buffers = await latest(() => fetchPiece(name));
         if (mine !== player.asked || !player.now) return;
         if (player.now.name !== name) { swap(); return; }                 // it went on to the next piece in the meantime
         const now = player.now, p = piece(name, buffers), t = player.audio.currentTime + 0.01, here = placeIn(now, t), waits = player.queued;
@@ -835,7 +859,7 @@ window.SongToMIDIYamaha = (function () {
     function chain(p) {
       const name = after(p.name), mine = player.asked;
       if (!name) { p.last = true; return; }
-      if (!p.loop) fetchPiece(name).then((buffers) => {
+      if (!p.loop) latest(() => fetchPiece(name)).then((buffers) => {
         if (player.now === p && !player.next && mine === player.asked) player.next = launch(piece(name, buffers), Math.max(p.at + p.seconds, player.audio.currentTime + 0.02));
       }, () => stop());
     }
@@ -849,9 +873,14 @@ window.SongToMIDIYamaha = (function () {
       cancelAnimationFrame(player.tick);
       player.tick = requestAnimationFrame(follow);
       paintPlay();
-      // the other choice of "Play here" is ready before the user wants it
       clearTimeout(player.ahead);
-      if (v.audio.length) player.ahead = setTimeout(() => { if (player.now === p && find(p.name)) fetchPiece(p.name, p.song ? "style" : "song").catch(() => {}); }, 700);
+      player.ahead = setTimeout(prepare, 700, p);
+    }
+    /* While `p` plays: the other choice of "Play here" and the other buttons are ready before the user wants them, so that no change comes a bar late. */
+    async function prepare(p) {
+      const more = v.audio.length ? [[p.name, p.song ? "style" : "song"]] : [];
+      if (!p.song) for (const s of sections) more.push([s.name, "style"]);
+      for (const [name, what] of more) if (player.now === p && find(name)) await fetchPiece(name, what).catch(() => {});
     }
     /* A button pressed while the style plays: it starts at once within the first beat of a bar, else on the next bar line (Reference Manual, page 14).
        A Main gets its fill first with AUTO FILL IN; the Main that plays now, pressed again, always plays its fill. */
@@ -861,7 +890,7 @@ window.SongToMIDIYamaha = (function () {
       player.queued = name;
       paintPlay();
       try {
-        const [buffers] = await Promise.all([fetchPiece(first), fetchPiece(name)]);
+        const [buffers] = await latest(() => Promise.all([fetchPiece(first), fetchPiece(name)]));
         if (mine !== player.asked || !player.now) return;
         const now = player.now, t = player.audio.currentTime + 0.05, here = placeIn(now, pressed), p = piece(first, buffers), early = pressed - here.before < (here.after - here.before) / v.meter;
         halt(player.next, player.audio.currentTime);
@@ -1074,12 +1103,11 @@ window.SongToMIDIYamaha = (function () {
     let picking = null, picked = null, all = null;                  // the instrument; every sound of the keyboard: {keyboard, notes, drums}
     const tried = { asked: 0, source: null, button: null, loaded: new Map() };
     /* The sound that an instrument has now: {id, name, group, kind} */
-    function soundOf(t) {
-      const id = sounds[t.id];
+    function soundOf(t, chosen = sounds) {
+      const id = chosen[t.id];
       return (id && (t.voices.find((x) => x.id === id) || (v.soundNames[id] && { id, name: v.soundNames[id] }))) || t.voices[0];
     }
-    function openPick(t) {
-      stop();
+    function openPick(t) {                              // the style goes on: the user hears each sound in it
       fillPick(t);
       app.openModal(pick, $("yam-pick-h"));
       pick.querySelector(".drawer-body").scrollTop = 0;
@@ -1093,7 +1121,13 @@ window.SongToMIDIYamaha = (function () {
       place.replaceChildren(...v.parts.filter((p) => v.drumParts.includes(p[0]) === t.drums).map((p) => new Option(p[1], p[0])));
       place.value = parts[t.id];
       $("yam-all-part").hidden = true;
+      nearAhead(t);
       showAll(t).catch((e) => setProblem($("yam-pick-note"), words(e)));
+    }
+    /* While the style plays, the nearest sounds are ready before the user clicks one; another one, when the mouse is on it. */
+    const ahead = (t, id) => (player.now && !player.now.song && parts[t.id] ? fetchPart(player.now.name, parts[t.id], Object.assign({}, sounds, { [t.id]: id })).catch(() => {}) : null);
+    async function nearAhead(t) {
+      for (const x of t.voices) if (picking === t) await ahead(t, x.id);
     }
     function closePick() {
       hush();
@@ -1131,6 +1165,7 @@ window.SongToMIDIYamaha = (function () {
         v.soundNames = Object.assign({}, v.soundNames, { [x.id]: x.name });
         changed();
       });
+      label.addEventListener("pointerenter", () => ahead(t, x.id));
       row.append(label);
       if (x.kind) row.append(example(t, x.kind, x.name));
       return row;
@@ -1191,6 +1226,7 @@ window.SongToMIDIYamaha = (function () {
         }
         const buffer = await tried.loaded.get(key);
         if (mine !== tried.asked) return;
+        player.out.gain.setTargetAtTime(0, a.currentTime, 0.02);
         const source = tried.source = a.createBufferSource();
         source.buffer = buffer;
         source.connect(a.destination);
@@ -1203,7 +1239,7 @@ window.SongToMIDIYamaha = (function () {
     }
     function hush() {
       tried.asked++;
-      if (tried.source) { const s = tried.source; tried.source = null; try { s.stop(); } catch { /* it has ended */ } }
+      if (tried.source) { const s = tried.source; tried.source = null; try { s.stop(); } catch { /* it has ended */ } player.out.gain.setTargetAtTime(1, player.audio.currentTime, 0.02); }
       if (tried.button) paintListen(tried.button, "");
       tried.button = null;
     }
@@ -1297,11 +1333,6 @@ window.SongToMIDIYamaha = (function () {
       }
       if (problem) setProblem($("yam-note"), problem); else setText($("yam-note"), "Saved in " + state.choice.folder + ".");
       b.focus();
-    });
-    $("yam-print").addEventListener("click", async () => {
-      setText($("yam-note"), "");
-      try { await api.printChords(choice()); setText($("yam-note"), "The chords open in your web browser. Print them from there."); }
-      catch (e) { setProblem($("yam-note"), words(e)); }
     });
     /* The window shows another song, or a new conversion starts: this style belongs to the song before it */
     function forget() {

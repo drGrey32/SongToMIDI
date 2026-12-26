@@ -20,8 +20,8 @@ from itertools import pairwise
 import numpy as np
 
 from . import chords as C
-from .sections import NAMES
-from .yamaha import DRUM_PARTS, PARTS, _ascii, _levelled, _tonic, _track, check, one_by_one, place_of
+from .variations import FADE, NAMES, tonic
+from .yamaha import DRUM_PARTS, PARTS, _ascii, _levelled, _track, check, fading, one_by_one, place_of
 
 PPQ = 1920
 SET_UP = 4 * PPQ               # the bar "SInt" with the sounds: four quarter notes in each real file, also in 3/4
@@ -68,7 +68,7 @@ def _up(root: int) -> int:
 
 def _held(raw: dict, s: dict, shift: int) -> list[tuple[int, bool]]:
     """(root, minor) of the chord of the song on each beat of a section. A beat with no chord has the one before it."""
-    now, out = _tonic(raw, shift), []
+    now, out = tonic(raw, shift), []
     for (x, y), up in zip(pairwise(s["chords"]), s["lift"]):
         for i in range(x, x + raw["meter"]):
             v = raw["chords"][i] if i < min(y, len(raw["chords"])) else None
@@ -108,7 +108,7 @@ def style(raw: dict, choice: dict) -> bytes:
     beat_ticks = PPQ * 3 // 2 if compound else PPQ
     sections, sounds, _, volume = _levelled(raw, c)
     sections.sort(key=lambda s: ORDER.index(s["name"]))
-    root, minor = _tonic(raw, c["shift"])
+    root, minor = tonic(raw, c["shift"])
     parts = [p for p in PARTS if p[0] in sounds]
     band = [p for p in parts if p[0] not in DRUM_PARTS]
     second = {part: i for i, (part, _, _) in enumerate(band)}       # the channel of the version for minor chords
@@ -139,6 +139,11 @@ def style(raw: dict, choice: dict) -> bytes:
         events += [(at + bar, mido.Message("control_change", channel=channel, control=11, value=127))
                    for bar in range(0, end - at, meter * beat_ticks) for channel in [to for _, _, to in parts] + (
                        [] if fixed else list(second.values()))]
+        if s["home"] is not None:                                # the last chord of an ending dies away: the keyboard stops after it
+            first, last = (at + int(x * beat_ticks) for x in fading(s))
+            steps = np.linspace(127, FADE, 24)
+            events += [(first + int((last - 1 - first) * k / (len(steps) - 1)), mido.Message("control_change", channel=to, control=11, value=int(v)))
+                       for part, _, to in band for k, v in enumerate(steps) if k]
         for part, _, to in parts:
             x = s["notes"].get(part)
             if x is None:

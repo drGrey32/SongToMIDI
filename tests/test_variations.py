@@ -1,0 +1,208 @@
+"""What each button of the keyboard plays (variations.py): the Mains, the fills, the break, the intro and the ending."""
+from itertools import pairwise
+
+import numpy as np
+import pytest
+
+from songtomidi import variations as V
+
+# (role, bars, who plays: d drums, b bass, g guitar, s strings; louder dB; a drum fill in the last bar)
+SONG = [("intro", 4, "g", 0, False), ("verse", 8, "g", 0, False), ("verse", 8, "dbg", 0, True), ("chorus", 8, "dbgs", 4, True),
+        ("verse", 8, "dbg", 0, True),
+        ("chorus", 8, "dbgs", 4, True), ("solo", 8, "db", 0, True), ("chorus", 8, "dbgs", 4, False), ("ending", 4, "dbg", 0, False)]
+STEMS = {"d": ("drums", 0), "b": ("bass", 33), "g": ("guitar", 25), "s": ("other", 48)}
+CHORDS = [(0, (0, 4, 7)), (9, (9, 0, 4)), (5, (5, 9, 0)), (7, (7, 11, 2))]           # C, Am, F, G: G leads to C
+
+
+def song(plan=SONG, meter=4, bpm=120.0) -> dict:
+    """The song as yamaha.prepare gives it."""
+    beat, count = 60 / bpm, sum(p[1] for p in plan)
+    rows, loud, bar = {k: [] for k in STEMS}, {STEMS[k][0]: [] for k in STEMS}, 0
+    for _, bars, who, louder, fill in plan:
+        for b in range(bar, bar + bars):
+            t, (root, tones) = b * meter * beat, CHORDS[b % 4]
+            for k in STEMS:
+                loud[STEMS[k][0]].append(-20.0 + louder if k in who else -90.0)
+            if "d" in who:
+                busy = fill and b == bar + bars - 1
+                for k in range(meter):
+                    rows["d"].append([t + k * beat, t + k * beat + 0.1, 38 if k % 2 else 36, 100])
+                    rows["d"] += [[t + (k + h / 2) * beat, t + (k + h / 2) * beat + 0.1, 42, 80] for h in range(2)]
+                if busy:
+                    rows["d"] += [[t + (meter - 2 + k / 4) * beat, t + (meter - 2 + k / 4) * beat + 0.1, 45, 100] for k in range(8)]
+            if "b" in who:
+                rows["b"] += [[t + k * beat, t + (k + 0.9) * beat, 36 + root, 90] for k in range(meter)]
+            if "g" in who:
+                rows["g"] += [[t + k * beat, t + (k + 0.9) * beat, 48 + x, 80] for k in range(meter) for x in tones]
+            if "s" in who:
+                rows["s"] += [[t, t + meter * beat - 0.02, 60 + x, 70] for x in tones]
+        bar += bars
+    ends = np.cumsum([p[1] for p in plan])
+    return {"meter": meter, "compound": False, "tempo": bpm, "beats": (np.arange(meter * count + 1) * beat).tolist(),
+            "lines": list(range(0, meter * count + 1, meter)), "phrases": [[int(e - p[1]), int(e), "", p[0]] for p, e in zip(plan, ends)],
+            "chords": [[CHORDS[i // meter % 4][0], int(i // meter % 4 == 1), -1] for i in range(meter * count)],
+            "lift": [], "loud": {k: v for k, v in loud.items() if max(v) > -90}, "key": {"fifths": 0, "mode": "major", "name": "C major"},
+            "tracks": [{"id": i, "name": k, "stem": STEMS[k][0], "drums": k == "d", "program": STEMS[k][1], "notes": rows[k]}
+                       for i, k in enumerate(STEMS) if rows[k]]}
+
+
+def by_name(found):
+    return {s["name"]: (s["bar"], s["bars"]) for s in found["sections"]}
+
+
+def test_a_verse_without_drums_and_a_verse_with_drums_are_two_buttons():
+    """The Boxer (owner, 2026-12-26)."""
+    found = V.choose(song())
+    at = by_name(found)
+    assert at["Main A"][0] in (4, 8) and at["Main B"][0] in (12, 28) and at["Main C"][0] in (20, 36, 52) and at["Main D"][0] == 44
+    assert found["roles"] == {"Main A": "verse", "Main B": "verse", "Main C": "chorus", "Main D": "solo"}
+    assert found["looks"] == {"Main A": "without drums", "Main B": "with drums"}
+    assert [p[2] for p in found["phrases"]] == ["intro", "A", "B", "C", "B", "C", "D", "C", "ending"]
+
+
+def test_a_part_where_the_drums_start_becomes_two_parts():
+    plan = [SONG[0], ("verse", 8, "g", 0, False), *SONG[2:]]
+    raw = song(plan)
+    raw["phrases"][1:3] = [[4, 20, "", "verse"]]                                      # the network hears one verse of 16 bars
+    found = V.choose(raw)
+    assert [p[:4] for p in found["phrases"][1:3]] == [[4, 12, "A", "verse"], [12, 20, "B", "verse"]]
+
+
+def test_a_main_is_short_and_the_band_does_not_change_in_it():
+    """A chorus of 40 bars gives 4 or 8 bars; no Main has a fill, the break or a bar of another part inside."""
+    found = V.choose(song([*SONG[:7], ("chorus", 40, "dbgs", 4, True), SONG[8]]))
+    at, parts = by_name(found), [(p[0], p[1]) for p in found["phrases"]]
+    busy = {19, 27, 35, 43, 51, 91}
+    for name in V.MAINS:
+        a, n = at[name]
+        assert n in (4, 8) and any(x <= a and a + n <= y for x, y in parts) and not busy & set(range(a, a + n)), (name, at)
+
+
+def test_a_fill_leads_to_its_main():
+    at = by_name(V.choose(song()))
+    assert at["Fill C"][0] in (19, 35, 51) and at["Fill D"][0] == 43 and at["Fill B"][0] in (19, 27, 35, 11)
+    assert all(n == 1 for name, (_, n) in at.items() if name.startswith("Fill"))
+
+
+def test_the_ending_goes_to_the_chord_of_the_key():
+    """4 bars of the song that lead to C, here with G before it; then 1 bar for the chord, or 2 bars in a fast song."""
+    raw = song()
+    for bpm, ring in ((120.0, 2), (80.0, 1)):
+        a, n = by_name(V.choose({**raw, "tempo": bpm}))["Ending 1"]
+        home = a + n - ring
+        assert V.ring_bars(240 / bpm) == ring and n == 4 + ring and home % 4 == 0 and home >= 52 and a + n <= 64
+    slow = by_name(V.choose({**raw, "tempo": 50.0}))["Ending 1"]                      # 4.8 s for a bar: 2 bars lead to the chord
+    assert slow[1] == 3
+
+
+def test_a_song_that_fades_out_has_its_ending_before_the_silence():
+    raw = song()
+    for v in raw["loud"].values():
+        v[56:] = [x - 5 * k for k, x in enumerate(v[56:])]
+    a, n = by_name(V.choose(raw))["Ending 1"]
+    assert a + 4 <= 60
+
+
+@pytest.mark.parametrize("plan", [SONG[1:2], SONG[1:4], SONG[:1], [SONG[6]] * 3, [("verse", 1, "g", 0, False)], [("verse", 3, "dbg", 0, False)]])
+def test_songs_with_few_parts(plan):
+    found, count = V.choose(song(plan)), sum(p[1] for p in plan)
+    assert "Main A" in by_name(found) and "Ending 1" in by_name(found)
+    assert all(a >= 0 and n >= 1 and a + n <= count for a, n in by_name(found).values())
+    assert found["phrases"][0][0] == 0 and found["phrases"][-1][1] == count
+    assert all(p[4] >= 0 and p[4] + p[5] <= count and 0 <= p[6] < count for p in found["phrases"])
+
+
+def test_a_song_that_was_not_separated():
+    """No levels of the instruments, and no names of the parts: the notes say what the band does."""
+    raw = {**song(), "loud": {}}
+    for p in raw["phrases"][1:-1]:
+        p[3] = "verse"
+    found = V.choose(raw)
+    assert found["roles"] == {} and len([s for s in found["sections"] if s["name"] in V.MAINS]) >= 3
+
+
+def test_an_intro_from_the_song():
+    plan = [("intro", 12, "g", 0, False), *SONG[1:]]
+    assert by_name(V.choose(song(plan)))["Intro 1"] == (4, 8)                          # the last 8 bars before the verse
+    late = [("verse", 8, "dbg", 0, True), ("chorus", 8, "dbgs", 4, True), ("solo", 8, "dg", 0, False), ("verse", 8, "dbg", 0, True),
+            ("chorus", 8, "dbgs", 4, False)]
+    assert sum(by_name(V.choose(song(late)))["Intro 1"]) == 24                         # the solo that leads to the verse
+    assert "Intro 1" not in by_name(V.choose(song([p for p in late if p[0] != "solo"])))
+
+
+def test_a_break_is_a_bar_without_drums_and_the_drums_come_back():
+    raw = song()
+    drums = next(t for t in raw["tracks"] if t["drums"])
+    every = drums["notes"]
+    drums["notes"] = [n for n in every if not 22 * 2 - 0.01 <= n[0] < 23 * 2 - 0.01]
+    assert by_name(V.choose(raw))["Break"] == (22, 1)
+    drums["notes"] = [n for n in every if not 21 * 2 - 0.01 <= n[0] < 24 * 2 - 0.01]     # a quiet part is no break
+    assert "Break" not in by_name(V.choose(raw))
+
+
+def test_the_bars_with_notes_that_come_again_are_chosen():
+    """The verse is there two times; the note writer heard wrong notes in one of them."""
+    raw = song()
+    bass, r = next(t for t in raw["tracks"] if t["stem"] == "bass"), np.random.default_rng(1)
+    bass["notes"] = [[a, b, p + int(r.integers(3, 9)) if 12 * 2 - 0.01 <= a < 20 * 2 - 0.01 else p, v] for a, b, p, v in bass["notes"]]
+    agree = V.agreement(V.Band(raw))
+    assert agree[28:36].min() > 0.9 and agree[12:20].mean() < 0.85
+    assert by_name(V.choose(raw))["Main B"][0] in (28, 32)
+
+
+# ---- the notes of a fill and of the last chord -------------------------------------------------------------------------------------
+
+def groove(bars=4):
+    rows = [[b * 4 + k, b * 4 + k + 0.1, 38 if k % 2 else 36, 100] for b in range(bars) for k in range(4)]
+    return np.array(sorted(rows + [[b * 4 + k / 2, b * 4 + k / 2 + 0.1, 42, 80] for b in range(bars) for k in range(8)]), float)
+
+
+def test_a_real_fill_that_fits_stays():
+    main, straight = groove(), [0, 0.25, 0.5, 0.75]
+    bar = main[main[:, 0] < 4]
+    real = np.concatenate([bar, [[2 + k / 4, 2.1 + k / 4, 45, 100] for k in range(8)]])
+    assert V.fill_in(real, main, 4, straight, 0.5) is real
+
+
+@pytest.mark.parametrize("own", ["the groove itself", "nothing", "another groove"])
+def test_else_the_main_goes_on_with_a_short_fill(own):
+    main, straight = groove(), [0, 0.25, 0.5, 0.75]
+    bar = main[main[:, 0] < 4]
+    rows = {"the groove itself": bar, "nothing": np.zeros((0, 4)), "another groove": np.array([[k + 0.5, k + 0.6, 45, 100] for k in range(4)])}[own]
+    x = V.fill_in(rows, main, 4, straight, 0.5)
+    same = lambda y: sorted(map(tuple, y[y[:, 0] < 3 - 0.01].tolist()))
+    assert same(x) == same(bar)                                                      # three beats of the Main
+    last = x[x[:, 0] >= 3 - 0.01]
+    assert last[:, 0].tolist() == [3, 3.25, 3.5, 3.75] and set(last[:, 2]) <= {38, 45, 43} and (np.diff(last[:, 3]) > 0).all()
+    fast = V.fill_in(rows, main, 4, straight, 0.3)                                   # a fast song: eighths on two beats
+    assert fast[fast[:, 0] >= 2 - 0.01][:, 0].tolist() == [2, 2, 2.5, 3, 3.5] or fast[fast[:, 0] >= 2 - 0.01][:, 0].tolist() == [2, 2.5, 3, 3.5]
+    swing = V.fill_in(rows, main, 4, [0, 0.66], 0.5)
+    assert np.allclose(swing[swing[:, 0] >= 3 - 0.01][:, 0], [3, 3 + 1 / 3, 3 + 2 / 3])
+
+
+def test_a_main_without_drums_has_a_fill_without_drums():
+    assert not len(V.fill_in(groove(1), np.zeros((0, 4)), 4, [0, 0.25, 0.5, 0.75], 0.5))
+    shaker = np.array([[k / 2, k / 2 + 0.1, 70, 80] for k in range(16)])               # a shaker goes on
+    assert V.fill_in(np.zeros((0, 4)), shaker, 4, [0, 0.5], 0.5)[:, 0].tolist() == [k / 2 for k in range(8)]
+
+
+def test_the_last_chord():
+    lead = np.array([[t, t + 0.9, p, 80] for t in range(8) for p in (55, 59, 62)], float)             # G major
+    for home, tones in (((0, False), {0, 4, 7}), ((9, True), {9, 0, 4})):
+        x = V.last_chord(lead, "Chd1", "steel", home, 8, 11.98)
+        assert {int(p) % 12 for p in x[:, 2]} == tones and x[0, 2] % 12 == home[0]               # the root is the lowest note
+        assert (np.diff(x[:, 0]) > 0).all() and x[0, 0] == 8 and x[-1, 0] < 8.3 and (x[:, 1] == 11.98).all()       # a slow stroke over the strings
+        assert np.abs(x[:, 2] - 58).max() <= 14
+    bass = V.last_chord(np.array([[7.0, 7.9, 43, 90]]), "Bass", "bass", (0, False), 8, 12)
+    assert bass[:, 2].tolist() in ([36.0], [48.0])
+    line = V.last_chord(np.array([[k, k + 0.9, 70 + k, 90] for k in range(4, 8)], float), "Phr1", "strings", (0, False), 8, 12)
+    assert len(line) == 1 and line[0, 2] % 12 == 0
+    kit = V.last_chord(groove(2), "Rhy2", "kit", (0, False), 8, 12)
+    assert kit[:, 2].tolist() == [36, 49] and (kit[:, 0] == 8).all()
+    assert V.last_chord(np.array([[7.0, 7.1, 36, 60]]), "Rhy2", "kit", (0, False), 8, 12)[:, 2].tolist() == [36]      # only a bass drum: no cymbal
+    assert not len(V.last_chord(np.array([[0.0, 1.0, 60, 90]]), "Pad", "strings", (0, False), 8, 12))                  # it does not play any more
+
+
+def test_each_bar_is_in_one_part():
+    found = V.choose(song())
+    assert all(a[1] == b[0] for a, b in pairwise(found["phrases"]))

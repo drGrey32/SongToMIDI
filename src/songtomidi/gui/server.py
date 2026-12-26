@@ -256,7 +256,6 @@ class Backend:
         self.copied: int | None = None        # the per cent of a file that comes from the keyboard now
         self.from_keyboard = ""               # the last file that came from it
         self.style: dict | None = None        # the user's choices on the keyboard style page of this result
-        self.yamaha_choice: dict = {}         # the sections, key and parts of the last "Print chords"
         self.job: dict = {}                   # the choices of the last conversion (a reloaded page needs them)
         self.result_seen = True
         self.downloader_refreshed = False
@@ -486,9 +485,9 @@ class Backend:
         self.history.update(info["id"], told=True)
         return {"id": info["id"], "title": (info.get("song") or {}).get("title") or ""}
 
-    def search(self, q: str, wide: bool = False, quick: bool = False, locale: str = "") -> dict:
+    def search(self, q: str, wide: bool = False, quick: bool = False) -> dict:
         """The full search (YouTube Music), or with wide the search of all of YouTube and SoundCloud too. quick: only the
-        most-played songs for the letters that are typed so far, at once. locale: of the window ("en-US"), stays on this computer."""
+        most-played songs for the letters that are typed so far, at once."""
         from ..search import Found, is_network_error
 
         q = (q or "").strip()
@@ -496,8 +495,6 @@ class Backend:
             return {"songs": [], "weak": False, "wide": wide, "pending": False, "suggestions": []}
         if len(q) > 300:
             raise ApiError("That text is too long for a search. Type the song name and the artist.")
-        if re.fullmatch(r"[a-zA-Z]{2,3}(-\w+)*", locale or ""):
-            self.searcher.locale = locale[:2] + locale[-3:] if locale[-3:-2] == "-" else locale
         if quick:
             # Only a head start for the full search, which comes next: a problem here shows nothing
             try:
@@ -702,7 +699,7 @@ class Backend:
             self.run = (self.make_run or ProcessRun)(opts, str(self.settings.path), self.log_path, estimates, song.label)
             self.song, self.sid, self.result_seen = song, body.get("song"), False
             self.want_score = self.prefs()["score"] == "on"
-            self.saved, self.last_saved, self.sent, self.style, self.lyrics, self.yamaha_choice, self.entry = {}, "", {}, None, None, {}, ""
+            self.saved, self.last_saved, self.sent, self.style, self.lyrics, self.entry = {}, "", {}, None, None, ""
             self._clear_results()
             self.job = {"quality": quality}
             self._write_journal(song)
@@ -810,9 +807,11 @@ class Backend:
         raw, score, kept, song = data.get("yamaha_raw"), data.get("score_raw"), data.get("kept") or {}, self.song
         style = raw if raw and self.prefs()["keyboard"] != "none" else None
         entry, folder = self.entry, kept.get("folder") or (str(self.history.sound(self.entry)) if self.entry else "")
+        run, choice = self.run, self._yamaha_choice(self._style(raw)) if raw else {}
         return Result(midi=(lambda: self.history.midi(entry)) if entry else Path(folder, kept.get("midi") or "song.mid").read_bytes,
-                      folder=Path(folder), kept=kept, yamaha=style, choice=self._yamaha_choice(self._style(raw)) if style else {},
-                      score=self._chosen(score) if score else None, lyrics=self._lyrics_text if raw else None,
+                      folder=Path(folder), kept=kept, yamaha=style, choice=choice if style else {},
+                      score=self._chosen(score) if score else None,
+                      lyrics=(lambda: self._lyrics_text(raw, run, entry, song, choice)) if raw else None,
                       tags={"title": song.title, "artist": song.artist, "album": song.album} if song else {})
 
     def _state(self, kind: str, result) -> str:
@@ -1004,6 +1003,8 @@ class Backend:
         from ..usb import BIGGEST, UsbError
 
         def told(part: float):
+            if self.close_ok:                         # the user closes the window: the keyboard gets its goodbye, and can play again
+                raise UsbError("SongToMIDI closes.")
             self.copied = round(100 * part)
 
         def step(k):
@@ -1061,12 +1062,16 @@ class Backend:
     def lyrics_sheet(self, choice=None) -> dict:
         """The lyrics with chords (lyrics.sheet), in the key of the style. LRCLIB gets the title and the artist the first time that the user wants the
         lyrics of this song."""
-        from ..lyrics import LyricsError, find, sheet
-
         raw, run, entry, song = self._yamaha(), self.run, self.entry, self.song
         if isinstance(choice, dict) and choice:
             self.yamaha_choice_keep(choice)
-        found = self.lyrics
+        return self._sheet(raw, run, entry, song, self._yamaha_choice(self._style(raw)))
+
+    def _sheet(self, raw, run, entry: str, song, choice: dict) -> dict:
+        """The lyrics of this song and no other one: the window can show another song while LRCLIB is asked."""
+        from ..lyrics import LyricsError, find, sheet
+
+        found = self.lyrics if self.run is run else None
         if found is None:
             try:
                 found = find(song.title, song.artist, float(raw["seconds"]))
@@ -1077,16 +1082,16 @@ class Backend:
                     self.lyrics = found
                 if entry:
                     self.history.update(entry, lyrics=found)
-        return sheet(raw, self._yamaha_choice(self._style(raw)), found)
+        return sheet(raw, choice, found)
 
-    def _lyrics_text(self) -> str:
+    def _lyrics_text(self, *of) -> str:
         from ..lyrics import text
 
-        return text(self.lyrics_sheet())
+        return text(self._sheet(*of))
 
     def print_lyrics(self, choice) -> dict:
         self.lyrics_sheet(choice)
-        return self._print_page("chords.html", "the lyrics", more="&what=lyrics")
+        return self._print_page("chords.html", "the chords")
 
     def _save(self, kinds: list[str], folder: str, run, entry: str, result, name: str) -> tuple[str, bool]:
         """-> the problem in words for the user ("": none), and True when another folder can help"""
@@ -1193,7 +1198,7 @@ class Backend:
             self.run = self.remembered = run
             self.entry, self.song, self.sid = sid, song, self._keep_song(song)["id"]
             self.want_score, self.result_seen = self.prefs()["score"] == "on", True
-            self.saved, self.last_saved, self.style, self.yamaha_choice = _saved(info), "", info.get("style"), {}
+            self.saved, self.last_saved, self.style = _saved(info), "", info.get("style")
             self.sent = _sent(info)
             self.lyrics = info.get("lyrics")
             self.job = info.get("job") or {}
@@ -1271,11 +1276,11 @@ class Backend:
 
     def yamaha_choice_keep(self, choice) -> dict:
         """The user changed something on the style page: it is there again when the song is opened from the history."""
-        from ..yamaha import check
+        from ..yamaha import PLAN, check
 
         if isinstance(choice, dict):
             kept = ("sections", "shift", "beat", "parts", "levels", "chosen", "keyboard", "others")
-            self.style = {"whole": True, **{k: choice[k] for k in kept if k in choice}}      # whole: see yamaha.newer
+            self.style = {"plan": PLAN, **{k: choice[k] for k in kept if k in choice}}      # see yamaha.newer
             try:                                      # no change: the song has no style of its own (History._tidy)
                 raw, first = self._yamaha(), self._yamaha_choice(self._first_style())
                 if not choice.get("others") and check(raw, self._yamaha_choice(self.style)) == check(raw, first):
@@ -1360,19 +1365,6 @@ class Backend:
         except (TypeError, ValueError, KeyError, AttributeError, StopIteration) as e:
             raise ApiError("The request is not valid.") from e
 
-    def chord_sheet(self) -> dict:
-        from ..yamaha import chord_sheet
-
-        return chord_sheet(self._yamaha(), self.yamaha_choice)
-
-    def print_chords(self, choice) -> dict:
-        self.yamaha_choice = dict(choice) if isinstance(choice, dict) else {}
-        try:
-            self.chord_sheet()
-        except (TypeError, ValueError, KeyError, AttributeError) as e:
-            raise ApiError("The request is not valid.") from e
-        return self._print_page("chords.html", "the chords")
-
     def _clear_results(self):
         """A result that did not go into the history."""
         from ..settings import cache_dir
@@ -1385,7 +1377,7 @@ class Backend:
         return self._print_page("print.html", "the score", "Open the MusicXML file in a music program and print it from "
                                 "there.")
 
-    def _print_page(self, page: str, what: str, hint: str = "", more: str = "") -> dict:
+    def _print_page(self, page: str, what: str, hint: str = "") -> dict:
         import webbrowser
 
         # The web browser keeps the address in its history, so it gets its own key: it can read only the score sheet and the
@@ -1395,7 +1387,7 @@ class Backend:
         with self.lock:
             self.print_tokens = {k: end for k, end in self.print_tokens.items() if end > now}
             self.print_tokens[key] = now + PRINT_TOKEN_S
-        if not self.url or not webbrowser.open(self.url.split("/?")[0] + f"/{page}?t={key}{more}"):
+        if not self.url or not webbrowser.open(self.url.split("/?")[0] + f"/{page}?t={key}"):
             raise ApiError(f"SongToMIDI could not open the web browser to print {what}.", hint)
         return {"ok": True}
 
@@ -1544,8 +1536,16 @@ class Backend:
                 self.previewer = Previewer(cache_dir() / "preview")
             return self.previewer
 
-    def preview(self, sid: str) -> dict:
-        """Find the audio stream of a search result (2 to 5 s): the window then plays /api/preview-audio?id=..."""
+    def preview(self, sid: str, warm: bool = False) -> dict:
+        """Find the audio stream of a search result (2 to 5 s): the window then plays /api/preview-audio?id=... warm: only start this work. The answer
+        comes at once, because the web view has 6 connections for all requests."""
+        if warm:
+            def start():
+                with contextlib.suppress(ApiError):               # the click on Listen tells the user
+                    self.preview(sid)
+
+            threading.Thread(target=start, daemon=True, name="preview").start()
+            return {"id": ""}
         from ..search import is_network_error
 
         song = self._song(sid)
@@ -1624,6 +1624,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         server_version = "SongToMIDI"
         protocol_version = "HTTP/1.1"
+        disable_nagle_algorithm = True       # an answer is two writes: without this, the second one can wait 40 ms
 
         def log_message(self, fmt, *args):   # keep requests out of the log file
             pass
@@ -1648,7 +1649,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 body = json.dumps(obj, ensure_ascii=False, allow_nan=False)
             except ValueError:              # NaN or infinity in a number: the window gets null for it
                 body = json.dumps(_finite(obj), ensure_ascii=False, allow_nan=False)
-            self._send(status, body.encode("utf-8"), "application/json; charset=utf-8")
+            self._send(status, body.encode("utf-8", "replace"), "application/json; charset=utf-8")
 
         def _host_ok(self) -> bool:
             port = self.server.server_address[1]
@@ -1658,7 +1659,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
             given = (self.headers.get("X-SongToMIDI") or (query.get("t") or [""])[0]).encode("utf-8", "replace")
             if secrets.compare_digest(given, token.encode("ascii")):
                 return True
-            if path in ("/api/score", "/api/chord-sheet", "/api/lyrics-sheet") and method == "GET":      # the print pages in the web browser
+            if path in ("/api/score", "/api/lyrics-sheet") and method == "GET":      # the print pages in the web browser
                 now = time.monotonic()
                 with backend.lock:
                     keys = [k for k, end in backend.print_tokens.items() if end > now]
@@ -1748,11 +1749,11 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 if name == "hello":
                     return backend.hello(q("page"))
                 if name == "search":
-                    return backend.search(q("q"), wide=q("wide") == "1", quick=q("quick") == "1", locale=q("locale"))
+                    return backend.search(q("q"), wide=q("wide") == "1", quick=q("quick") == "1")
                 if name == "options":
                     return backend.options(q("song"))
                 if name == "preview":
-                    return backend.preview(q("song"))
+                    return backend.preview(q("song"), q("warm") == "1")
                 if name == "run":
                     return backend.snapshot([k for k in q("have").split(",") if k])
                 if name == "score":
@@ -1769,8 +1770,6 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                     return backend.history_list()
                 if name == "keyboard-files":
                     return backend.keyboard_files(q("folder"))
-                if name == "chord-sheet":
-                    return backend.chord_sheet()
                 if name == "lyrics-sheet":
                     return backend.lyrics_sheet()
                 if name == "update":
@@ -1801,7 +1800,6 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                            "history-remove": lambda: backend.history_remove(body.get("id")),
                            "history-bring-back": lambda: backend.history_bring_back(body.get("id")),
                            "yamaha-volumes": lambda: backend.yamaha_volumes(body),
-                           "print-chords": lambda: backend.print_chords(body),
                            "lyrics": lambda: backend.lyrics_sheet(body),
                            "print-lyrics": lambda: backend.print_lyrics(body),
                            "prefs": lambda: backend.save_prefs(body),
@@ -2174,6 +2172,7 @@ def _splash(theme: str) -> str:
 
 
 FULL_BYTES = 20_000_000   # less free space than this: a file that could not be made did not fit
+SAVE_WAIT_S = 60          # a file is saved, or the keyboard is busy: the window closes when this is done, or after this time
 NO_ANSWER_S = 2           # a page that does not answer the close button for this time: the next click closes the window
 WATCHDOG_SECONDS = 30     # no page in the native window after this time: the window opens in a browser instead
 
@@ -2225,14 +2224,17 @@ def _show(backend: Backend, url: str) -> int:
                 window.events.before_show += before_show
             backend.paint_window = lambda theme: place.paint_title_bar(window, theme)
             backend.name_window = window.set_title
-            asked = {"at": 0.0, "answer": True}
+            asked = {"at": 0.0, "answer": True, "save": 0.0}
 
             def on_closing():
                 # A file is saved now: the window closes when it is complete. A conversion runs: ask in the page first (the page
                 # calls /api/quit when the user agrees). Only a page that does not answer lets a later click close the window.
-                if backend.save_lock.locked() and not backend.running and not backend.close_ok:
-                    threading.Thread(target=backend.quit, daemon=True).start()
-                    return False
+                if backend.save_lock.locked() and not backend.running:
+                    asked["save"] = asked["save"] or time.monotonic()
+                    if time.monotonic() - asked["save"] < SAVE_WAIT_S:             # a second click must not cut the file or the keyboard off
+                        if not backend.close_ok:
+                            threading.Thread(target=backend.quit, daemon=True).start()
+                        return False
                 if backend.running and not backend.close_ok:
                     now = time.monotonic()
                     if not asked["answer"]:

@@ -51,6 +51,7 @@
   --accent-press: oklch(0.410 0.112 150);
   --accent-text: oklch(0.455 0.122 150);  /* accent as text: links, selected labels */
   --accent-wash: oklch(0.945 0.028 150);  /* selected row background */
+  --accent-wash-hover: oklch(0.908 0.040 150);
   --on-accent: oklch(0.990 0.002 85);
   --focus: oklch(0.500 0.130 150);
   --danger: oklch(0.520 0.180 27);        /* a step that failed; the "Stop and discard" button */
@@ -197,6 +198,7 @@
   --accent-press: oklch(0.720 0.120 150);
   --accent-text: oklch(0.790 0.120 150);
   --accent-wash: oklch(0.300 0.040 150);
+  --accent-wash-hover: oklch(0.345 0.050 150);
   --on-accent: oklch(0.180 0.010 150);
   --focus: oklch(0.790 0.120 150);
   --danger: oklch(0.780 0.120 27);

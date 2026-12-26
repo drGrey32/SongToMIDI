@@ -59,7 +59,13 @@ def find(title: str, artist: str, seconds: float, ask=None) -> dict:
         raise LyricsError(NONE)
     known: dict = {}
     for query in ({"track_name": short, **({"artist_name": first} if first else {})}, {"q": f"{short} {first}".strip()}):
-        for entry in ask(query):
+        try:
+            got = ask(query)
+        except LyricsError:
+            if known:                                            # the first answer has the song: enough
+                break
+            raise
+        for entry in got:
             if isinstance(entry, dict) and entry.get("id") not in known and _fits(entry, short, artist):
                 known[entry.get("id")] = entry
         if any(e.get("hasWordSync") for e in known.values()):

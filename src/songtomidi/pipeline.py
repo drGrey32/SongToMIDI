@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from . import audio as A
-from . import card, sounds
+from . import card, names, sounds
 from . import dynamics as D
 from .live import LiveNotes, LiveSound
 from .merge import Part, build_midi, density, plan, stem_title
@@ -885,6 +885,7 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
         levels.close()
     step.phase, step.now = "Finding the nearest sounds", {"key": "sounds"}
     planned = sounds.choose(planned, paths, state.song_seconds or 0.0, state.check_stop)
+    names.give(planned)
     state.merge_lines = [line for _, _, line in planned]
     pm = build_midi(planned)
     curve = D.expression(fade)
@@ -1018,8 +1019,8 @@ def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords:
     from . import sections, yamaha
 
     try:
-        found = sections.choose(spec, grid, _note_parts(planned), found_chords, fades, _parts_heard(state, opts, stems))
-        if not found["sections"]:
+        found = sections.choose(spec, grid, _note_parts(planned), fades, _parts_heard(state, opts, stems))
+        if not found:
             return None
         out = yamaha.prepare(planned, grid, found, found_chords, state.score["key"],
                              opts.song.title or "", opts.song.artist or "", state.song_seconds or 0.0, _loud(grid, stems))

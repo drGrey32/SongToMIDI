@@ -82,11 +82,12 @@ def example_score() -> dict:
 def example_yamaha() -> dict:
     """The Yamaha screen of the test page: the same data as the app sends (src/songtomidi/yamaha.py) for each keyboard. The
     example backend sets the beats and the bars for the length of each song."""
-    names = [("Vocals · lead", "vocals", 52, ""), ("Vocals · backing", "vocals", 53, ""), ("Drums", "drums", 0, "Rhy2"),
-             ("Bass", "bass", 33, "Bass"), ("Guitar · melody", "guitar", 27, "Phr1"), ("Guitar · chords", "guitar", 25, "Chd1"),
-             ("Other", "other", 48, "Pad")]
+    names = [("Lead vocals", "vocals", 52, ""), ("Backing vocals", "vocals", 53, ""), ("Drums", "drums", 0, "Rhy2"),
+             ("Bass", "bass", 33, "Bass"), ("Electric lead guitar", "guitar", 27, "Phr1"),
+             ("Strummed acoustic guitar", "guitar", 25, "Chd1"), ("Strings", "other", 48, "Pad")]
     raw = {"title": "", "artist": "", "seconds": 0, "beats": [], "lines": [], "meter": 4, "compound": False, "sure": 0.98,
-           "tempo": 96, "key": {"fifths": 1, "mode": "major", "name": "G major"}, "sections": [], "phrases": [], "places": [0.0],
+           "tempo": 96, "key": {"fifths": 1, "mode": "major", "name": "G major"}, "sections": [], "phrases": [], "roles": {},
+           "looks": {}, "places": [0.0],
            "chords": [[7, 0, -1], [2, 0, -1], [4, 1, -1], [0, 0, -1]],
            "tracks": [{"id": i, "name": n, "stem": s, "drums": s == "drums", "program": p, "part": part,
                        "notes": np.zeros((9, 4)).tolist()} for i, (n, s, p, part) in enumerate(names)]}
@@ -95,8 +96,10 @@ def example_yamaha() -> dict:
 
 
 def popular_songs() -> list[list]:
-    """[title, artist, album, seconds, plays in millions]: the first part of the list of the app (popular.py), for the search field."""
-    return [[c[3], c[4], c[5], int(c[2]), float(c[0]) * (popular.ABROAD if c[6] else 1)] for *_, c in popular._rows()[:6000]]
+    """[title, artist, album, seconds, plays in millions]: the first part of the list of the app (popular.py), for the search field. The plays are
+    as popular.counted gives them."""
+    rows = [[c[3], c[4], c[5], int(c[2]), popular.counted(float(c[0]) * 1e6, c[6]) / 1e6] for *_, c in popular._list()[0]]
+    return sorted(rows, key=lambda r: -r[4])[:6000]
 
 
 def data_uri(path: Path, mime: str) -> str:

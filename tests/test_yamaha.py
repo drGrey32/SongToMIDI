@@ -15,6 +15,7 @@ from songtomidi import chords as C
 from songtomidi import keyboards
 from songtomidi import sections as S
 from songtomidi import stylefile as F
+from songtomidi import variations as V
 from songtomidi import yamaha as Y
 from songtomidi.merge import MergeLine, Part
 from songtomidi.score import PartIn, build, find_key, key_name
@@ -91,7 +92,7 @@ def raw_of(**kw):
     ch = C.find(parts, g.times, g.numbers, g.meter)
     planned = [(p.stem, Part(p.name.lower(), p.program, p.notes, p.is_drum), MergeLine(p.stem, p.name, len(p.notes), True))
                for p in parts]
-    raw = Y.prepare(planned, g, S.choose(spec, g, parts, ch), ch, score["key"], "Tést song", "Band", times[-1] + 1)
+    raw = Y.prepare(planned, g, S.choose(spec, g, parts), ch, score["key"], "Tést song", "Band", times[-1] + 1)
     return raw, times, lines
 
 
@@ -156,9 +157,10 @@ def test_the_sections_start_where_the_song_changes():
     assert tags[0] == "intro" and tags[-1] == "ending" and tags[1] == tags[3] != tags[2] == tags[4]
     by = {s["name"]: s for s in raw["sections"]}
     assert by["Intro 1"]["bar"] - first == 0 and by["Intro 1"]["bars"] == 4
-    assert by["Main A"]["bar"] - first in (4, 20) and by["Main B"]["bar"] - first in (12, 28)
+    assert by["Main A"]["bar"] - first in (4, 20) and by["Main B"]["bar"] - first in (12, 16, 28, 32)
     assert by["Fill A"]["bar"] - first == 19 and by["Fill B"]["bar"] - first in (11, 27)       # the bars with the toms that lead to them
-    assert by["Ending 1"]["bar"] - first == 36 and by["Ending 1"]["bars"] == 4
+    end = by["Ending 1"]["bar"] - first                       # F, G, then C for two bars: the song is fast
+    assert end + by["Ending 1"]["bars"] - 2 in (26, 38) and by["Ending 1"]["bars"] == 6
 
 
 def test_notes_that_leaked_into_the_vocals_are_not_a_singer():
@@ -168,17 +170,7 @@ def test_notes_that_leaked_into_the_vocals_are_not_a_singer():
     parts[3] = PartIn("Vocals", "vocals", False, np.concatenate([leak, parts[3].notes]), 52)
     g = grid_of(parts, heard)
     found = S.choose(spec, g, parts)
-    assert found["sections"][0]["name"] == "Intro 1" and found["phrases"][0][2] == "intro"
-
-
-def test_a_song_that_fades_out_ends_before_the_silence():
-    parts, times, _, heard, spec = song()
-    g = grid_of(parts, heard)
-    n, spec = len(spec), spec.copy()
-    spec[int(0.88 * n):] *= np.linspace(1, 0, n - int(0.88 * n))[:, None]
-    end = {s["name"]: s for s in S.choose(spec, g, parts, None, fades=True)["sections"]}["Ending 1"]
-    last = S.choose(spec, g, parts, None)["phrases"][-1][1]
-    assert end["bars"] in (4, 8) and end["bar"] + end["bars"] < last
+    assert found[0][2] == "intro" and found[1][2] == "verse"
 
 
 def test_very_short_songs_do_not_fail():
@@ -188,7 +180,7 @@ def test_very_short_songs_do_not_fail():
     parts = [p for p in parts if len(p.notes)]
     n = int((cut + 1) * B.FPS)
     g = grid_of(parts, heard[:n])
-    assert S.choose(spec[:n], g, parts)["sections"]
+    assert S.choose(spec[:n], g, parts)
 
 
 # ---- the file for the Yamaha app ------------------------------------------------------------------------------------------
@@ -448,7 +440,7 @@ def test_a_chosen_sound_stays_with_its_song(tmp_path, monkeypatch):
     b.save_prefs({"keyboard": "PSR-SX720"})
     before = b.yamaha()
     bass = next(t for t in before["tracks"] if t["name"] == "Bass")
-    assert before["names"] == list(S.NAMES) and before["soundNames"] == {}                   # the page needs the order of the buttons for "+"
+    assert before["names"] == list(V.NAMES) and before["soundNames"] == {}                   # the page needs the order of the buttons for "+"
     b.yamaha_choice_keep({"chosen": {str(bass["id"]): bass["voices"][1]["id"]}, "keyboard": "PSR-SX720"})
     assert bass["voices"][1]["kind"] == bass["voices"][0]["kind"]
     again = backend(tmp_path, monkeypatch, raw)
@@ -462,11 +454,11 @@ def test_sections_that_overlap_are_all_complete_in_the_file():
     first = raw["phrases"][1][0]
     choice = {"sections": [{"name": "Main A", "bar": first, "bars": 8}, {"name": "Main B", "bar": first, "bars": 4},
                            {"name": "Fill A", "bar": first + 3, "bars": 1},
-                           {"name": "Ending 1", "bar": first + 2, "bars": 4}]}
+                           {"name": "Intro 1", "bar": first + 2, "bars": 4}]}
     _, marks, tracks = read(Y.midi(raw, choice))
     bar, end = 4 * Y.PPQ, len(raw["lines"]) - 1 - first
-    # the ending has the first choice of its place in the song (the count starts there); the others come after the last bar of the song
-    assert [(n, t // bar + 2) for n, t in marks] == [("Ending 1", 2), ("End of Section", 6), ("Main A", end), ("Main B", end + 8),
+    # the intro has the first choice of its place in the song (the count starts there); the others come after the last bar of the song
+    assert [(n, t // bar + 2) for n, t in marks] == [("Intro 1", 2), ("End of Section", 6), ("Main A", end), ("Main B", end + 8),
                                                      ("Fill A", end + 12), ("End of Section", end + 13)]
     notes = [(on + 2 * bar, p) for on, _, p in tracks["Bass"][1]]
     part = lambda a, n: sorted((on - a * bar, p) for on, p in notes if a * bar <= on < (a + n) * bar)
@@ -481,44 +473,58 @@ def test_the_file_for_yamahas_app_has_the_whole_song():
     first = next(s["bar"] for s in raw["sections"] if s["name"] == marks[0][0])              # the count of the ticks starts at the first section
     at = {name: t // bar + first for name, t in marks if name != "End of Section"}
     in_place = [s for s in raw["sections"] if at[s["name"]] == s["bar"]]
-    assert {"Intro 1", "Main A", "Main B", "Ending 1"} <= {s["name"] for s in in_place}
+    assert {"Intro 1", "Main A", "Ending 1"} <= {s["name"] for s in in_place}
     assert all(at[s["name"]] >= len(lines) - 1 for s in raw["sections"] if s not in in_place)       # a fill inside a verse: also after the song
     for name, part in (("Bass", "Bass"), ("Piano", "Chd2")):
         notes = [n for t in raw["tracks"] if t["name"] == name for n in t["notes"]]
         song = {(int(np.searchsorted(lines, on + 0.03) - 1), p) for on, _, p, _ in notes}
-        assert song == {(on // bar + first, p) for on, _, p in tracks[part][1] if on // bar + first < len(lines) - 1}
+        end = next(s for s in raw["sections"] if s["name"] == "Ending 1")                    # its last two bars are the last chord
+        mine = {(on // bar + first, p) for on, _, p in tracks[part][1] if on // bar + first < len(lines) - 1}
+        last = range(end["bar"] + end["bars"] - 2, end["bar"] + end["bars"])
+        assert {x for x in song if x[0] not in last} == {x for x in mine if x[0] not in last}
 
 
-def test_a_button_has_the_whole_part_of_the_song():
-    part = lambda a, b, letter, role="verse": [a, b, letter, role, max(0, a - 1)]
-    phrases = [part(0, 1, "intro"), part(1, 12, "intro"), part(12, 20, "A"), part(20, 28, "A"), part(28, 32, "B", "chorus"), part(32, 40, "A"),
-               part(40, 90, "B", "chorus"), part(90, 130, "C", "bridge"), part(130, 138, "A"), part(138, 154, "ending")]
-    found = [{"name": n, "bar": a, "bars": b} for n, a, b in (("Intro 1", 4, 8), ("Main A", 20, 4), ("Main B", 60, 8), ("Main C", 100, 8),
-                                                             ("Fill A", 19, 1), ("Ending 1", 146, 6))]
-    bars = {s["name"]: (s["bar"], s["bars"]) for s in Y.whole(found, phrases)}
-    assert bars["Main A"] == (12, 16) and bars["Fill A"] == (19, 1)                 # two verses, one after the other
-    assert bars["Main B"] == (28, 4)                                               # a chorus of 50 bars is too long: the complete one
-    assert bars["Main C"] == (90, 32)                                              # there is only a long one: its first 32 bars
-    assert bars["Intro 1"] == (0, 12) and bars["Ending 1"] == (138, 14)             # to the last bar that sounds
-    assert [s["name"] for s in Y.whole(found, phrases)] == ["Intro 1", "Main A", "Main B", "Main C", "Fill A", "Ending 1"]
-
-
-def test_a_song_of_an_older_version_gets_whole_parts():
-    """It has the best 4 or 8 bars, and the instruments of these bars. What the user changed stays."""
+def test_a_song_of_an_older_version_gets_the_new_buttons():
+    """It has other bars, and the instruments of these bars. What the user changed stays."""
     now, _, _ = raw_of()
     best = [dict(s, bars=2) if s["name"].startswith("Main") else s for s in now["sections"]]
-    old = {**{k: v for k, v in now.items() if k != "whole"}, "sections": best, "tracks": [{**t, "part": "" if t["name"] == "Bass" else t["part"]}
-                                                                                         for t in now["tracks"]]}
+    old = {**{k: v for k, v in now.items() if k not in ("plan", "looks")}, "whole": True, "sections": best,
+           "phrases": [[*p[:4], p[6]] for p in now["phrases"]],
+           "tracks": [{**t, "part": "" if t["name"] == "Bass" else t["part"]} for t in now["tracks"]]}
     new = Y.renew(old)
-    assert new["sections"] == now["sections"] and [t["part"] for t in new["tracks"]] == [t["part"] for t in now["tracks"]]
+    assert new["sections"] == now["sections"] and new["phrases"] == now["phrases"]
+    assert [t["part"] for t in new["tracks"]] == [t["part"] for t in now["tracks"]]
     assert Y.renew(new) is new and Y.renew(now) is now
     parts = {str(t["id"]): t["part"] for t in old["tracks"]}
     mine = {"name": "Main B", "bar": best[0]["bar"], "bars": 4}
     kept = {"sections": [next(s for s in best if s["name"] == "Main A"), mine], "parts": parts, "shift": 1}
-    whole = next(s for s in now["sections"] if s["name"] == "Main A")
-    assert Y.newer(new, kept) == {"sections": [whole, mine], "shift": 1}
-    assert Y.newer(new, {**kept, "whole": True})["sections"] == kept["sections"]
+    first = next(s for s in now["sections"] if s["name"] == "Main A")
+    assert Y.newer(new, kept) == {"sections": [first, mine], "shift": 1}
+    assert Y.newer(new, {**kept, "plan": Y.PLAN})["sections"] == kept["sections"]
     assert Y.newer(new, {"parts": {**parts, "0": ""}}) == {"parts": {**parts, "0": ""}} and Y.newer(now, kept) == kept
+
+
+def test_an_ending_rings_and_dies_away():
+    """The last chord is the chord of the key on beat 1 of its bar. No note is cut: they all sound to the end, and get softer."""
+    raw, _, _ = raw_of()
+    for shift, root in ((0, 0), (2, 2)):
+        ending = next(s for s in Y._arrange(raw, Y.check(raw, {"shift": shift}))[0] if s["name"] == "Ending 1")
+        home, end = ending["home"], ending["beats"]
+        assert end - home == 8 and Y.fading(ending) == (home + 4, end)
+        for part, x in ending["notes"].items():
+            last = x[x[:, 0] >= home - 1e-6]
+            assert len(last) and (x[x[:, 0] < home - 1e-6][:, 1] <= home + 1e-6).all(), part
+            if part not in Y.DRUM_PARTS:
+                assert (last[:, 1] > end - 0.05).all() and {int(p - root) % 12 for p in last[:, 2]} <= {0, 4, 7} and (last[0, 2] - root) % 12 == 0
+    k = Keyboard(F.style(raw, {}))
+    section, q = k.sections["Ending A"], k.song.ticks_per_beat
+    bass = [((t - section["start"]) / q, m.value) for t, m in k.events
+            if m.type == "control_change" and m.control == 11 and m.channel == CHANNEL["Bass"] and t >= section["start"]]
+    late = [v for t, v in bass if t > home + 4]
+    assert all(v == 127 for t, v in bass if t <= home + 4) and late[-1] == V.FADE and late == sorted(late, reverse=True)
+    page = sf.read(io.BytesIO(Y.piece(raw, {}, "Ending 1", "Bass")), always_2d=True)[0][:, 0]
+    at = lambda beat: np.abs(page[int(beat * Y._beat_s(raw) * 32000):][:3200]).max()
+    assert at(home) > 0.02 and at(end - 0.3) < 0.1 * at(home)
 
 
 def test_a_choice_that_does_not_fit_the_song_is_not_used():
@@ -584,18 +590,17 @@ def test_random_songs_keep_the_rules_of_a_style_file(seed):
     parts = [PartIn(line.name, stem, p.is_drum, p.notes, p.program) for stem, p, line in planned]
     song_chords = C.find(parts, g.times, g.numbers, meter)
     assert len(song_chords) == len(g.times) - 1
-    found = S.choose(r.random((int(g.times[-1] * 50) + 50, 128)), g, parts, song_chords)
-    assert all(s["bar"] >= 0 and 1 <= s["bars"] <= S.EDGE_BARS + S.RING and s["bar"] + s["bars"] <= bars for s in found["sections"])
-    if not found["sections"]:
+    found = S.choose(r.random((int(g.times[-1] * 50) + 50, 128)), g, parts)
+    if not found:
         return
     key = build(parts, "", "", g, C.song_key(song_chords, g.bars)[0])["key"]
     raw = Y.prepare(planned, g, found, song_chords, key, "Song", "", g.times[-1])
+    assert all(s["bar"] >= 0 and 1 <= s["bars"] <= 8 and s["bar"] + s["bars"] <= bars for s in raw["sections"])
     raw["lift"] = [int(x) for x in r.choice([0, 0, 1, -2], bars)]
     for choice in ({}, {"beat": 1, "shift": -3}, {"parts": {str(t["id"]): "Rhy1" if t["drums"] else "Chd1" for t in raw["tracks"]}}):
         same_notes_on_the_keyboard(raw, choice)
         _, marks, _ = read(Y.midi(raw, choice))                                    # read: no note sounds two times
         assert marks[-1][0] == "End of Section" and all(t % (Y.PPQ // 2) == 0 for _, t in marks)
-        assert all(p["bars"] for p in Y.chord_sheet(raw, choice)["phrases"])
 
 
 # ---- the style file ------------------------------------------------------------------------------------------------------------
@@ -614,7 +619,7 @@ def same_notes_on_the_keyboard(raw, choice):
         wanted[s["name"]] = (s, sorted(notes, key=lambda n: (n[0], round(n[1] * beat * F.PPQ), n[3], n[4])))
     keyboard = Keyboard(F.style(raw, choice))
     assert set(keyboard.sections) == {F.MARKERS[n] for n in wanted}
-    tonic, minor = Y._tonic(raw, c["shift"])
+    tonic, minor = V.tonic(raw, c["shift"])
     for name, (s, notes) in wanted.items():
         section = keyboard.sections[F.MARKERS[name]]
         assert section["end"] - section["start"] == s["beats"] * beat * F.PPQ
@@ -671,19 +676,6 @@ def test_the_style_file_has_the_form_of_a_yamaha_style():
             assert all(sum(c.plays(kind) for c in rules if c.to == to) == 1 for kind in range(34))
     assert F.file_name("Für Elise - Beethoven") == "Fur Elise - Beethoven.sty"
     assert F.file_name("上を向いて歩こう") == "Song.sty" and len(F.file_name("x" * 200)) == 50
-
-
-def test_the_chord_sheet():
-    raw, _, _ = raw_of()
-    sheet = Y.chord_sheet(raw, {"shift": 2})
-    verse = next(p for p in sheet["phrases"] if p["section"] == "Main A")
-    assert [b[0] for b in verse["bars"][:4]] == ["D", "A", "Bm", "G"] and sheet["key"] == "D major" and verse["hold"] == ""
-    assert sheet["phrases"][0]["section"] == "Intro 1" and sheet["phrases"][-1]["section"] == "Ending 1"
-    # the player holds one chord in the intro and in the ending: the style changes the chords by itself
-    for p in (sheet["phrases"][0], sheet["phrases"][-1]):
-        assert p["hold"] == "D" and [c for bar in p["bars"] for c in bar if c] == ["D"] and len(p["bars"]) == 4
-    minor = dict(raw, key={"fifths": 0, "mode": "minor", "name": "A minor"})
-    assert Y.chord_sheet(minor, {})["phrases"][0]["hold"] == "Am"
 
 
 # ---- the style from the bars that were chosen ------------------------------------------------------------------------------------
@@ -760,12 +752,14 @@ def test_a_fill_lands_on_the_main_with_a_crash():
     """As in real style files: the crash of beat 1 is the last moment of the fill, so it does not come again when the Main repeats."""
     kit = [[float(k) / 2, k / 2 + 0.1, 42, 80] for k in range(40)] + [[k, k + 0.1, 38 if k % 2 else 36, 100] for k in range(20)]
     rows = lambda more: {"Rhy2": sorted((float(a), float(b), int(p), int(v)) for a, b, p, v in kit + more)}
-    heard = Y._landing(rows([[8.0, 8.1, 57, 90]]), 8.0, 16.0)
+    fill = {"Rhy2": np.array([[0, 0.1, 36, 100], [1, 1.1, 38, 100], *[[3 + k / 4, 3.1 + k / 4, 45, 90] for k in range(4)], [3, 3.1, 38, 90]], float)}
+    heard = Y._landing(rows([[8.0, 8.1, 57, 90]]), fill, 4, 8.0, 16.0)
     assert heard[:2] == ("Rhy2", 57) and heard[2] == pytest.approx(90 / 80)
-    assert Y._landing(rows([[16.0, 16.1, 49, 90]]), 8.0, 16.0)[1] == 49      # the crash that opens the Main at its own place in the song
-    assert Y._landing(rows([]), 8.0, 16.0) == ("Rhy2", 49, 0.0)              # not heard between the other drums: a soft one
-    assert Y._landing({"Rhy2": [r for r in rows([])["Rhy2"] if r[2] == 42]}, 8.0, 16.0) is None              # only a hi-hat: no drum kit
-    assert Y._landing({}, 8.0, 16.0) is None
+    assert Y._landing(rows([[16.0, 16.1, 49, 90]]), fill, 4, 8.0, 16.0)[1] == 49      # the crash that opens the Main at its own place in the song
+    assert Y._landing(rows([]), fill, 4, 8.0, 16.0) == ("Rhy2", 49, 0.0)              # not heard between the other drums: a soft one
+    toms = {"Rhy2": fill["Rhy2"][fill["Rhy2"][:, 2] != 38]}
+    assert Y._landing(rows([]), toms, 4, 8.0, 16.0) is None                  # a quiet song without a snare: no cymbal
+    assert Y._landing({}, {}, 4, 8.0, 16.0) is None
     raw, _, _ = raw_of()
     sections = {s["name"]: s for s in Y._levelled(raw, Y.check(raw, {}))[0]}
     fill, main = sections["Fill A"], sections["Main A"]
@@ -894,18 +888,6 @@ def test_the_names_of_the_chords_fit_the_key():
     assert C.xf_event(C.Chord(4, 0, 8))[3:6] == [0x33, 0x00, 0x45] and tuple(C.xf_event(C.Chord(8, 0))) == (0x43, 0x7B, 0x01, 0x26, 0x00, 0x7F, 0x7F)
 
 
-def test_the_chord_sheet_says_hold_only_where_the_section_plays():
-    raw, _, _ = raw_of()
-    end = next(s for s in raw["sections"] if s["name"] == "Ending 1")
-    short = [dict(s, bar=s["bar"] + 1, bars=2) if s["name"] == "Ending 1" else s for s in raw["sections"]]
-    last = Y.chord_sheet(raw, {"sections": short})["phrases"][-3:]
-    assert [(p["section"], p["hold"], p["bar"], len(p["bars"])) for p in last] == [
-        ("", "", end["bar"] + 1, 1), ("Ending 1", "C", end["bar"] + 2, 2), ("", "", end["bar"] + 4, 1)]
-    assert last[0]["bars"][0][0] == "F" and last[2]["bars"][0][0] == "C"
-    higher = Y.chord_sheet(dict(raw, lift=[0] * end["bar"] + [2] * 4), {})["phrases"][-1]
-    assert higher["hold"] == "D"                                             # the player is in the higher key now
-
-
 def test_a_bar_with_a_missing_note_gets_the_chord_of_its_repeats():
     """The same four chords eight times; in one bar, the note writer missed the third of the chord. E major is not in the key of C."""
     def names_of(whole):
@@ -981,7 +963,6 @@ def test_the_window_saves_the_yamaha_file(tmp_path, monkeypatch):
     assert save(b, out, "style", choice={"shift": 2})["style"] == name                  # the same file again, not a second one
     assert (out / name).read_bytes() != first
     assert {"kind": "style", "name": name, "folder": str(out), "sent": False} in b.snapshot([])["final"]["files"]
-    assert b.chord_sheet()["title"] == "Tést song"
     assert save(b, out, "app", choice={})["app"] == "Song - Band (Yamaha).mid"           # the second way: the file for Yamaha's app
     assert (out / "Song - Band (Yamaha).mid").read_bytes() == Y.midi(raw, {"keyboard": "PSR-SX720"})
     assert b.yamaha()["saved"] == {"name": name, "old": True}                            # the choice changed after the style was saved
@@ -1055,7 +1036,7 @@ def test_a_short_bar_inside_a_section_keeps_the_other_bars_in_time():
     """A 2/4 bar in a 4/4 song: each bar of the song starts on a bar line of the style, and the short bar plays its 2 beats again."""
     raw, *_ = raw_of(short_bar=6)
     short = next(i for i, (a, b) in enumerate(pairwise(raw["lines"])) if b - a == 2)
-    choice = {"sections": [{"name": "Ending 1", "bar": short - 1, "bars": 4}]}
+    choice = {"sections": [{"name": "Intro 1", "bar": short - 1, "bars": 4}]}
     c = Y.check(raw, choice)
     (section,), _, _ = Y._arrange(raw, c)
     assert section["beats"] == 16 and abs(section["seconds"] - 16 * Y._beat_s(raw)) < 1e-9
@@ -1066,8 +1047,8 @@ def test_a_short_bar_inside_a_section_keeps_the_other_bars_in_time():
     assert beats(4) == beats(6) != []
     assert all(b <= 16 + 1e-6 for _, b, _, _ in section["notes"]["Bass"])
     marks = read(Y.midi(raw, choice))[1]
-    assert marks == [("Ending 1", 0), ("End of Section", 16 * Y.PPQ)]
-    page = sf.read(io.BytesIO(Y.piece(raw, choice, "Ending 1", "Rhy2")))[0]
+    assert marks == [("Intro 1", 0), ("End of Section", 16 * Y.PPQ)]
+    page = sf.read(io.BytesIO(Y.piece(raw, choice, "Intro 1", "Rhy2")))[0]
     assert abs(len(page) / 32000 - section["seconds"] - Y.RING_S) < 0.01
 
 

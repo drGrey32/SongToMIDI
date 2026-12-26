@@ -11,6 +11,8 @@ body { margin: 0; }
   border-radius: var(--radius-control); background: var(--accent); color: var(--on-accent); font: inherit;
   font-weight: var(--weight-strong);
 }
+@media (hover: hover) { .tools button:hover { background: var(--accent-hover); } }
+.tools button:active { background: var(--accent-press); }
 .tools button:disabled { background: var(--surface-1); color: var(--text-2); }
 .tools button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .page { max-width: 718px; margin: 0 auto; padding: var(--space-6) var(--space-5) var(--space-8); }
@@ -24,18 +26,7 @@ h1 { margin: 0; font-size: var(--type-title-2); line-height: var(--lh-title-2); 
   .page { padding: 0; }
 }
 
-/* The chord sheet: 4 bars on a line, each beat a chord or a stroke */
 .facts { margin: 0 0 var(--space-5); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
 .facts:empty { display: none; }
-.phrase { margin-bottom: var(--space-4); break-inside: avoid; }
-.phrase h2 { margin: 0 0 var(--space-1); font-size: var(--type-label); line-height: var(--lh-label); font-weight: var(--weight-strong); }
-.phrase .hold { margin: 0 0 var(--space-2); font-size: var(--type-label); line-height: var(--lh-label); color: var(--text-2); }
-.bars { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-left: 1px solid var(--text); }
-.bar-cell { position: relative; padding: var(--space-4) var(--space-2) var(--space-2); border-right: 1px solid var(--text); border-bottom: 1px solid var(--line); }
-.bar-n { position: absolute; top: 0; left: var(--space-1); font-size: var(--type-caption); line-height: var(--lh-caption); color: var(--text-2); }
-.beats { display: grid; }
-.chord { position: relative; z-index: 1; justify-self: start; padding-right: var(--space-1); background: var(--page); font-weight: var(--weight-strong); white-space: nowrap; }
-.beat { color: var(--text-2); }
-
 /* The lyrics with chords: two columns of a smaller size, so that a song takes fewer pages */
 #chords.lyrics { columns: 2; column-gap: var(--space-5); font-size: var(--type-label); line-height: var(--lh-label); }

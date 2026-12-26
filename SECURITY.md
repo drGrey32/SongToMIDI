@@ -42,7 +42,7 @@ search words and the recordings that the user chooses. This is necessary for the
 The window page cannot connect to any other host: its content security policy allows scripts, styles, fonts, sound
 and connections from the window's own server only (`'self'`), and pictures from the album-art hosts above.
 
-**The keyboard on a USB cable** (`usb.py`): SongToMIDI asks each MIDI device of the computer one time who it is (a standard MIDI message). It connects to a
+**The keyboard on a USB cable** (`usb.py`): SongToMIDI asks each MIDI device of the computer one time who it is (a standard MIDI message), and a device with a name of Yamaha again while it does not answer. It connects to a
 Yamaha keyboard only: to read the names and sizes of its files when the user opens the list of files, to write one new file (a style, or the lyrics with chords) when the user clicks
 **Send to**, and to copy, rename, move or delete the one file or folder that the user chose. **Delete** asks first. SongToMIDI never replaces a file, and it does not
 change the keyboard's own folders and the Expansion Packs. The first time, it tests these functions with its own small file and folder ("SongToMIDI test") and deletes

@@ -17,6 +17,7 @@ player does not have to correct the mixer of the keyboard.
 """
 from __future__ import annotations
 
+import functools
 from itertools import pairwise
 
 import numpy as np
@@ -111,6 +112,7 @@ def playing(kind: str, sections: list[tuple[np.ndarray, float]], beat_s: float) 
     return float(_db(np.mean(x[_db(x) >= _db(np.mean(x)) - GATE]))) if len(x) else -120.0
 
 
+@functools.lru_cache(6)
 def weighting(n: int, rate: int) -> np.ndarray:
     """The K-weighting of ITU-R BS.1770 as a power gain for each bin of a real FFT of n samples."""
     z = np.exp(-2j * np.pi * np.fft.rfftfreq(n))
@@ -140,15 +142,13 @@ def heard(paths: dict[str, str], times) -> dict[str, list[float]]:
     out = {}
     for stem, path in paths.items():
         with sf.SoundFile(path) as f:
-            row, known = [], {}
+            row = []
             for a, b in pairwise(times):
                 first, n = int(round(a * f.samplerate)), max(1, int(round((b - a) * f.samplerate)))
                 f.seek(min(max(0, first), f.frames))
                 x = f.read(max(0, min(n, n + first)), dtype="float32", always_2d=True)       # bar 1 can start before 0 s
                 size = 1 << int(np.ceil(np.log2(n)))
-                w = known.setdefault(size, None)
-                if w is None:
-                    w = known[size] = weighting(size, f.samplerate).astype(np.float32)
+                w = weighting(size, f.samplerate)
                 power = sum(float((np.abs(np.fft.rfft(c, size)) ** 2 * w).sum()) for c in x.T) if len(x) else 0.0
                 row.append(round(float(_db(2 * power / size / n)), 1))
             out[stem] = row

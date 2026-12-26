@@ -33,6 +33,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
   /* What the user can do with these files and folders: [name, key, function]. The last one deletes. */
   function functions(list) {
     const free = list.length > 0 && list.every((r) => !r.fixed), one = list.length === 1 && list[0], out = [];
+    if (busy) return out;                                            // one change after the other: the line at the bottom says what runs
     if (one && one.folder) out.push(["Open", "Enter", () => open(one.path)]);
     if (list.length && list.every((r) => !r.folder) && can.includes("copy")) out.push(["Copy to computer", "", () => copy(list)]);
     if (one && free && can.includes("rename")) out.push(["Rename", "F2", () => askName(one)]);
@@ -65,7 +66,6 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     naming = false;
     grid.replaceChildren(...rows.map(tile));
     $("files-empty").hidden = rows.length > 0 || !here;
-    $("files-back").disabled = !trail.length;
     const path = [];
     for (let p = here; p; p = parentOf(p)) path.unshift(p);
     $("files-path").replaceChildren(...path.map((p) => {
@@ -102,7 +102,9 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
       t.tabIndex = t === focus ? 0 : -1;
       t.toggleAttribute("data-moves", !!moving && moving.some((r) => r.path === t.dataset.path));
     }
-    $("files-new").hidden = !canMake() || !!moving;
+    $("files-new").hidden = busy || !canMake() || !!moving;
+    $("files-back").disabled = busy || !trail.length;
+    for (const b of box.querySelectorAll(".side-place, button.crumb")) b.disabled = busy;
     const bar = $("files-do");
     if (moving) {
       const go = press("Move here", "primary", () => move(moving, here));
@@ -159,6 +161,8 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     busy = true;
     const mine = asked, out = [];
     box.setAttribute("aria-busy", "true");
+    paint();
+    focusOn(first);
     try {
       for (const [i, row] of list.entries()) {
         setText(note, doing + " “" + row.name + "”" + (list.length > 1 ? ", " + (i + 1) + " of " + list.length : "") + "…");
@@ -172,6 +176,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     } catch (e) { if (mine === asked) setProblem(note, words(e)); }
     busy = false;
     box.removeAttribute("aria-busy");
+    paint();
     return out;
   }
   /* The changes show; these files are selected now */
@@ -405,7 +410,7 @@ window.SongToMIDIKeyboard = { start({ $, el, icon, api, state, size, amount, wor
     if (not.length || got.left.length) setText(note, [not.length ? "SongToMIDI cannot do this on this keyboard: " + not.join(", ") + "." : "",
       got.left.length ? "“" + got.left.join("”, “") + "” from the test stays on the keyboard. You can delete it there." : ""].filter(Boolean).join(" "));
   }
-  button.addEventListener("click", () => { show(); openModal(box, $("plug-h")); });
+  button.addEventListener("click", () => { if (!busy) show(); openModal(box, $("plug-h")); });       // a copy goes on while the window is closed
   closesWith(box, $("plug-close"), () => { menu.hidden = true; closeModal(box, button.hidden ? $("history-btn") : button); });
 
   return {

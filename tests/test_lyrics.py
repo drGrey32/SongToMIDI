@@ -74,6 +74,19 @@ def test_the_times_of_the_words_come_from_each_entry_that_has_them():
         assert L._words(bad) == []
 
 
+def test_a_second_question_without_an_answer_keeps_the_first_answer():
+    asked = []
+
+    def ask(words):
+        asked.append(words)
+        if len(asked) > 1:
+            raise L.LyricsError("LRCLIB does not answer.")
+        return [entry()]
+    assert L.find("River Stones", "The Band", 30.0, ask) and len(asked) == 2
+    with pytest.raises(L.LyricsError, match="does not answer"):                # nothing is known: the user reads why
+        L.find("River Stones", "The Band", 30.0, ask)
+
+
 def test_the_lines_of_an_lrc_text():
     assert L._lines("[ar: x]\n[00:05.50][01:00.00] Oh <00:05.70> river\n[00:09]\n[00:07.1] ♪\nwords") == [
         (5.5, "Oh river"), (7.1, ""), (9.0, ""), (60.0, "Oh river")]

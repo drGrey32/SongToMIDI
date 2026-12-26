@@ -1,6 +1,6 @@
 // The rules for the JavaScript of the window. Run: npx eslint .   (no other package is necessary)
 const browser = ["window", "document", "location", "history", "localStorage", "navigator", "performance", "console", "fetch", "URL", "URLSearchParams", "Blob",
-  "FormData", "Option", "Image", "Audio", "AudioContext", "Node", "Event", "CustomEvent", "KeyboardEvent", "AbortController", "DOMException", "MutationObserver",
+  "FormData", "Option", "Image", "Audio", "AudioContext", "OfflineAudioContext", "AudioBufferSourceNode", "Node", "Event", "CustomEvent", "KeyboardEvent", "AbortController", "DOMException", "MutationObserver",
   "ResizeObserver", "IntersectionObserver", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "getComputedStyle", "matchMedia",
   "setTimeout", "clearTimeout", "setInterval", "clearInterval", "queueMicrotask", "devicePixelRatio", "innerWidth", "innerHeight", "CSS", "HTMLElement"];
 const node = ["require", "process", "__dirname"];

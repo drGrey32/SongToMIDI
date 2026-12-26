@@ -9,6 +9,7 @@ from test_yamaha import Done, backend, raw_of, save
 
 from songtomidi.history import KEEP, History
 from songtomidi.search import Song
+from songtomidi.yamaha import PLAN
 
 
 def finished(tmp_path, raw, name="Song", sound=True, score=None):
@@ -109,7 +110,7 @@ def test_a_song_opens_again_with_its_edits_and_its_sound(tmp_path, monkeypatch, 
     assert [f["name"] for f in snap["final"]["files"] if f["name"]] == ["Dreams - Band.mid", name]
     assert snap["data"]["final:0"] == [0.0, 1.0, 40.0] and "env:drums" not in snap["data"] and "yamaha_raw" not in snap["data"]
     page = again.yamaha()
-    assert page["choice"] == {**edit, "whole": True} and page["saved"] == {"name": name, "old": False} and page["audio"] == ["bass", "drums"]
+    assert page["choice"] == {**edit, "plan": PLAN} and page["saved"] == {"name": name, "old": False} and page["audio"] == ["bass", "drums"]
     before = (out / name).read_bytes()
     assert save(again, out, "style", choice=edit)["style"] == name and (out / name).read_bytes() == before
     assert not list((tmp_path / "cache" / "results").glob("*"))                    # the result moved into the history
@@ -320,7 +321,7 @@ def test_the_window_asks_for_the_history(tmp_path, monkeypatch, raw):
         assert call("history-open", {"id": "../.."})[0] == 404 and call("history-remove", {})[0] == 404
         assert call("yamaha-sound?stem=bass&from=0&to=1")[1][:4] == b"RIFF"
         assert call("yamaha-sound?stem=../../info&from=0&to=1")[0] == 404 and call("yamaha-sound?stem=bass&from=x&to=1")[0] == 400
-        assert call("yamaha-choice", {"shift": 1})[0] == 200 and b.yamaha()["choice"] == {"shift": 1, "whole": True}
+        assert call("yamaha-choice", {"shift": 1})[0] == 200 and b.yamaha()["choice"] == {"shift": 1, "plan": PLAN}
         assert call("yamaha-app", {})[0] == 200 and opened == [server.YAMAHA_APP]
     finally:
         srv.shutdown()

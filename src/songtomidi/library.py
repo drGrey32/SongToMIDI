@@ -92,25 +92,25 @@ def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS, louder=
         return out[: int(seconds * RATE)]
     pitches, fade = np.asarray(pitches), int(0.1 * RATE)
     keep, turn = int(0.45 * RATE), int((HOLD - 0.05) * RATE)     # a longer note repeats the last part of the recorded one ...
-    fades: dict[int, float] = {}
-    for a, b, p, v in rows:
-        if not 0 <= a < seconds:
-            continue
+    ramp = np.linspace(1, 0, fade, dtype=np.float32)
+    rows = rows[(rows[:, 0] >= 0) & (rows[:, 0] < seconds)]
+    sizes = np.maximum((np.minimum(rows[:, 1] - rows[:, 0], seconds - rows[:, 0] + 1.5) * RATE).astype(int), 1)
+    for p in np.unique(rows[:, 2]):                              # the longest note of a pitch; the shorter ones are its start
+        mine = np.flatnonzero(rows[:, 2] == p)
         j = int(np.argmin(np.abs(pitches - p)))
-        x, ratio, n = sound[j], 2 ** ((p - pitches[j]) / 12), int(min(b - a, seconds - a + 1.5) * RATE)
-        at = np.arange(max(n, 1) + fade) * ratio
+        x, at = sound[j], np.arange(int(sizes[mine].max()) + fade) * 2 ** ((p - pitches[j]) / 12)
         where = np.where(at < turn, at, keep + (at - turn) % (turn - keep))
         k = where.astype(np.int64)
         y = x[k] + (x[np.minimum(k + 1, len(x) - 1)] - x[k]) * (where - k)
         if at[-1] > turn:                                        # ... and dies away as before
-            if j not in fades:
-                loud = [np.sqrt(np.mean(np.square(x[s: s + 3200]))) + 1e-9 for s in (keep, turn - 3200)]
-                fades[j] = min(0.0, float(np.log(loud[1] / loud[0]))) / (turn - 3200 - keep)
-            y = y * np.exp(fades[j] * np.maximum(0, at - turn))
-        y[-fade:] *= np.linspace(1, 0, fade)
-        i = int(a * RATE)
-        y = y[: len(out) - i]
-        out[i: i + len(y)] += (y * (v / 100) ** 1.5).astype(np.float32)
+            loud = [np.sqrt(np.mean(np.square(x[s: s + 3200]))) + 1e-9 for s in (keep, turn - 3200)]
+            y = y * np.exp(min(0.0, float(np.log(loud[1] / loud[0]))) / (turn - 3200 - keep) * np.maximum(0, at - turn))
+        y = y.astype(np.float32)
+        for (a, _, _, v), n in zip(rows[mine], sizes[mine]):
+            i, gain = int(a * RATE), np.float32((v / 100) ** 1.5)
+            for start, note in ((i, y[:n] * gain), (i + n, y[n: n + fade] * ramp * gain)):
+                note = note[: max(0, len(out) - start)]
+                out[start: start + len(note)] += note
     return out[: int(seconds * RATE)]
 
 

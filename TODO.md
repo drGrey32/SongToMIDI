@@ -6,7 +6,7 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
 `src/songtomidi/yamaha.py`).
 
 - [x] Find the chord in each bar (`chords.py`).
-- [x] Find the intro, the main sections, the fills and the ending (`sections.py`), with a network that knows the parts of a song.
+- [x] Find the intro, the main sections, the fills and the ending (`sections.py`, `variations.py`), with a network that knows the parts of a song.
 - [x] Play the style with the chosen sounds before it is saved (`yamaha.piece`).
 - [x] Put the tracks into the 8 parts of a style. Leave out the vocals.
 - [x] Let the user listen to the sections and correct them.

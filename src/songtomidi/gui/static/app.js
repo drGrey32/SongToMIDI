@@ -31,12 +31,12 @@
     const post = (path, body = {}) => ask(path, asJson(body)).then((r) => r.json());
     const sound = (path, init = {}) => ask(path, init).then((r) => r.arrayBuffer());
     const sendFile = (path, file) => ask(path, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) }, body: file }).then((r) => r.json());
-    const x = encodeURIComponent, HOME = "&locale=" + x(navigator.language || "");          // songs that only another country knows come lower
+    const x = encodeURIComponent;
     return {
       hello: (page) => get("/api/hello?page=" + x(page)),
-      search: (q, wide, signal) => get("/api/search?q=" + x(q) + (wide ? "&wide=1" : "") + HOME, signal),
-      quick: (q) => get("/api/search?quick=1&q=" + x(q) + HOME),
-      preview: (song) => get("/api/preview?song=" + x(song)),
+      search: (q, wide, signal) => get("/api/search?q=" + x(q) + (wide ? "&wide=1" : ""), signal),
+      quick: (q, signal) => get("/api/search?quick=1&q=" + x(q), signal),
+      preview: (song, warm) => get("/api/preview?song=" + x(song) + (warm ? "&warm=1" : "")),
       previewSrc: (id) => "/api/preview-audio?id=" + x(id) + "&t=" + x(token),
       resolve: (text) => post("/api/resolve", { text }),
       upload: (file) => sendFile("/api/upload", file),
@@ -54,7 +54,6 @@
       printScore: () => post("/api/print-score"),
       yamaha: () => get("/api/yamaha"),
       yamahaVolumes: (choice) => post("/api/yamaha-volumes", choice),
-      printChords: (choice) => post("/api/print-chords", choice),
       yamahaKeep: (choice) => post("/api/yamaha-choice", choice),
       yamahaApp: () => post("/api/yamaha-app"),
       keyboardFiles: (folder) => get("/api/keyboard-files?folder=" + x(folder)),
@@ -501,7 +500,7 @@
     if (!text) { more.hidden = true; return; }
     const b = el("button", "btn quiet", "Search more places");
     b.type = "button";
-    b.addEventListener("click", () => runSearch(text, true));
+    b.addEventListener("click", () => { q.focus(); runSearch(text, true); });          // this button goes away
     more.append(b);
     more.hidden = false;
   }
@@ -510,7 +509,14 @@
     stale = false;
     // A refresh of the same search (SoundCloud answered) keeps the row that the user selected with the arrow keys.
     const was = active >= 0 && found[active] ? found[active].title + "\n" + found[active].artist : null;
+    const before = found, focus = results.contains(document.activeElement) ? document.activeElement.dataset.key : "";
     found = list;
+    // The same songs again, perhaps now with their lengths: the rows stay, so that a click between two answers is not lost
+    if (list.length === before.length && list.length === results.children.length && list.every((s, i) => previewKey(s) === previewKey(before[i]) && s.kind === before[i].kind && !s.path === !before[i].path)) {
+      list.forEach((s, i) => paintLength(results.children[i].querySelector(".result-len"), s));
+      paintTime();
+      return;
+    }
     active = -1;
     // A song that stays keeps its picture: a new one would blink while it loads
     const art0 = new Map(Array.from(results.children, (li) => [li.dataset.thumb, li.querySelector(".art")]));
@@ -535,32 +541,31 @@
         text.append(line);
       }
       text.setAttribute("role", "gridcell");
-      const len = el("div", "result-len", s.length || "");
+      const len = el("div", "result-len");
       len.setAttribute("role", "gridcell");
-      if (s.length) len.setAttribute("aria-label", "Length " + s.length);
+      if (!s.path) len.dataset.key = previewKey(s);
+      paintLength(len, s);
       li.append(art, text, len);
       if (!s.path) {
         // Listen before the choice: the right recording, not a live version or a cover
         const b = listenButton(s.title);
         b.dataset.key = previewKey(s);
-        b.addEventListener("click", (e) => { e.stopPropagation(); togglePreview(s); });
+        b.addEventListener("click", (e) => { e.stopPropagation(); togglePreview(found[i]); });
         b.addEventListener("pointerdown", (e) => e.stopPropagation());
         // The pointer on the button: find the sound now (2 to 5 s), so it starts sooner after the click
         // (after 300 ms on it: a pointer that only moves over the list must not ask YouTube for every song)
         let rest = 0;
-        b.addEventListener("pointerenter", () => { rest = setTimeout(() => warmPreview(s), 300); });
+        b.addEventListener("pointerenter", () => { rest = setTimeout(() => warmPreview(found[i]), 300); });
         b.addEventListener("pointerleave", () => clearTimeout(rest));
-        b.addEventListener("focus", () => warmPreview(s));
+        b.addEventListener("focus", () => warmPreview(found[i]));
         const cell = el("div");
         cell.setAttribute("role", "gridcell");
         cell.append(b);
         li.appendChild(cell);
-        len.dataset.key = b.dataset.key;
-        len.dataset.length = s.length || "";
       } else {
         li.classList.add("no-listen");
       }
-      li.addEventListener("click", () => choose(s));
+      li.addEventListener("click", () => choose(found[i]));
       li.addEventListener("pointermove", () => setActive(i, false));
       results.appendChild(li);
     });
@@ -570,10 +575,18 @@
     paintPreview();
     q.setAttribute("aria-expanded", String(list.length > 0));
     q.removeAttribute("aria-activedescendant");
+    const back = focus && [...results.querySelectorAll("button.listen")].find((b) => b.dataset.key === focus);
+    if (focus) (back || q).focus();
     if (was) {
       const i = list.findIndex((s) => s.title + "\n" + s.artist === was);
       if (i >= 0) setActive(i, false);
     }
+  }
+
+  function paintLength(len, s) {
+    len.dataset.length = s.length || "";
+    setText(len, s.length || "");
+    if (s.length) len.setAttribute("aria-label", "Length " + s.length);
   }
 
   function setActive(i, scroll) {
@@ -594,11 +607,13 @@
 
   // ---- The quick list: the songs that YouTube Music shows under its own search field (about 0.1 s). They show at
   // once; the full search (about 0.5 s) keeps them in place, adds their lengths and puts more songs below them.
-  let quickSeq = 0, quickShown = 0, fullFor = "";
+  let quickSeq = 0, quickShown = 0, fullFor = "", quickWaits = [];
   async function runQuick(text) {
-    const seq = ++quickSeq;
+    const seq = ++quickSeq, stop = new AbortController();
+    quickWaits.push(stop);                     // the web view has 6 connections for all requests: 2 for this list
+    if (quickWaits.length > 2) quickWaits.shift().abort();
     try {
-      const r = await api.quick(text);
+      const r = await api.quick(text, stop.signal);
       // While the user types fast, the songs for the first letters show too: they are close, and they come now
       const now = q.value.trim();
       if (seq <= quickShown || fullFor === now || !now.startsWith(text) || !r.songs.length) return;
@@ -606,6 +621,7 @@
       showResults(r.songs);
       stale = text !== now;                    // Enter must not pick from the list for the first letters
     } catch { /* only a head start: the full search shows the problem, if there is one */ }
+    quickWaits = quickWaits.filter((x) => x !== stop);
   }
   function stopQuick() {
     quickShown = ++quickSeq;                   // the answers that still come are not needed
@@ -656,7 +672,7 @@
   function warmPreview(s) {
     if (warmed.has(s.id) || warmed.size > 40) return;
     warmed.add(s.id);
-    api.preview(s.id).catch(() => warmed.delete(s.id));
+    api.preview(s.id, true).catch(() => warmed.delete(s.id));
   }
   function togglePreview(s) {
     const on = preview.key === previewKey(s);
@@ -686,7 +702,7 @@
   let pendingSince = 0;
   async function runSearch(text, wide, again) {
     const seq = ++searchSeq;
-    if (!again) pendingSince = 0;
+    if (!again) { pendingSince = 0; warmed.clear(); }
     if (searchAbort) searchAbort.abort();
     searchAbort = new AbortController();
     clearTimeout(slowTimer);
@@ -1029,8 +1045,9 @@
     clearTimeout(startTimer);
     const make = $("make");
     make.disabled = true;
+    const song = state.song;
     try {
-      await api.start({ song: state.song.id, quality: state.choice.quality, split: state.splitOn });
+      await api.start({ song: song.id, quality: state.choice.quality, split: state.splitOn });
     } catch (e) {
       make.disabled = false;
       if (e.code === "running") { follow(NEW_RUN); return; }     // it runs already (a second click): show it
@@ -1042,6 +1059,7 @@
       startProblem(e);
       return;
     }
+    if (state.song !== song) setSong(song);                 // the user chose another song before the answer: this one is converted
     state.styleOpen = false;
     yamaha.forget();
     follow(NEW_RUN);
@@ -1137,6 +1155,7 @@
     if (snap.status === "finished") { renderDone(snap); show("done"); say("Converted"); }
     else if (snap.status === "stopped") { state.run = null; show("quality"); }
     else showProblem(snap.error, snap);
+    if (past.open) api.history().then(renderPast, () => {});         // its songs can be opened again, and the new one is there
   }
 
   function renderRun(snap) {
@@ -1281,6 +1300,7 @@
   /* then: what gets the focus, when it is not the control that opened the dialog */
   function closeModal(d, then) {
     if (!d.open) return;
+    clearTimeout(modalTimers.get(d));
     d.classList.add("leaving");
     modalTimers.set(d, setTimeout(() => { d.close(); d.classList.remove("leaving"); if (then) then.focus({ preventScroll: true }); }, Math.max(ms("--dur-modal-exit"), ms("--dur-scrim-exit"))));
   }
@@ -1754,7 +1774,15 @@
   const folderName = (path) => path.split(/[\\/]/).filter(Boolean).pop() || path;
   const chosen = (f) => state.choice.save.includes(f.kind);
   function renderSave() {
-    const list = $("save-list"), focus = document.activeElement && list.contains(document.activeElement) ? document.activeElement.id : "";
+    const list = $("save-list"), now = JSON.stringify([state.run.final.files, state.choice.folder, state.sending, styleFor(), !!state.plugged, state.keyboard, state.askKeyboard]);
+    // Nothing changed: the rows stay. New ones between the press and the release of the mouse would lose the click with which the user comes back
+    if (list.dataset.now === now) {
+      for (const f of state.run.final.files) $("save-" + f.kind).checked = chosen(f);
+      paintSave();
+      return;
+    }
+    list.dataset.now = now;
+    const focus = document.activeElement && list.contains(document.activeElement) ? document.activeElement.id : "";
     list.replaceChildren(...state.run.final.files.map((f) => {
       const [name, end, use] = FILES[f.kind], li = el("li", "save-row"), label = el("label", "choice"), input = el("input");
       input.type = "checkbox";
@@ -1792,7 +1820,8 @@
   /* In the row of the keyboard style: the way to its page, and the way to the connected keyboard. With no keyboard: which one it is for, while
      SongToMIDI does not know it. */
   function styleTools(f) {
-    const open = el("button", "btn secondary", "Listen and change");
+    const open = el("button", "btn secondary", "Edit");
+    open.setAttribute("aria-label", "Edit the keyboard style");
     open.type = "button";
     open.id = "to-yamaha";
     open.addEventListener("click", () => yamaha.open());
@@ -1823,11 +1852,13 @@
     open.addEventListener("click", async () => { if (await showLyrics()) goToScore(true); });
     return [open, ...sendButton(f)];
   }
+  let saving = false;
   function paintSave() {
+    if (!state.run || !state.run.final) return;            // the same song is converted again
     const files = state.run.final.files, open = files.filter((f) => chosen(f) && !isSaved(f)), saved = files.filter((f) => f.name), done = saved.length > 0 && !open.length;
     const b = $("save");
     setText(b, open.length > 1 || open.some((f) => f.kind === "tracks") ? "Save files" : "Save file");
-    b.disabled = !open.length;
+    b.disabled = saving || !open.length;
     b.hidden = done;
     if (!files.some(chosen)) setText($("save-note"), "Choose a file.");
     else if ($("save-note").textContent === "Choose a file.") setText($("save-note"), "");
@@ -1855,11 +1886,12 @@
   }
   $("save").addEventListener("click", async () => {
     const b = $("save"), song = state.song, files = state.run.final.files, busy = icon("busy", "busy");
-    b.disabled = true;
+    b.disabled = saving = true;
     b.setAttribute("aria-busy", "true");
     const late = setTimeout(() => b.prepend(busy), 1000);           // a short save shows no sign of work
     setText($("save-note"), "");
     const { problem } = await saveFiles(files.filter((f) => chosen(f) && !isSaved(f)).map((f) => f.kind), yamaha.choices());
+    saving = false;
     b.removeAttribute("aria-busy");
     clearTimeout(late);
     busy.remove();                             // it is gone already when the button got another text
@@ -1999,7 +2031,7 @@
     $("show-lyrics").checked = sung;
     $("show-notes").checked = !sung;
     setText($("score-h"), view ? "Score sheet" : "Lyrics with chords");
-    setText($("print-score-word"), sung ? "Print lyrics" : "Print score");
+    setText($("print-score-word"), sung ? "Print chords" : "Print score");
     $("sheet-lyrics").hidden = $("sheet-facts").hidden = !sung;
     $("sheet-systems").hidden = sung;
     $("score-parts").hidden = sung;
@@ -2013,18 +2045,19 @@
   }
   const lyricsKey = () => { const c = yamaha.choices() || {}; return [c.shift || 0, c.beat || 0].join(); };
   /* The lyrics come from the internet one time, when the user wants them. -> true when they show */
+  let lyricsAsked = 0;
   async function showLyrics() {
-    const run = state.run, song = state.song, note = $("score").hidden ? $("save-note") : $("score-note");
+    const mine = ++lyricsAsked, run = state.run, song = state.song, note = $("score").hidden ? $("save-note") : $("score-note");
     let sheet;
     setText(note, "Getting the lyrics…");
     try { sheet = await api.lyrics(yamaha.choices() || {}); } catch (e) {
-      if (state.song !== song) return false;
+      if (state.song !== song || mine !== lyricsAsked) return false;
       state.lyrics = null;
       renderScore(state.run.final);                    // the notes again
       setProblem(note, words(e));
       return false;
     }
-    if (state.song !== song || !state.run || (run !== state.run && !state.run.final)) return false;
+    if (state.song !== song || mine !== lyricsAsked || !state.run || (run !== state.run && !state.run.final)) return false;
     state.lyrics = { key: lyricsKey() };
     setText(note, "");
     renderScore(state.run.final);
@@ -2033,12 +2066,12 @@
     return true;
   }
   $("show-lyrics").addEventListener("change", showLyrics);
-  $("show-notes").addEventListener("change", () => { state.lyrics = null; renderScore(state.run.final); });
+  $("show-notes").addEventListener("change", () => { lyricsAsked++; state.lyrics = null; renderScore(state.run.final); });
 
   $("print-score").addEventListener("click", async () => {
     setText($("score-note"), "");
     if (state.native && state.lyrics) {
-      try { await api.printLyrics(yamaha.choices() || {}); setText($("score-note"), "The lyrics open in your web browser. Print them from there."); }
+      try { await api.printLyrics(yamaha.choices() || {}); setText($("score-note"), "The chords open in your web browser. Print them from there."); }
       catch (e) { setProblem($("score-note"), words(e)); }
       return;
     }
@@ -2128,7 +2161,8 @@
       li.append(art, text, bytes, row);
       return li;
     }));
-    if (got.busy && got.songs.length) setText($("history-note"), "You can open a song when the conversion is done.");
+    const wait = "You can open a song when the conversion is done.", note = $("history-note");
+    if (got.busy && got.songs.length) setText(note, wait); else if (note.textContent === wait) setText(note, "");
   }
   async function openHistory() {
     setText($("history-note"), "");

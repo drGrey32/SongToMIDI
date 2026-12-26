@@ -15,7 +15,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 | Sounds | Hears what each instrument sounds like and gives its track the nearest sound | [CED-tiny](https://huggingface.co/mispeech/ced-tiny) (comes with SongToMIDI), `sounds.py`, `library.py`, `keyboards.py` |
 | Beats | Listens to the whole recording and finds the beats and the bar lines | [Beat This!](https://github.com/CPJKU/beat_this) (the small model comes with SongToMIDI), `beats.py` |
 | Score | Finds the time signature and the key; writes the score sheet and MusicXML | `score.py` |
-| Sections | Finds the chords, the parts of the song and the sections for a Yamaha keyboard | [All-In-One](https://github.com/mir-aidj/all-in-one) (comes with SongToMIDI), `chords.py`, `sections.py`, `yamaha.py` |
+| Sections | Finds the chords, the parts of the song and the sections for a Yamaha keyboard | [All-In-One](https://github.com/mir-aidj/all-in-one) (comes with SongToMIDI), `chords.py`, `sections.py`, `variations.py`, `yamaha.py` |
 | Finish | Keeps the MIDI file, the recording and the sound of each instrument (Ogg Vorbis) in the cache folder. The window saves only the files that the user chooses, from there; the terminal version writes its files now | `pipeline._keep`, `saving.py` |
 
 | Separation setting | Model | Tracks |
@@ -116,27 +116,38 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   a new part of the song starts, and which part it is: intro, verse, chorus, bridge, solo, break or outro. A dynamic program over all
   bars then cuts the song on bar lines, with parts of 8 or 4 bars where the song agrees. The vocals correct the result: the
   bars before the singer are the intro, the bars after the last word are the ending, and a "chorus" with no voice is an
-  interlude. Parts with the same name and the same accompaniment are one Main. The order is verse, pre-chorus, chorus, then bridge
-  or interlude. A Main is the 4 or 8 most typical bars, from the start of the part, with no drum fill at the end. A Fill In is the
-  bar with the clearest drum fill (other drums than usual, toms, snare) that leads into its Main in the song. SongToMIDI has its own
-  code for the network (`allin1/`), so it needs no other library. A song that was not separated has no such parts: then phrases that
-  sound alike give the sections, from quiet to loud.
-  A Main repeats, so its bars have no drum fill, and no bar of a fill, the break or the ending, if the part has other bars. When two
-  places are about equally good, the one wins whose notes agree with the other bars of the song that play the same (`agreement`): a wrong
-  note is usually wrong one time only.
-  An intro and an ending have 8 bars at most, as in the styles of a keyboard, and the ending goes on for up to 2 bars while the last chord
-  rings. A song that starts with the singer gets its intro from the bars without a voice that lead to a verse or a chorus. A Break is a bar
+  interlude. SongToMIDI has its own code for the network (`allin1/`), so it needs no other library. A song that was not separated has no such parts:
+  then phrases that sound alike give them.
+- **The buttons** (`variations.py`, 0.28). A style is no copy of the song: the player uses its buttons in any order and holds any chord. The 39 different style files of Yamaha
+  keyboards that JJazzLab has give the measure:
+
+  | In Yamaha's styles | |
+  |---|---|
+  | Main A to D | 2 bars (52 %), 4 bars (40 %) or 8 bars (7 %), never more. From A to D: 3.5 to 5.1 instruments, 5.8 to 12.3 drum hits for each beat |
+  | Fill In | 1 bar, always; the band goes on in it |
+  | Ending | 1 to 3 bars (I), 2 to 8 (II): the last chord on beat 1 of the last bar in most of them, and it rings for the whole bar |
+
+  So `variations.py` looks at what the band does in each bar: which instruments play (from the level of each separated track), how loud, and the pattern
+  of the drums. A part of the song where the band changes is cut in two. Parts with the same name and the same band are one group. A to D are the groups that
+  differ the most, first a verse and a chorus; the one with fewer instruments comes first. Each gets the 4 or 8 bars in which the band stays the same, with no
+  drum fill inside; 8 only when the chords need them. When two places are about equally good, the one wins whose notes agree with the other bars of the song that play the same (`agreement`): a wrong
+  note is usually wrong one time only. An instrument that plays in fewer than 30 % of the bars of a Main is not in it. A pre-chorus is a verse that comes after another verse and goes to the chorus, each time.
+  A **fill** of the song stays when it starts with the groove of its Main and gets busier (40 of 103). Else the Main goes on with a short fill on the last beat: snare, then toms, a
+  little louder each time (`fill_in`). A Main without drums has a fill without drums. An **ending** has 4 bars of the song (2 in a slow one) that lead to the chord of the key: in 22 of 27 songs from the V, IV
+  or bVII. Then each instrument plays this chord near the place where its notes are (`last_chord`), the root at the bottom, the strings of a guitar one after the other. It rings for 1 bar, or 2 in a fast song,
+  and dies away in its second half (controller 11). An intro has 8 bars at most. A song that starts with the singer gets its intro from the bars without a voice that lead to a verse or a chorus. A Break is a bar
   in which the drums stop and come back in the next bar.
   Measured on 27 full pop songs with parts marked by people (RWC Popular Music Database with the AIST annotation, only for this test;
-  the notes had 20 % errors on purpose; version 0.18.0 in brackets):
+  the notes had 20 % errors on purpose; version 0.27 with whole parts in brackets):
 
-  | Section | Result |
+  | Mains | Result |
   |---|---|
-  | Intro | There in 96 % of the songs (85 %). Ends where a part of the song starts: 88 % on the exact bar, 96 % within 1 bar. 7.6 bars |
-  | Mains | Inside one part of the song 97 %, start on a phrase 94 %, correct name (verse, chorus ...) 88 %. 5.6 bars |
-  | Fills | Lead into their own Main 98 %, are the last bar of a part 83 %, have a clear drum fill 79 %. 1 bar |
-  | Break | The drums stop 100 %, and come back after it 100 % (67 %). Only 15 % of the songs have one |
-  | Ending | Inside the ending of the song 100 % (96 %), the last chord rings to its end 100 % (63 %). Starts with a part or a phrase: 79 % on the exact bar (83 %), 89 % within 1 bar (93 %). 6.4 bars |
+  | Bars in which another band plays than in the rest of the Main | 4 % (19 %) |
+  | Inside one part of the song | 97 % (84 %) |
+  | Start on a phrase | 89 % (83 %) |
+  | A verse and a chorus are there | 98 % (98 %) |
+  | Bars | 5.4 (11.0), 8 at most (32) |
+  | How different two Mains are (instruments that play in only one of them) | 4.2 (3.7) |
 
 - **The style file** (`stylefile.py`): a MIDI file of one track and the block CASM, which says how the keyboard changes the notes for the chord that
   the player holds. The format is SFF: Yamaha's specification of the PSR-SX720 names SFF and SFF GE. The first user of SongToMIDI put Yamaha's app next to the window: "completely
@@ -169,12 +180,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the Main one time: 45 of the 66 real fills do this, with velocity 71 in the middle. The note writer misses this crash in 2 of 4 songs; in their true
   notes 21 of 24 fills have it, so a fill of a drum kit gets a soft one (`yamaha._landing`). All
   sections are in the key of the song. In the intro and the ending, the player holds one chord (PSR-SX720 Reference Manual, page 25).
-- **Whole parts** (`yamaha.whole`, 0.20): `sections.choose` finds the best 4 or 8 bars, and the button gets the whole part of the song around them:
-  the phrase, and its neighbours with the same letter, up to 32 bars (the longest section of the Style Creator). So the chords of a button are the
-  chords of the song to the end of the verse. In 6 real songs, the sections had 28 to 51 bars before, and 44 to 73 now; the song itself has 86 to 158,
-  because a style has one button for all verses. The style files have 28 to 57 KB. A part of more than 32 bars: another part with
-  the same letter that is complete, or its first 32 bars. A short bar (2/4 in 4/4) plays its beats again, so that there is no silence. A song of an older
-  version gets whole parts when it opens, but not where the user changed a section (`yamaha.newer`).
+- **Withdrawn in 0.28**: whole parts of the song on a button, up to 32 bars (0.20). A verse without drums and one with drums were on one button, and a chorus of 32 bars was too long
+  to play with (owner, 2026-12-26). A short bar (2/4 in 4/4) plays its beats again, so that there is no silence. A song of an older
+  version gets the new buttons when it opens (`yamaha.renew`), but not where the user changed a section (`yamaha.newer`).
 - **Yamaha's own analysis** takes fewer bars than SongToMIDI: in the screenshots of its manual, 2 or 4 bars for each Main, 1 for each
   fill, 2 to 6 for an intro and 4 or 5 for an ending. It never fills Intro I, Break and Ending I (page 29), and the setting for the texts
   of the file is off at first (page 13). It converts the notes of the Mains and fills with its own chord analysis. The manual does not
@@ -292,10 +300,11 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   renamed, so a crash never leaves half a MIDI file. Settings are merged on save. Work folders and half-downloaded
   models of a crashed run are removed at the next start. `crash.log` keeps the stack of a hard crash.
 - **The first letters:** `popular.tsv.gz` has the most-played songs of YouTube Music with their number of plays (made by `tools/popular_songs.py` from 5,000 artists: the
-  charts of 49 countries, 87 kinds of playlists, and related artists; only songs with 20 million plays or more; about 0.7 MB). `popular.find` gives the 10 best ones in 1 to 15 ms
+  charts of 49 countries, 147 kinds of playlists, and related artists; only songs with 20 million plays or more, 1 million in Tagalog and 50,000 in Ilocano; about 0.8 MB). `popular.find` gives the 10 best ones in 1 to 15 ms
   with no request. The order is the number of plays, times a factor (`search.strength`): 3 for the complete title, 1 for a title or an artist that starts with the words, 0.1 for
-  a word inside. One or two letters mean a title. A song of an artist that only one country knows counts 0.05 on a computer with another language: YouTube counts the
-  plays of the whole world, and "k" gave a Hindi song first. When the list has fewer than 5 songs, the songs that YouTube Music shows under its own search field come too
+  a word inside. One or two letters mean a title. A song of an artist that only one country knows counts by its language (`popular.FIRST`; owner, 2026-12-26): English 1, Tagalog and the other languages of the
+  Philippines 5, Ilocano 50 (they have far fewer plays; up to 800 million, so that the world hits stay on top), Spanish 0.3, all others 0.02. Songs from India are not in the list. The file has the names of about 2,000 Indian
+  artists, so their songs also come last when YouTube Music gives them. When the list has fewer than 5 songs, the songs that YouTube Music shows under its own search field come too
   (`music/get_search_suggestions`, about 0.1 s).
 - **The full search** follows after a 180 ms pause in the typing. It looks in the catalogue for the completed words ("yell" → "yellow coldplay") and adds the songs that the list
   does not have, in the same order. A song that hardly anybody played does not show beside a well-known one, unless it matches better.

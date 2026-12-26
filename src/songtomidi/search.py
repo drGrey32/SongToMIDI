@@ -153,9 +153,10 @@ _EXTRA_TITLE = re.compile(
 
 def fold(text: str) -> str:
     """Lower case, no accents, "&" as "and", only letters and digits."""
-    t = unicodedata.normalize("NFKD", text or "")
-    t = "".join(c for c in t if not unicodedata.combining(c)).lower().replace("&", " and ")
-    return " ".join(re.findall(r"\w+", t))
+    t = text or ""
+    if not t.isascii():
+        t = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
+    return " ".join(re.findall(r"\w+", t.lower().replace("&", " and ")))
 
 
 def words(text: str) -> list[str]:
@@ -194,9 +195,11 @@ def match(query: list[str], text: str) -> float:
 
 def plain_title(title: str, artist: str = "") -> str:
     """The title without "(2009 Remaster)", "(Official Video)" and "Artist - " in front."""
-    t = _EXTRA_TITLE.sub("", title or "")
-    t = _EXTRA_TITLE.sub("", t)
-    if artist and fold(t).startswith(fold(artist) + " ") and " - " in t:
+    t = title or ""
+    if not any(c in t for c in "([-"):
+        return t
+    t = _EXTRA_TITLE.sub("", _EXTRA_TITLE.sub("", t))
+    if artist and " - " in t and fold(t).startswith(fold(artist) + " "):
         t = t.split(" - ", 1)[1]
     return t
 
@@ -334,7 +337,6 @@ class Searcher:
         self._cache: OrderedDict = OrderedDict()
         self._cache_lock = threading.Lock()
         self._waiting: dict = {}          # the quick searches that wait for a free thread, by words
-        self.locale = "en"                # of the computer (the window says it): songs that only another country knows come lower
 
     # -- the YouTube Music client
     def _client(self):
@@ -445,7 +447,7 @@ class Searcher:
         """The songs of the list in the app for _rank. They come in their order already, so their place in it changes nothing."""
         from . import popular
 
-        return [(song, 0) for song in popular.find(q, 2 * SHOWN, self.locale)]
+        return [(song, 0) for song in popular.find(q, 2 * SHOWN)]
 
     def _lengths(self, songs: list[Song]) -> dict[str, float]:
         """{url: seconds} for songs from _hint, which has no lengths: one request for all of them, about 0.1 s."""
@@ -521,6 +523,10 @@ class Searcher:
         # No good answer yet: the words as they are, in the three lists
         lists, errors = self._lists(q, {"songs": {"filter": "songs", "limit": 20}, "top": {},
                                         "videos": {"filter": "videos", "limit": 10}}, same=True)
+        if not lists and not cands and known:                    # nobody answers: the songs of the list in the app stay
+            found = self._rank(q, known, limit, one_each=True)
+            found.partial, found.weak = True, False
+            return found
         if not lists and not cands:
             # YouTube Music does not answer, or its answers changed form: use YouTube itself.
             if any(is_network_error(e) for e in errors):
@@ -624,7 +630,7 @@ class Searcher:
 
     def _rank(self, q: str, cands: list[tuple[Song, int]], limit: int, top=(), artist: str = "",
               one_each: bool = False) -> Found:
-        from .popular import abroad
+        from .popular import of
 
         qw = words(q)
         artist = artist or _artist_in(top, qw)
@@ -634,7 +640,7 @@ class Searcher:
             fits = strength(typed(q), typed(plain_title(song.title, song.artist)), typed(song.artist))
             m = 1.0 if fits else match(qw, f"{song.title} {song.artist}")
             m = max(m, 0.9 * match(qw, f"{song.title} {song.artist} {song.album}"))
-            s = 2.0 * m - 0.03 * min(i, 10) + POPULAR * math.log10((song.plays or PLAYS_UNKNOWN) * (fits or 0.1) * abroad(song.url, self.locale))
+            s = 2.0 * m - 0.03 * min(i, 10) + POPULAR * math.log10(of(song, song.plays or PLAYS_UNKNOWN) * (fits or 0.1))
             s -= 10.0 * max(0.0, 0.8 - m)       # a word is missing: a hit must not come before the song that was named
             s += 0.3 if song.kind == "Song" else 0.15 if song.official else 0.0
             if song.source == "SoundCloud":

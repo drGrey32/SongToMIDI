@@ -1,5 +1,5 @@
 /* The picture of an instrument that plays: the row STYLE CONTROL of a Yamaha keyboard (DESIGN.md 4.16). Its buttons look like the real ones, as the
-   owner asked (2026-12-26): moulded caps with a soft light from above, and lamps that light their cap. Only this file has gradients and glow
+   owner asked (2026-12-26): moulded caps with a soft light from above, and lamps that are flush with their cap. Only this file has gradients and glow
    (highbar.config.json); all other controls are flat. */
 
 /* The panel "Style control" of the keyboard: the same buttons, with their shape, at the same places. --u is one unit of the drawing in the
@@ -24,9 +24,10 @@
 .panel-pair .key + .key { margin-top: calc(16 * var(--u) - var(--space-2)); }
 .panel-pair .panel-name:last-child { align-items: start; }
 
-/* A button: a black cut-out in the panel, and in it a moulded cap. Pressed, the cap goes down into the cut-out: a gap opens behind it, and less of
-   its front shows. Its lamp is in a notch of the back edge, and moves with it. */
+/* A button: a black cut-out in the panel, and in it a moulded cap with its lamp. Pressed, the whole cap moves by the gap that is under it, --travel:
+   one transform of one element, so the lamp, the letter and the edges cannot move apart. */
 .key {
+  --travel: 2px;
   position: relative;
   width: calc(27 * var(--u));
   height: calc(44 * var(--u));
@@ -47,16 +48,14 @@
 .key-start { width: calc(38 * var(--u)); }
 .cap {
   position: absolute;
-  inset: 0 0 2px;
+  inset: 0 0 var(--travel);
   display: grid;
   place-items: center;
   padding-top: calc(4 * var(--u));
-  overflow: hidden;
   border-radius: var(--radius-mark);
   background: linear-gradient(var(--cap-top), var(--cap) 30%, var(--cap-low) 78%, var(--cap-edge) 82%, var(--cap-front) 86%, var(--cap-front));
   box-shadow: inset 1px 1px 0 var(--cap-side), inset -1px 0 0 var(--cap-front);
-  transition: transform var(--dur-press-out) var(--ease-out), clip-path var(--dur-press-out) var(--ease-out), filter var(--dur-press-out) var(--ease-out);
-  clip-path: inset(0 round var(--radius-mark));
+  transition: transform var(--dur-press-out) var(--ease-out);
 }
 .key-half .cap { background: linear-gradient(var(--cap-top), var(--cap-low) 62%, var(--cap-edge) 68%, var(--cap-front) 76%, var(--cap-front)); }
 .key-light {
@@ -73,29 +72,22 @@
 .key-start .sign { width: calc(27 * var(--u)); height: calc(17 * var(--u)); }
 .lamp {
   position: absolute;
-  top: 0;
-  left: 14%;
-  right: 14%;
-  height: calc(6 * var(--u));
-  border-radius: 0 0 var(--radius-mark) var(--radius-mark);
-  background: var(--panel-well);
+  top: calc(2.5 * var(--u));
+  left: 18%;
+  right: 18%;
+  height: calc(4 * var(--u));
+  border-radius: var(--radius-mark);
+  background: var(--light, var(--lamp-off));
 }
-.lamp::before { content: ""; position: absolute; inset: calc(1 * var(--u)); border-radius: var(--radius-mark); background: var(--lamp-off); }
-.key-half .lamp { height: calc(5 * var(--u)); }
-/* A lamp that is on also lights the top of its button */
+.key-half .lamp { top: calc(1.5 * var(--u)); height: calc(3 * var(--u)); }
 .key[data-has], .key[aria-pressed="true"], .key[data-on], .key[data-waits] { --light: var(--lamp-ready); }
 .key[aria-pressed="true"], .key[data-on], .key[data-waits] { --light: var(--lamp-now); }
-.key[data-has] .lamp::before, .key[aria-pressed="true"] .lamp::before, .key[data-on] .lamp::before, .key[data-waits] .lamp::before {
-  background: radial-gradient(ellipse at 50% 40%, color-mix(in oklab, var(--light), white 45%), var(--light) 75%);
-  box-shadow: 0 0 calc(6 * var(--u)) calc(1 * var(--u)) color-mix(in oklab, var(--light), transparent 40%);
-}
-.key[data-waits] .lamp::before { animation: lamp 500ms steps(1) infinite; }
-@keyframes lamp { 50% { background: var(--lamp-off); box-shadow: none; } }
-:root:not([data-motion-effective="full"]) .key[data-waits] .lamp::before { animation: none; opacity: 0.6; }
+.key[data-waits] .lamp { animation: lamp 500ms steps(1) infinite; }
+@keyframes lamp { 50% { background: var(--lamp-off); } }
+:root:not([data-motion-effective="full"]) .key[data-waits] .lamp { animation: none; background: color-mix(in oklab, var(--light) 60%, var(--lamp-off)); }
 .panel :focus-visible { outline: 2px solid var(--panel-text); outline-offset: 5px; }
-@media (hover: hover) { .key:hover .cap { filter: brightness(1.08); transition-duration: 0ms; } }
-.key[data-down] .cap { --deep: calc(4 * var(--u)); transform: translateY(var(--deep)); clip-path: inset(0 0 calc(var(--deep) - 2px) round var(--radius-mark)); filter: brightness(0.9); transition-duration: 0ms; }
-.key-half[data-down] .cap { --deep: calc(2.5 * var(--u)); }
+@media (hover: hover) { .key:hover .cap { filter: brightness(1.14); } }
+.key[data-down] .cap { transform: translateY(var(--travel)); transition-duration: 0ms; }
 @container (max-width: 58rem) {
   .panel-row { --u: 1.3px; justify-content: space-between; }
   .panel-group { margin-left: 0; }
@@ -113,5 +105,5 @@
 }
 @media (forced-colors: active) {
   .key, .lamp { border: 1px solid CanvasText; }
-  .key[aria-pressed="true"] .lamp::before, .key[data-on] .lamp::before, .key[data-waits] .lamp::before { background: Highlight; forced-color-adjust: none; }
+  .key[aria-pressed="true"] .lamp, .key[data-on] .lamp, .key[data-waits] .lamp { background: Highlight; forced-color-adjust: none; }
 }

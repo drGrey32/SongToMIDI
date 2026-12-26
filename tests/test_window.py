@@ -15,7 +15,7 @@ import pytest
 from stand_ins import FakeSearcher, in_thread
 
 from songtomidi.hardware import Hardware
-from songtomidi.search import Song
+from songtomidi.search import Found, Song
 from songtomidi.state import MergeLine, Status, Stem, Stopped
 
 
@@ -107,6 +107,34 @@ def test_requests_need_the_token_and_the_local_host(window):
     assert call("/api/hello", headers={"Host": "evil.example:80"})[0] == 403
     status, body, _ = call("/api/hello")
     assert status == 200 and body["prefs"]["theme"] == "system" and body["run"] is None
+
+
+def test_half_an_emoji_in_a_title_gives_an_answer(window, monkeypatch):
+    """A title from the internet, or the name of a file from an old ZIP file, can have a character that is no text."""
+    call, backend, *_ = window
+    monkeypatch.setattr(backend.searcher, "quick", lambda q: Found([Song("Half \ud83d", "Band", "", 30.0, "https://youtu.be/1")]), raising=False)
+    status, body, _ = call("/api/search?quick=1&q=half")
+    assert status == 200 and body["songs"][0]["title"] == "Half ?"
+
+
+def test_a_sound_is_prepared_while_the_window_goes_on(window, monkeypatch):
+    """The pointer on Listen: the answer comes at once, the work goes on behind it. The web view has 6 connections only."""
+    call, backend, *_ = window
+    started, go = threading.Event(), threading.Event()
+
+    class Slow:
+        def prepare(self, url):
+            started.set()
+            go.wait(5)
+            return "ready"
+
+    monkeypatch.setattr(backend, "_get_previewer", Slow)
+    sid = backend._keep_song(Song("Song", "Band", "", 30.0, "https://youtu.be/1"))["id"]
+    before = time.monotonic()
+    assert call(f"/api/preview?song={sid}&warm=1")[:2] == (200, {"id": ""}) and time.monotonic() - before < 1
+    assert started.wait(2)
+    go.set()
+    assert call(f"/api/preview?song={sid}")[1] == {"id": "ready"}
 
 
 def test_page_and_static_files(window):

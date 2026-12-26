@@ -203,7 +203,7 @@ class History:
 
     @staticmethod
     def _write(here: Path, info: dict):
-        write_whole(here / "info.json", json.dumps(info, ensure_ascii=False), private=True)
+        write_whole(here / "info.json", json.dumps(info), private=True)
 
     def update(self, sid: str, **changes):
         """Change values in info.json: the choices on the style page, the saved files."""

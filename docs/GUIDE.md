@@ -134,19 +134,21 @@ left hand. To make the file for the app, choose **MIDI file for Yamaha's app** u
 **Utilize Song Meta Events for assigning Sections/Parts** must be on. Now open the file with "(Yamaha)" in its name. It has the whole song, and the app
 shows each section at its place in the song. If two sections have the same bar, for example a fill at the end of a verse, a copy comes after the song.
 
-**Which bars of the song are in the style?** Each button of the keyboard has one part of the song: **A**, **B**, **C** and **D** have a whole verse,
-chorus and so on, up to 32 bars, and they repeat while you play. A fill has 1 bar. The intro and the ending are complete too. The strong bars in the
+**Which bars of the song are in the style?** Each button of the keyboard has one part of the song in which the band plays the same all the time:
+4 or 8 bars, which repeat while you play. So you can play along with any button, in any order. **A** is the verse, **B** often the verse with more
+instruments, **C** the chorus, and **D** another part. If the song has a verse without drums and a verse with drums, they are two buttons. A fill has 1 bar, and
+goes on with the band of its button. The ending goes to the last chord, which rings until it is silent. The strong bars in the
 picture of the song are on the buttons. The faint bars are the other verses and choruses: a part has only one button. For them, press the
 button of that part again.
 
-**To hear or change the style**, click **Listen and change**.
+**To hear or change the style**, click **Edit**.
 A new page opens: step 4, **Keyboard style**.
 
 1. You see the buttons of your keyboard, and they do what the real ones do: choose a button, then click **START/STOP**. To hear a part at once, click it in the
    picture of the song.
    - **Intro** plays one time, then **A** starts.
-   - **A**, **B**, **C** and **D** repeat while you play. The word under the letter says which part of the song it is: A is the
-     verse, then come the part before the chorus, the chorus, and the bridge or an interlude.
+   - **A**, **B**, **C** and **D** repeat while you play. The line under the buttons says which part of the song it is, for example "Main A is the verse
+     without drums".
    - **Fill** is one bar that leads to its letter. When you go from A to C, you hear the fill of C first.
    - **Ending** plays one time, then the style stops.
 
@@ -167,26 +169,24 @@ A new page opens: step 4, **Keyboard style**.
    you hear it each time the button repeats. Then you see a note.
 4. After a change, click **Save style**. The style file then has the change.
 
-**Sounds, volumes and key** has the details:
+Under the buttons is one row for each instrument:
 
-- **Volume**: SongToMIDI sets the volume of each part. Each style is then as loud as the last one, no button is much louder
-  than the others, and the right hand is a little louder than the style. One sound of your keyboard can still be too loud
-  or too soft. Then correct it one time: change the part in the mixer of the keyboard until it sounds right, and type that
-  number in the **Volume** field. SongToMIDI uses the correction for this sound in each new song. To go back to the
-  automatic volume, empty the field.
+- **The switch** turns the instrument off or on.
+- **The sound**: click it to choose another one. The style goes on while you choose, and each sound plays at once.
+- **The level**: SongToMIDI makes all instruments equally loud. If one sound of your keyboard is too loud or too soft, move its slider. **Reset levels** brings
+  the automatic levels back.
 - **Key** moves the style and the chords to another key. "White keys" marks the key with no black keys.
-- **Beat 1**: if all buttons start on the wrong beat, choose how many beats later beat 1 is.
 
-**Print chords** opens a page with the chords of the whole song, and with the button to press for each part of it. Play these
-chords to hear the song. In the intro and the ending, hold the one chord that the page shows: the style changes the chords itself.
+**The chords of the song:** under **Save as**, click **Show lyrics** next to **Lyrics with chords**. **Print chords** prints the words with the chords. In the
+intro and the ending, hold one chord, the first chord of the key: the style changes the chords itself.
 
 **Which sound does each instrument get?** SongToMIDI knows every sound of 16 Yamaha keyboards: about 2,000 for the PSR-SX720. It listens
 to the instrument in the song, compares it with 179 kinds of sound, and chooses the nearest sound of your keyboard. It also
 sets the instrument to the left or to the right, as in the song. You do not have to choose anything. If you want another sound:
 
-1. Open **Sounds, volumes and key**, and click the sound of the instrument.
-2. You see the 5 nearest sounds. Click **Listen** next to **Your song**, and then next to a sound, to compare them. Yamaha gives no
-   recordings of its sounds, so you hear an example of the same kind.
+1. Click the sound of the instrument.
+2. You see the 5 nearest sounds. While the style plays, click a sound to hear it in the style. Or click **Listen** next to **Your song**, and then next
+   to a sound, to compare them. Yamaha gives no recordings of its sounds, so you hear an example of the same kind.
 3. Click the sound that you want. Below, you find all other sounds: type a part of the name, or choose the group as on the
    keyboard.
 
@@ -253,7 +253,7 @@ it.
 | The window shows "SongToMIDI has not reported progress for more than a minute" | A long step can be silent for some time. Wait some minutes. If nothing changes, click **Stop**, then try again. |
 | SongToMIDI or the computer stopped during a conversion | Start SongToMIDI again. It tells you that the last conversion did not finish. Click **Convert it again**. |
 | SongToMIDI is already open | When you start it a second time, the open window comes to the front. SongToMIDI does not open two copies. |
-| The style on the keyboard does not sound like the song | The band follows your left hand. Play the chords of the song: **Print chords** on the page **Keyboard style** shows them. |
+| The style on the keyboard does not sound like the song | The band follows your left hand. Play the chords of the song: **Lyrics with chords** shows them. |
 | SongToMIDI does not show the keyboard | Use the port **USB TO HOST** (the square one), and no USB hub. Turn the keyboard on. On Windows, close Yamaha's apps and BandLab, and install Yamaha's [USB-MIDI Driver](https://usa.yamaha.com/support/updates/) if the keyboard still does not show. |
 | "The keyboard did not answer" | Stop the style and the song on the keyboard, then try again. |
 | The style plays only drums | Turn on **ACMP** on the keyboard, and play a chord with your left hand. |

@@ -95,6 +95,23 @@ def test_other_midi_devices_stay_alone():
     assert w.model == "PSR-SX720" and w.at == ("Digital Keyboard Port 1", "Digital Keyboard Port 1")
 
 
+def test_an_instrument_without_files_is_not_asked_all_the_time(monkeypatch):
+    """A digital piano: on Windows, only one program can have its port open. After 5 tries, each pause is 2 times as long."""
+    now = [1000.0]
+    monkeypatch.setattr(usb.time, "monotonic", lambda: now[0])
+    ports = Ports(Instrument())
+    ports.busy = True
+    w, pauses = watch(ports), []
+    for _ in range(12):
+        pauses.append(w.next_try - now[0])
+        now[0] = w.next_try
+        w.look()
+    assert pauses[:5] == [10] * 5 and pauses[5:12] == [20, 40, 80, 160, 320, 640, 640]
+    ports.others = ["Launchkey"]                               # another device comes: SongToMIDI looks at once, and often again
+    w.look()
+    assert w.next_try - now[0] == 10
+
+
 def test_a_keyboard_that_another_program_uses(monkeypatch):
     ports = Ports(Instrument())
     ports.busy = True

@@ -54,7 +54,7 @@ def wide_none(prefix, q, n):
 def the_list(monkeypatch):
     """The list of popular songs in the app: empty, or what a test puts there."""
     rows = []
-    monkeypatch.setattr(popular, "_rows", lambda: rows)
+    monkeypatch.setattr(popular, "_list", lambda: (rows, {popular.WATCH + c[1]: c[6] for *_, c in rows}, frozenset(["arijit singh"])))
     return rows
 
 
@@ -666,6 +666,17 @@ def test_the_first_letters_give_the_most_played_songs_at_once(the_list):
     assert s.quick("y").songs[0].seconds == 200
 
 
+def test_the_songs_of_the_list_stay_when_youtube_music_does_not_answer(the_list):
+    the_list += [known(1500, "Hotel California", "Eagles")]
+
+    class Silent(FakeYTM):
+        def _send_request(self, *a):
+            raise OSError("403")
+
+    found = Searcher(Silent(fail=OSError("403")), wide_none).find("hotel california")
+    assert [x.artist for x in found.songs] == ["Eagles"] and found.partial and not found.weak
+
+
 def test_the_order_is_the_number_of_plays(the_list):
     the_list += [known(3200, "Take On Me", "a-ha"), known(900, "Take On Me", "Other Band"), known(1500, "Taken", "One"),
                  known(700, "I Take Two", "Two"),
@@ -682,28 +693,32 @@ def test_the_order_is_the_number_of_plays(the_list):
     assert [x.title for x in Searcher(ytm, wide_none).find("take").songs][:3] == ["Take On Me", "Taken", "Take It"]
 
 
-def test_a_song_of_another_country_comes_lower(the_list, monkeypatch):
-    the_list += [known(1400, "Khairiyat", "Arijit Singh", home="hi"), known(1300, "Killing Me Softly", "Fugees"), known(300, "Kids", "MGMT")]
-    monkeypatch.setattr(popular, "_homes", lambda: {popular.WATCH + c[1]: c[6] for *_, c in the_list if c[6]})
-    s = Searcher(FakeYTM(), wide_none)
-    assert [x.title for x in s.quick("k").songs] == ["Killing Me Softly", "Kids", "Khairiyat"]
-    for locale in ("hi", "en-IN"):
-        s.locale = locale
-        assert s.quick("k").songs[0].title == "Khairiyat"
-    s.locale = "en-US"
-    assert s.quick("khai").songs[0].title == "Khairiyat"
+def test_english_and_filipino_songs_come_first_and_songs_from_india_are_no_suggestions(the_list):
+    """Owner, 2026-12-26."""
+    the_list += [known(1400, "Khairiyat", "Arijit Singh", home="hi"), known(1300, "Killing Me Softly", "Fugees"),
+                 known(900, "Kesariya", "Somebody", home="es"), known(300, "Kids", "MGMT"),
+                 known(120, "Kundiman", "Silent Sanctuary", home="tl"), known(9000, "Kalinka", "Choir", home="ru")]
+    s = Searcher(TypingYTM([], [], {"khai": [song("Khairiyat", "Arijit Singh", views="1.4B"), song("Khaite", "Other", views="12M")]}), wide_none)
+    assert [x.title for x in s.quick("k").songs] == ["Killing Me Softly", "Kundiman", "Kids", "Kesariya", "Kalinka", "Khairiyat"]
+    # from the internet: known by the name of the artist, or by the letters
+    for title, artist, count in (("Tum Hi Ho", "Arijit Singh, Somebody", 1e5), ("\u0924\u0941\u092e", "X", 1e5), ("Yellow", "Coldplay", 1e9)):
+        assert popular.of(S.Song(title, artist), 1e9) == count
+    assert popular.counted(2e8, "tl") == 8e8 and popular.counted(9e8, "tl") == 9e8 and popular.counted(1e6, "ilo") == 5e7
 
 
 def test_the_list_in_the_app(monkeypatch):
     monkeypatch.undo()
-    rows = popular._rows()
+    rows, homes, never = popular._list()
+    assert len(never) > 1000 and "arijit singh" in never and not set(homes.values()) & set(popular.NEVER)
+    assert sum(h == "tl" for h in homes.values()) > 1000
     assert len(rows) > 10_000 and all(len(cells) == 7 and len(cells[1]) == 11 for *_, cells in rows)
     assert [r[0] for r in rows] == sorted((r[0] for r in rows), reverse=True)
     for letter in "abcdefghijklmnopqrstuvwxyz":
         songs = popular.find(letter, 10)
-        assert len(songs) == 10 and songs[0].plays > 300e6, letter
+        assert len(songs) == 10 and songs[0].plays > 150e6, letter
         assert all(re.sub("^(the|a|an) ", "", S.fold(x.title)).startswith(letter) or S.fold(x.title).startswith(letter) for x in songs[:3]), letter
     for q, title, artist in (("yel", "Yellow", "Coldplay"), ("bohem", "Bohemian Rhapsody", "Queen"), ("hotel cal", "Hotel California", "Eagles"),
-                             ("take on", "Take on Me", "a-ha"), ("wonderw", "Wonderwall", "Oasis"), ("billie je", "Billie Jean", "Michael Jackson")):
+                             ("take on", "Take on Me", "a-ha"), ("ang huling el", "Ang Huling El Bimbo", "Eraserheads"),
+                             ("wonderw", "Wonderwall", "Oasis"), ("billie je", "Billie Jean", "Michael Jackson")):
         best = popular.find(q, 1)[0]
         assert (S.fold(best.title), best.artist) == (S.fold(title), artist)

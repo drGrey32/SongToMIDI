@@ -448,8 +448,10 @@ const plays = (p, name) => p.waitForSelector(`.key[data-plays][data-piece="${nam
 tests["the panel does what the keyboard does"] = async (p) => {
   await openStyle(p);
   assert.equal(await p.locator('.key[data-piece="Intro 2"]').isDisabled(), true, "a button with no lamp has no content");
-  await patch(p, "yamahaPiece", "(...a) => old(...a)");
-  const asked = () => p.evaluate(() => window.calls.yamahaPiece.map((a) => a[1]));
+  await p.evaluate(() => {                                       // the line under the panel says it when a fill plays
+    window.fills = 0;
+    new MutationObserver(() => { if (document.querySelector("#yam-now").textContent.startsWith("This is the fill")) window.fills++; }).observe(document.querySelector("#yam-now"), { childList: true, characterData: true, subtree: true });
+  });
   await p.click('[data-piece="Intro 1"]');                       // the style stands still: only the lamps change
   await waits(p, "Main A");
   assert.equal(await p.getAttribute('[data-piece="Intro 1"]', "aria-pressed"), "true");
@@ -461,13 +463,13 @@ tests["the panel does what the keyboard does"] = async (p) => {
   await p.click('[data-piece="Main B"]');
   await waits(p, "Main B");
   assert.equal(await p.locator('[data-piece="Main A"][data-plays][aria-pressed="true"]:not([data-waits])').count(), 1, "Main A is orange until it ends");
-  assert.ok((await asked()).includes("Fill B"), "AUTO FILL IN is on");
   await plays(p, "Main B");
+  assert.equal(await p.evaluate(() => window.fills), 1, "AUTO FILL IN is on");
   assert.match(await text(p, "#yam-now"), /^Main B /);
   await p.click("#yam-autofill");
   await p.click('[data-piece="Main C"]');
   await plays(p, "Main C");
-  assert.equal((await asked()).includes("Fill C"), false, "AUTO FILL IN is off");
+  assert.equal(await p.evaluate(() => window.fills), 1, "AUTO FILL IN is off");
   await p.click("#yam-acmp");
   assert.equal(await text(p, "#yam-now"), "ACMP is off: only the drums play.");
   await p.click("#yam-acmp");
@@ -641,6 +643,129 @@ tests["a sound from the full list shows as chosen"] = async (p) => {
   assert.equal(await p.locator("#yam-pick .pick:has(input:checked) .pick-name").innerText(), name);
 };
 
+/* Each sound that starts: { at, offset } in seconds of the sound card, and each one that stops */
+const listenIn = (p) => p.addInitScript(() => {
+  window.sounds = [];
+  const proto = AudioBufferSourceNode.prototype, { start, stop } = proto;
+  proto.start = function (at = 0, offset = 0) { this.row = { at, offset, now: this.context.currentTime, stop: null }; window.sounds.push(this.row); return start.call(this, at, offset); };
+  proto.stop = function (at = 0) { if (this.row) this.row.stop = at; return stop.call(this, at); };
+});
+
+tests["another sound starts at once while the style plays, and the style goes on"] = async (p) => {
+  await listenIn(p);
+  await p.reload();
+  await setKeyboard(p, "PSR-SX720");
+  await openStyle(p);
+  await p.click("#yam-play");
+  await p.waitForSelector('[data-piece="Main A"][data-plays]');
+  await p.waitForTimeout(500);
+  await p.click(".yam-sound >> nth=1");                          // the list of sounds opens, and the style goes on
+  await p.waitForSelector("#yam-near .pick >> nth=3");
+  await p.waitForTimeout(900);                                   // the nearest sounds are ready now
+  assert.equal(await p.locator('[data-piece="Main A"][data-plays]').count(), 1);
+  const before = await p.evaluate(() => window.sounds.length);
+  await p.locator("#yam-near .pick >> nth=2").locator("input").check();
+  await p.waitForFunction((n) => window.sounds.length > n, before);
+  await p.waitForTimeout(300);
+  const [first, more] = await p.evaluate((n) => [window.sounds.slice(0, n), window.sounds.slice(n)], before);
+  assert.equal(more.length, 1, "only this instrument starts again");
+  assert.ok(more[0].at - more[0].now < 0.05, "at once");
+  const begins = first[0].at;                                    // the same place in the piece: the other instruments did not stop
+  assert.ok(Math.abs(more[0].offset - (more[0].at - begins)) < 0.02, JSON.stringify([begins, more[0]]));
+  assert.equal(first.filter((x) => x.stop !== null).length, 1);
+  assert.equal(await p.locator('[data-piece="Main A"][data-plays]').count(), 1);
+  // an instrument that is switched off, and on again
+  await p.click("#yam-pick-close");
+  await closed(p, "#yam-pick");
+  await p.locator(".strip-on").first().click();
+  await p.locator(".strip-on").first().click();
+  await p.waitForTimeout(300);
+  assert.equal(await p.locator('[data-piece="Main A"][data-plays]').count(), 1);
+};
+
+tests["the click with which the user comes back to the window counts"] = async (p) => {
+  await openPast(p);
+  const row = p.locator(".save-row", { has: p.locator("#save-midi") }), was = await p.isChecked("#save-midi"), at = await row.locator(".choice-name").boundingBox();
+  await p.mouse.move(at.x + 5, at.y + 5);
+  await p.mouse.down();
+  await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await p.waitForTimeout(150);                                   // the answer about the files comes before the mouse button goes up
+  await p.mouse.up();
+  assert.equal(await p.isChecked("#save-midi"), !was);
+};
+
+tests["Save works one time, also when the window gets the focus in the meantime"] = async (p) => {
+  await openPast(p);
+  await patch(p, "save", "async (...a) => { await new Promise((r) => setTimeout(r, 800)); return old(...a); }");
+  await p.click("#save");
+  await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await p.waitForTimeout(200);
+  await p.locator(".save-row", { has: p.locator("#save-lyrics") }).locator("input").click();
+  assert.equal(await p.isDisabled("#save"), true);
+  await p.waitForFunction(() => !document.querySelector("#save").hasAttribute("aria-busy"));
+  assert.equal(await calls(p, "save"), 1);
+};
+
+tests["the notes stay when the lyrics come late"] = async (p) => {
+  await p.click("#settings-btn");
+  await p.locator("#score-on").click();
+  await p.click("#settings-close");
+  await closed(p, "#settings");
+  await openPast(p);
+  await patch(p, "lyrics", "async (...a) => { await new Promise((r) => setTimeout(r, 600)); return old(...a); }");
+  await p.click("#to-score");
+  await p.locator("#show-lyrics").check({ force: true });
+  await p.locator("#show-notes").check({ force: true });
+  await p.waitForTimeout(1500);
+  assert.equal(await p.isChecked("#show-notes"), true);
+  assert.equal(await p.isVisible("#sheet-lyrics"), false);
+};
+
+tests["one change after the other on the keyboard, also when its window closes"] = async (p) => {
+  await p.evaluate(() => window.SONGTOMIDI_EXAMPLE.plug("PSR-SX720"));
+  await p.waitForSelector("#plug-btn:not([hidden])");
+  await p.click("#plug-btn");
+  await p.waitForFunction(() => document.querySelectorAll(".tile").length > 3);
+  await p.locator(".tile", { hasText: "STYLE" }).dblclick();
+  await p.waitForFunction(() => [...document.querySelectorAll(".tile")].some((x) => x.textContent.includes("Shuffle")));
+  await patch(p, "keyboardDo", "async (...a) => { await new Promise((r) => setTimeout(r, 700)); return old(...a); }");
+  await p.locator(".tile").first().click();
+  await p.locator(".tile").last().click({ modifiers: ["Shift"] });
+  await p.locator("#files-do button", { hasText: "Copy to computer" }).click();
+  await p.waitForTimeout(100);
+  assert.equal(await p.locator("#files-do button").count(), 0, "no button that does nothing");
+  assert.equal(await p.locator(".side-place:not(:disabled)").count(), 0);
+  await p.click("#plug-close");
+  await closed(p, "#plug");
+  await p.click("#plug-btn");
+  await p.waitForFunction(() => document.querySelector("#plug-note").textContent.includes("are in the folder"));
+  assert.equal(await calls(p, "keyboardDo"), 2);
+  assert.ok(await p.locator("#files-do button").count() > 1);
+};
+
+tests["each control changes under the pointer"] = async (p) => {
+  const looks = async (selector, part = "") => {
+    const x = p.locator(selector).first();
+    await x.scrollIntoViewIfNeeded();
+    const look = () => x.evaluate((e, q) => { const c = getComputedStyle(q ? e.querySelector(q) : e); return [c.backgroundColor, c.borderColor, c.color, c.filter].join(); }, part);
+    await p.mouse.move(2, 400);
+    await p.waitForTimeout(200);
+    const before = await look();
+    await x.hover();
+    await p.waitForTimeout(60);
+    assert.notEqual(await look(), before, selector);
+  };
+  await looks(".brand");
+  await p.locator("#q").blur();
+  await looks("#q");
+  await p.fill("#q", "wonderwall");
+  await p.waitForSelector(".result .listen");
+  await looks(".result .listen");
+  await openPast(p);
+  await looks(".save-row:has(input:checked)");
+  await looks(".save-row:not(:has(input:checked))");
+};
+
 tests["only the user's own choice of a sound is kept"] = async (p) => {
   await setKeyboard(p, "PSR-SX720");
   await openStyle(p);
@@ -664,7 +789,7 @@ tests["only the user's own choice of a sound is kept"] = async (p) => {
 tests["the page says which chord an intro and an ending need"] = async (p) => {
   await openStyle(p);
   await p.click('[data-piece="Main A"]');                        // the band follows the chords of the player
-  assert.equal(await text(p, "#yam-now"), "Main A is the verse. It repeats until you press another button.");
+  assert.equal(await text(p, "#yam-now"), "Main A is the verse without drums. It repeats until you press another button.");
   for (const name of ["Intro 1", "Ending 1"]) {
     await p.click(`[data-piece="${name}"]`);
     assert.match(await text(p, "#yam-now"), /Hold [A-G]\S* with your left hand\.$/);
@@ -930,7 +1055,7 @@ tests["the song is on top, the buttons of the keyboard under it, then the mixer"
   assert.equal(await p.getAttribute('[data-piece="Main C"]', "aria-pressed"), "true");
   await p.waitForTimeout(200);
   const down = await cap() - before;
-  assert.ok(down > 4 && down < 9, `the cap moves ${down} px`);
+  assert.equal(Math.round(down), 2, "a short way, as on the keyboard");
   await p.mouse.up();
   await p.waitForTimeout(300);
   assert.ok(Math.abs(await cap() - before) < 0.5, "it comes up again");

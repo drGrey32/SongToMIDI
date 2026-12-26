@@ -30,8 +30,8 @@ change the window. These values override your own taste.
   between lanes. Play it in full once per session and at most 10 times; then 150 ms or less.
 - Tracks: the lanes show the waveform, then the notes as blocks. "Show score sheet" (a switch in Settings, off by
   default) adds an engraved score to the result, with the parts that the user chooses
-  (DESIGN.md 4.15). "Split instruments into parts" (Settings, on by default) makes "Vocals · lead" / "Vocals · backing",
-  "Guitar · left" / "Guitar · right" and "Guitar · melody" / "Guitar · chords" (`merge.plan`, `pipeline._split_parts`). Melody and chords only when there is
+  (DESIGN.md 4.15). "Split instruments into parts" (Settings, on by default) makes lead and backing vocals,
+  left and right guitar, and melody and chords (`merge.plan`, `pipeline._split_parts`). Melody and chords only when there is
   a real tune over the chords (`merge.tune_mask`): a picked chord is no melody. Measure a change with true notes (EXPERTS).
 - Waiting: `live.py` sends each partial result once (`RunState.bits`): the sound of each instrument from the separation
   model (`separate._hear`) and the first draft of the notes (`notes.NoteWriter._watch`). `Step.now` says what runs. The
@@ -43,7 +43,7 @@ change the window. These values override your own taste.
   must not have to check or correct anything (owner, 2026-12-25). The page (step 4, `static/yamaha.js`, DESIGN.md 4.16) is for changes only:
   the song on top, then the panel STYLE CONTROL of the keyboard, as real as possible (`static/panel.css`, the only file with gradients: shape, places, names and lamps from
   the manual and Yamaha's photos), which does what the real buttons do (a press only chooses a section while the style stands still; owner, 2026-12-26), then
-  the mixer: a switch, a sound and a level slider for each instrument (owner, 2026-12-26). All positions are whole bars. No Yamaha logo; Settings says that SongToMIDI is not a Yamaha product.
+  the mixer: a switch, a sound and a level slider for each instrument (owner, 2026-12-26). A new sound starts at once, and the style goes on. All positions are whole bars. No Yamaha logo; Settings says that SongToMIDI is not a Yamaha product.
 - History (`history.py`, DESIGN.md 4.17): the last 3 results in the cache folder (JSON, MIDI, the recording and Ogg Vorbis). It never deletes a file
   that the user saved.
 - MIDI file: bar 1 at 0 s and the song's tempo first (BandLab reads only the first tempo); see `score.apply_to_midi`.
@@ -65,9 +65,11 @@ change the window. These values override your own taste.
 - Write each file of the user and each settings file with `system.write_whole` (a temporary name, then renamed).
 - `search.py`: `Searcher.quick()` gives the 10 most-played songs for the letters from a list in the app (`popular.py`, `popular.tsv.gz`, made by
   `tools/popular_songs.py`: run it again one or two times a year) with no request, from the first letter (owner, 2026-12-26); `find()` searches for the completed
-  words (`Hint.searches`). Both have one order (`_rank`, `strength`): the number of plays first. The wide search adds YouTube and
+  words (`Hint.searches`). Both have one order (`_rank`, `strength`): the number of plays first, times `popular.FIRST` for the language (English and
+  Filipino first, then Spanish, no songs from India: owner, 2026-12-26). The wide search adds YouTube and
   SoundCloud through yt-dlp. `preview.py`: **Listen** on a result; yt-dlp finds the stream and the window server passes it on (`/api/preview-audio`, HTTP Range). `download.py` picks the stream (`FORMAT`, `FORMAT_SORT`) and
   classifies errors (`problem()`); `pipeline._download_some_copy` tries other copies after a failed download.
+- `names.py`: the names of the tracks, as on the mixer of a studio ("Strummed acoustic guitar", "Low strings"). Two tracks never have the same name.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).
@@ -81,9 +83,11 @@ change the window. These values override your own taste.
 - `beats.py`: the beats and bar lines from the recording (`beatthis/`: the network and its weights, MIT, no download), moved
   onto the notes; `score.build(..., grid)` and `sections.py` use them. `sections.hear` listens to
   the separated instruments with `allin1/` (All-In-One, weights MIT, no download, made by `tools/section_weights.py`): the parts of the
-  song; `sections.choose` makes Intro, Main A to D (verse, "lift", chorus, bridge), fills that lead into their Main, and Ending. It finds the best
-  bars; `yamaha.whole` gives each button the whole part of the song (32 bars at most; owner, 2026-12-25).
-  Measure a change on songs with known parts before you keep it (EXPERTS, Sections). `chords.py`, `sections.py` and `yamaha.py` make
+  song. `variations.py` makes the buttons from them (owner, 2026-12-26: "consistent parts of the song in different variations that i can play along with"):
+  Main A to D with 4 or 8 bars in which the band stays the same, the ones that differ the most (a verse without drums and one with drums are two); fills that lead
+  back to the groove of their Main; an ending that goes to the chord of the key, which rings and dies away. It needs only the data of the history: when its rules
+  change, add 1 to `yamaha.PLAN`, and the songs of older versions get the new buttons.
+  Measure a change on songs with known parts before you keep it (EXPERTS, Sections). `chords.py`, `sections.py`, `variations.py` and `yamaha.py` make
   `RunState.yamaha`; the window process writes the file, so it needs no PyTorch: `stylefile.style` makes the style file (the band follows the
   chords of the player; no automatic chords: owner, 2026-12-25), and `yamaha.midi` the file for Yamaha's app. The texts and channels in
   `yamaha.py` come from Yamaha's manual, page 32: do not change them. `balance.py` sets the volumes and velocities of the
