@@ -1,5 +1,6 @@
 """The checks of an installed SongToMIDI on a test computer (.github/workflows/computers.yml).
 
+    python tools/computer_test.py all fast [best]    all tests, and at the same time a song in each of these qualities; then the window
     python tools/computer_test.py make song.wav      a short song with drums, a bass and chords
     python tools/computer_test.py check <folder>     the MIDI file has the notes of this song, and few others
     python tools/computer_test.py window             the window opens, and its page runs
@@ -7,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -17,6 +19,30 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RATE, BARS = 44100, 10
 CHORDS = [(43, (67, 71, 74)), (38, (66, 69, 74)), (40, (67, 71, 76)), (36, (67, 72, 76))]        # the bass note and the chord of each bar
+
+
+def run_all(*qualities: str):
+    """The first conversion mostly waits for the download of its models: the tests use the processor in that time."""
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONUTF8": "1"}
+    start, me = time.monotonic(), [sys.executable, str(Path(__file__))]
+    clock = lambda what: print(f"{what}: {time.monotonic() - start:.0f} s after the start", flush=True)
+    with open("tests.txt", "w+", encoding="utf-8") as out:
+        tests = subprocess.Popen([sys.executable, "-m", "pytest", "-q", "-n", "auto", "--ignore=tests/test_usb_mac.py"], cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT)
+        try:
+            subprocess.run([*me, "make", "song.wav"], env=env, check=True)
+            for quality in qualities:
+                subprocess.run([sys.executable, "-m", "songtomidi.cli", "-y", "-q", quality, "-o", f"out-{quality}", "song.wav"], env=env, check=True)
+                subprocess.run([*me, "check", f"out-{quality}"], env=env, check=True)
+                clock(quality)
+        finally:
+            failed = tests.wait()
+            out.seek(0)
+            print(out.read())
+            clock("the tests")
+    subprocess.run([*me, "window"], env=env, check=True)
+    clock("the window")
+    if failed:
+        raise SystemExit("A test failed.")
 
 
 def make(path: str):
@@ -98,4 +124,4 @@ def window():
 
 
 if __name__ == "__main__":
-    {"make": make, "check": check, "window": window}[sys.argv[1]](*sys.argv[2:])
+    {"all": run_all, "make": make, "check": check, "window": window}[sys.argv[1]](*sys.argv[2:])

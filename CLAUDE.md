@@ -56,7 +56,8 @@ change the window. These values override your own taste.
   (`installer.app_home()`). `install.ps1` and `install.sh` only find or get a Python, then run it. Settings and models
   stay in the platformdirs folders (`settings.py`), so an update never moves or downloads them again. Old Macs (Intel, macOS 12 and 13) get
   their own lists of parts (`old-mac-*.txt`, `installer.old_mac`): when a dependency changes, make these lists again (EXPERTS).
-  `.github/workflows/computers.yml` tests an installation on real Macs and Windows computers: look at it before a push to `main`.
+  `.github/workflows/computers.yml` tests an installation on 4 real Macs and Windows computers after a push to a branch (about 6 minutes), and on all 8 each Sunday.
+  Look at its result before a push to `main`, but never let the owner wait for it: start it early and work on (owner, 2026-12-26).
 - The conversion runs in a child process (`worker.ProcessRun`). The window process never imports torch. `worker.view_of` makes the
   data for the page; `gui/server.py` (`Backend`) passes it on. The tests use a thread (`tests/stand_ins.py`, `Backend(make_run=...)`).
 - `card.py`: the graphics part of an Apple chip can calculate wrong with no error. SongToMIDI compares it with the processor before it uses a model there for
