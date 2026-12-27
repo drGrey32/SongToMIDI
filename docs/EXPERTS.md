@@ -89,7 +89,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   again (a double or an echo): when 50 % or more of the backing notes are like this, the two become one part;
   otherwise these notes leave the backing part unless they are louder there. In a song longer than 80 s, the model hears the 4 loudest pieces of 10 s first, each one alone: when
   fewer than two of them have backing vocals of at least 0.18, the song has one singer, and the long split does not run (0.36). One piece is not enough: in a short piece, the model can take the lead voice itself for backing vocals. Several pieces in one file sound like several singers to the model.
-  Measured on 120 s of 3 songs with the model of Medium: 2, 0 and 4 of the 4 pieces have backing vocals, and 0.28, 0.02 and 0.38 of the whole. With Best, the look takes 2 minutes on 4 cores at 2.3 GHz, and the whole split of a song of 113 s takes 16. The Guitar track is split by channel when the side signal is at least
+  Measured on 120 s of 3 songs with the model of Medium: 2, 0 and 4 of the 4 pieces have backing vocals, and 0.28, 0.02 and 0.38 of the whole. With Best, the look takes 1.7 minutes on 4 cores at 2.3 GHz, and the whole split of a song of 113 s takes 12: the conversion of this song with one singer needs 15 minutes, not 25. The Guitar track is split by channel when the side signal is at least
   0.5 of the mid signal (RMS). The note writer hears the whole track one time, and each note goes to the channel where it sounds, or to both when they are less than 6 dB apart
   (0.36, `pipeline._passes`). Notes in both channels stay in the louder one, and when 50 % or more of the notes of
   the smaller side are in both, the two become one part. Melody and chords
