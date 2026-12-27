@@ -75,6 +75,7 @@ class Part:
     sure: bool = True   # False: the recording does not confirm this rare instrument (instruments.py)
 
 
+LOW_NOTES = {*range(8), *range(16, 32)}     # pianos, organs and guitars play low notes too: the note writer calls them a bass
 SAME_ONSET = 0.06       # s: notes of the same pitch that start this close together are the same note
 SAME_PART = 0.5         # this part of the notes of the smaller side also in the other side: one guitar, not two
 MIN_SIDE = 0.15         # a side with less than this part of the notes is crosstalk, not a second guitar
@@ -235,6 +236,8 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
             if split and stem in SPLIT_STEMS:
                 rows = _split_chords(stem, rows)
         by_stem[stem] = rows
+    if clean_up:
+        _second_bass(by_stem)
     if clean_up and level is not None and len(by_stem) > 1:
         by_stem = _drop_leaks(by_stem, level, removed, least)
     for stem, rows in by_stem.items():
@@ -315,13 +318,13 @@ def _one_key(rows, removed):
     return out
 
 
-def _near(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """For each time of a: True when there is a time of b within HIT_S."""
+def _near(a: np.ndarray, b: np.ndarray, seconds: float = HIT_S) -> np.ndarray:
+    """For each time of a: True when there is a time of b within this time."""
     if not len(b):
         return np.zeros(len(a), bool)
     b = np.sort(b)
     j = np.searchsorted(b, a)
-    return np.minimum(np.abs(a - b[np.maximum(j - 1, 0)]), np.abs(b[np.minimum(j, len(b) - 1)] - a)) <= HIT_S
+    return np.minimum(np.abs(a - b[np.maximum(j - 1, 0)]), np.abs(b[np.minimum(j, len(b) - 1)] - a)) <= seconds
 
 
 def _drop_ghosts(rows, removed):
@@ -687,6 +690,26 @@ def _drop_soft(stem: str, rows, level, removed):
                 p = replace(p, notes=x[~soft])
         out.append((p, line))
     return out
+
+
+def _second_bass(by_stem: dict[str, list]):
+    """A "double bass" in the Other track of a song that has its bass in the Bass track: the low notes of the piano or the guitar (67 of 75 in a test
+    song). They go to the instrument of that track that plays at the same time. Changes the rows."""
+    rows, family = by_stem.get("other", []), FAMILIES["bass"][0]
+    if not any(line.kept for _, line in by_stem.get("bass", [])):
+        return
+    for i in [i for i, (p, line) in enumerate(rows) if line.kept and not p.is_drum and p.program in family]:
+        p, line = rows[i]
+        at = np.sort(np.asarray(p.notes, np.float64).reshape(-1, 4)[:, 0])
+        hosts = {j: _near(np.asarray(q.notes, np.float64).reshape(-1, 4)[:, 0], at, 1.0).sum() for j, (q, other) in enumerate(rows)
+                 if other.kept and not q.is_drum and q.program in LOW_NOTES}
+        if not hosts or not max(hosts.values()):
+            continue
+        j = max(hosts, key=hosts.get)
+        notes, added = fold(rows[j][0].notes, p.notes)
+        line.kept, line.into, line.name = False, track_name("other", rows[j][0]), track_name("other", p)
+        line.reason = f"{added:,} notes added"
+        rows[j] = (replace(rows[j][0], notes=notes), rows[j][1])
 
 
 def _octave_too_high(stem: str, group: str, notes: np.ndarray, below) -> np.ndarray:

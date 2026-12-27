@@ -404,7 +404,9 @@ def loudest(path: str, count: int, seconds: float) -> list[float]:
     return [at for loud, at in sorted(best, reverse=True) if loud > QUIET * top]
 
 
-NAME_BYTES = 180     # file systems allow 255 bytes per name; room is kept for " (2)", " - instrument tracks", ".musicxml"
+# A file system allows 255 bytes for a name, and Windows 259 characters for a whole path. "Instrument sounds" makes a folder with this name and files
+# in it (" - instrument sounds.12345.part", "Vocals - backing.wav": 52 more), and a Music folder in OneDrive has 40 to 80
+NAME_BYTES = 120
 RESERVED = {"con", "prn", "aux", "nul", "conin$", "conout$", *(f"com{i}" for i in "0123456789¹²³"),
             *(f"lpt{i}" for i in "0123456789¹²³")}
 

@@ -346,3 +346,17 @@ def test_soft_notes_in_the_vocals_track_are_not_the_singer():
     kept = {line.name: p for _, p, line in planned if line.kept}
     assert set(kept["Vocals"].notes[:, 2]) == {64} and len(kept["Vocals"].notes) == 40       # the soft start of a note is no reason
     assert any(line.reason == "Instruments that leaked into the Vocals track" and line.notes == 30 for _, _, line in planned)
+
+
+def test_a_second_bass_in_the_other_track_is_the_left_hand_of_the_piano():
+    """Quick quality: a "double bass" that nobody plays was in the list of the tracks."""
+    piano, guitar = notes(40, pitch=64), notes(60, start=40, pitch=60)
+    parts = {"bass": [Part("electric bass", 33, notes(100, pitch=36))],
+             "other": [Part("piano", 0, piano), Part("double bass", 32, notes(20, start=4, pitch=48)), Part("acoustic guitar", 25, guitar)]}
+    rows = plan(parts)
+    kept = {line.name: p for _, p, line in rows if line.kept}
+    assert set(kept) == {"Bass", "Other · piano", "Other · acoustic guitar"} and len(kept["Other · piano"].notes) == 60
+    assert next(line.into for _, _, line in rows if not line.kept) == "Other · piano"
+    # no bass in the Bass track: it is the bass of the song
+    alone = plan({"other": parts["other"]})
+    assert "Other · double bass" in {line.name for _, _, line in alone if line.kept}

@@ -76,6 +76,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | The same, in any octave | 0.78 (72 %) | 0.92 (94 %) |
   | The 20 songs that the rule has not seen | 0.65 (60 %) | 0.77 (79 %) |
   | The same, in any octave | 0.83 (79 %) | 0.93 (94 %) |
+  A "double bass" in the Other track next to a real bass is the left hand of the piano, or the low strings of a guitar (67 of its 75 notes in a test song): these notes go to that instrument (`merge._second_bass`).
 - **Soft notes in the Vocals track** (`merge._drop_soft`, 0.40): a note that is 24 dB softer than the singer is an instrument that leaked in, above all where nobody sings. On 26 test songs,
   59 % of the written notes are correct now, not 52 %, and 66 % of the sung notes are found, not 67 % (starts within 0.1 s, in any octave).
 - **Second strikes:** when an earlier note of the same pitch still sounds and the note writer is not sure of the new one (a

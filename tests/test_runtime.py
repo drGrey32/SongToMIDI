@@ -70,9 +70,12 @@ def test_the_old_pytorch_of_an_intel_mac_has_what_the_separation_needs(monkeypat
 def test_long_names_fit_every_file_system():
     title = "日本語のとても長い曲のタイトル" * 20
     name = nice_name(title)
-    assert len(name.encode("utf-8")) <= 180 and title.startswith(name)
+    assert 110 <= len(name.encode("utf-8")) <= 120 and title.startswith(name)
     full = safe_file_name(title + ".mid")
-    assert full.endswith(".mid") and len(full.encode("utf-8")) <= 184
+    assert full.endswith(".mid") and len(full.encode("utf-8")) <= 124
+    from songtomidi.saving import file_name
+    deep = "C:\\Users\\Maria Magdalena\\OneDrive - Example Company\\Music\\Songs for the band\\"
+    assert len(deep + file_name("tracks", nice_name("x" * 300)) + ".12345.part\\Vocals - backing.wav") < 260         # Windows
 
 
 def test_names_that_windows_keeps_for_itself():
