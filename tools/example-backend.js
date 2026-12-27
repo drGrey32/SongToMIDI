@@ -509,21 +509,23 @@
     async printScore() { return { ok: true }; },
     async yamaha() { await wait(60); return yamaha(); },
     async yamahaSounds() { await wait(60); return ofKeyboard(SOUNDS); },
-    async yamahaExample(track) { return this.yamahaSound(yamaha().tracks.find((t) => t.id === track).stem, 13.3, 21.3); },
+    async yamahaExample(track) { return this.example(yamaha().tracks.find((t) => t.id === track).stem, 13.3, 21.3); },
     async yamahaPiece(choice, name, part, line = null, slow = null) {      // simple sounds, another tone for each sound that the user chooses; then 2 s in which they ring out
       const y = yamaha(), s = choice.sections.find((x) => x.name === name), at = (b) => y.beats[y.lines[b] + (choice.beat || 0)];
       const t = y.tracks.find((q) => choice.parts[q.id] === part);
       const from = at(s.bar), end = at(s.bar + (line === null ? s.bars : line)), beat = 60 / 96;
       const id = (choice.chosen || {})[t.id] || "", quiet = name === "Main A" && t.drums, more = { tone: [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 97, 0) / 97, quiet, home: name.startsWith("Ending") ? end - from - 4 * beat : null };
-      if (slow !== null) return this.yamahaSound(t.stem, from, end + 2, end, 0, slow, more);
-      return line === null ? this.yamahaSound(t.stem, from, end + 2, end, 0, null, more) : this.yamahaSound(t.stem, end - beat, end + 2, end, beat, null, more);
+      if (slow !== null) return this.example(t.stem, from, end + 2, end, 0, slow, more);
+      return line === null ? this.example(t.stem, from, end + 2, end, 0, null, more) : this.example(t.stem, end - beat, end + 2, end, beat, null, more);
     },
     async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { ok: true }; },
     async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
     async yamahaLoud(choice) { await wait(30); return { loud: loudOf(choice.sections, choice.parts) }; },
     /* end: no new notes after it. slow: it gets slower from here to its end (yamaha.slower). tone: the sound of the keyboard, 0 to 1. home: where
        the last chord of an ending starts */
-    async yamahaSound(stem, from, to, end = to, skip = 0, slow = null, { tone = 0, quiet = false, home = null } = {}) {
+    async yamahaOriginal(parts) { await wait(30); return { ready: parts.length, of: parts.length, getting: null, waits: false, failed: false }; },
+    async yamahaSound(stem, from, to) { return this.example(stem, stem === "song" ? from - 0.05 : from, to); },            // the song: also LEAD (yamaha.js) before its start
+    async example(stem, from, to, end = to, skip = 0, slow = null, { tone = 0, quiet = false, home = null } = {}) {
       // simple sounds, exact in time: drums, bass, chords and a tune over G D Em C, so that each piece and each switch can be heard
       await wait(40);
       const beat = 60 / 96, sin = (f, t) => (Math.sin(2 * Math.PI * f * t) + 0.8 * tone * Math.sin(4 * Math.PI * f * t) + (tone > 0.5 ? 0.5 * Math.sin(6 * Math.PI * f * t) : 0)) / (1 + tone), first = Math.round((from - 0.8) / beat);

@@ -39,8 +39,8 @@ class ThreadRun:
     def stop(self):
         self.state.stop_requested = True
 
-    def set_split(self, on: bool):
-        self.opts.split = bool(on)
+    def tell(self, name: str, value):
+        setattr(self.opts, name, value)
 
     def end(self):
         self.stop()

@@ -36,6 +36,11 @@ SAME_AS = 0.5                  # how much a bar that comes again counts
 OWN = 0.6                      # ... and the bar itself must be this much as alike as its phrase: a new chord in a phrase stays
 
 
+def minor(kind: int) -> bool:
+    """A chord with a minor third: the keyboard plays the version for minor chords (stylefile)."""
+    return 4 not in TYPES[kind][1] and 3 in TYPES[kind][1]
+
+
 @dataclass(frozen=True)
 class Chord:
     root: int                  # 0 = C

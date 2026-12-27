@@ -1,4 +1,4 @@
-"""One conversion in a process of its own.
+"""One conversion, or another long work with PyTorch (minus.py), in a process of its own.
 
 Why a separate process:
 - Stop works at once: the process can be ended in the middle of a model step, which a thread cannot.
@@ -220,8 +220,8 @@ def _child(conn, target: str, opts, settings_path: str, log_path: str, estimates
                 os._exit(3)
             if msg == "stop":
                 state.stop_requested = True
-            elif isinstance(msg, tuple) and msg[:1] == ("split",):
-                opts.split = bool(msg[1])     # "Split instruments into parts": the steps not yet started read it
+            elif isinstance(msg, tuple):
+                setattr(opts, *msg)           # the steps that are not started yet read it (ProcessRun.tell)
 
     def reporter():
         while not done.wait(SEND_EVERY):
@@ -355,9 +355,9 @@ class ProcessRun:
         with self._lock:
             return self.view, dict(self.data)         # a copy: the next report can add to it at any moment
 
-    def set_split(self, on: bool):
-        """ "Split instruments into parts" changed in the run: the steps that did not start yet follow it."""
-        self._tell(("split", bool(on)))
+    def tell(self, name: str, value):
+        """Change an option of the run, for example "split" (Split instruments into parts): the steps that did not start yet follow it."""
+        self._tell((name, value))
 
     def _tell(self, message):
         """Send message to the conversion process, when it still runs."""

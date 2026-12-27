@@ -5,7 +5,8 @@ holds. The facts come from the Reference Manual of the PSR-SX720 (pages 20 to 32
 keyboards (EXPERTS, "The style file").
 
 The player gives the chords, as in each style: a Main, a fill or a break plays the chord that the player holds. So each bar is written over the
-chord C, and the keyboard moves it. When the player plays the chords of the song, the notes of the song come back. Each part has two versions, one
+chord C, and the keyboard moves it. When the player plays the chords of the song, the notes of the song come back. When the player holds another chord, or
+one chord all the time, each instrument stays about where it is and does not jump an octave from bar to bar (`_high_key`). Each part has two versions, one
 for major chords and one for minor chords, as the intros of Yamaha's styles have. An intro and an ending have their own chords: the player holds
 one chord, the first chord of the key.
 
@@ -25,7 +26,8 @@ from .yamaha import DRUM_PARTS, PARTS, _ascii, _levelled, _track, check, fading,
 
 PPQ = 1920
 SET_UP = 4 * PPQ               # the bar "SInt" with the sounds: four quarter notes in each real file, also in 3/4
-HIGH_KEY = 6                   # a chord from C to F sharp moves the notes up, one from G to B moves them down
+HIGH_KEY = 6                   # a chord from C to F sharp moves the notes up, one from G to B moves them down: for an intro and an ending
+AWAY = 0.3                     # how much the usual pitch of an instrument counts next to an even line (_high_key)
 SHORT = 0.25                   # beats: the rest of a note that sounds less than this after a chord change is not played again
 MARKERS = {**{f"{kind} {i + 1}": f"{kind} {x}" for kind in ("Intro", "Ending") for i, x in enumerate("ABC")},
            **{f"Main {x}": f"Main {x}" for x in "ABCD"}, **{f"Fill {x}": f"Fill In {x}{x}" for x in "ABCD"}, "Break": "Fill In BA"}
@@ -49,21 +51,46 @@ def _chunk(name: bytes, data: bytes) -> bytes:
     return name + struct.pack(">I", len(data)) + data
 
 
-def _channel(source: int, name: str, to: int, chords: bytes, kind: int, rule: int) -> bytes:
+def _channel(source: int, name: str, to: int, chords: bytes, kind: int, rule: int, high: int = HIGH_KEY) -> bytes:
     """One channel of a section: all 12 notes sound, "Bypass" (a chord moves the notes and does not change them), notes 0 to 127, and
     a note that sounds while the chord changes goes to its new pitch."""
-    rules = bytes([0, kind, rule, 0, HIGH_KEY, 0, 127, 1, 0])
+    rules = bytes([0, kind, rule, 0, high, 0, 127, 1, 0])
     return (_chunk(b"Ctab", bytes([source]) + name.ljust(8).encode("ascii") + bytes([to, 1]) + b"\x0f\xff" + chords + rules)
             + _chunk(b"Cntt", bytes([source, 0])))
 
 
-def _part(names: list[str], channels: list[bytes]) -> bytes:
-    return _chunk(b"CSEG", _chunk(b"Sdec", ",".join(MARKERS[n] for n in names).encode("ascii")) + b"".join(channels))
+def _block(section: str, parts: list, second: dict[str, int], fixed: bool, high: dict[str, int], minor: bool) -> bytes:
+    """The rules of one section. Yamaha's files also have up to 15 of these blocks, with other values for each Main. fixed: an intro or an ending"""
+    channels = []
+    for part, _, to in parts:
+        if part not in second:
+            channels.append(_channel(to, part, to, DRUMS, MAJ7, FIXED))
+        elif fixed:
+            channels.append(_channel(to, part, to, ALL, MIN if minor else MAJ, TRANSPOSE))
+        else:
+            key = high.get(part, HIGH_KEY)
+            channels += [_channel(to, part, to, MAJOR, MAJ, TRANSPOSE, key), _channel(second[part], part, to, MINOR, MIN, TRANSPOSE, key)]
+    return _chunk(b"CSEG", _chunk(b"Sdec", section.encode("ascii")) + b"".join(channels))
 
 
-def _up(root: int) -> int:
-    """How far the keyboard moves the notes for a chord with this root."""
-    return root if root <= HIGH_KEY else root - 12
+def _up(root, high: int = HIGH_KEY):
+    """How far the keyboard moves the notes for a chord with this root (or for each of these roots): up to the "High Key" up, for the others down."""
+    return root - 12 * (root > high)
+
+
+def _high_key(notes: np.ndarray, held: list[tuple[int, bool]], meter: int, then: float | None = None) -> tuple[int, float]:
+    """(the "High Key" of an instrument in a section, the pitch in the middle of its first bar over the chord C). The notes of the song come back with
+    each value, but over one chord a bar in F can sound an octave under the bar in G before it. This is the value with the smallest steps from bar to bar,
+    and into what comes next (then; else the section itself, again). The keyboard also plays other chords near the usual pitch of the instrument."""
+    at = (notes[:, 0] + 1e-6).astype(int)
+    root, bar = np.array([r for r, _ in held])[np.minimum(at, len(held) - 1)], at // meter
+    every, usual, best = np.arange(12), np.median(notes[:, 2]), (np.inf, 0, HIGH_KEY, 0.0)
+    for high in range(12):
+        over = notes[:, 2] - _up(root, high)
+        line = [float(np.median(over[bar == b])) for b in np.unique(bar)]
+        cost = float(np.abs(np.diff([*line, line[0] if then is None else then])).mean() + AWAY * np.abs(np.median(over) + _up(every, high) - usual).mean())
+        best = min(best, (round(cost, 6), abs(high - HIGH_KEY), high, line[0]))
+    return best[2:]
 
 
 def _held(raw: dict, s: dict, shift: int) -> list[tuple[int, bool]]:
@@ -73,12 +100,12 @@ def _held(raw: dict, s: dict, shift: int) -> list[tuple[int, bool]]:
         for i in range(x, x + raw["meter"]):
             v = raw["chords"][i] if i < min(y, len(raw["chords"])) else None
             if v:
-                now = (v[0] + shift - up) % 12, 4 not in C.TYPES[v[1]][1] and 3 in C.TYPES[v[1]][1]
+                now = (v[0] + shift - up) % 12, C.minor(v[1])
             out.append(now)
     return out
 
 
-def _over_c(notes: np.ndarray, held: list[tuple[int, bool]], minor: bool) -> np.ndarray:
+def _over_c(notes: np.ndarray, held: list[tuple[int, bool]], minor: bool, high: int) -> np.ndarray:
     """The notes of a section written over the chord C or C minor. A note that sounds longer than its chord is played again with the next."""
     out = []
     for a, b, pitch, velocity in notes:
@@ -86,7 +113,7 @@ def _over_c(notes: np.ndarray, held: list[tuple[int, bool]], minor: bool) -> np.
             i = min(int(a + 1e-6), len(held) - 1)
             end = next((k for k in range(i + 1, len(held)) if held[k] != held[i]), len(held))
             root, was = held[i]
-            p, above = pitch - _up(root), int(pitch - root) % 12
+            p, above = pitch - _up(root, high), int(pitch - root) % 12
             if was != minor and above in ((4, 11) if minor else (3, 10)):       # the third and the seventh make a chord major or minor
                 p += -1 if minor else 1
             if 0 <= p <= 127:
@@ -129,12 +156,12 @@ def style(raw: dict, choice: dict) -> bytes:
             events += [(0, mido.Message("control_change", channel=channel, control=control, value=value)) for control, value in (
                 (7, volume.get(part, 100)), (10, pan.get(part, 64)), (91, REVERB.get(part, 40)), (0, msb), (32, lsb))]
             events.append((0, mido.Message("program_change", channel=channel, program=program)))
-    at = SET_UP
+    at, blocks, opens = SET_UP, [], {}                           # opens: where each instrument starts in Main A to D
     for s in sections:
         name, end = MARKERS[s["name"]], at + s["beats"] * beat_ticks
         events += [(at, mido.MetaMessage("marker", text=name)), (at, mido.MetaMessage("text", text=f"fn:{name}\0"))]
         fixed = s["name"].startswith(("Intro", "Ending"))        # it has its own chords
-        held = _held(raw, s, c["shift"])
+        held, high = _held(raw, s, c["shift"]), {}
         # a bar with no event stops some keyboards: each bar sets the expression of its channels again
         events += [(at + bar, mido.Message("control_change", channel=channel, control=11, value=s["expression"].get(part, 127)))
                    for bar in range(0, end - at, meter * beat_ticks) for part, _, to in parts
@@ -150,8 +177,13 @@ def style(raw: dict, choice: dict) -> bytes:
             if x is None:
                 continue
             versions = [(to, x)]
-            if part in second:
-                versions = [(to, x - [0, 0, _up(root), 0])] if fixed else [(to, _over_c(x, held, False)), (second[part], _over_c(x, held, True))]
+            if part in second and fixed:
+                versions = [(to, x - [0, 0, _up(root), 0])]
+            elif part in second:                                 # a Main is before its fill in ORDER
+                key = s["name"][-1], part
+                high[part], start = _high_key(x, held, meter, opens.get(key))
+                opens.setdefault(key, start)
+                versions = [(to, _over_c(x, held, False, high[part])), (second[part], _over_c(x, held, True, high[part]))]
             for channel, notes in versions:
                 for a, b, p, v in notes:
                     if not 0 <= p <= 127:
@@ -160,17 +192,11 @@ def style(raw: dict, choice: dict) -> bytes:
                     t1 = min(max(t0 + 80, min(t1, end - 16)), end - 1)
                     events += [(t0, mido.Message("note_on", channel=channel, note=int(p), velocity=int(round(v)))),
                                (t1, mido.Message("note_off", channel=channel, note=int(p), velocity=64))]
+        blocks.append(_block(name, parts, second, fixed, high, minor))
         at = end
     mid = mido.MidiFile(type=0, ticks_per_beat=PPQ, charset="latin-1")
     mid.tracks.append(_track(events, at))
     out = io.BytesIO()
     mid.save(file=out)
 
-    names = [s["name"] for s in sections]
-    drums = [_channel(to, part, to, DRUMS, MAJ7, FIXED) for part, _, to in parts if part in DRUM_PARTS]
-    edges = [n for n in names if n.startswith(("Intro", "Ending"))]
-    repeats = [n for n in names if n not in edges]
-    both = [_channel(to, part, to, MAJOR, MAJ, TRANSPOSE) + _channel(second[part], part, to, MINOR, MIN, TRANSPOSE) for part, _, to in band]
-    one = [_channel(to, part, to, ALL, MIN if minor else MAJ, TRANSPOSE) for part, _, to in band]
-    blocks = [_part(n, drums + channels) for n, channels in ((repeats, both), (edges, one)) if n]
     return out.getvalue() + _chunk(b"CASM", b"".join(blocks))

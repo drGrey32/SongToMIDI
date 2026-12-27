@@ -154,6 +154,15 @@ def read_mono(path: str) -> tuple[np.ndarray, int]:
         return out[:at], int(f.samplerate)
 
 
+def read_part(f, start: float, end: float) -> np.ndarray:
+    """The sound of an open file from start to end (seconds). Before 0 s (bar 1 can start there) and after the end: silence."""
+    a, b = int(round(start * f.samplerate)), int(round(end * f.samplerate))
+    f.seek(min(max(a, 0), f.frames))
+    x = f.read(max(0, b - max(a, 0)), dtype="float32", always_2d=True)
+    before = min(max(0, -a), b - a)
+    return np.pad(x, ((before, b - a - before - len(x)), (0, 0)))
+
+
 def upside_down(path: str) -> bool:
     """One channel of this recording is the other one upside down: both together would be silent."""
     import soundfile as sf

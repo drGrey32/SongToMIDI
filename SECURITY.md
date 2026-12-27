@@ -29,7 +29,7 @@ All connections use HTTPS with a certificate check. No code turns the certificat
 | The user pastes a Spotify, Apple Music or Deezer link | `open.spotify.com`, `itunes.apple.com`, `api.deezer.com` | The ID of the song from the link. The share code (`?si=`) is not sent. |
 | **Get the app** (after a file for Yamaha's app is saved) | `usa.yamaha.com` | Nothing from SongToMIDI: the user's web browser opens Yamaha's page. |
 | The user pastes another link | The host of the link | A normal page request. Only public internet hosts (each redirect is checked), at most 4 MB. |
-| The first conversion with a quality | `github.com` (audio-separator model files) | A download request. |
+| The first conversion with a quality, and the first time that **The original song** on the style page needs the model of Best quality | `github.com` (audio-separator model files) | A download request. |
 | The first conversion | `huggingface.co` and its file servers | A download request for the note writer's 8 files, at one pinned revision. No usage data, and no Hugging Face key of the user. |
 | One time each day, in the background | `raw.githubusercontent.com` | A request for `release/latest.json` and `release/latest.sig`. The User-Agent is `SongToMIDI/<version>` only. |
 | **Install update** | `github.com` (`codeload.github.com`) | A request for the ZIP file of the signed tag. |

@@ -26,6 +26,7 @@ import numpy as np
 
 from . import balance, keyboards, library, variations
 from . import chords as C
+from .audio import read_part
 from .merge import chord_mask, same_notes
 from .variations import CRASHES, FADE, KICKS, NAMES, ONE_BAR, SNARES, TOMS, tonic
 
@@ -42,7 +43,7 @@ NO_KEYBOARD = "none"
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 82))
 LEVEL_MAX = 84.2               # dB: the user can move a level slider from one end to the other (volume 1 to 127)
 LONGEST = 32                   # bars: a style has no longer sections (Style Creator, Pattern Length)
-PLAN = 6                       # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
+PLAN = 7                       # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
 GM = """Grand Piano|Bright Piano|Electric Grand|Honky-tonk|E.Piano 1|E.Piano 2|Harpsichord|Clavi|Celesta|Glockenspiel|
@@ -942,7 +943,7 @@ def example(raw: dict, track: int, kind: str = "", song: str = "") -> bytes:
         x, rate = library.play(kind, np.maximum(near, [0, 0, 0, 1]), EXAMPLE_S, cymbals=True), library.RATE
     else:
         with sf.SoundFile(song) as f:
-            rate, x = f.samplerate, _read(f, start, start + EXAMPLE_S).mean(1)
+            rate, x = f.samplerate, read_part(f, start, start + EXAMPLE_S).mean(1)
     loud = float(np.sqrt(np.mean(np.square(x)))) if len(x) else 0.0
     x = x * min(0.1 / max(loud, 1e-6), 0.95 / max(float(np.abs(x).max(initial=0)), 1e-6))          # all examples are equally loud
     k = min(int(0.05 * rate), len(x) // 2)
@@ -1081,50 +1082,28 @@ def _standard(keyboard: str) -> set[str]:
             if r[1] == 0 or keyboards.is_standard(r, keyboards.kind_of(group, r[0], r[1], r[3]))}
 
 
-def _read(f, start: float, end: float) -> np.ndarray:
-    """The sound of an open file from start to end (seconds). Before 0 s (bar 1 can start there) and after the end: silence."""
-    a, b = int(round(start * f.samplerate)), int(round(end * f.samplerate))
-    f.seek(min(max(a, 0), f.frames))
-    x = f.read(max(0, b - max(a, 0)), dtype="float32", always_2d=True)
-    before = min(max(0, -a), b - a)
-    return np.pad(x, ((before, b - a - before - len(x)), (0, 0)))
-
-
 def sound(path: str, start: float, end: float) -> bytes:
     """A part of a sound file as a WAV file, exact to the sample"""
     import soundfile as sf
 
     with sf.SoundFile(path) as f:
-        return wav(_read(f, start, end), f.samplerate)
+        return wav(_faded(read_part(f, start, end), f.samplerate), f.samplerate)
 
 
-def original(paths: dict[str, str], tracks: list[dict], start: float, end: float) -> bytes:
-    """A part of the song without the voice (remix.mix), as loud as one instrument of the style: the page makes it as loud as the whole style there
-    (loud). paths: {instrument: its sound}. A song that was not separated: the recording."""
-    import soundfile as sf
-
-    from . import remix
-
-    def read(stem: str, a: float, b: float) -> tuple[np.ndarray, int]:
-        with sf.SoundFile(paths[stem]) as f:
-            return _read(f, a, b), f.samplerate
-
-    x, rate = read("song", start, end) if "song" in paths else remix.mix(read, sorted(paths), tracks, start, end)
-    return wav(x, rate, balance.EACH + PIECE_LOUD)
-
-
-def wav(x: np.ndarray, rate: int, level: float | None = None) -> bytes:
-    """A sound (samples, channels) as a WAV file. 2 ms of fade at both ends: a loop has no click. level: how loud it gets (dB, balance.measure)"""
-    import soundfile as sf
-
-    if level is not None:
-        now = 10 * np.log10(sum(10 ** (balance.measure(side, rate) / 10) for side in x.T))
-        x = x * 10 ** (min(level - now, 30.0) / 20)
+def _faded(x: np.ndarray, rate: int) -> np.ndarray:
+    """2 ms of fade at both ends: no click"""
     k = min(int(0.002 * rate), len(x) // 2)
     if k:
         ramp = np.linspace(0, 1, k, dtype=np.float32)[:, None]
         x[:k] *= ramp
         x[-k:] *= ramp[::-1]
+    return x
+
+
+def wav(x: np.ndarray, rate: int) -> bytes:
+    """A sound (samples, channels) as a WAV file"""
+    import soundfile as sf
+
     out = io.BytesIO()
     sf.write(out, np.clip(x, -1, 1), rate, format="WAV", subtype="PCM_16")
     return out.getvalue()

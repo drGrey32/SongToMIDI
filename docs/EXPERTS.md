@@ -133,7 +133,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 
   | Button | What it is |
   |---|---|
-  | Main A to D | A whole phrase of 8 or 4 bars that starts where a phrase of the song starts, with the same band in all its bars and no drum fill inside, best one after which the song starts the same phrase again (`window`). Of two good places, the first one after the intro, or the one whose notes agree with the other bars of the song that play the same (`agreement`). An instrument that plays in fewer than 30 % of the bars is not in it |
+  | Main A to D | A whole phrase of 8 or 4 bars that starts where a phrase of the song starts, with the same band in all its bars and no drum fill inside, best one after which the song starts the same phrase again (`window`), and the one that gives the most of the song back when it plays in all its parts (`alike`). Of two good places, the first one after the intro. An instrument that plays in fewer than 30 % of the bars is not in it |
   | Fill In | The bar before the phrase of its Main, with all its instruments and its own drums (`fill`). When another phrase of the same part has a clearer drum fill and the same band before it: that bar |
   | Intro I, II, III | They end where a verse or a chorus starts (`intros`). I: the intro of the song, 8 bars at most. II: its last 4 or 2 bars. III: all of an intro that is longer than 8 bars (16 at most), else the next place where the band plays alone before the singer |
   | Break | The bar of the song where the drums or the band stop and start again, or its clearest drum fill (`pause`). Only when there is none: the band plays beat 1 of a bar and stops, and the drums go on with a short fill (`stop`) |
@@ -162,13 +162,26 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 - **The style file** (`stylefile.py`): a MIDI file of one track and the block CASM, which says how the keyboard changes the notes for the chord that
   the player holds. The format is SFF: Yamaha's specification of the PSR-SX720 names SFF and SFF GE. The first user of SongToMIDI put Yamaha's app next to the window: "completely
   different". The reason is a rule of the styles, not an error in the file. A Main plays one chord, the chord that the player holds (Reference Manual,
-  page 25). The song has 2 to 5 chords in each Main: in 6 real songs, 70 % of the notes of the Mains and fills get another pitch when only one chord is
-  held.
+  page 25). In 6 real songs, 70 % of the notes of the Mains and fills get another pitch when only one chord is held.
   - **The player gives the chords** (owner, 2026-12-25: "I dont want automatic. I play however i want"): each bar is written over the chord C (`_over_c`),
     and "Root Trans" with "Bypass" moves it. Each part has a version for major chords and one for minor chords, with the same chord lists as the intros in
     Yamaha's files: a 7th, sus4 or augmented chord gets the major version, a diminished chord the minor one. The intro and the ending keep their own chords.
   - **Withdrawn in 0.21**: a file with the chords of the song in each button ("Root Fixed" with "Bypass", which does "not do any note conversion", page 30),
     for each chord that the player holds.
+  - **A Main with more than one chord.** 104 of 107 Mains in 28 songs have more than one chord in the song, 4.5 in the middle. The question of the owner (2026-12-26): is that accurate? Measured: a
+    simulated player plays each song with its own style, and the notes of the keyboard are compared with the notes of the song in all bars that did not go into the Main. "Same note": the same pitch at the same time.
+
+    | | Same note, bass | Same note, other instruments | Step from bar to bar over one chord |
+    |---|---|---|---|
+    | The phrase of the song with its chords, 0.34 | 48 % | 49 % | 4.5 semitones (in the song: 3) |
+    | Only one bar with one chord, again and again | 35 % | 35 % | 0 |
+    | The phrase, with its own "High Key" for each instrument and section, 0.35 | 53 % | 50 % | 2.8 |
+
+    So the phrase stays: a bar with one chord loses a third of the song. The fault was another one: "High Key" was F sharp for all, so over one chord a bar in F was an octave under the bar in G before it, and each third bar line had a jump of
+    half an octave or more (now each eighth). `_high_key` finds the value with the smallest steps from bar to bar, for each instrument in each section, and for a fill also into its Main. Real files do this too: up to 15 blocks of rules in one file, and up to
+    9 values for one instrument (64 files). 98 % of the notes fit the chord that the player holds; with the chords of the song, 100 % of its notes come back. Where the song itself plays the same chords again, 69 % of the notes are the same: more is not possible, because
+    a band does not play each verse the same. **Tested and not used:** a note that comes before the next chord (an anticipation) written as a note of that chord: no better.
+  - **Which phrase**: `variations.alike` compares each bar with each other bar over the same chord. The phrase that gives the most of its parts back is chosen: 46 to 49 % same notes in the middle of all Mains, and the other values of the table above stay the same.
   - **Tested** with a simulated keyboard (`tests/keyboard.py`), written from the manual. It also reads the 51 real style files of this format. For 6 real
     songs in 2 keys, the chords of the song give all notes of `yamaha.piece` back. The form follows the real files: the set-up bar of 4 quarter notes, Main A first, the texts, the
     order of the messages. A public style course names the usual faults (www.jososoft.dk, Style Creation Course, part 12): for example, a bar
@@ -230,10 +243,8 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the app did not know. On each keyboard, 1 to 7 kinds have no standard sound, for example the
   upright piano and the blues lead guitar: the next kind takes their place (`test_a_kind_without_a_standard_sound`).
 - **The sound of the buttons:** "The style" is what the file has: `yamaha.piece` plays each part of a piece with the final notes, velocities,
-  volume, place and tempo, and with an example of the chosen sound from the library. "The original song" is the instrument tracks of
-  the song: the conversion keeps each one as Ogg Vorbis (exact to the sample, about 1 MB a minute for each track). The window
-  gets the bars of a piece as WAV, one file for each instrument, and plays them together with Web Audio at 44.1 kHz. The next
-  piece is started ahead of time, so the change is exactly on the bar line.
+  volume, place and tempo, and with an example of the chosen sound from the library. The window gets the bars of a piece as WAV, one file for
+  each instrument, and plays them together with Web Audio at 44.1 kHz. The next piece is started ahead of time, so the change is exactly on the bar line.
 - **The keyboard on the USB cable** (`usb.py`). The PSR-SX720 has no storage mode: files go as MIDI messages (System Exclusive) through USB TO HOST. Yamaha does
   not publish them. Sources: a recording of the owner's PSR-SX720 with Yamaha's app MIDI Song to Style 1.2 (2026-12-25, "Save to Instrument"), the check of all these messages on it with a test page (2026-12-26, macOS, Chrome), and a public
   recording of a Genos (https://sandsoftwaresound.net/hidden-arranger-smarts-file-system-sysex/). All messages start with `F0 43 50` and end with `F7`:
@@ -295,12 +306,33 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   right-hand melody at volume 100, as in records since 1975 (Gerdes and Siedenburg 2023). A sound of the keyboard can be 2 to 5 dB from the table: the level sliders of the
   style page are for that. A level is in dB next to the automatic one, so it stays correct with another sound.
   `tools/keyboard_volumes.py` makes a test song for a keyboard and measures a recording of it.
-- **The original song on the style page** (`remix.py`) is a new mix of the separated instruments without the voice, as loud as the style in this section (`yamaha.loud`). An instrument is open
-  only while its notes sound (18 dB softer in the pauses: a soft rest of the voice is there, but no music). `dry` makes softer what is far under its last loud moment in each band: measured with
-  dry example instruments and an echo of 1.8 s, the echo of drums gets 4 to 6 dB softer; a guitar or a violin rings as long as an echo, so nothing can be won there. The instruments get equally
-  loud, by 6 dB at most. Tried before: the instruments that are on (0.28), the recording with its voice (0.29), and the recording minus the voice (0.30). The last one has the least measured error
-  (Best quality: 15.3 dB, all instruments together: 14.3 dB), but the background gets darker each time somebody sings, and for a song of the history the voice comes from an Ogg file: its rest is 2 to 3 dB louder.
-  The separation library turns loud tracks down (in 6 songs: the voice by up to 1.4 dB, the drums by up to 3.4 dB): the equal loudness corrects that. **Never write more than 65,536 samples at one time into an
+- **The original song on the style page** (`minus.py`) is the recording without the voice, as loud as the style in this section (`yamaha.loud`; a fill and a break have the gain of their Main). The owner refused four versions: the instruments that are
+  on (0.28, each with the little room of the style: "reverb-y, echoey"), the recording with its voice (0.29), the recording minus the voice (0.30) and a new mix with gates, less echo and equal levels (0.31 to 0.34). The cause for 0.30 was the source: for a song of the
+  history, the voice came from an Ogg file. An independent model (UVR-MDX-NET Voc FT) looked for the voice in three places of The Boxer, next to the voice in the song:
+
+  | | Verse | "Lie-la-lie" | End |
+  |---|---|---|---|
+  | Recording minus the voice from an Ogg file (0.30) | -32 dB | -22 dB | -17 dB |
+  | Recording minus the voice with full quality | -45 dB | -53 dB | -25 dB |
+  | All instruments together, with full quality | -45 dB | -53 dB | -29 dB |
+  | The mean of the last two (0.35) | -45 dB | -53 dB | -27 dB |
+
+  **Which model:** measured with 5 excerpts of MUSDB18 (6.5 s each, loud voices, true instrumentals; only for this measurement). "Ghost": what is left of the voice where the band is quiet, next to the voice, for each excerpt.
+
+  | Model | Error (SDR) | Ghost |
+  |---|---|---|
+  | BS-Roformer-SW (Best quality), mean of both results | 12.9 dB | -22, -20, -24, -21, -10 dB |
+  | BS-Roformer Resurrection Instrumental (made for karaoke) | 11.8 dB | -22, -20, -24, -11, -1 dB |
+  | Mel-Roformer Inst V1e+ (made for karaoke) | 11.8 dB | -21, -20, -24, -10, 0 dB |
+  | UVR-MDX-NET Inst HQ 4 | 11.3 dB | -11 dB (all) |
+  | Demucs 6s (Medium quality) | 10.8 dB | -13 dB (all) |
+
+  The two models for karaoke do not recognise rap (excerpt 4) and a voice with effects (excerpt 5) as a voice. No mix of the small models gets better than -17 dB, and that voice is easy to hear: so Medium and Quick also use the model of Best quality for this, one
+  time for each part of the song. The recording minus the voice has the smaller error, and all instruments together the smaller ghost: the mean has nearly the best of both. Gates, masks and "the softer of the two" were not better.
+  The model looks two times at each moment of a piece (`STEP`, `EDGE`), as in a conversion: with one look, the ghost is 5 dB louder. A processor with no graphics card needs about 2 minutes for 14 s of the song (4 cores at 2.3 GHz), so the process starts by itself
+  only with a graphics card, and else when the user wants to hear the song.
+  The separation library turns loud tracks down (up to 0.34, by up to 1.4 dB for the voice and 3.4 dB for the drums): now only a track with a peak over 1, and `Mix` gives it its level back.
+  The end of a loop moves by up to 10 ms, so that beat 1 comes on time after the seam (`_even`): possible in 65 % of 106 loops of 27 songs. **Never write more than 65,536 samples at one time into an
   Ogg file:** libvorbis keeps the first piece on the stack, and 262,144 samples crash a thread with 1 MB.
 - **The tempo in the window** (`score.tempo_range`): the file has each small change of the tempo, because no band is exact. The page says two numbers only when 80 % of the song is
   over a range of more than 8 %.

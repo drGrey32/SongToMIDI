@@ -68,7 +68,9 @@ window.SongToMIDIYamaha = (function () {
         state.styleOpen = true;
         render();
         app.show("yamaha");
-        if (hasSound() && active) fetchPiece(active).catch(() => {});             // START/STOP then starts it at once
+        if (hasSound() && active) fetchPiece(active, "style").catch(() => {});             // START/STOP then starts it at once
+        voice = { waits: [], ready: new Set(), tries: 0, first: true };
+        takeVoiceOut();
       } catch (e) {
         if (state.song !== song || state.view !== from) return;
         app.show("done");
@@ -121,6 +123,7 @@ window.SongToMIDIYamaha = (function () {
       render();
       askLoud();
       renew();
+      takeVoiceOut();                                // another piece of the song can be in a button now
     }
 
     // ---- The whole page ---------------------------------------------------------------------------------------------
@@ -660,10 +663,15 @@ window.SongToMIDIYamaha = (function () {
       if (key === "song") return 1;
       return playersOf(key).length && (band || v.drumParts.includes(key)) ? Math.pow(10, moved(key) / 20) : 0;
     }
-    /* What makes the original song as loud as this section of the style: the server gives the song as loud as one instrument (yamaha.loud) */
+    /* The piece whose loudness counts for the original song: a fill and a break are as loud there as the Main next to them, else the volume jumps. */
+    function loudAs(name) {
+      const at = find(name).bar, near = (x) => Math.abs(x.bar + x.bars / 2 - at);
+      return isFill(name) ? main("Main " + letter(name)) || name : name === "Break" ? (sections.filter((x) => isMain(x.name)).sort((a, b) => near(a) - near(b))[0] || find(name)).name : name;
+    }
+    /* What makes the original song as loud as this section of the style: the server gives the song as loud as one instrument (minus.part) */
     function songGain(name) {
       let sum = 0;
-      for (const [part, db] of Object.entries(v.loud[name] || {})) if (playersOf(part).length) sum += Math.pow(10, (db + moved(part)) / 10);
+      for (const [part, db] of Object.entries(v.loud[loudAs(name)] || {})) if (playersOf(part).length) sum += Math.pow(10, (db + moved(part)) / 10);
       return Math.sqrt(sum || 1);
     }
     function paintLevels() {
@@ -692,11 +700,44 @@ window.SongToMIDIYamaha = (function () {
       let sum = 0;
       for (const [key, p] of [...player.loaded].reverse()) if ((sum += sizes.get(p) || 0) > MOST_MB) player.loaded.delete(key);
     }
+    /* The song without the voice (minus.py). The computer takes the voice out part by part: first the part that the user waits for, then the button that is
+       chosen, then all others. waits: [{ part, resolve, reject }]; ready: the parts that are there; first: the page has opened a moment ago */
+    let voice = null, voiceTimer = 0;
+    const partOf = (s) => [timeOf(s.bar), timeOf(s.bar + s.bars)];
+    const withoutVoice = (part) => (voice.ready.has(part.join()) ? Promise.resolve() : new Promise((resolve, reject) => { voice.waits.push({ part, resolve, reject }); takeVoiceOut(); }));
+    async function takeVoiceOut() {
+      clearTimeout(voiceTimer);
+      const mine = voice;
+      if (!mine || !v || !v.audio.length) return;
+      if (mine.busy) { mine.again = true; return; }
+      mine.busy = true;
+      mine.again = false;
+      const parts = new Map([...mine.waits.map((w) => w.part), ...[current(), ...sections].filter(Boolean).map(partOf)].map((x) => [x.join(), x]));
+      let got = null, problem = null;
+      try { got = await api.yamahaOriginal([...parts.values()], !!mine.first, $("yam-hear-song").checked); mine.tries = 0; } catch (e) { problem = e; mine.tries++; }
+      mine.busy = false;
+      if (voice !== mine) return;                               // another song is open
+      if (got) {
+        mine.first = false;
+        mine.failed = got.failed;
+        for (const key of [...parts.keys()].slice(0, got.ready)) mine.ready.add(key);
+      }
+      const over = problem && (mine.tries > 5 || problem.status === 404), waits = mine.waits;
+      mine.waits = over ? [] : waits.filter((w) => !mine.ready.has(w.part.join()));
+      for (const w of waits) if (mine.ready.has(w.part.join())) w.resolve(); else if (over) w.reject(problem);
+      paintVoice(over ? null : got);
+      if (mine.again || mine.waits.length || (!over && (!got || (got.ready < got.of && !got.waits)))) voiceTimer = setTimeout(takeVoiceOut, mine.again ? 0 : got ? 700 : 2000);
+    }
+    function paintVoice(got) {
+      const text = !got || got.waits ? "" : got.failed ? "SongToMIDI could not take the voice out completely. You can hear a soft rest of it." : got.ready === got.of ? ""
+        : got.getting === null ? "Taking the voice out: " + got.ready + " of " + amount(got.of, "part") + " ready" : "Getting the model of Best quality, one time: " + Math.round(100 * got.getting) + " %";
+      setText($("yam-voice"), text);
+    }
     /* what: "style" or "song". Of a piece of the style: line, only what still sounds after this bar line; slow, it gets slower from this place (s) */
     function fetchPiece(name, what = hear(), line = null, slow = null) {
       if (what === "song") {
-        const s = find(name), from = timeOf(s.bar), to = timeOf(s.bar + s.bars);
-        return fetched([state.song.id, s.bar, s.bars, beat, "song"].join("|"), () => api.yamahaSound("song", from, to)).then((x) => [["song", x]]);
+        const part = partOf(find(name)), like = partOf(find(loudAs(name))), loop = repeats(name);
+        return Promise.all([withoutVoice(part), withoutVoice(like)]).then(() => fetched([state.song.id, part, like, loop, !!voice.failed, "song"].join("|"), () => api.yamahaSound("song", ...part, loop, like))).then((x) => [["song", x]]);
       }
       const used = v.parts.map((p) => p[0]).filter((p) => playersOf(p).length);
       return Promise.all(used.map(async (p) => [p, await fetchPart(name, p, sounds, line, slow)]));
@@ -719,19 +760,23 @@ window.SongToMIDIYamaha = (function () {
     function piece(name, buffers, what = hear(), slow = null) {
       const s = find(name), l = lines(), from = timeOf(s.bar), to = timeOf(s.bar + s.bars), song = what === "song";
       // In the style each bar is a whole bar: a short bar of the song plays its beats again
-      const seconds = whole(song ? (buffers.length ? buffers[0][1].duration : to - from) : s.bars * v.meter * beatS());
+      const seconds = whole(song ? (buffers.length ? buffers[0][1].duration - LEAD : to - from) : s.bars * v.meter * beatS());
       const p = { name, song, buffers, seconds, loop: repeats(name), from, scale: (to - from) / seconds, out: [], bars: [], rings: new Map(), inSong: (at) => at,
         again: () => fetchPiece(name, what, null, slow) };
       for (let b = s.bar; b <= s.bar + s.bars; b++) p.bars.push(b === s.bar + s.bars ? seconds : whole(song ? v.beats[l[b]] - from : ((b - s.bar) / s.bars) * seconds));
       return p;
     }
     const SOFT = 0.02;               // s: from one sound to another in the middle of a bar
-    /* One sound at an exact time of the sound card. skip: s, from this place in the buffer. gain: songGain */
-    function emit(key, buffer, begins, skip, loop = 0, gain = 1) {
+    /* A piece of the original song has LEAD s of the song before its bar line (minus.part): it comes in there, over the end of the piece before it, and is there
+       HIT s before the bar line. So the first beat is complete, and two pieces that follow each other in the song join as in the song. */
+    const LEAD = 0.05, HIT = 0.015;
+    /* One sound at an exact time of the sound card. skip: s, from this place in the buffer. gain: songGain. lead: s of the buffer before a loop starts */
+    function emit(key, buffer, begins, skip, loop = 0, gain = 1, lead = 0) {
       const a = player.audio, source = a.createBufferSource(), fade = a.createGain(), fits = a.createGain(), one = { key, source, fade, fits };
       source.buffer = buffer;
       source.loop = loop > 0;
-      source.loopEnd = loop;
+      source.loopStart = lead;
+      source.loopEnd = lead + loop;
       source.connect(fade);
       fits.gain.value = gain;
       fade.connect(fits);
@@ -746,12 +791,13 @@ window.SongToMIDIYamaha = (function () {
       const begins = whole(when), skip = whole(from);
       p.begins = begins;
       p.at = begins - skip;                                     // when its start is (or was)
-      p.out = p.buffers.map(([key, buffer]) => emit(key, buffer, begins, skip, p.loop ? p.seconds : 0, p.song ? songGain(p.name) : 1));
-      if (skip) fadeIn(p.out, begins);
+      const lead = p.song ? LEAD : 0, early = skip ? 0 : whole(Math.max(0, Math.min(lead, begins - player.audio.currentTime - 0.005)));
+      p.out = p.buffers.map(([key, buffer]) => emit(key, buffer, begins - early, whole(skip + lead - early), p.loop ? p.seconds : 0, p.song ? songGain(p.name) : 1, lead));
+      if (skip || early) fadeIn(p.out, begins - early, early ? Math.max(0.005, early - HIT) : SOFT);
       return p;
     }
-    function fadeIn(list, at) {
-      for (const { fade } of list) { fade.gain.setValueAtTime(0, at); fade.gain.linearRampToValueAtTime(1, at + SOFT); }
+    function fadeIn(list, at, long = SOFT) {
+      for (const { fade } of list) { fade.gain.setValueAtTime(0, at); fade.gain.linearRampToValueAtTime(1, at + long); }
     }
     function fadeOut(list, at, long) {
       for (const { source, fade } of list) {
@@ -774,8 +820,8 @@ window.SongToMIDIYamaha = (function () {
     }
     /* The keyboard goes from `p` to another piece at a bar line: `line` bars after the start of `p`. The held notes stop there, and ring out. */
     function leave(p, at, line) {
+      if (p.song) { halt(p, at - HIT, LEAD - HIT); return; }
       halt(p, at);
-      if (p.song) return;
       const cut = (buffers, skip) => {
         ring(p, buffers, skip, at);
         for (const { source, fade } of p.out) {                  // the sound goes on in the ring: no fade
@@ -879,7 +925,10 @@ window.SongToMIDIYamaha = (function () {
       const name = after(p.name), mine = player.asked;
       if (!name) { p.last = true; return; }
       if (!p.loop) latest(() => fetchPiece(name)).then((buffers) => {
-        if (player.now === p && !player.next && mine === player.asked) player.next = launch(piece(name, buffers), Math.max(p.at + p.seconds, player.audio.currentTime + 0.02));
+        if (player.now !== p || player.next || mine !== player.asked) return;
+        const end = p.at + p.seconds;
+        player.next = launch(piece(name, buffers), Math.max(end, player.audio.currentTime + 0.02));
+        if (p.song && player.audio.currentTime < end - LEAD) halt(p, end - HIT, LEAD - HIT);
       }, (e) => { if (player.now === p) { stop(); setProblem($("yam-note"), words(e, NO_SOUND)); } });
     }
     /* `p` sounds from now on. */
@@ -899,9 +948,9 @@ window.SongToMIDIYamaha = (function () {
     /* While `p` plays: the other buttons are ready before the user wants them, so that no change comes a bar late, and then the other choice of "Play
        here", when the user has used it before: the server needs some seconds for it. */
     async function prepare(p) {
-      const more = p.song ? [[p.name, "style"]] : sections.map((s) => [s.name, "style"]);
-      if (!p.song && player.songToo) more.push([p.name, "song"]);
-      for (const [name, what] of more) if (player.now === p && find(name)) await fetchPiece(name, what).catch(() => {});
+      const more = sections.map((s) => [s.name, p.song ? "song" : "style"]);
+      if (p.song || player.songToo) more.push([p.name, p.song ? "style" : "song"]);
+      for (const [name, what] of more) if (player.now === p && find(name) && (what === "style" || voice.ready.has(partOf(find(name)).join()))) await fetchPiece(name, what).catch(() => {});
     }
     /* A button pressed while the style plays: it starts at once within the first beat of a bar, else on the next bar line (Reference Manual, page 14).
        A Main gets its fill first with AUTO FILL IN; the Main that plays now, pressed again, always plays its fill. */
@@ -1023,7 +1072,7 @@ window.SongToMIDIYamaha = (function () {
         tile.toggleAttribute("data-waits", lamp === "next");
       }
     }
-    for (const x of [$("yam-hear-style"), $("yam-hear-song")]) x.addEventListener("change", swap);
+    for (const x of [$("yam-hear-style"), $("yam-hear-song")]) x.addEventListener("change", () => { swap(); takeVoiceOut(); });
     pushable($("yam-play"), () => {
       if (player.now || player.loading) {
         stop();

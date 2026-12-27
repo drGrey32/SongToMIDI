@@ -647,6 +647,8 @@ input:checked ~ .switch::after { transform: translateX(24px); background: var(--
 .yam-model { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; }
 .yam-model > span { color: var(--text-2); }
 .yam-for { align-self: center; max-width: 22rem; margin-left: auto; color: var(--text-2); text-align: right; }
+.yam-voice { color: var(--text-2); }
+.yam-voice:empty { display: none; }
 .yam-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-4); margin-top: var(--space-3); }
 #yam-edit { margin-left: auto; }
 /* The line from the piece of the song to its button */

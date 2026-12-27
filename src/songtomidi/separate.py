@@ -39,7 +39,7 @@ class SplitModel:
 
 
 @dataclass(frozen=True)
-class _Voices:
+class Extra:
     """The lead-and-backing-vocals model as a model that can be downloaded and loaded on its own."""
     filename: str
     download_mb: int
@@ -69,11 +69,11 @@ def model(key: str) -> SplitModel:
 DOWNLOAD_MB_PER_S = 5.0     # a cautious guess at a home connection, for the one-time model download
 
 
-def voices_model(m: SplitModel) -> _Voices | None:
-    return _Voices(m.voices, m.voices_mb) if m.voices else None
+def voices_model(m: SplitModel) -> Extra | None:
+    return Extra(m.voices, m.voices_mb) if m.voices else None
 
 
-def needs_download(m: SplitModel | _Voices, models_dir: str) -> bool:
+def needs_download(m: SplitModel | Extra, models_dir: str) -> bool:
     """True when a file of this model is not on this computer yet. A Roformer model is a .ckpt and a .yaml file; a
     Demucs model is a .yaml file that names its .th files ("models: ['955717e8']" -> 955717e8-8726e21a.th)."""
     if not m.filename:
@@ -101,7 +101,7 @@ def passes(m: SplitModel) -> int:
     return 2 if (m.filename or "").endswith(".yaml") else 1
 
 
-def bars_before(voices: _Voices) -> int:
+def bars_before(voices: Extra) -> int:
     """How many short progress bars (cutting up the sound) a voices model shows before the bar of the real work."""
     return 2 if voices.filename.endswith(".pth") else 0
 
@@ -116,7 +116,7 @@ def first_download_mb(m: SplitModel, models_dir: str, split: bool = True) -> int
     return mb
 
 
-def first_use_seconds(m: SplitModel | _Voices, models_dir: str) -> float:
+def first_use_seconds(m: SplitModel | Extra, models_dir: str) -> float:
     """Extra time the first run with this model takes to download it."""
     return m.download_mb / DOWNLOAD_MB_PER_S if needs_download(m, models_dir) else 0.0
 
@@ -339,38 +339,51 @@ def _old_torch():
         sys.modules["torch.nn.attention"] = torch.nn.attention = module
 
 
-def _run(filename: str, wav: str, out_dir: str, models_dir: str, on_progress, device: str, on_sound=None) -> dict[str, str]:
-    """Run one model of audio-separator on a WAV file. -> {what the file holds: wav path}."""
+@contextlib.contextmanager
+def loaded(filename: str, out_dir: str, models_dir: str, on_progress, device: str, on_sound=None):
+    """One model of audio-separator, ready to work: a function that splits a WAV file. -> {what the file holds: wav path}."""
     from audio_separator.separator import Separator
 
     _old_torch()
     os.makedirs(out_dir, exist_ok=True)
-    restore = _patch_tqdm()
+    restore, held = _patch_tqdm(), []
     _Hub.callback = on_progress
     try:
         with _processor_only(device):
             # Setting up prints an onnxruntime warning about CUDA DLLs to the terminal. The models used here run on
             # PyTorch, not onnxruntime, so the warning does not apply; keep it off the screen.
+            # normalization_threshold: else the library turns the whole song and then each track down when a peak is over 0.9
             with open(os.devnull, "w") as null, contextlib.redirect_stdout(null), contextlib.redirect_stderr(null):
                 sep = Separator(log_level=logging.ERROR, model_file_dir=models_dir, output_dir=out_dir,
-                                output_format="WAV", use_soundfile=True)
+                                output_format="WAV", use_soundfile=True, normalization_threshold=1.0)
             _no_telemetry()
             _drop_damaged_lists(models_dir)
             require_checksum(sep, filename)
             sep.load_model(model_filename=filename)
-            _same_each_time()
-            with _hear(sep, on_sound):
-                files = sep.separate(wav)
-            card.must_work(device)
+            held.append(sep)
             del sep
+
+            def split(wav: str) -> dict[str, str]:
+                _same_each_time()
+                with _hear(held[0], on_sound):
+                    files = held[0].separate(wav)
+                card.must_work(device)
+                return {stem_key(f): f if os.path.isabs(f) else os.path.join(out_dir, f) for f in files}
+
+            yield split
     except SystemExit as e:            # audio-separator ends the program when a model does not load, for example on a full graphics card
         raise (e.__context__ or RuntimeError("the separation model could not be loaded")) from None
     finally:
         _Hub.callback = None
         restore()
+        held.clear()            # nothing holds the model any more
         _free_memory()          # the note writer needs the graphics memory next (4–6 GB cards)
-    paths = [f if os.path.isabs(f) else os.path.join(out_dir, f) for f in files]
-    return {stem_key(path): path for path in paths}
+
+
+def _run(filename: str, wav: str, out_dir: str, models_dir: str, on_progress, device: str, on_sound=None) -> dict[str, str]:
+    """Run one model of audio-separator on a WAV file."""
+    with loaded(filename, out_dir, models_dir, on_progress, device, on_sound) as split:
+        return split(wav)
 
 
 def separate(wav: str, out_dir: str, choice: SplitModel, models_dir: str,

@@ -655,9 +655,22 @@ def test_a_style_that_follows_the_left_hand():
 
 def test_a_note_that_sounds_longer_than_its_chord_is_played_again():
     held = [(0, False)] * 4 + [(7, False)] * 4 + [(9, True)] * 4
-    over = F._over_c(np.array([[0, 10, 67, 80], [3.5, 4.1, 60, 70]]), held, False)
+    over = F._over_c(np.array([[0, 10, 67, 80], [3.5, 4.1, 60, 70]]), held, False, F.HIGH_KEY)
     assert over[:, :3].tolist() == [[0, 4, 67], [3.5, 4.0, 60], [4, 8, 72], [8, 10, 71]]      # G is the 5th of C, the root of G, the 7th of A minor
-    assert F._over_c(np.array([[0, 1, 64, 80], [8, 9, 72, 80]]), held, True)[:, 2].tolist() == [63, 75]      # the thirds of a minor chord
+    assert F._over_c(np.array([[0, 1, 64, 80], [8, 9, 72, 80]]), held, True, F.HIGH_KEY)[:, 2].tolist() == [63, 75]      # the thirds of a minor chord
+
+
+def test_an_instrument_does_not_jump_over_one_chord():
+    """C, F, G and A minor in the song, with the bass on 36, 29, 31 and 33: over the chord C, all are 36. With "High Key" F sharp for all, F was at 24."""
+    held = [(0, False)] * 4 + [(5, False)] * 4 + [(7, False)] * 4 + [(9, True)] * 4
+    bass = np.array([[b * 4 + k, b * 4 + k + 0.9, p, 90] for b, p in enumerate((36, 29, 31, 33)) for k in range(4)], float)
+    high, first = F._high_key(bass, held, 4)
+    assert high < 5 and first == 36 and set(F._over_c(bass, held, False, high)[:, 2]) == {36}
+    fill = bass[4:8] - [4, 4, 0, 0]
+    assert F._high_key(fill, held[4:8], 4, 36.0)[0] < 5 and F._high_key(fill, held[4:8], 4, 24.0)[0] >= 5          # as the Main after it
+    raw, _, _ = raw_of()
+    k = Keyboard(F.style(raw, {}))
+    assert len(k.rules) == len(raw["sections"])                       # each section has its own rules
 
 
 def test_the_style_file_has_the_form_of_a_yamaha_style():
@@ -805,18 +818,8 @@ def test_an_ending_gets_slower():
     assert list(times[:5]) == [0, 1, 2, 3, 4] and (np.diff(times, 2)[3:7] > 0).all() and times[8] == pytest.approx(8 + 4 * Y.RIT)
 
 
-def test_the_original_song_is_as_loud_as_the_style(tmp_path):
-    """The server gives the recording at the level of one instrument, and the page adds what the instruments of the section have together."""
-    import soundfile as sf
-
-    from songtomidi import balance
-
-    t = np.arange(44100 * 4) / 44100
-    for name, size in (("loud", 0.8), ("soft", 0.01)):
-        sf.write(tmp_path / f"{name}.wav", np.stack([size * np.sin(2 * np.pi * 440 * t)] * 2, 1), 44100, subtype="FLOAT")
-        for paths in ({"song": str(tmp_path / f"{name}.wav")}, {"bass": str(tmp_path / f"{name}.wav")}):          # not separated, and separated
-            x, rate = sf.read(io.BytesIO(Y.original(paths, [], 0.5, 3.5)), always_2d=True)
-            assert 10 * np.log10(sum(10 ** (balance.measure(side, rate) / 10) for side in x.T)) == pytest.approx(balance.EACH + Y.PIECE_LOUD, abs=0.2)
+def test_the_loudness_of_each_instrument_for_the_page():
+    """The server gives the original song at the level of one instrument (minus.part), and the page adds what the instruments of the section have together."""
     raw, _, _ = raw_of()
     loud = Y.loud(raw, {})
     assert set(loud) == {s["name"] for s in raw["sections"]}

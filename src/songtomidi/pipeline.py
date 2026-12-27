@@ -942,7 +942,7 @@ class Beside:
         self.state, self.opts, self.stems, self.wav, self.folder = state, opts, stems, wav, work / "result"
         # a long recording needs much memory: then one after the other
         self.pool = ThreadPoolExecutor(3 if (state.song_seconds or 0) <= LISTEN_MAX else 1)
-        self.beats = self.parts = self.sounds = None
+        self.beats = self.parts = self.sounds = self.minus = None
         self.over = False
 
     def __enter__(self):
@@ -960,6 +960,10 @@ class Beside:
         if self.opts.out_dir is None and (self.state.song_seconds or 0) <= LISTEN_MAX:
             self.folder.mkdir(exist_ok=True)
             self.sounds = self.pool.submit(_sounds, self.folder, _heard_files(self.state, self.stems, self.wav))
+            if self.opts.quality == "best":                    # the other models leave more of the voice: minus.run makes it when the user wants it
+                from .minus import keep
+
+                self.minus = self.pool.submit(keep, self.folder, self.wav, self.stems, self.state.song_seconds)
         if self.opts.style:
             self.parts = self.pool.submit(self._parts, device, self._pieces(share, 0.95))
 
@@ -1227,6 +1231,12 @@ def _keep(state: RunState, opts: Options, pm, beside: Beside) -> dict:
                 kept["parts"][f"{stem_title(k)} - {group}"] = name
             else:
                 kept["files"][k] = name
+    if beside.minus is not None:
+        try:
+            for name in beside.minus.result():
+                shutil.move(beside.folder / name, folder / name)
+        except Exception as e:  # noqa: BLE001  (minus.run can make it later)
+            log.warning("could not keep the song without the voice: %s", e)
     return kept
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import errno
+import functools
 import hashlib
 import inspect
 import json
@@ -289,6 +290,7 @@ class Backend:
         self.page = ""                        # the newest page: an older page (another window) closes itself
         self.minimized = False                # the native window is minimized (set by its events)
         self.previewer = None                 # preview.Previewer, made at the first "Listen"
+        self.maker = None                     # minus.Maker, made when the style page wants the song without the voice
         self._detect_fn = detect
         self._hw_thread: threading.Thread | None = None
         self._hw_lock = threading.Lock()
@@ -298,6 +300,11 @@ class Backend:
         threading.Thread(target=self.searcher.warm, daemon=True, name="search warm-up").start()     # the first search is then fast
 
     # -- helpers
+    def _end_maker(self):
+        """No process takes the voice out of a song any more."""
+        if self.maker is not None:
+            self.maker.end()
+
     def start_hardware_check(self, again: bool = False) -> bool:
         """Find out what this computer can do (a separate process loads PyTorch; this can take a minute). The window
         starts it after the page shows, so PyTorch does not slow down the start of the window. again: check one more
@@ -692,6 +699,7 @@ class Backend:
             if problem:
                 raise ApiError(*problem)
             hw = self._hardware()
+            self._end_maker()                   # the conversion needs the graphics card and the memory
             choice = model(quality)
             secs = song.seconds or 300
             split = body.get("split") is not False
@@ -1201,6 +1209,7 @@ class Backend:
             if data.get("yamaha_raw"):
                 data["yamaha_raw"] = renew(data["yamaha_raw"])
             song = Song(**{k: v for k, v in info["song"].items() if k in Song.__dataclass_fields__})
+            self._end_maker()
             self.run = self.remembered = run
             self.entry, self.song, self.sid = sid, song, self._keep_song(song)["id"]
             self.want_score, self.result_seen = self.prefs()["score"] == "on", True
@@ -1217,6 +1226,8 @@ class Backend:
 
     def history_remove(self, sid) -> dict:
         self._entry(sid)
+        if sid == self.entry:
+            self._end_maker()                      # it writes into the folder of this song
         try:
             self.history.remove(sid, self.entry)
         except OSError as e:
@@ -1239,10 +1250,14 @@ class Backend:
             raise ApiError("There are no sections yet.", status=404)
         return raw
 
+    def _audio(self, raw: dict) -> tuple[dict, str]:
+        """(what the conversion kept, its folder; "": it is not there)"""
+        audio = self.run.read()[1].get("kept") or raw.get("audio") or {}                     # raw: versions before 0.21
+        return audio, audio.get("folder") or (str(self.history.sound(self.entry)) if self.entry else "")
+
     def _sounds(self, raw: dict) -> dict[str, str]:
         """{instrument track: the path of its sound}"""
-        audio = self.run.read()[1].get("kept") or raw.get("audio") or {}                     # raw: versions before 0.21
-        folder = audio.get("folder") or (str(self.history.sound(self.entry)) if self.entry else "")
+        audio, folder = self._audio(raw)
         paths = {k: os.path.join(folder, f) for k, f in (audio.get("files") or {}).items()} if folder else {}
         return {k: p for k, p in paths.items() if os.path.exists(p)}
 
@@ -1315,23 +1330,61 @@ class Backend:
         except (TypeError, ValueError, KeyError, AttributeError) as e:
             raise ApiError("The request is not valid.") from e
 
-    def yamaha_sound(self, stem: str, start: str, end: str) -> bytes:
-        """The recording of one instrument, or of the song without the voice (stem "song"), from start to end (seconds) as WAV."""
-        from ..yamaha import original, sound
+    def yamaha_original(self, body) -> dict:
+        """The song without the voice for the parts of the page, the most important one first ({"parts": [[start, end] in seconds]}): a process makes what is
+        not there yet. When that needs a download or much time (no graphics card), it starts only when the user wants to hear it ("asked").
+        -> {"ready": how many of the first parts are there, "of": all parts, "getting": 0 to 1 while the model downloads (else None), "waits": nothing runs,
+        "failed": the model does not work on this computer, or the recording is gone; then all are ready: the page plays the separated instruments}."""
+        from .. import minus
+        from ..separate import model, needs_download
+        from ..settings import models_folder
+        from ..worker import ProcessRun
+
+        raw, parts = self._yamaha(), self._parts(body.get("parts"))
+        folder, recording = self._audio(raw)[1], self._result().recording()
+        needs = [minus.pieces(a, b, raw["seconds"]) for a, b in parts]
+        ready = lambda: next((k for k, x in enumerate(needs) if not all(minus.file_of(folder, i).exists() for i in x)), len(needs))
+        out = {"of": len(needs), "getting": None, "waits": False, "failed": False}
+        if ready() == len(needs):
+            return {"ready": len(needs), **out}
+        if not recording:
+            return {"ready": len(needs), **out, "failed": True}
+        with self.lock:
+            self.maker = self.maker or minus.Maker(functools.partial(ProcessRun, settings_path=str(self.settings.path), log_path=self.log_path,
+                                                                     estimates={}, label="minus one", target="songtomidi.minus:run"))
+        if body.get("first"):                 # the page has opened: try again after a problem, for example no internet
+            self.maker.failed.discard(folder)
+        if not body.get("asked") and (needs_download(model("best"), models_folder()) or self._hardware().device == "cpu"):
+            return {"ready": ready(), **out, "waits": True}
+        now = self.maker.want(recording, folder, list(dict.fromkeys(i for x in needs for i in x)), lambda: self._hardware().device)
+        return {"ready": len(needs) if now["failed"] else ready(), **out, **now}
+
+    @staticmethod
+    def _parts(parts) -> list[tuple[float, float]]:
+        """Parts of the song as (start, end) in seconds. Bar 1 can start before the recording (the song starts with an upbeat and no silence)."""
+        try:
+            out = [(float(a), float(b)) for a, b in parts]
+        except (TypeError, ValueError) as e:
+            raise ApiError("The request is not valid.") from e
+        if len(out) > 40 or not all(-30 < a < b and b - a <= 300 for a, b in out):
+            raise ApiError("The request is not valid.")
+        return out
+
+    def yamaha_sound(self, stem: str, start: str, end: str, loop: bool = False, like: tuple[str, str] | None = None) -> bytes:
+        """The recording of one instrument, or of the song without the voice (stem "song"), from start to end (seconds) as WAV. loop, like: minus.part"""
+        from .. import minus
+        from ..yamaha import sound
 
         raw = self._yamaha()
-        sounds = self._sounds(raw)
+        sounds, folder = self._sounds(raw), self._audio(raw)[1]
         if not (sounds if stem == "song" else sounds.get(stem)):
             raise ApiError("The sound of this song is not available any more.", "Convert the song again to listen to its "
                            "sections.", status=404)
-        try:
-            a, b = float(start), float(end)
-        except ValueError as e:
-            raise ApiError("The request is not valid.") from e
-        # Bar 1 can start before the recording (the song starts with an upbeat and no silence)
-        if not -30 < a < b or b - a > 300:
-            raise ApiError("The request is not valid.")
-        return original(sounds, raw["tracks"], a, b) if stem == "song" else sound(sounds[stem], a, b)
+        (a, b), usual = self._parts([(start, end), like or (start, end)])
+        if stem != "song":
+            return sound(sounds[stem], a, b)
+        there = all(minus.file_of(folder, i).exists() for x in ((a, b), usual) for i in minus.pieces(*x, raw["seconds"]))
+        return minus.part(functools.partial(*(minus.joined, folder) if there else (minus.together, sounds)), a, b, loop, usual)
 
     def yamaha_sounds(self) -> dict:
         """Every sound of the keyboard in Settings."""
@@ -1428,7 +1481,7 @@ class Backend:
         if self.paint_window:
             self.paint_window(p["theme"])                # the title bar follows Settings, Colours
         if body.get("split") in ("on", "off") and self.running:
-            self.run.set_split(body["split"] == "on")       # the steps that did not start yet follow it (COMP-28)
+            self.run.tell("split", body["split"] == "on")       # the steps that did not start yet follow it (COMP-28)
         if body.get("score") in ("on", "off"):
             self.want_score = body["score"] == "on"                 # applies at once (COMP-28), also to the last result
         if isinstance(body.get("folder"), str) and body["folder"].strip():
@@ -1569,6 +1622,7 @@ class Backend:
             raise ApiError("SongToMIDI cannot play this song.", hint, status=502) from e
 
     def end_run(self):
+        self._end_maker()
         run = self.run
         if run is not None and run.alive:
             log.info("SongToMIDI closes: the conversion ends")
@@ -1761,7 +1815,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 if name == "yamaha-sounds":
                     return backend.yamaha_sounds()
                 if name == "yamaha-sound":
-                    return backend.yamaha_sound(q("stem"), q("from"), q("to"))
+                    return backend.yamaha_sound(q("stem"), q("from"), q("to"), q("loop") == "1", (q("likeFrom"), q("likeTo")) if q("likeTo") else None)
                 if name == "yamaha-example":
                     return backend.yamaha_example(q("track"), q("kind"))
                 if name == "history":
@@ -1791,6 +1845,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                            "keyboard-send": lambda: backend.keyboard_send(body),
                            "keyboard-do": lambda: backend.keyboard_do(body),
                            "yamaha-piece": lambda: backend.yamaha_piece(body),
+                           "yamaha-original": lambda: backend.yamaha_original(body),
                            "yamaha-app": backend.yamaha_app,
                            "yamaha-choice": lambda: backend.yamaha_choice_keep(body),
                            "history-open": lambda: backend.history_open(body.get("id")),

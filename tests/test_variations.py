@@ -202,13 +202,13 @@ def test_a_break_is_a_bar_without_drums_and_the_drums_come_back():
     assert by_name(V.choose(raw))["Break"][0] not in (21, 22, 23)
 
 
-def test_the_bars_with_notes_that_come_again_are_chosen():
+def test_the_phrase_that_gives_the_most_of_the_song_back_is_chosen():
     """The verse is there two times; the note writer heard wrong notes in one of them."""
     raw = song()
     bass, r = next(t for t in raw["tracks"] if t["stem"] == "bass"), np.random.default_rng(1)
     bass["notes"] = [[a, b, p + int(r.integers(3, 9)) if 12 * 2 - 0.01 <= a < 20 * 2 - 0.01 else p, v] for a, b, p, v in bass["notes"]]
-    agree = V.agreement(V.Band(raw))
-    assert agree[28:36].min() > 0.9 and agree[12:20].mean() < 0.85
+    like = V.alike(V.Band(raw))
+    assert like.shape[0] == like.shape[1] and like[28, 32] > like[12, 32] + 0.1
     assert by_name(V.choose(raw))["Main B"][0] in (28, 32)
 
 

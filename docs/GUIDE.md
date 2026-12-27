@@ -158,7 +158,9 @@ A new page opens: step 4, **Keyboard style**.
    - **Ending** plays one time, then the style stops. **I** is the end of the song with its last chord. **II** is short: one bar and the last chord. **III** is longer.
 
    You hear **The style**: the notes of the style, with the sounds and volumes that the file gets. Choose **The original song** to
-   compare: these are the instruments of the recording without the voice, in a new mix with less echo. It is cleanest with **Best quality**. The green line shows where in the song the button comes from. The strong bars of the song are in the style, the faint
+   compare: this is the recording itself without the voice, as a karaoke track. After a conversion with **Best quality**, it is ready at once. For
+   other songs, SongToMIDI takes the voice out when you choose it, first for the button that you chose. The line next to it shows how many parts are ready. With no graphics card, one part
+   can take some minutes. The first time, SongToMIDI downloads the model of Best quality for this (700 MB, one time). The green line shows where in the song the button comes from. The strong bars of the song are in the style, the faint
    ones are not. The letters over the song show which button to press when you play the whole song.
 2. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. You
    hear the change at once.
@@ -211,7 +213,7 @@ Click **History** at the top to see your last 6 songs.
 - **Show files** opens the folder with its files.
 - **Remove** takes the song out of the history. Your files stay in the folder.
 
-The history shows how much storage each song uses: about 6 MB for each minute, plus the files in your folder. When you
+The history shows how much storage each song uses: about 8 MB for each minute, plus the files in your folder. When you
 convert a new song, the song that you did not use for the longest time leaves the history. A song that you did not save yet is here too, and it stays longer than a saved one.
 
 ## The score sheet

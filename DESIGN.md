@@ -294,7 +294,10 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
 "waveform up top, buttons below", "as realistic as possible"). Then comes a mixer with one row for each instrument, as in a music program. From the top:
 
 0. **Play here** (two radio buttons): **The style** (the notes of the file with an example of each chosen sound, at one tempo,
-   with the volumes and places of the file and a little room) or **The original song** (a new mix of the separated instruments without the voice, `remix.py`: the switches and levels are for the style). A change goes on at once
+   with the volumes and places of the file and a little room) or **The original song** (the recording without the voice, `minus.py`: the switches and levels are for the style). After a conversion with Best quality, it is
+   ready. For other songs, the model of Best quality takes the voice out: at once when the page opens on a computer with a graphics card that has this model, else when the user chooses **The original song**. The part that the user waits for comes first, and the
+   style goes on until it is there. One line next to the two buttons says how far it is ("Taking the voice out: 3 of 14 parts ready"), and it goes away at the end. Two pieces of the song go over into each other in the last 50 ms before the bar line,
+   and a loop goes over into the moment before its own start, so no piece starts or ends with a cut. A change goes on at once
    at the same place in the bar, and both are equally loud in each section. The page plays the style with the chords of the song. On the keyboard, the band follows
    the left hand of the player: there is no choice for this (owner, 2026-12-25).
 1. **The song** (96 px high): its sound, with the letter and the name over each part, "A · Verse" (a click plays that button). A part where the band
@@ -661,6 +664,8 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-27 | The original song is the recording without the voice, taken out with the model of Best quality from the sound with full quality, for each song also when another quality made its notes (`minus.py`, 4.16). Two pieces go over into each other, and a loop into its own start. Withdrawn: the new mix of the instruments (`remix.py`, 0.31 to 0.34) | Owner: "still sounds absolutely horrendous. Make it sound like a clean professional karaoke minus one". Gates and levels make the faults of a separation easy to hear |
+| 2026-12-27 | A Main keeps the phrase of the song with its chords, and the keyboard moves each instrument evenly (`stylefile._high_key`); the phrase that gives the most of the song back is chosen | Owner: "When the app chooses a main variation that has more than one chord being played from the real song, is that accurate?" Measured: EXPERTS |
 | 2026-12-26 | The buttons of the style are the song itself: whole phrases for the Mains, the bar before each one as its fill, the intro and its end, the last bars with the last chord of the song, a real break (4.16, EXPERTS). Withdrawn: one bar of drums as Intro II, the last chord alone as Ending II, a fill with the groove of the Main and a made roll | Owner: "I want it to sound like an actual real song, not a soundboard stitching random clips together". 44 % of the notes in the fills were not in the song |
 | 2026-12-26 | While SongToMIDI splits the instruments into parts, the line goes over each track that it splits: first the guitar, then the vocals (5). The words of Combine say that melody and chords are split | Owner: "The cursor is going through vocals to split them into parts, when done other stems have also been split" |
 | 2026-12-26 | Each quality says which tracks it makes and how clean they are, with measured numbers behind it (EXPERTS, How exact) | Owner: "The quality descriptions are not even close to being accurate" |
