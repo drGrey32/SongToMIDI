@@ -71,6 +71,8 @@ change the window. These values override your own taste.
   Filipino first, then Spanish, no songs from India: owner, 2026-12-26). The wide search adds YouTube and
   SoundCloud through yt-dlp. `preview.py`: **Listen** on a result; yt-dlp finds the stream and the window server passes it on (`/api/preview-audio`, HTTP Range). `download.py` picks the stream (`FORMAT`, `FORMAT_SORT`) and
   classifies errors (`problem()`); `pipeline._download_some_copy` tries other copies after a failed download.
+- `pipeline._passes`: what the note writer hears in one go, and which track gets each note. A left and a right guitar are one pass (as exact as two, half of the time). With Medium quality,
+  guitar, piano and the other instruments are one pass, and the names of the note writer say who plays: that model puts one instrument into two or three tracks. Measure before you change it (EXPERTS, How exact is the result).
 - `pipeline.Beside`: what needs only the audio files (the beats, the parts of the song, the sound files) runs next to the clean-up of the notes: Combine and Save
   need a third less time. The result must stay the same as one after the other.
 - `names.py`: the names of the tracks, as on the mixer of a studio ("Strummed acoustic guitar", "Low strings"). Two tracks never have the same name.

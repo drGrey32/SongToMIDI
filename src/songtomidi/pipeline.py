@@ -8,6 +8,7 @@ import shutil
 import tempfile
 import time
 import traceback
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -18,7 +19,7 @@ from . import audio as A
 from . import card, names, sounds
 from . import dynamics as D
 from .live import LiveNotes, LiveSound
-from .merge import Part, build_midi, density, one_key_at_a_time, plan, stem_title
+from .merge import FAMILIES, Part, build_midi, density, one_key_at_a_time, plan, stem_title
 from .search import Song, clock
 from .settings import Settings, cache_dir, models_folder, notes_rate
 from .state import UNEXPECTED, RunState, Status, Stem, Stopped
@@ -39,6 +40,8 @@ VOICES_MIN = 0.18          # backing vocals quieter than this next to the Vocals
 STAGE_AT = (0.0, 0.92, 0.93, 0.96)
 DRUMS_WORK = 0.15          # the Drums track needs only the drum model: this part of the work of another track, or less
 SPREAD_MIN = 0.5           # the two channels of the Guitar track this different: maybe two guitars panned apart
+SIDE_RATIO = 0.5           # a note is on both sides when the softer one has at least this part of the louder one (6 dB)
+HARMONY = ("guitar", "piano", "other")
 SILENT_RMS = 1e-4          # quieter than about -80 dB over the whole recording: silence (or nearly)
 MAX_OTHER_COPIES = 3       # after a failed download: how many other copies of the same song to try
 
@@ -696,7 +699,9 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
                 return
             t_work[0] = t_work[0] or time.monotonic()
             step.phase, step.detail = "Splitting lead and backing vocals", ""
-            if total:
+            if kind == "look":
+                step.now = {"key": "voices", "at": None, "stem": "vocals", **slow}
+            elif total:
                 if now.turn(n) < short:
                     step.now = {"key": "voices", "at": None, "stem": "vocals", **slow}
                     return
@@ -709,8 +714,8 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
 
         try:
             try:
-                lead, backing = split_voices(vocals.path, str(work / "voices"), choice, models_dir, progress, device=device)
-                if t_work[0] is not None:
+                found = split_voices(vocals.path, str(work / "voices"), choice, models_dir, progress, device, VOICES_MIN)
+                if t_work[0] is not None and found:
                     settings.learn_rate(rate_key, time.monotonic() - t_work[0], secs)
             except Exception as e:
                 if not card.gave_up(e, device):
@@ -719,14 +724,15 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
                 now.turns, now.last = 0, None
                 t_work[0] = t_bar[0] = step.left = None
                 slow["slow"] = True
-                lead, backing = split_voices(vocals.path, str(work / "voices"), choice, models_dir, progress, device="cpu")
+                found = split_voices(vocals.path, str(work / "voices"), choice, models_dir, progress, "cpu", VOICES_MIN)
                 state.add_note("The graphics card was full or did not answer, so SongToMIDI split the vocals on the processor.")
-            whole = vocals.presence * state.song_rms if vocals.presence and state.song_rms else A.rms(A.read_mono(vocals.path)[0])
-            share = A.rms(A.read_mono(backing)[0]) / max(1e-9, whole)
-            log.info("backing vocals: %.2f of the Vocals track", share)
-            if share >= VOICES_MIN:
-                _open_parts(state, vocals, [("lead", lead), ("backing", backing)])
-                done.append("lead and backing vocals")
+            if found:
+                whole = vocals.presence * state.song_rms if vocals.presence and state.song_rms else A.rms(A.read_mono(vocals.path)[0])
+                share = A.rms(A.read_mono(found[1])[0]) / max(1e-9, whole)
+                log.info("backing vocals: %.2f of the Vocals track", share)
+                if share >= VOICES_MIN:
+                    _open_parts(state, vocals, list(zip(("lead", "backing"), found)))
+                    done.append("lead and backing vocals")
         except Stopped:
             raise
         except Exception as e:
@@ -754,8 +760,79 @@ def _find_fade(state: RunState, wav: str):
         return None
 
 
-def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Settings,
-           fade=None) -> dict[str, list[Part]]:
+@dataclass
+class _Pass:
+    """What the note writer listens to in one go, and who gets the notes. lanes: (instrument, part of a split instrument). deal(notes, program):
+    which notes go to each lane, one mask for each; program: the General MIDI number of their instrument, None for the first draft, which has no names
+    yet. deal None: there is one lane. drums: only the drum hits count."""
+    path: str
+    lanes: list[tuple[str, str]]
+    deal: Callable[[np.ndarray, int | None], list[np.ndarray]] | None = None
+    drums: bool = False
+
+    @property
+    def stems(self) -> list[str]:
+        return list(dict.fromkeys(k for k, _ in self.lanes))
+
+    def share(self, notes: np.ndarray, program: int | None) -> list[tuple[tuple[str, str], np.ndarray]]:
+        """The notes of each lane."""
+        masks = self.deal(notes, program) if self.deal and len(notes) else [np.ones(len(notes), bool)] * len(self.lanes)
+        return [(lane, notes[mask]) for lane, mask in zip(self.lanes, masks)]
+
+
+def _passes(state: RunState, opts: Options, stems: dict[str, str], todo: list[str]) -> tuple[list[_Pass], A.PitchLevels]:
+    """The passes of the note writer, and the levels that deal the notes out (close them at the end).
+
+    A guitar track with a left and a right guitar is one pass, not two: the notes are as exact, and it is half of the work. Each note goes to the
+    side where it sounds, or to both. The guitar, the piano and the other instruments of Medium quality are one pass too, because that model puts one
+    instrument into two or three of these tracks: the names that the note writer gives say who plays (EXPERTS, How exact is the result)."""
+    guitar = state.stems.get("guitar")
+    sides = [("guitar", group) for group, _ in guitar.subs] if guitar and "guitar" in todo else []
+    band = [k for k in HARMONY if k in todo] if opts.quality == "balanced" else []
+    try:
+        together = str(Path(stems[band[0]]).with_name("band.wav")) if len(band) > 1 else ""
+        if together:
+            A.add_up([stems[k] for k in band], together)
+    except Exception as e:  # noqa: BLE001  (a track that cannot be read must not cost the others)
+        log.warning("could not join the tracks; the note writer hears each one alone: %s", e)
+        together = ""
+    band = band if together else []
+    levels = A.PitchLevels({**{(k, ""): stems[k] for k in band}, **{("guitar", group): path for group, path in (guitar.subs if sides else [])}})
+    lanes = [lane for k in band for lane in (sides if k == "guitar" and sides else [(k, "")])]
+
+    def loud(notes, where) -> np.ndarray:
+        """(notes, lanes): how loud each note is in the sound of each lane"""
+        return np.array([[levels(k, group, on, int(pitch)) or 0.0 for k, group in where] for on, _, pitch in notes[:, :3]])
+
+    def by_side(notes, _program=None) -> list[np.ndarray]:
+        x = loud(notes, sides)
+        return list((x >= SIDE_RATIO * x.max(1, keepdims=True)).T)
+
+    def by_name(notes, program) -> list[np.ndarray]:
+        if program is None:                                   # the draft: the track that has most of its sound
+            who = np.array(band)[loud(notes, [(k, "") for k in band]).argmax(1)]
+        else:                                                 # a "bass" outside the Bass track is the low strings of the guitar
+            family = next((k for k in ("guitar", "piano", "bass") if program in FAMILIES[k][0]), "other")
+            named = "guitar" if family == "bass" else family
+            who = np.full(len(notes), named if named in band else "other" if "other" in band else band[0])
+        side = dict(zip(sides, by_side(notes))) if sides else {}
+        return [(who == k) & side.get((k, group), True) for k, group in lanes]
+
+    out = []
+    for k in todo:
+        if k in band:
+            state.stems[k].heard_in = together
+            if k == band[0]:
+                out.append(_Pass(together, lanes, by_name))
+        elif k == "guitar" and sides:
+            out.append(_Pass(stems[k], sides, by_side))
+        else:
+            drums = k == "drums" and opts.clean_up            # merge.plan: drum hits from the Drums track only, and only drum hits from it
+            out += [_Pass(path, [(k, group)], drums=drums) for group, path in state.stems[k].subs or [("", stems[k])]]
+    return out, levels
+
+
+def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Settings, fade=None) -> dict[str, list[Part]]:
     """fade: the song's fade-out, or a function that finds it (it reads each track, so the step starts first)."""
     secs = state.song_seconds or 180
     todo = [k for k in state.stem_order if k in stems and not state.stems[k].skipped_reason]
@@ -764,55 +841,54 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                             "Check that the correct file or song was chosen. A recording with very quiet music can "
                             "also cause this.")
     rate_key = notes_rate(opts.device)
-    per_stem = settings.rate(rate_key) * secs + 2
-    # What counts from each track (merge.plan): drum hits from the Drums track only, and only drum hits from it
-    want = {k: "all" if k == "song" or not opts.clean_up else "drums" if k == "drums" else "notes" for k in todo}
-    weight = {k: DRUMS_WORK if want[k] == "drums" else max(1, len(state.stems[k].subs)) for k in todo}
-    state.start("notes", settings.estimate("notes", rate_key, secs, sum(weight.values())),
-                phase="Loading the note writer")
+    per_pass = settings.rate(rate_key) * secs + 2
+    passes, levels = _passes(state, opts, stems, todo)
+    weight = [DRUMS_WORK if p.drums else 1 for p in passes]
+    state.start("notes", settings.estimate("notes", rate_key, secs, sum(weight)), phase="Loading the note writer")
     step = state.step("notes")
     step.now, step.progress = {"key": "load-writer"}, 0.0          # the bar starts with the first track
     for k in todo:
-        state.stems[k].estimate = per_stem * weight[k]
+        state.stems[k].estimate = per_pass * sum(w for p, w in zip(passes, weight) if k in p.stems)
     from .notes import NoteWriter, out_of_memory
 
     if callable(fade):
         fade = fade()
 
-    current: list[Stem | None] = [None]
+    turn = {"pass": None, "i": 0}                # the pass that runs, and its number
+    far, drafts = [0.0], []                      # how far it is, 0 to 1 (time spent / time expected for the drums); the first draft of each lane
 
-    draft: list[LiveNotes | None] = [None]
-    turn = {"run": 0, "runs": 1}                 # a split track is two runs of the note writer
+    def lanes(k: str, group: str) -> list[Stem]:
+        """The lanes in the window that show this part: its instrument, and its own when the instrument is split."""
+        return [state.stems[k], *(part for part in state.stems[k].parts if part.key == f"{k}/{group}")]
 
-    def measure():
-        """The time left, from the speed of the note writer in this run (without the time to load it)."""
+    def reached(x: float, stage: int, at: float | None):
+        far[0] = x
+        for k in turn["pass"].stems:
+            mine = [i for i, p in enumerate(passes) if k in p.stems]
+            state.stems[k].progress = (mine.index(turn["i"]) + x) / len(mine)
         done = step.fraction()
-        if done > 0.03:
+        if done > 0.03:                          # the time left, from the speed in this run (without the time to load the note writer)
             step.left = ((time.monotonic() - t_all) * (1 - done) / done, time.monotonic())
+        step.now = {**step.now, "stage": stage, "at": at}
 
     def on_stage(i):
         state.check_stop()
-        st = current[0]
-        if st is not None:
-            st.stage = i
-            if i and want[st.key] != "drums":    # the first stage reports how far it is (on_draft)
-                st.progress = (turn["run"] + STAGE_AT[min(i, 3)]) / turn["runs"]
-                measure()
-                step.now = {**step.now, "stage": i, "at": None}
-
-    def on_draft(notes, share, at):
-        state.check_stop()
-        st = current[0]
-        if st is None:
+        if turn["pass"] is None:
             return
-        st.progress = (turn["run"] + STAGE_AT[1] * share) / turn["runs"]
-        measure()
-        step.now = {**step.now, "stage": 0, "at": min(1.0, at / secs)}
-        if draft[0] is not None:                 # the drum hits come from another model, at the end
-            draft[0].add(notes, at, share >= 1)
-            st.found += len(notes)
-            if st.parts:
-                st.parts[turn["run"]].found += len(notes)
+        for k in turn["pass"].stems:
+            state.stems[k].stage = i
+        if i and not turn["pass"].drums:         # the first stage reports how far it is (on_draft)
+            reached(STAGE_AT[min(i, 3)], i, None)
+
+    def on_draft(notes, x, at):
+        state.check_stop()
+        if turn["pass"] is None or turn["pass"].drums:         # the drum hits come from another model, at the end
+            return
+        reached(STAGE_AT[1] * x, 0, min(1.0, at / secs))
+        for (lane, mine), draft in zip(turn["pass"].share(np.asarray(notes, np.float64).reshape(-1, 3), None), drafts):
+            draft.add(mine, at, x >= 1)
+            for st in lanes(*lane):
+                st.found += len(mine)
 
     device = opts.device
 
@@ -829,57 +905,50 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
         log.warning("the graphics card cannot use the note writer; the processor does the work: %s", e)
         device = "cpu"
         writer = make_writer(device)
-    parts: dict[str, list[Part]] = {}
+    found: dict[tuple[str, str], list[Part]] = {}
     failed: list[str] = []
     # {"slow": True}: the graphics card is full or does not answer, the processor does the work
     slow: dict[str, bool] = {} if device == opts.device else {"slow": True}
-    t_all = time.monotonic()
-    # finished tracks count whole, the running one by its time spent / time expected
-    step.progress_fn = lambda: sum(state.stems[k].fraction() * weight[k] for k in todo) / sum(weight.values())
-    for n, k in enumerate(todo, 1):
+    t_all = t_pass = time.monotonic()
+    step.progress_fn = lambda: (sum(weight[: turn["i"]]) + weight[turn["i"]] * max(far[0], min(
+        0.95, (time.monotonic() - t_pass) / (per_pass * DRUMS_WORK)) if passes[turn["i"]].drums else 0.0)) / sum(weight)
+    for i, p in enumerate(passes):
         state.check_stop()
-        st = state.stems[k]
-        current[0] = st
-        first_stage = 3 if want[k] == "drums" else 0
-        st.status, st.started, st.stage = Status.ACTIVE, time.monotonic(), first_stage
-        ps: list[Part] = []
-        turn["run"], turn["runs"] = 0, max(1, len(st.subs))
-        # None: time spent / time expected (the drum model does not report how far it is)
-        st.progress = 0.0 if getattr(writer, "measures", False) and want[k] != "drums" else None
+        if set(p.stems) <= set(failed):
+            continue
+        first_stage, group = 3 if p.drums else 0, p.lanes[0][1] if len(p.lanes) == 1 else ""
+        turn["pass"], turn["i"], far[0], t_pass = p, i, 0.0, time.monotonic()
+        for lane in p.lanes:
+            for st in lanes(*lane):
+                st.status, st.started, st.stage = Status.ACTIVE, st.started or time.monotonic(), first_stage
+        step.now = {"key": "write", "stems": p.stems, "group": group, "n": i + 1, "of": len(passes), "stage": first_stage, **slow}
+        label = f"Track {i + 1} of {len(passes)}: {', '.join(map(stem_title, p.stems))}" + (f", {group} part" if group else "")
+        step.phase = label
+        drafts[:] = [LiveNotes(state, "/".join(filter(None, lane)), secs) for lane in p.lanes]
+        want, before = "drums" if p.drums else "notes" if opts.clean_up and p.stems != ["song"] else "all", {k: state.stems[k].found for k in p.stems}
         try:
-            for turn["run"], (group, path) in enumerate(st.subs or [("", stems[k])]):
-                step.now = {"key": "write", "stem": k, "group": group, "n": n, "of": len(todo),
-                            "stage": first_stage, **slow}
-                part = st.parts[turn["run"]] if st.parts else None
-                if part:
-                    part.status = Status.ACTIVE
-                draft[0] = LiveNotes(state, part.key if part else k, secs) if k != "drums" else None
-                before = st.found
-                label = f"Track {n} of {len(todo)}: {stem_title(k)}" + (f", {group} part" if group else "")
-                step.phase = label
-                try:
-                    result = writer.transcribe(path, fade, want[k])
-                except Exception as e:
-                    if not card.gave_up(e, device):
-                        raise
-                    # The processor does the rest of the tracks.
-                    log.warning("the graphics card could not write the notes of %s; the processor does it: %s", k, e)
-                    writer.free()
-                    device = "cpu"
-                    state.check_stop()
-                    step.phase = f"{label} (on the processor: the graphics card is full or does not answer)"
-                    writer = make_writer(device)
-                    st.stage, st.found = first_stage, before
-                    if part:
-                        part.found = 0
-                    slow["slow"] = True
-                    step.now = {**step.now, "stage": first_stage, "at": None, **slow}
-                    result = writer.transcribe(path, fade, want[k])
-                here = [Part(t.name, int(t.program), np.asarray(t.notes, np.float64), bool(t.is_drum), group)
-                        for t in result.tracks]
-                ps += here
-                if part:
-                    part.notes, part.roll, part.status = sum(len(p.notes) for p in here), roll_of(here), Status.DONE
+            try:
+                result = writer.transcribe(p.path, fade, want)
+            except Exception as e:
+                if not card.gave_up(e, device):
+                    raise
+                # The processor does the rest of the tracks.
+                log.warning("the graphics card could not write the notes of %s; the processor does it: %s", p.stems, e)
+                writer.free()
+                device = "cpu"
+                state.check_stop()
+                step.phase = f"{label} (on the processor: the graphics card is full or does not answer)"
+                writer = make_writer(device)
+                for lane in p.lanes:
+                    for st in lanes(*lane):
+                        st.stage, st.found = first_stage, before.get(st.key, 0)
+                slow["slow"] = True
+                step.now = {**step.now, "stage": first_stage, "at": None, **slow}
+                result = writer.transcribe(p.path, fade, want)
+            for t in result.tracks:
+                for lane, notes in p.share(np.asarray(t.notes, np.float64).reshape(-1, 4), int(t.program)):
+                    if len(notes):
+                        found.setdefault(lane, []).append(Part(t.name, int(t.program), notes, bool(t.is_drum), lane[1]))
         except Stopped:
             raise
         except Exception as e:  # one odd track must not cost the others
@@ -887,27 +956,34 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
                 raise Stopped() from e
             if isinstance(e, MemoryError) or out_of_memory(e):
                 raise
-            log.error("could not write the notes of %s: %s\n%s", k, e, traceback.format_exc())
-            st.ended, st.status = time.monotonic(), Status.SKIPPED
-            st.skipped_reason = "the note writer could not read this track"
-            st.parts = []
-            failed.append(k)
-            continue
-        st.ended, st.status = time.monotonic(), Status.DONE
-        parts[k] = ps
-        st.notes = sum(len(p.notes) for p in ps)
-        st.tracks = [("Drums" if p.is_drum else (f"{p.group} · {p.name}" if p.group else p.name), len(p.notes),
-                      density(p.notes, secs, ENV_COLUMNS)) for p in ps]
-        st.roll = roll_of(ps)
+            log.error("could not write the notes of %s: %s\n%s", p.stems, e, traceback.format_exc())
+            failed += [k for k in p.stems if k not in failed]
+        for k, group in p.lanes:
+            here = found.get((k, group), [])
+            for part in state.stems[k].parts:
+                if part.key == f"{k}/{group}":
+                    part.notes, part.roll, part.status = sum(len(q.notes) for q in here), roll_of(here), Status.DONE
+        for k in p.stems:
+            if k not in failed and any(k in q.stems for q in passes[i + 1:]):
+                continue
+            st, ps = state.stems[k], [q for lane, qs in found.items() if lane[0] == k for q in qs]
+            st.ended, st.status = time.monotonic(), Status.SKIPPED if k in failed else Status.DONE
+            if k in failed:
+                st.skipped_reason, st.parts = "the note writer could not read this track", []
+                continue
+            st.notes, st.roll = sum(len(q.notes) for q in ps), roll_of(ps)
+            st.tracks = [("Drums" if q.is_drum else (f"{q.group} · {q.name}" if q.group else q.name), len(q.notes),
+                          density(q.notes, secs, ENV_COLUMNS)) for q in ps]
     writer.free()
+    levels.close()
     if len(failed) == len(todo):
         raise FriendlyError("The note writer could not read the instrument tracks of this recording.",
                             "Try again. If the problem stays, choose another quality, or try a different "
                             "recording.")
     done = [k for k in todo if k not in failed]
+    parts = {k: [q for lane, qs in found.items() if lane[0] == k for q in qs] for k in done}
     if done and device == opts.device:
-        runs = sum(weight[k] for k in done)      # a split track is two runs
-        settings.learn_rate(rate_key, (time.monotonic() - t_all) / runs, secs)
+        settings.learn_rate(rate_key, (time.monotonic() - t_all) / sum(w for p, w in zip(passes, weight) if p.stems[0] in done), secs)
     total = sum(state.stems[k].notes for k in done)
     if total == 0:
         raise FriendlyError("SongToMIDI found no notes in this recording.",
@@ -924,11 +1000,11 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
 # ---- 5. combine ------------------------------------------------------------------------------------------------------
 
 def _audio_files(state: RunState) -> dict[tuple[str, str], str]:
-    """The separated sound of each track, (track, ""), and of each part of a split track, (track, group)."""
+    """The sound that the notes of each track come from, (track, ""), and each part of a split track, (track, group)."""
     files = {}
     for k, st in state.stems.items():
         if st.path:
-            files[(k, "")] = st.path
+            files[(k, "")] = st.heard_in or st.path
             files.update({(k, group): path for group, path in st.subs})
     return files
 

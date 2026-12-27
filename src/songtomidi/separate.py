@@ -19,6 +19,7 @@ from collections.abc import Callable
 
 import tqdm as _tqdm_module
 
+from . import audio as A
 from . import card
 from .state import Stopped
 
@@ -52,7 +53,7 @@ MODELS = [
                # lead vocals vs. the rest: median 8.4 dB SDR on audio-separator's test set (6_HP: 4.6 dB)
                "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt", 913),
     SplitModel("balanced", "Medium quality", 3, ("vocals", "drums", "bass", "guitar", "piano", "other"), "htdemucs_6s.yaml",
-               "More wrong notes. It often mixes up piano and guitar.", 55,
+               "More wrong notes in the voice and the bass. The sound of guitar and piano is less clean.", 55,
                "6_HP-Karaoke-UVR.pth", 127),
     SplitModel("fast", "Quick", 3, ("vocals", "drums", "bass", "other"), "htdemucs.yaml",
                "As many wrong notes as Medium. Guitar, piano and strings have one sound together.", 84,
@@ -439,15 +440,37 @@ def sounds(filename: str, wav: str, out_dir: str, models_dir: str, on_progress, 
     return {k: sf.read(path, dtype="float32")[0] for k, path in _run(filename, wav, out_dir, models_dir, on_progress, device).items()}
 
 
-def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str,
-                 on_progress: Callable[[str, float, float | None], None], device: str) -> tuple[str, str]:
-    """Split the Vocals track into the lead voice and the backing voices. -> (lead wav, backing wav).
+LOOKS, LOOK_S = 6, 6.0          # how many, and s: the pieces of a long Vocals track that show if there are backing vocals
+SINGS = 0.25                    # a piece softer than this part of the loudest one has only a rest of the band
+
+
+def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str, on_progress: Callable[[str, float, float | None], None],
+                 device: str, least: float) -> tuple[str, str] | None:
+    """Split the Vocals track into the lead voice and the backing voices. -> (lead wav, backing wav), None when there are no backing vocals.
 
     A karaoke model takes the lead voice out of a mix and leaves the rest: given only the Vocals track, the rest is the
-    backing vocals."""
-    found = _run(choice.voices, vocals, out_dir, models_dir, on_progress, device)
-    lead = found.get("vocals")
-    backing = found.get("instrumental") or found.get("karaoke") or found.get("other")
-    if not lead or not backing:
-        raise RuntimeError(f"the voices model gave {sorted(found)}, not vocals and the rest")
-    return lead, backing
+    backing vocals. The model needs longer than the song on a processor, and most of the work would be for nothing in a song with one
+    singer: so it hears the loudest pieces of the Vocals track first. least: the backing vocals are at least this part of the Vocals track in
+    one of them (RMS), else there are none."""
+    def voices(split, wav: str) -> tuple[str, str]:
+        found = split(wav)
+        lead = found.get("vocals")
+        backing = found.get("instrumental") or found.get("karaoke") or found.get("other")
+        if not lead or not backing:
+            raise RuntimeError(f"the voices model gave {sorted(found)}, not vocals and the rest")
+        return lead, backing
+
+    os.makedirs(out_dir, exist_ok=True)
+    short = os.path.join(out_dir, "pieces.wav")
+    first = A.loudest(vocals, short, LOOKS, LOOK_S)
+    with loaded(choice.voices, out_dir, models_dir, on_progress, device) as split:
+        if first:
+            _Hub.callback = lambda *_: on_progress("look", 0, None)
+            whole, rest = (A.piece_rms(x, int(LOOK_S * rate)) for x, rate in map(A.read_mono, (short, voices(split, short)[1])))
+            sings = whole > SINGS * whole.max()
+            share = float((rest[sings] / whole[sings]).max()) if sings.any() else 0.0
+            _Hub.callback = on_progress
+            log.info("backing vocals in the loudest pieces: at most %.2f of the Vocals track", share)
+            if share < least:
+                return None
+        return voices(split, vocals)

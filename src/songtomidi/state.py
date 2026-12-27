@@ -95,6 +95,7 @@ class Stem:
     envelope: np.ndarray | None = None   # loudness over time, 0..1, for the little waveform
     presence: float | None = None        # how loud it is next to the whole song, 0..1
     skipped_reason: str = ""             # set when there is too little of it to write notes for
+    heard_in: str = ""                   # the file that its notes come from, when the note writer hears it together with other tracks
     subs: list = field(default_factory=list)     # [(part, wav)]: "lead"/"backing" vocals, "left"/"right" guitar
     parts: list = field(default_factory=list)    # a Stem ("vocals/lead", ...) for each of subs: its own lane in the window
     # note writing

@@ -87,8 +87,10 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   6_HP-Karaoke for the others); its "rest" is the backing vocals, used when it is at least 0.18 of the Vocals track
   (RMS). A backing note of the same pitch that starts while a lead note sounds, or up to 0.3 s after it, is the lead
   again (a double or an echo): when 50 % or more of the backing notes are like this, the two become one part;
-  otherwise these notes leave the backing part unless they are louder there. The Guitar track is split by channel when the side signal is at least 0.5 of the mid signal (RMS); notes in
-  both channels (same pitch, start within 60 ms) stay in the louder channel, and when 50 % or more of the notes of
+  otherwise these notes leave the backing part unless they are louder there. In a song longer than 108 s, the model hears the 6 loudest pieces of 6 s first: when the
+  backing vocals are under 0.18 in each of them, the song has one singer, and the long split does not run (0.36). The Guitar track is split by channel when the side signal is at least
+  0.5 of the mid signal (RMS). The note writer hears the whole track one time, and each note goes to the channel where it sounds, or to both when they are less than 6 dB apart
+  (0.36, `pipeline._passes`). Notes in both channels stay in the louder one, and when 50 % or more of the notes of
   the smaller side are in both, the two become one part. Melody and chords
   (`merge.tune_mask`, 0.24): a tune is 2 semitones or more above the chords around it (or 8 above the rest of its own chord), and in each 10 notes it goes on
   mostly in small steps, does not ring into the next note, and does not come back all the time. A picked chord has none of this, so a guitar that only
@@ -468,7 +470,7 @@ note and a missing note both cost):
 | Notes in the style that are in the harmony of the song at that moment | 95 % | 95 % | 97 % | 85 % |
 | Parts of the style with the correct instrument, without the drums (0.18.0) | 4 of 4 (1 of 6) | 5 of 6 (2 of 5) | 1 of 4 (2 of 6) | 2 of 2 (2 of 2) |
 
-**The four qualities** (0.34; owner, 2026-12-26: "The quality descriptions are not even close to being accurate"). Three pieces of 25 s of real songs with voice, drums, bass, guitar, piano and strings (RWC Popular 44, 47 and 52,
+**The four qualities** (0.34, guitars, piano and strings of Best and Medium 0.36; owner, 2026-12-26: "The quality descriptions are not even close to being accurate"). Three pieces of 25 s of real songs with voice, drums, bass, guitar, piano and strings (RWC Popular 44, 47 and 52,
 which no test had used before) went through the whole program with each quality. People wrote down the true notes. Each cell has the F1, and in brackets the part of the written notes that is correct:
 
 | | Best | Medium | Quick | Do not separate |
@@ -476,14 +478,30 @@ which no test had used before) went through the whole program with each quality.
 | Drums | 0.99 (99 %) | 0.98 (99 %) | 0.98 (99 %) | 0.88 (81 %) |
 | Bass, in any octave | 0.87 (86 %) | 0.82 (74 %) | 0.75 (63 %) | 0.78 (66 %) |
 | Voice, in any octave | 0.89 (87 %) | 0.77 (67 %) | 0.81 (73 %) | 0.79 (72 %) |
-| Guitars, piano, strings and others together | 0.75 (72 %) | 0.67 (58 %) | 0.70 (71 %) | 0.65 (75 %, but only 57 % of the notes are there) |
-| Correct piano notes that are on the piano track | 72 % | 26 % | 88 % | 88 % |
-| Correct guitar notes that are on the guitar track | 64 % | 77 % | 48 % | 49 % |
+| Guitars, piano, strings and others together | 0.77 (74 %); 0.35: 0.75 (72 %) | 0.71 (70 %); 0.35: 0.67 (58 %) | 0.70 (71 %) | 0.65 (75 %, but only 57 % of the notes are there) |
+| Correct piano notes that are on the piano track | 74 % | 77 % (0.35: 26 %) | 88 % | 88 % |
+| Correct guitar notes that are on the guitar track | 59 % | 59 % (0.35: 77 %) | 48 % | 49 % |
+| Correct notes of the other instruments that are on their track | 65 % | 57 % (0.35: 4 %) | 67 % | 65 % |
+| All correct notes that are on the track of their instrument | 66 % | 67 % (0.35: 48 %) | 69 % | 70 % |
 
 Two complete songs (RWC Popular 8 and 90) with Medium and Quick give the same picture: bass 0.87 and 0.89 with Medium, 0.97 and 0.95 with Quick; guitars, piano and others 0.75 and 0.59, 0.75 and 0.58. With Quick,
 the note writer itself gives the notes of the guitar, the piano and the strings to different tracks; only their sound is one file. The published
 numbers of the separation (SDR in dB, more is cleaner; the sets of songs are not the same): Medium has 8.5 for drums, 10.1 for bass and 9.6 for the voice, Quick 9.4, 11.6 and 9.9 (the list in audio-separator), and the newest version of
 the model of Best 14.3, 14.9 and 12.5 ([MVSEP](https://mvsep.com/en/algorithms)). The fills are weaker than the Mains: toms are often missing (8 to 33 % found).
+
+**Guitar, piano and strings** (0.36; owner, 2026-12-27: "make the guitar, piano and strings more accurate"). Where the wrong notes with Best came from, in the same three pieces: 1,227 written, 885 correct. 35 % of the
+wrong ones have the right name in another octave. Most of these are guitar, and the recording has the low note: its odd harmonics are as strong as in the correct notes (4.7 and 4.0 dB). So a part of these "wrong" notes
+is in the recording, and the true notes that people wrote have another octave there. What changed:
+
+- **A left and a right guitar are one pass of the note writer.** Two passes hear each guitar in half of the sound, and joining their results lost correct notes. On 6 other pieces of 14 s the guitar is as exact with one pass (F1 0.275 and 0.278),
+  and SongToMIDI decides the same about one or two guitars in all of them.
+- **Medium: guitar, piano and the other instruments are one pass.** The 6-track Demucs model puts the piano into the Guitar and the Other track too, so each track gave the same notes again. Now the note writer hears the three together, and its
+  names say who plays. By the loudness of each note in the three tracks instead of the names: 0.38 in place of 0.58 (F1 with the correct track). Six harder pieces of 14 s (RWC Popular 10, 17, 29, 30, 42 and 54), after the clean-up:
+  57 % of the written notes are correct (0.35: 47 %), F1 with the correct track 0.33 (0.31): piano 0.27 (0.19), the others 0.44 (0.40), guitar 0.30 (0.29). Test each song alone: several songs in one file confuse the names.
+
+**Tested and not used:** to leave out the notes that the note writer is not sure of (0.77 to 0.78 on three pieces, 0.22 to 0.19 on six others); to hear the guitar, the piano and the others of Best together one more time and compare (0.77 to 0.78, for one more pass);
+to add notes that only the pass over the whole song has (5 to 10 % of them are correct); to give a note that two tracks have only to the surer one (0.74 to 0.71 with the correct track); the voices model with two looks at each moment, not four (with two
+singers, the backing vocals differ by -9 dB, and nothing says which result is better).
 
 For other songs, the maker of the note writer measured on the RWC Popular set (whole songs, no separation)
 57 % for the note starts, 72 % for the pitches over time and 51 % for the drum hits (F1,

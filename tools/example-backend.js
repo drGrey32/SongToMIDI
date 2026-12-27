@@ -201,7 +201,7 @@
         const i = Math.min(todo.length - 1, Math.floor(s.fraction * todo.length));
         s.phase = "Track " + (i + 1) + " of " + todo.length + ": " + (TITLES[todo[i]] || "Song");
         const own = s.fraction * todo.length - i, stage = todo[i] === "drums" ? 3 : own < 0.8 ? 0 : own < 0.87 ? 1 : 2;
-        s.now = { key: "write", stem: todo[i], group: todo[i] === "vocals" && R.split ? "lead" : "", n: i + 1, of: todo.length, stage, at: stage ? null : Math.floor(own / 0.8 * 24) / 24 };
+        s.now = { key: "write", stems: [todo[i]], group: todo[i] === "vocals" && R.split ? "lead" : "", n: i + 1, of: todo.length, stage, at: stage ? null : Math.floor(own / 0.8 * 24) / 24 };
         if (s.now.group) {
           const second = own >= 0.5, half = second ? own * 2 - 1 : own * 2, st = half < 0.8 ? 0 : half < 0.9 ? 1 : 2;
           Object.assign(s.now, { group: second ? "backing" : "lead", stage: st, at: st ? null : Math.floor(half / 0.8 * 24) / 24 });

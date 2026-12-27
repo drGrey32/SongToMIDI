@@ -13,7 +13,7 @@ The short version is in the [README](../README.md). This page tells everything.
    (20 minutes for a 4-minute song). It marks this choice **Recommended**. You can choose another one. Each choice
    shows how long it takes for this song on your computer, and what you get:
    - **Best quality**: the fewest wrong notes, and a clean sound for each instrument.
-   - **Medium quality**: more wrong notes. It often mixes up piano and guitar.
+   - **Medium quality**: more wrong notes in the voice and the bass. The sound of guitar and piano is less clean.
    - **Quick**: as many wrong notes as Medium. Guitar, piano and strings have one sound together, but their notes are on different tracks.
    - **Do not separate**: for one instrument alone. With a band, quiet instruments and drums have the most mistakes.
 

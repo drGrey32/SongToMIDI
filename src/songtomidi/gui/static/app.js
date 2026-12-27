@@ -1229,7 +1229,7 @@
     const now = step.now || {}, secs = snap.song_seconds, slow = !!now.slow;
     if (now.key === "write") {
       const stage = Math.max(0, Math.min(3, now.stage || 0));
-      const whose = now.stem === "song" || stage === 3 ? "" : ": " + (STEMS[now.stem] || now.stem) + (now.group ? ", " + now.group + " part" : "");
+      const whose = now.stems[0] === "song" || stage === 3 ? "" : ": " + now.stems.map((k) => STEMS[k] || k).join(", ") + (now.group ? ", " + now.group + " part" : "");
       return [WRITE[stage] + whose, "", slow];
     }
     const detail = now.key === "listen" ? (now.at !== null && secs ? clock(now.at * secs) + " of " + clock(secs) : "") : step.detail;
@@ -1451,7 +1451,7 @@
     /* The value column has results only: the notes found, or why there are none. The words for the work are for screen
        readers; the picture shows it (drawPicture). */
     let st = "wave", text = "", work = "", mode = "still", at = null;
-    const mine = now.stem === item.stem && (now.group || "") === (item.group || "");
+    const mine = now.stems ? now.stems.includes(item.stem) && (!now.group || now.group === item.group) : now.stem === item.stem && (now.group || "") === (item.group || "");
     if (stem && stem.skipped_reason) {
       st = "quiet";
       text = /almost silent/i.test(stem.skipped_reason) ? "Silent" : "Not readable";

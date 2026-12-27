@@ -15,7 +15,7 @@ from songtomidi.merge import MergeLine, Part, _fold_strangers
 from songtomidi.search import Song
 from songtomidi.separate import SplitModel, needs_download, passes
 from songtomidi.settings import Settings
-from songtomidi.state import RunState, Stem, Stopped
+from songtomidi.state import RunState, Status, Stem, Stopped
 
 
 # ---- graphics cards ---------------------------------------------------------------------------------------------------
@@ -385,7 +385,7 @@ def test_the_vocals_split_into_lead_and_backing_only_when_there_are_backing_voca
     t = np.arange(16000) / 8000
     loud = {"backing": 0.1}
 
-    def fake_split(vocals, out_dir, choice, models_dir, progress, device=""):
+    def fake_split(vocals, out_dir, choice, models_dir, progress, device="", least=0.0):
         for n in (1, 0, 1, 0, 1):            # two short bars, then the real one
             progress("work", n, 2)
         os.makedirs(out_dir, exist_ok=True)
@@ -420,7 +420,7 @@ def test_the_voices_bar_and_time_left_follow_the_real_work(tmp_path, monkeypatch
 
     seen = []
 
-    def fake_split(vocals, out_dir, choice, models_dir, progress, device=""):
+    def fake_split(vocals, out_dir, choice, models_dir, progress, device="", least=0.0):
         step = state.step("split")
         for n, total in [(i, 4) for i in range(5)] + [(i, 9) for i in range(10)] + [(i, 4) for i in range(5)]:
             progress("work", n, total)
@@ -463,6 +463,93 @@ def test_each_part_of_a_split_track_gets_its_own_notes(tmp_path, fake_writer):
     assert [p.group for p in parts["vocals"]] == ["lead", "backing"] and [p.group for p in parts["bass"]] == [""]
     assert state.stems["vocals"].notes == 2 and [t[0] for t in state.stems["vocals"].tracks] == \
         ["lead · piano", "backing · piano"]
+
+
+def _tones(path, *channels):
+    """A stereo file: for each channel, [(MIDI number, start s, end s, loudness)]"""
+    import soundfile as sf
+
+    t, out = np.arange(8 * 44100) / 44100, []
+    for notes in channels:
+        x = np.zeros(len(t))
+        for midi, a, b, loud in notes:
+            f = 440 * 2 ** ((midi - 69) / 12)
+            x += loud * ((t >= a) & (t < b)) * sum(np.sin(2 * np.pi * f * k * t) / k for k in (1, 2, 3))
+        out.append(x)
+    sf.write(path, np.stack(out, 1).astype(np.float32), 44100)
+    return str(path)
+
+
+class BandWriter(FakeWriter):
+    """Hears a piano, a guitar, a flute and a low string, and says so."""
+    def transcribe(self, path, fade=None, want="all"):
+        FakeWriter.asked.append((os.path.basename(path), want))
+        rows = {"piano": (0, [[0.5, 1, 60, 80]]), "acoustic guitar": (24, [[2, 3, 52, 80], [4, 5, 64, 80]]), "flute": (73, [[1, 2, 76, 80]]),
+                "electric bass": (33, [[6, 7, 40, 80]])}
+        return types.SimpleNamespace(tracks=[types.SimpleNamespace(name=name, program=program, notes=np.array(x, float), is_drum=False)
+                                             for name, (program, x) in rows.items()])
+
+
+def test_two_guitars_are_one_pass_and_each_note_goes_to_its_side(tmp_path, monkeypatch):
+    from songtomidi import notes
+
+    FakeWriter.made, FakeWriter.asked = [], []
+    monkeypatch.setattr(notes, "NoteWriter", BandWriter)
+    left, right = [(52, 2, 3, 0.2), (60, 0.5, 1, 0.2)], [(64, 4, 5, 0.2), (60, 0.5, 1, 0.15)]
+    state = _state_with_stems(["guitar"], {"guitar": _tones(tmp_path / "guitar.wav", left, right)})
+    subs = [("left", _tones(tmp_path / "left.wav", left)), ("right", _tones(tmp_path / "right.wav", right))]
+    pipeline._open_parts(state, state.stems["guitar"], subs)
+    parts = pipeline._notes(state, _opts(tmp_path), {"guitar": state.stems["guitar"].path}, Settings(tmp_path / "s.json"))
+    assert FakeWriter.asked == [("guitar.wav", "notes")]                            # one time, not one time for each side
+    keys = {g: sorted(int(n) for p in parts["guitar"] if p.group == g for n in p.notes[:, 2]) for g in ("left", "right")}
+    assert {52, 60} <= set(keys["left"]) and {64, 60} <= set(keys["right"]) and 64 not in keys["left"] and 52 not in keys["right"]
+
+
+def test_medium_hears_guitar_piano_and_the_others_together(tmp_path, monkeypatch):
+    """The 6-track model of Medium puts one instrument into two or three tracks: the names of the note writer say who plays."""
+    from songtomidi import notes
+
+    FakeWriter.made, FakeWriter.asked = [], []
+    monkeypatch.setattr(notes, "NoteWriter", BandWriter)
+    files = {k: _tones(tmp_path / f"{k}.wav", [(p, 0.5, 6, 0.1)]) for k, p in (("bass", 40), ("guitar", 52), ("piano", 60), ("other", 76))}
+    state, opts = _state_with_stems(list(files), files), _opts(tmp_path)
+    opts.quality = "balanced"
+    parts = pipeline._notes(state, opts, files, Settings(tmp_path / "s.json"))
+    assert [f for f, _ in FakeWriter.asked] == ["bass.wav", "band.wav"]
+    assert {k: sorted(p.name for p in ps) for k, ps in parts.items() if k != "bass"} == {
+        "guitar": ["acoustic guitar", "electric bass"], "piano": ["piano"], "other": ["flute"]}
+    assert pipeline._audio_files(state)[("piano", "")].endswith("band.wav") and pipeline._audio_files(state)[("bass", "")] == files["bass"]
+    assert all(state.stems[k].status == Status.DONE for k in files)
+
+
+def test_a_song_with_one_singer_needs_no_long_voices_split(tmp_path, monkeypatch):
+    """The voices model hears the loudest pieces of the Vocals track first."""
+    import contextlib
+
+    import soundfile as sf
+
+    from songtomidi import separate as sep
+
+    rate, heard, second = 8000, [], [0.02]
+    t = np.arange(130 * rate) / rate
+    voice = (0.3 * np.sin(2 * np.pi * 220 * t) * (np.sin(t / 5) > 0)).astype(np.float32)
+    sf.write(tmp_path / "vocals.wav", voice, rate)
+
+    @contextlib.contextmanager
+    def loaded(filename, out_dir, models_dir, on_progress, device, on_sound=None):
+        def split(wav):
+            x, r = sf.read(wav, dtype="float32")
+            heard.append(len(x) / r)
+            for name, y in (("lead", x), ("rest", x * second[0])):
+                sf.write(os.path.join(out_dir, name + ".wav"), y, r)
+            return {"vocals": os.path.join(out_dir, "lead.wav"), "instrumental": os.path.join(out_dir, "rest.wav")}
+        yield split
+
+    monkeypatch.setattr(sep, "loaded", loaded)
+    split = lambda: sep.split_voices(str(tmp_path / "vocals.wav"), str(tmp_path / "v"), sep.model("best"), "", lambda *a: None, "cpu", 0.18)
+    assert split() is None and heard == [pytest.approx(sep.LOOKS * sep.LOOK_S, abs=0.1)]
+    second[0], heard[:] = 0.4, []
+    assert split() is not None and len(heard) == 2 and heard[1] == pytest.approx(130)
 
 
 def test_pitch_levels_hear_a_note_in_each_track(tmp_path):

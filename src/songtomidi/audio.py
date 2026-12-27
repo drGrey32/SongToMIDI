@@ -2,6 +2,7 @@
 pictures."""
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -348,6 +349,40 @@ def piece_rms(x: np.ndarray, step: int) -> np.ndarray:
     """The RMS level of each whole piece of `step` samples."""
     n = len(x) // step
     return np.sqrt(np.mean(np.asarray(x[: n * step], np.float64).reshape(n, step) ** 2, axis=1))
+
+
+def add_up(paths: list[str], out: str):
+    """The sum of some tracks of one song, as one sound file."""
+    import soundfile as sf
+
+    with contextlib.ExitStack() as stack:
+        files = [stack.enter_context(sf.SoundFile(p)) for p in paths]
+        with sf.SoundFile(out, "w", files[0].samplerate, files[0].channels, "FLOAT", format="WAV") as g:
+            while len(block := files[0].read(BLOCK, dtype="float32", always_2d=True)):
+                for f in files[1:]:
+                    more = f.read(len(block), dtype="float32", always_2d=True)
+                    block[: len(more)] += more
+                g.write(block)
+
+
+def loudest(path: str, out: str, count: int, seconds: float) -> bool:
+    """Write the loudest piece of each of `count` equal parts of a sound file, one after the other. False, and no file: the sound is not much
+    longer than these pieces."""
+    import soundfile as sf
+
+    x, rate = read_mono(path)
+    piece, part = int(seconds * rate), len(x) // count
+    if part < 3 * piece:
+        return False
+    step = max(1, rate // 10)
+    power = np.concatenate([[0.0], np.cumsum(piece_rms(x, step) ** 2)])
+    long = piece // step
+    with sf.SoundFile(path) as f, sf.SoundFile(out, "w", rate, f.channels, f.subtype, format="WAV") as g:
+        for i in range(count):
+            a, b = i * part // step, (i + 1) * part // step - long
+            f.seek((a + int(np.argmax(power[a + long: b + long] - power[a:b]))) * step)
+            g.write(f.read(piece, dtype="float32", always_2d=True))
+    return True
 
 
 NAME_BYTES = 180     # file systems allow 255 bytes per name; room is kept for " (2)", " - instrument tracks", ".musicxml"

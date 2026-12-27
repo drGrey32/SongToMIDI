@@ -17,7 +17,7 @@ from rich.text import Text
 
 from . import screen
 from .hardware import Hardware
-from .pipeline import COMBINE_RATE, DRUMS_WORK
+from .pipeline import COMBINE_RATE, DRUMS_WORK, HARMONY
 from .search import (
     Searcher,
     Song,
@@ -224,6 +224,8 @@ def step_estimates(m, device: str, settings: Settings, secs: float, local: bool,
     downloads is False). split: "Split instruments into parts" (the Vocals track is separated again and gets notes
     twice)."""
     sep, runs = 0.0, sum(DRUMS_WORK if k == "drums" else 1 for k in m.stems) or 1
+    if m.key == "balanced":
+        runs -= len(HARMONY) - 1                  # the note writer hears them together (pipeline._passes)
 
     def first(x) -> float:
         return first_use_seconds(x, models_folder()) if downloads else 0.0
