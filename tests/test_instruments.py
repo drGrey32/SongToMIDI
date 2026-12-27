@@ -62,7 +62,7 @@ def test_the_parts_of_one_instrument_become_one_part(tmp_path, monkeypatch, sile
     part = lambda stem, name, program, notes: (stem, Part(name, program, notes), MergeLine(stem, name, len(notes), True))
     planned = [part("piano", "piano", 0, line(60)), part("other", "banjo", 105, line(64)), part("other", "trumpet", 56, line(70, 60)),
                part("other", "voice", 52, line(62, at=30.0)), part("other", "synth pad", 89, line(72)), part("other", "flute", 73, line(84))]
-    out = I.check(planned, str(path), lambda: None, lambda: None)
+    out = I.check(planned, {"other": str(path)}, lambda: None, lambda: None)
     if silent:
         assert out is planned
         return
@@ -70,7 +70,23 @@ def test_the_parts_of_one_instrument_become_one_part(tmp_path, monkeypatch, sile
     # the flute too: the brass is much clearer
     assert kept == [("piano", 0, 40, True), ("brass section", 61, 180, True), ("synth pad", 89, 40, True)]
     assert planned[1][2].kept and all(line.into == "trumpet" for _, _, line in out if not line.kept)       # the plan itself does not change
-    assert I.check(planned, "", lambda: None, lambda: None) is planned
+    assert I.check(planned, {}, lambda: None, lambda: None) is planned
+
+
+def test_a_piano_without_a_piano_track_is_the_guitar(monkeypatch):
+    """Pamulinawen (an Ilocano folk song, Medium quality), 2026-12-27: a guitar track, no piano track, and the note writer said "piano"."""
+    tables = {"guitar.wav": sure(guitar=0.99), "other.wav": sure(flute=0.5, piano=0.14)}
+    monkeypatch.setattr(I, "hear", lambda ear, p: {k: np.full(4, v) for k, v in tables[p].items()})
+    part = lambda stem, name, program, notes: (stem, Part(name, program, notes), MergeLine(stem, name, len(notes), True))
+    planned = [part("guitar", "acoustic guitar", 25, line(52, 20)), part("other", "piano", 0, line(60)), part("other", "flute", 73, line(84))]
+    tracks = {"guitar": "guitar.wav", "other": "other.wav"}
+    kept = lambda: [(stem, p.name, len(p.notes)) for stem, p, line in I.check(planned, tracks, lambda: None, lambda: None) if line.kept]
+    assert kept() == [("guitar", "acoustic guitar", 60), ("other", "flute", 40)]
+    tracks["piano"] = "guitar.wav"                                                            # the separation found a piano: the name can be right
+    assert kept()[1] == ("other", "piano", 40)
+    del tracks["piano"]
+    tables["guitar.wav"] = sure(guitar=0.3)
+    assert kept()[1] == ("other", "piano", 40)
 
 
 def test_the_check_listens_where_the_part_plays(tmp_path):

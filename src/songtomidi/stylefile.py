@@ -16,13 +16,11 @@ from __future__ import annotations
 
 import io
 import struct
-from itertools import pairwise
 
 import numpy as np
 
-from . import chords as C
 from .variations import FADE, NAMES, tonic
-from .yamaha import DRUM_PARTS, PARTS, _ascii, _levelled, _track, check, fading, one_by_one, place_of
+from .yamaha import DRUM_PARTS, PARTS, _ascii, _levelled, _track, check, fading, held_chords, one_by_one, place_of
 
 PPQ = 1920
 SET_UP = 4 * PPQ               # the bar "SInt" with the sounds: four quarter notes in each real file, also in 3/4
@@ -95,18 +93,6 @@ def _high_key(notes: np.ndarray, held: list[tuple[int, bool]], meter: int, then:
     return best[2:]
 
 
-def _held(raw: dict, s: dict, shift: int) -> list[tuple[int, bool]]:
-    """(root, minor) of the chord of the song on each beat of a section. A beat with no chord has the one before it."""
-    now, out = tonic(raw, shift), []
-    for (x, y), up in zip(pairwise(s["chords"]), s["lift"]):
-        for i in range(x, x + raw["meter"]):
-            v = raw["chords"][i] if i < min(y, len(raw["chords"])) else None
-            if v:
-                now = (v[0] + shift - up) % 12, C.minor(v[1])
-            out.append(now)
-    return out
-
-
 def _over_c(notes: np.ndarray, held: list[tuple[int, bool]], minor: bool, high: int) -> np.ndarray:
     """The notes of a section written over the chord C or C minor. A note that sounds longer than its chord is played again with the next."""
     out = []
@@ -163,7 +149,7 @@ def style(raw: dict, choice: dict) -> bytes:
         name, end = MARKERS[s["name"]], at + s["beats"] * beat_ticks
         events += [(at, mido.MetaMessage("marker", text=name)), (at, mido.MetaMessage("text", text=f"fn:{name}\0"))]
         fixed = s["name"].startswith(("Intro", "Ending"))        # it has its own chords
-        held, high = _held(raw, s, c["shift"]), {}
+        held, high = held_chords(raw, s["chords"], s["lift"], c["shift"]), {}
         # a bar with no event stops some keyboards: each bar sets the expression of its channels again
         events += [(at + bar, mido.Message("control_change", channel=channel, control=11, value=s["expression"].get(part, 127)))
                    for bar in range(0, end - at, meter * beat_ticks) for part, _, to in parts

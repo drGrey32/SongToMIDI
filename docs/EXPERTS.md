@@ -135,7 +135,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 
   | Button | What it is |
   |---|---|
-  | Main A to D | 4 bars, or 2 when 4 take more than 17 s or no 4 bars are even (8 only in a song with very short bars). `even` says what it costs that an instrument is not in all of them, that a bar is softer or has fewer notes, or that the drums change. `pick` takes the four grooves that together sound like as much of the song as possible, a verse and a chorus first: a rare moment is like few bars, so it is no Main. A is the smallest band and D the fullest. An instrument that plays in less than half of the bars, or with less than a quarter of what it usually plays, is not in it (`yamaha._steady`) |
+  | Main A to D | 4 bars, or 2 when 4 take more than 17 s or no 4 bars are even (8 only in a song with very short bars). `even` says what it costs that an instrument is not in all of them, that a bar is softer or has fewer notes, or that the drums change. `pick` takes the four grooves that together sound like as much of the song as possible, a verse and a chorus first: a rare moment is like few bars, so it is no Main. A is the smallest band and D the fullest. An instrument that plays in less than half of the bars, or with less than a quarter of what it usually plays, is not in it (`yamaha._steady`). When an instrument nearly stops for one bar, it plays its own bar from the same Main there, moved to the chord of this bar (`yamaha._even`) |
   | Fill In | The last bar of its Main, and the drum fill of the song in the second half of the bar (`fill`, `yamaha._arrange`). When the song has no clear fill, or the note writer has a hole there: a short fill on the last beat (`fill_in`) |
   | Intro I, II, III | They end where a verse or a chorus starts (`intros`). I: the intro of the song, 8 bars at most. II: its last 4 or 2 bars. III: all of an intro that is longer than 8 bars (16 at most), else the next place where the band plays alone before the singer |
   | Break | The bar of the song where the drums or the band stop and start again (`pause`). When there is none: the band plays beat 1 of a bar and stops, and the drums go on with a short fill (`stop`) |
@@ -146,15 +146,15 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 
   | | 0.36 | 0.37 |
   |---|---|---|
-  | Mains in which an instrument starts after the first quarter | 14 % | 4 % |
-  | Instruments of a Main that are silent in one of its bars | 9 % | 3 % |
+  | Mains in which an instrument starts after the first quarter | 14 % | 0 % |
+  | Instruments of a Main that are silent in one of its bars | 9 % | 1 % |
   | Mains with more than 3 dB between the softest and the loudest bar | 7 % | 1 % |
   | Mains in which the busiest bar has more than 2 times the notes of the emptiest | 7 % | 1 % |
   | Length of a Main in the middle, and the longest | 11 s, 24 s | 8 s, 17 s |
   | Bars of the song (without the intro and the ending) that sound like one of the Mains | 80 % | 83 % |
   | Mains that are like fewer than 6 bars of the song | 17 % | 12 % |
   | Fills with an instrument that the Main does not have | 28 % | 0 % |
-  | Fills in which an instrument of the Main is silent | 34 % | 5 % |
+  | Fills in which an instrument of the Main is silent | 34 % | 3 % |
   | Fills with more snare and toms at the end | 43 % | 93 % |
 
   Of the fills in songs that have a clear drum fill, 87 % use one of the song; 56 of 243 fills are in songs without any, and get the short one.
@@ -218,7 +218,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   vibraphone, organ ...) in 16 %. In "Vivir Mi Vida" (Marc Anthony), trumpets and trombones became a banjo, a guitar and a choir. Now a table hears the Other track too: 20 logistic regressions on the numbers of CED-tiny, trained with
   10,000 pieces of real music from OpenMIC-2018 (`tools/instrument_table.py`). On pieces of artists that it did not know, it is right for guitar 96 %, piano 97 %, violin 90 %, trumpet 87 %, trombone 85 %, saxophone 87 %, flute 86 %,
   ukulele 77 % (the lowest). It hears the 3 pieces of 10 s in which a part plays the most, and the whole track. A part gets a new name when strings, brass or a saxophone are clearly there (60 %, and 3 times as sure as the name) and the
-  name is not; parts that are then the same instrument become one. A rare instrument that it does not confirm (35 %) gets no part of the style: of 16 such parts, 13 had a wrong name. In the style, half of the names in the Other track are
+  name is not; parts that are then the same instrument become one. With Medium quality, a "piano" is the guitar when the separation found a guitar and no piano ("Pamulinawen", an Ilocano song), and the other way round. A rare instrument that it does not confirm (35 %) gets no part of the style: of 16 such parts, 13 had a wrong name. In the style, half of the names in the Other track are
   now right (0.36: 37 %), and most of the others are a synthesizer pad in place of strings, or a soft copy of the piano.
   **Tested and not used:** a new name whenever the table hears another instrument better (26 % right: it hears an accordion in synthesizers), the 527 sounds of the network itself (11 % in the Other track), only the sound of the notes of one
   part (the harmonics of its notes cut out of the track).

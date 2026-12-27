@@ -576,9 +576,11 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
 
     @functools.cache
     def loop(bar: int, count: int) -> dict[str, np.ndarray]:
-        """What a Main plays: the instruments that belong to it, without the crash that opens this part of the song."""
-        here = _steady(bars(bar, count, in_order)[2], count, meter, usual)
-        return {p: _no_crash(x) if p in DRUM_PARTS else x for p, x in here.items()}
+        """What a Main plays: the instruments that belong to it, without the crash that opens this part of the song, the same band in each bar."""
+        own, up, here = bars(bar, count, in_order)
+        here = {p: _no_crash(x) if p in DRUM_PARTS else x for p, x in _steady(here, count, meter, usual).items()}
+        here = _even(here, count, meter, held_chords(raw, own, up, c["shift"]))
+        return {p: x for p, x in here.items() if len(x)}
 
     def main_notes(main: dict) -> dict[str, np.ndarray]:
         return loop(main["bar"], main["bars"])
@@ -678,6 +680,7 @@ def _in_gaps(first: list[tuple], more: list[tuple]) -> list[tuple]:
 
 TIME_KEEPERS = (42, 44, 46, 51, 53, 59)
 LITTLE = 0.25                                                  # less than this part of what an instrument usually plays in a bar is a few notes only
+NEARLY_STOPS = 0.5                                              # a bar with less than this part of the other bars of a Main
 STEADY = 0.5                                                    # an instrument plays in this part of the bars of a Main at least
 LAST = 0.01                                                     # beats: the last moment of a fill
 CRASH = (60, 85)                                                # the velocity of the crash there (real style files: 71 in the middle)
@@ -695,6 +698,53 @@ def _steady(notes: dict[str, np.ndarray], bars: int, meter: int, usual: dict[str
     in the rest of the song (usual: `_sounding` of its usual bar) is one that leaked into another track, or a few notes that lead somewhere else."""
     share = lambda p, x: np.mean(_sounding(x, bars, meter) >= LITTLE * usual[p])
     return {p: x for p, x in notes.items() if share(p, x) >= STEADY} or notes
+
+
+def held_chords(raw: dict, starts, lift, shift: int) -> list[tuple[int, bool]]:
+    """(root, minor) of the chord of the song on each beat of some bars. A beat with no chord has the one before it. starts: the beats of the song
+    where the bars start, and where the last one ends; lift: how many semitones each bar was moved down."""
+    now, out = tonic(raw, shift), []
+    for (x, y), up in zip(pairwise(starts), lift):
+        for i in range(x, x + raw["meter"]):
+            v = raw["chords"][i] if i < min(y, len(raw["chords"])) else None
+            if v:
+                now = (v[0] + shift - up) % 12, C.minor(v[1])
+            out.append(now)
+    return out
+
+
+def _even(notes: dict[str, np.ndarray], bars: int, meter: int, held: list[tuple[int, bool]]) -> dict[str, np.ndarray]:
+    """A Main in which no instrument nearly stops for a bar: this would come back in each round (owner, 2026-12-27: "it starts quiet and gets busy
+    again and again"). Such a bar gets the instrument's own bar from the same Main, moved to the chord of this bar. A single line (Phrase 1 and 2) can
+    pause, but not at the start. held: `held_chords`."""
+    out, held = {}, held + held[-1:] * (bars * meter - len(held))                 # the last bar of the user can be after the end of the song
+    for part, x in notes.items():
+        drums, at = part in DRUM_PARTS, ((x[:, 0] + 0.05) // meter).astype(int)
+        plays = np.bincount(at, minlength=bars)[:bars].astype(float) if drums else _sounding(x, bars, meter)
+        usual = float(np.median(plays))
+        empty = [b for b in range(bars) if plays[b] < NEARLY_STOPS * usual and (b == 0 or not part.startswith("Phr"))]
+        full = [b for b in range(bars) if plays[b] >= 0.8 * usual and b not in empty]
+        if empty and full:
+            new = [x[~np.isin(at, empty)]]
+            for b in empty:
+                other = min(full, key=lambda f, b=b: ((f - b) % 2, abs(f - b)))                     # bar 1 is like bar 3
+                rows = x[at == other] + [(b - other) * meter, (b - other) * meter, 0, 0]
+                for row in () if drums else rows:
+                    beat = min(int(row[0] + 0.05), (b + 1) * meter - 1)
+                    row[2] = _in_chord(row[2], held[beat + (other - b) * meter], held[beat])
+                new.append(rows)
+            x = np.concatenate(new)
+            x[:, 1] = np.minimum(x[:, 1], bars * meter)
+            x = np.array(one_by_one(x[x[:, 1] > x[:, 0]]), np.float64).reshape(-1, 4)
+        out[part] = x
+    return out
+
+
+def _in_chord(pitch: float, was: tuple[int, bool], now: tuple[int, bool]) -> float:
+    """A note over another chord, at most 6 semitones away: it keeps its place in the chord."""
+    above = int(pitch - was[0]) % 12
+    third = (1 if was[1] else -1) if was[1] != now[1] and above in ((3, 10) if was[1] else (4, 11)) else 0
+    return pitch + (now[0] - was[0] + 6) % 12 - 6 + third
 
 
 def _landing(in_order: dict[str, list], own: dict[str, np.ndarray], beats: float, line: float, main: float | None) -> tuple[str, int, float] | None:

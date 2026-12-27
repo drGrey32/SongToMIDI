@@ -6,9 +6,10 @@ salsa song, trumpets and trombones became a banjo, a guitar and a choir (2026-12
 
 This module is a second opinion. A small network (ced/) hears the separated track, and a table (heard.npz, made by tools/instrument_table.py from real
 music in which people named the instruments, OpenMIC-2018) says how sure it is that each of 20 instruments is there. It does not know which part is
-which, and it is not sure about each sound of a synthesizer. So it does two things only:
+which, and it is not sure about each sound of a synthesizer. So it does three things only:
 
 - a part gets another name when the recording clearly has strings, brass or a saxophone there, and clearly not what the note writer says;
+- with Medium quality, a "piano" is the guitar when the separation found a guitar and no piano, and the other way round;
 - a rare instrument that the recording does not confirm is not sure (Part.sure): it stays in the MIDI file, and gets no part of the style. A wrong
   instrument is worse than none.
 """
@@ -46,6 +47,8 @@ RARE = frozenset((*range(8, 24), *range(40, 48), *range(55, 61), *range(64, 80),
 WINDOW, WINDOWS = 10.0, 3      # s: the network hears the track in pieces of this length; those in which a part plays the most say what it is
 SOFT = 1e-3                    # a piece softer than this (RMS) is silence
 LOW = 57                       # a brass line with its middle under this pitch is a trombone
+SWAP = {"piano": "guitar", "guitar": "piano"}                    # the separation has a track for each of these two
+USUAL = {"piano": ("piano", 0), "guitar": ("acoustic guitar", 25)}                          # sounds.py finds out if it is an electric one
 SECTIONS = {"brass": ("brass section", 61), "strings": ("string ensemble", 48)}        # some parts of one family together
 
 
@@ -110,32 +113,42 @@ def _families(sure: dict[str, float]) -> dict[str, float]:
     return {name: max(sure[k] for k in heard) for name, (heard, _) in FAMILIES.items()}
 
 
-def check(planned, path: str, ear, stop):
-    """The parts of the MIDI file (merge.plan) with the names corrected in the Other track. path: the sound of this track; ear: sounds.Ear."""
+def check(planned, tracks: dict[str, str], ear, stop):
+    """The parts of the MIDI file (merge.plan) with the names corrected in the Other track. tracks: {instrument: the sound of its separated track},
+    only the ones that are not silent; ear: sounds.Ear."""
     mine = [i for i, (stem, p, line) in enumerate(planned) if stem == "other" and line.kept and not p.is_drum and len(p.notes)]
-    if not path or not mine:
+    if "other" not in tracks or not mine:
         return planned
     stop()
+    known: dict[str, dict] = {}
     try:
-        heard = hear(ear(), path)
+        ear = ear()
+        for k in ("other", *(k for k in SWAP if k in tracks)):
+            known[k] = hear(ear, tracks[k])
     except Exception as e:  # noqa: BLE001  (the names of the note writer stay)
         log.warning("could not check the instruments of the Other track: %s", e)
         return planned
-    if not heard:
+    if not known["other"]:
         return planned
     out, changed = list(planned), set()
     for i in mine:
         stem, p, line = out[i]
         notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
-        sure = during(notes, heard)
-        now = right(p.program, notes, sure)
+        sure, said = during(notes, known["other"]), family(p.program)
+        now, other = right(p.program, notes, sure), SWAP.get(said, "")
+        if sure and other in tracks and said not in tracks and _families(sure)[said] < NOT_THERE:
+            there = during(notes, known[other]) if known[other] else {}
+            if there and _families(there)[other] >= THERE:      # Medium quality: a guitar track and no piano track, or the other way round
+                stem, now = other, USUAL[other]
         log.info("%s in the Other track: %s%s", p.name, ", ".join(f"{k} {v:.2f}" for k, v in sorted(sure.items(), key=lambda x: -x[1])[:5]),
                  f": it is a {now[0]}" if now else "")
         out[i] = (stem, replace(p, name=now[0], program=now[1]) if now else replace(p, sure=confirmed(p.program, sure)), line)
         if now:
             changed.add(family(now[1]))
     for name in changed:                                       # one instrument, not two or three with the same name
-        first, *rest = sorted((i for i in mine if family(out[i][1].program) == name), key=lambda i: -len(out[i][1].notes))
+        same = [i for i, (stem, p, line) in enumerate(out)
+                if stem in ("other", name) and line.kept and not p.is_drum and family(p.program) == name]
+        first, *rest = sorted(same, key=lambda i: -len(out[i][1].notes))
         if not rest:
             continue
         stem, p, line = out[first]

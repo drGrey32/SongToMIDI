@@ -1097,7 +1097,8 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
     finally:
         levels.close()
     step.phase, step.now = "Finding the nearest sounds", {"key": "sounds"}
-    planned = instruments.check(planned, stems.get("other") or "", sounds.Ear, state.check_stop)
+    loud = {k: stems[k] for k in HARMONY if k in stems and not state.stems[k].skipped_reason}
+    planned = instruments.check(planned, loud, sounds.Ear, state.check_stop)
     planned = sounds.choose(planned, paths, state.song_seconds or 0.0, state.check_stop)
     names.give(planned)
     state.merge_lines = [line for _, _, line in planned]

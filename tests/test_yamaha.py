@@ -628,7 +628,7 @@ def same_notes_on_the_keyboard(raw, choice):
     for name, (s, notes) in wanted.items():
         section = keyboard.sections[F.MARKERS[name]]
         assert section["end"] - section["start"] == s["beats"] * beat * F.PPQ
-        held = F._held(raw, s, c["shift"])
+        held = Y.held_chords(raw, s["chords"], s["lift"], c["shift"])
         chord = lambda t, held=held: (lambda r, m: (r, 8 if m else 0))(*held[min(int(t / beat + 1e-3), len(held) - 1)])
         if name.startswith(("Intro", "Ending")):
             chord = lambda t: (tonic, 8 if minor else 0)
@@ -827,6 +827,22 @@ def test_the_loudness_of_each_instrument_for_the_page():
     loud = Y.loud(raw, {})
     assert set(loud) == {s["name"] for s in raw["sections"]}
     assert all(-12 < x < 4 for name, row in loud.items() if name not in ("Intro 2", "Break", "Ending 2") for x in row.values())
+
+
+def test_an_instrument_that_stops_for_a_bar_plays_its_own_bar_there():
+    """Ikaw (Yeng Constantino), 2026-12-27: 5, 14, 13 and 9 hits in the bars of a Main. In each round, the drums would start again."""
+    drums = np.array([[b * 4 + k / 2, b * 4 + k / 2 + 0.1, 42, 90] for b in range(1, 4) for k in range(8)] + [[0, 0.1, 36, 90]], float)
+    chords = [(0, False)] * 4 + [(7, False)] * 4 + [(9, True)] * 4 + [(5, False)] * 4                          # C, G, Am, F
+    tones = {1: (55, 59, 62), 2: (57, 60, 64), 3: (53, 57, 60)}
+    guitar = np.array([[b * 4 + k, b * 4 + k + 0.9, p, 80] for b in tones for k in range(4) for p in tones[b]], float)
+    line = np.array([[b * 4 + k, b * 4 + k + 0.9, 72, 80] for b in (0, 1, 3) for k in range(4)], float)
+    out = Y._even({"Rhy2": drums, "Chd1": guitar, "Phr1": line}, 4, 4, chords)
+    keys = lambda x, b: sorted((round(r[0] - 4 * b, 2), int(r[2])) for r in x if b * 4 - 0.05 <= r[0] < b * 4 + 3.95)
+    assert all(keys(out["Rhy2"], b) == [(k / 2, 42) for k in range(8)] for b in range(4))
+    assert keys(out["Chd1"], 0) == [(k, p) for k in range(4) for p in (60, 64, 67)]                             # bar 3 is Am: here it is C
+    assert all(keys(out["Chd1"], b) == keys(guitar, b) for b in (1, 2, 3))
+    assert np.array_equal(out["Phr1"], line)                                                                  # a single line can pause
+    assert Y._even({"Chd1": guitar[:0]}, 4, 4, chords)["Chd1"].shape == (0, 4)
 
 
 def test_a_track_that_only_leaked_gets_no_part():
