@@ -144,20 +144,25 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   Measured on 62 songs of 61 artists (rock, metal, country, soul, disco, ballads, reggae, Latin; English, Spanish and Italian): MIDI files of real songs from the Lakh MIDI dataset (clean subset, CC BY 4.0, only for
   this test), played with a sound set, so that the notes and the instruments are known. The rules were made with 26 of them:
 
-  | | 0.36 | 0.37 |
-  |---|---|---|
-  | Mains in which an instrument starts after the first quarter | 14 % | 0 % |
-  | Instruments of a Main that are silent in one of its bars | 9 % | 1 % |
-  | Mains with more than 3 dB between the softest and the loudest bar | 7 % | 1 % |
-  | Mains in which the busiest bar has more than 2 times the notes of the emptiest | 7 % | 1 % |
-  | Length of a Main in the middle, and the longest | 11 s, 24 s | 8 s, 17 s |
-  | Bars of the song (without the intro and the ending) that sound like one of the Mains | 80 % | 83 % |
-  | Mains that are like fewer than 6 bars of the song | 17 % | 12 % |
-  | Fills with an instrument that the Main does not have | 28 % | 0 % |
-  | Fills in which an instrument of the Main is silent | 34 % | 3 % |
-  | Fills with more snare and toms at the end | 43 % | 93 % |
+  The second pair of columns is 22 real recordings that went through the whole program with Medium quality (10 English, 6 Filipino, 5 Spanish, 1 Ilocano; country, soul, funk, disco, rock, synth-pop, reggaeton, salsa, bachata,
+  bolero, tejano, ballads, folk; 6 of them complete or nearly, 16 as pieces of 80 s):
 
-  Of the fills in songs that have a clear drum fill, 87 % use one of the song; 56 of 243 fills are in songs without any, and get the short one.
+  | | MIDI, 0.36 | MIDI, 0.37 | Recordings, 0.36 | Recordings, 0.37 |
+  |---|---|---|---|---|
+  | Mains in which an instrument starts after the first quarter | 14 % | 0 % | 22 % | 0 % |
+  | Instruments of a Main that are silent in one of its bars | 9 % | 1 % | 15 % | 3 % |
+  | Mains with more than 3 dB between the softest and the loudest bar | 7 % | 1 % | 26 % | 6 % |
+  | Mains in which the busiest bar has more than 2 times the notes of the emptiest | 7 % | 1 % | 9 % | 0 % |
+  | Length of a Main in the middle, and the longest | 11 s, 24 s | 8 s, 17 s | 11 s, 27 s | 8 s, 16 s |
+  | Bars of the song (without the intro and the ending) that sound like one of the Mains | 80 % | 83 % | | |
+  | Mains that are like fewer than 6 bars of the song | 17 % | 12 % | | |
+  | Fills with an instrument that the Main does not have | 28 % | 0 % | 8 % | 0 % |
+  | Fills in which an instrument of the Main is silent | 34 % | 3 % | 24 % | 6 % |
+  | Fills with more snare and toms at the end | 43 % | 93 % | 27 % | 84 % |
+  | Songs with a break as busy as a Main | 50 % | 18 % | | |
+
+  Of the fills in songs that have a clear drum fill, 87 % use one of the song; 56 of 243 fills are in songs without any, and get the short one. The style as a whole sounds only a little more like the recording than before: the
+  likeness that CED-tiny hears between each 10 s of the band and the nearest Main went from 0.45 to 0.47, better in 13 of the 22 songs. The notes, not the choice of the bars, are the limit there.
   The note writer finds the fills: in 4 real songs, 81 to 90 % of the drum hits are found in the bars before a new part, and 82 to 94 % in the others (a fast metal song: 43 and 50 %). A **hole** is the exception:
   no hit for two beats, while the recording has drums as loud as in other bars (`hole`).
   **Tested and not used:** a vote of the repeats of a verse or chorus about each note (a note that only one of them has goes away, a note that most have is added). In 4 real songs, the notes got no better
