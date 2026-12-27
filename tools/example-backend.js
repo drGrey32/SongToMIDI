@@ -201,7 +201,7 @@
         const i = Math.min(todo.length - 1, Math.floor(s.fraction * todo.length));
         s.phase = "Track " + (i + 1) + " of " + todo.length + ": " + (TITLES[todo[i]] || "Song");
         const own = s.fraction * todo.length - i, stage = todo[i] === "drums" ? 3 : own < 0.8 ? 0 : own < 0.87 ? 1 : 2;
-        s.now = { key: "write", stems: [todo[i]], group: todo[i] === "vocals" && R.split ? "lead" : "", n: i + 1, of: todo.length, stage, at: stage ? null : Math.floor(own / 0.8 * 24) / 24 };
+        s.now = { key: "write", stems: [todo[i]], group: todo[i] === "vocals" && R.split ? "lead" : "", n: i + 1, of: todo.length, stage, at: stage === 3 ? Math.floor(own * 24) / 24 : stage ? null : Math.floor(own / 0.8 * 24) / 24 };
         if (s.now.group) {
           const second = own >= 0.5, half = second ? own * 2 - 1 : own * 2, st = half < 0.8 ? 0 : half < 0.9 ? 1 : 2;
           Object.assign(s.now, { group: second ? "backing" : "lead", stage: st, at: st ? null : Math.floor(half / 0.8 * 24) / 24 });
@@ -219,7 +219,7 @@
     const keysOf = (k) => k === "vocals" && R.split ? ["vocals/lead", "vocals/backing"] : [k];
     (stemKeys.length ? heard : ["song"]).forEach((stem, i) => keysOf(stem).forEach((k, half) => {
       const second = nowNotes.group === "backing";
-      const upTo = i + 1 === nowNotes.n && half === 0 && second ? 24 : i + 1 === nowNotes.n && half === 1 && !second ? 0 : k === "drums" ? 0 : notesStep.status === "done" || i + 1 < nowNotes.n ? 24 : i + 1 === nowNotes.n ? (nowNotes.stage ? 24 : nowNotes.at * 24) : 0;
+      const upTo = i + 1 === nowNotes.n && half === 0 && second ? 24 : i + 1 === nowNotes.n && half === 1 && !second ? 0 : k === "drums" && i + 1 === nowNotes.n ? (nowNotes.at > 0.17 ? 24 : 0) : notesStep.status === "done" || i + 1 < nowNotes.n ? 24 : i + 1 === nowNotes.n ? (nowNotes.stage ? 24 : nowNotes.at * 24) : 0;
       const all = k.includes("/") ? halves[k.slice(7)] : R.rolls[k], piece = Array.from({ length: 24 }, () => []);
       found[k] = 0;
       if (!upTo) return;

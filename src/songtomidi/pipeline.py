@@ -855,7 +855,7 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
         fade = fade()
 
     turn = {"pass": None, "i": 0}                # the pass that runs, and its number
-    far, drafts = [0.0], []                      # how far it is, 0 to 1 (time spent / time expected for the drums); the first draft of each lane
+    far, drafts = [0.0], []                      # how far it is, 0 to 1; the first draft of each lane
 
     def lanes(k: str, group: str) -> list[Stem]:
         """The lanes in the window that show this part: its instrument, and its own when the instrument is split."""
@@ -882,9 +882,10 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
 
     def on_draft(notes, x, at):
         state.check_stop()
-        if turn["pass"] is None or turn["pass"].drums:         # the drum hits come from another model, at the end
+        if turn["pass"] is None:
             return
-        reached(STAGE_AT[1] * x, 0, min(1.0, at / secs))
+        drums = turn["pass"].drums               # the drum model has one stage only
+        reached(x if drums else STAGE_AT[1] * x, 3 if drums else 0, min(1.0, at / secs))
         for (lane, mine), draft in zip(turn["pass"].share(np.asarray(notes, np.float64).reshape(-1, 3), None), drafts):
             draft.add(mine, at, x >= 1)
             for st in lanes(*lane):
@@ -909,15 +910,14 @@ def _notes(state: RunState, opts: Options, stems: dict[str, str], settings: Sett
     failed: list[str] = []
     # {"slow": True}: the graphics card is full or does not answer, the processor does the work
     slow: dict[str, bool] = {} if device == opts.device else {"slow": True}
-    t_all = t_pass = time.monotonic()
-    step.progress_fn = lambda: (sum(weight[: turn["i"]]) + weight[turn["i"]] * max(far[0], min(
-        0.95, (time.monotonic() - t_pass) / (per_pass * DRUMS_WORK)) if passes[turn["i"]].drums else 0.0)) / sum(weight)
+    t_all = time.monotonic()
+    step.progress_fn = lambda: (sum(weight[: turn["i"]]) + weight[turn["i"]] * far[0]) / sum(weight)
     for i, p in enumerate(passes):
         state.check_stop()
         if set(p.stems) <= set(failed):
             continue
         first_stage, group = 3 if p.drums else 0, p.lanes[0][1] if len(p.lanes) == 1 else ""
-        turn["pass"], turn["i"], far[0], t_pass = p, i, 0.0, time.monotonic()
+        turn["pass"], turn["i"], far[0] = p, i, 0.0
         for lane in p.lanes:
             for st in lanes(*lane):
                 st.status, st.started, st.stage = Status.ACTIVE, st.started or time.monotonic(), first_stage

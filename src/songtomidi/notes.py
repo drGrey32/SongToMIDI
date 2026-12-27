@@ -242,6 +242,8 @@ def restore(notes: np.ndarray, where: list[tuple[float, float, float]]) -> np.nd
 # The note writer listens to pieces of 8 s. A piece starts every 2 s, or every 4 s without a graphics card (_quicker).
 DRAFT_FROM_S, DRAFT_TO_S = 2.0, 6.0     # the middle 4 s of a piece are the most exact
 STEP = 0.5                              # a new piece after this part of a piece: half the work, the same notes (EXPERTS.md)
+# The slow parts of each network of the drum model, and the time of each next to the others (measured with 60 and 240 s of sound)
+DRUM_WORK = {"stem": 3, "on": 2, "cq": 1, "rnn": 1, "ln": 1}
 
 
 def _quicker(transcriber):
@@ -328,7 +330,6 @@ def _join_pieces(tracks: dict, heard: dict[tuple, set[int]]):
 
 
 class NoteWriter:
-    measures = False       # True: on_draft() is called, so the progress is measured
     on_draft = None        # optional (notes (N, 3), how far 0..1, where in the track s): the first draft, piece by piece
 
     def __init__(self, device: str, on_stage: Callable[[int], None]):
@@ -350,6 +351,7 @@ class NoteWriter:
         if not str(device).startswith("cuda"):
             _quicker(getattr(self.model, "transcriber", None))
         self._watch(getattr(self.model, "transcriber", None))
+        self._watch_drums(getattr(self.model, "drums", None))
 
     def _announce(self, idx: int, fn):
         @functools.wraps(fn)
@@ -415,7 +417,60 @@ class NoteWriter:
                     starts = []
                     log.info("no draft of the notes", exc_info=True)
         transcriber.windows = windows
-        self.measures = True
+
+    def _watch_drums(self, drums):
+        """The drum model has no pieces: four networks read the whole track, one after the other. The first one finds the hits of a drum kit. The other
+        three look for the drums of an orchestra, and their hits count only when it is one. So the place in the track is the part of this work that is
+        done, and the draft is the hits of the first network."""
+        try:
+            import torch
+            from dettato.drums.infer import FPS, KEYS, peaks
+
+            nets, limit = [drums.kit, *drums.experts], drums.th_kit
+            parts = [{name: part for name, part in (*getattr(net, "base", net).named_children(), *net.named_children()) if name in DRUM_WORK} for net in nets]
+        except Exception:
+            log.info("dettato has another drum model; the place in the Drums track will not be shown", exc_info=True)
+            return
+        total = sum(DRUM_WORK[name] for net in parts for name in net)
+        frames, heard = 1, 0                                    # of the sound: how many there are, and how many went into this network
+
+        def report(done: float, hits=lambda: np.zeros((0, 3))):
+            if self._want != "drums" or self.on_draft is None:
+                return
+            try:
+                if self.device != "cpu":                        # a graphics card says "done" when the work is only planned
+                    getattr(torch, self.device).synchronize()
+                piece, x = self._piece, done / total
+                self.on_draft(piece.in_song(hits()), (piece.i + x) / piece.n, in_song(piece.start + x * piece.length, piece.where))
+            except Stopped:
+                raise
+            except Exception:  # the picture must never stop a conversion
+                log.info("no place in the Drums track", exc_info=True)
+
+        def begins(_net, args):
+            nonlocal frames, heard
+            frames, heard = args[0].shape[1], 0
+
+        def watch(name: str, part, before: float):
+            def ends(_part, args, _out):
+                nonlocal heard
+                heard += args[0].shape[-2]
+                report(before + DRUM_WORK[name] * (min(1.0, heard / frames) if name == "stem" else 1.0))        # a long track goes into "stem" in pieces of 80 s
+            part.register_forward_hook(ends)
+
+        def draft(_net, _args, out):
+            def hits():
+                at, key = peaks(torch.sigmoid(out[0][0].float()).cpu().numpy(), limit)
+                return np.stack([at / FPS, at / FPS + 0.1, np.array(KEYS)[key]], 1)
+            report(sum(DRUM_WORK[name] for name in parts[0]), hits)
+
+        before = 0.0
+        for net, own in zip(nets, parts):
+            net.register_forward_pre_hook(begins)
+            for name, part in own.items():
+                watch(name, part, before)
+                before += DRUM_WORK[name]
+        nets[0].register_forward_hook(draft)
 
     @staticmethod
     def _draft(transcriber, probs, k: int, start: float, stretch: float, end: float) -> np.ndarray:

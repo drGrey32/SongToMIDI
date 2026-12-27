@@ -224,7 +224,7 @@ def test_the_window_names_only_work_that_counts(tmp_path, fake_writer, monkeypat
     shown = []
     real = fake_writer.transcribe
     monkeypatch.setattr(fake_writer, "transcribe", lambda self, *a: (
-        shown.append((state.step("notes").now["stem"], state.step("notes").now["stage"])), real(self, *a))[1])
+        shown.append((state.step("notes").now["stems"][0], state.step("notes").now["stage"])), real(self, *a))[1])
     files = {k: f"{k}.wav" for k in ("vocals", "drums", "bass")}
     loading = []
     pipeline._notes(state, _opts(tmp_path), files, Settings(tmp_path / "s.json"),

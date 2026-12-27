@@ -218,6 +218,57 @@ def test_the_note_writer_reports_a_draft_and_measured_progress(tmp_path, monkeyp
     assert 19 <= len(draft) <= 22 and draft[:, 0].max() < 20
 
 
+def test_the_drum_model_says_how_far_it_is(monkeypatch):
+    """The line in the window goes through the Drums track as through the others: from the real work of the four networks."""
+    import sys
+
+    from songtomidi import notes
+
+    torch = pytest.importorskip("torch")
+    infer = types.ModuleType("dettato.drums.infer")
+    infer.FPS, infer.KEYS, infer.peaks = 50, [36, 38], lambda prob, limit: (np.array([50, 100]), np.array([0, 1]))
+    for name, module in (("dettato", types.ModuleType("dettato")), ("dettato.drums", types.ModuleType("dettato.drums")), ("dettato.drums.infer", infer)):
+        monkeypatch.setitem(sys.modules, name, module)
+
+    class Kit(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.stem, self.on = torch.nn.Identity(), torch.nn.Identity()
+
+        def hear(self, x):                                       # a long track goes in as two pieces
+            for piece in x.chunk(2, 1):
+                self.stem(piece[:, None])
+            return self.on(x)
+
+        def forward(self, x):
+            return self.hear(x), x
+
+    class Expert(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.base, self.cq, self.rnn, self.ln = Kit(), torch.nn.Identity(), torch.nn.Identity(), torch.nn.Identity()
+
+        def forward(self, x):
+            return self.ln(self.rnn(self.cq(self.base.hear(x))))
+
+    drums, got = types.SimpleNamespace(kit=Kit(), experts=[Expert(), Expert(), Expert()], th_kit=0.5), []
+    writer = notes.NoteWriter.__new__(notes.NoteWriter)
+    writer.device, writer._want, writer._piece = "cpu", "drums", notes.Piece(0, 1, 0.0, 10.0)
+    writer.on_draft = lambda found, share, at: got.append((len(found), share, at))
+    writer._watch_drums(drums)
+
+    def run():
+        for net in (drums.kit, *drums.experts):
+            net(torch.zeros(1, 8, 2))
+    run()
+    places = [at for _, _, at in got]
+    assert places == sorted(places) and places[0] < 1 and places[-1] == 10.0 and len(set(places)) > 12
+    assert [n for n, _, _ in got if n] == [2] and next(share for n, share, _ in got if n) < 0.2       # the hits come early, one time
+    writer._want, before = "all", len(got)                       # a song that is not separated: the other model says where it is
+    run()
+    assert len(got) == before
+
+
 def test_the_note_writer_runs_only_the_models_that_count(tmp_path, monkeypatch):
     import sys
 

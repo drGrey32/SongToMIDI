@@ -1455,11 +1455,16 @@
     if (stem && stem.skipped_reason) {
       st = "quiet";
       text = /almost silent/i.test(stem.skipped_reason) ? "Silent" : "Not readable";
-    } else if (stem && stem.status === "done") { st = "notes"; text = amount(stem.notes, "note"); }
-    else if (now.key === "write" && mine) {
+    } else if (stem && stem.status === "done") {
+      // The line reaches the end before the notes take the place of the sound, also when a graphics card did this work between two looks of the window
+      const p = picture(lane);
+      if (lane.dataset.state === "wave" && p.mode !== "write" && root.dataset.motionEffective === "full") Object.assign(p, { mode: "write", shown: 0, to: null });
+      st = p.mode === "write" && p.shown !== null && p.shown < 1 ? "wave" : "notes";
+      text = amount(stem.notes, "note");
+    } else if (now.key === "write" && mine) {
       work = "Writing notes";
-      mode = key === "drums" ? "read" : "write";              // the drum hits come all at once
-      at = key === "drums" ? null : now.at === undefined ? 0 : now.at;
+      mode = "write";
+      at = now.at === undefined ? 0 : now.at;
       text = stem && stem.found ? amount(stem.found, "note") : "";
     } else if (now.key === "listen") { work = "Listening"; mode = key === "song" ? "read" : "fill"; at = now.at; }
     else if ((now.key === "voices" || now.key === "sides") && mine) { work = "Splitting"; mode = "read"; at = now.at; }
@@ -1482,7 +1487,7 @@
      work reached, a bar grows when its sound is measured, a note shows when it is found. New marks are darker for a
      moment and then take the colour of their track. When nothing arrives, nothing moves, and no frame is drawn. */
   const GROW = 420, FRESH = 1100, FRAME = 32;
-  const RANGE = { song: [30, 90], vocals: [50, 76], bass: [28, 52], guitar: [40, 76], piano: [40, 84], other: [40, 84] };
+  const RANGE = { song: [30, 90], vocals: [50, 76], drums: [36, 51], bass: [28, 52], guitar: [40, 76], piano: [40, 84], other: [40, 84] };
 
   function keepLive(key, value) {
     if (key.startsWith("live:")) {
@@ -1514,14 +1519,15 @@
     const moving = p.shown !== null && p.shown < 1 && p.mode !== "get" && p.mode !== "still";
     if (at === null || at === undefined) {
       if (moving && full && (mode === "still" || mode === p.mode)) {        // the work on this lane is over: go to the end
-        if (p.to !== 1) Object.assign(p, { from: p.shown, to: 1, start: now, time: 400 });
+        if (p.to !== 1) Object.assign(p, { from: p.shown, to: 1, start: now, time: 800 - 400 * p.shown });
         return;
       }
       if (mode !== p.mode || p.shown === null || p.shown >= 1) Object.assign(p, { mode, shown: null, to: null });
       return;
     }
     if (mode !== p.mode || p.shown === null || at < p.to - 0.02) {           // new work, or the next pass
-      Object.assign(p, { mode, shown: full && at < 0.2 ? 0 : at, to: null, sample: now - 300 });
+      // The notes of a track start at its left edge, also when a graphics card did the first part before the window looked
+      Object.assign(p, { mode, shown: full && (at < 0.2 || mode === "write") ? 0 : at, to: null, sample: now - 300 });
     }
     if (at === p.to) return;
     const time = full ? Math.max(250, Math.min(2500, (now - p.sample) * 0.9)) : 0;
@@ -1596,7 +1602,7 @@
   function noteRange(key, ...rolls) {
     let [lo, hi] = RANGE[key] || [36, 88];
     for (const r of rolls) for (let i = 2; r && i < r.length; i += 3) { if (r[i] < lo) lo = r[i]; if (r[i] > hi) hi = r[i]; }
-    return key === "drums" ? null : [lo, hi];
+    return [lo, hi];
   }
 
   /* One lane: its sound as bars, and the notes found in it so far. p.mode:
@@ -1641,7 +1647,7 @@
       }
     }
     if (draft && seconds) {
-      const [lo, hi] = noteRange(key, draft) || [36, 88], pad = 4 * dpr;
+      const [lo, hi] = noteRange(key, draft), pad = 4 * dpr;
       const rowH = (c.height - 2 * pad) / (hi - lo + 1), blockH = Math.max(1.5 * dpr, Math.min(4 * dpr, rowH));
       for (let i = 0, k = 0; i < draft.length; i += 3, k++) {
         const at = draft[i] / seconds;

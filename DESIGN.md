@@ -477,7 +477,8 @@ the work itself: each result shows at the moment that it exists. There is no ani
 | Notes | Behind the line, the sound gives way to its notes; the note count goes up | The first draft of the note writer (`live.LiveNotes`); 84 % and 93 % of it were also in the final notes (2 measured songs) |
 | Notes of more than one track | When the note writer hears some tracks in one go (left and right guitar; with Medium quality guitar, piano and the others), the line goes through all of them at the same time, and each note shows in the track that has most of its sound (`pipeline._passes`) | The same |
 | Check and sort | The words say which check runs; then the final notes replace the draft | The stage of the note writer |
-| Drums | "Finding the drum hits"; then all the hits come at once | Only the drum model runs on the Drums track, and it runs on no other track: `merge.plan` drops all other results |
+| Drums | "Finding the drum hits"; the line goes through the track, and behind it the sound gives way to the hits | Only the drum model runs on the Drums track, and it runs on no other track: `merge.plan` drops all other results. It hears the whole track with four networks, one after the other, so the place of the line is the part of this work that is done; the hits come from the first network (`notes._watch_drums`) |
+| Work that is quicker than one look of the window (250 ms) | The line goes through the track one time, up to 800 ms, and then the notes show | The work is done: no lane goes from "waiting" to "done" with no line (`updateLane`) |
 
 - **The same tracks to the end**: a lane opens into its parts when the split exists, 240 ms from the place of its track.
   When the tracks of the file are known ("Combine"), the lanes become these tracks ("Guitar, melody", "Other, strings"),
@@ -665,6 +666,7 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-27 | The line goes through the Drums track too, and through each track whose notes come between two looks of the window (5). Withdrawn: all the drum hits at once with no line | Owner: "the drum track never gets a cursor playhead go through it" |
 | 2026-12-27 | The note writer hears a left and a right guitar in one go, and with Medium quality guitar, piano and the others in one go: the line goes through all these tracks together (5). The voices model hears four short pieces first; in a song with one singer, the long split does not run | Owner: "find out if there are any inefficacies, bottlenecks and system resource hogs. make the guitar, piano and strings more accurate". Measured: EXPERTS |
 | 2026-12-27 | The original song is the recording without the voice, taken out with the model of Best quality from the sound with full quality, for each song also when another quality made its notes (`minus.py`, 4.16). Two pieces go over into each other, and a loop into its own start. Withdrawn: the new mix of the instruments (`remix.py`, 0.31 to 0.34) | Owner: "still sounds absolutely horrendous. Make it sound like a clean professional karaoke minus one". Gates and levels make the faults of a separation easy to hear |
 | 2026-12-27 | A Main keeps the phrase of the song with its chords, and the keyboard moves each instrument evenly (`stylefile._high_key`); the phrase that gives the most of the song back is chosen | Owner: "When the app chooses a main variation that has more than one chord being played from the real song, is that accurate?" Measured: EXPERTS |
