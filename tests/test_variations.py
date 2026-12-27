@@ -194,6 +194,24 @@ def test_each_button_goes_on_as_in_the_song():
     assert all(at["Fill " + x][0] + 1 == at["Main " + x][0] for x in "CD")
 
 
+def test_short_parts_go_together():
+    """A song that is cut into pieces of 1 to 3 bars had one Main only ("Oh Boy", 2026-12-27)."""
+    parts = [(0, 1, "verse"), (1, 3, "verse"), (3, 4, "verse"), (4, 8, "verse"), (8, 10, "chorus"), (10, 11, "chorus"), (12, 14, "chorus")]
+    assert V.joined(parts) == [(0, 4, "verse"), (4, 8, "verse"), (8, 11, "chorus"), (12, 14, "chorus")]
+    raw = song()
+    pieces = [[x, min(x + 2, b), "", role] for a, b, _, role in raw["phrases"] for x in range(a, b, 2)]
+    mains = [s for s in V.choose({**raw, "phrases": pieces})["sections"] if s["name"].startswith("Main")]
+    assert len(mains) == 4
+
+
+def test_bars_that_the_style_cannot_play_are_not_chosen():
+    raw = song()
+    first = next(s for s in V.choose(raw)["sections"] if s["name"] == "Main B")
+    bars = set(range(first["bar"], first["bar"] + first["bars"]))
+    again = V.choose(raw, bars)["sections"]
+    assert all(not bars & set(range(s["bar"], s["bar"] + s["bars"])) for s in again if s["name"].startswith("Main"))
+
+
 def test_a_main_is_never_only_drums():
     """Blinding Lights, 2026-12-27: after the chorus, only the drums play for some bars. They were Main A."""
     drums = ("verse", 8, "d", 0, False)

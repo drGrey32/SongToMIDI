@@ -44,7 +44,8 @@ NO_KEYBOARD = "none"
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 82))
 LEVEL_MAX = 84.2               # dB: the user can move a level slider from one end to the other (volume 1 to 127)
 LONGEST = 32                   # bars: a style has no longer sections (Style Creator, Pattern Length)
-PLAN = 8                       # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
+PLAN = 9                       # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
+ROUNDS = 6                     # times that the buttons and the instruments are chosen at most, until the result is good (_buttons)
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
 GM = """Grand Piano|Bright Piano|Electric Grand|Honky-tonk|E.Piano 1|E.Piano 2|Harpsichord|Clavi|Celesta|Glockenspiel|
@@ -302,12 +303,43 @@ def prepare(planned, grid, parts: list, song_chords, key: dict, title: str, arti
 
 
 def _buttons(raw: dict) -> dict:
-    """The song with what each button plays (variations.choose), and the part of the style for each track."""
-    raw = {**raw, **variations.choose(raw), "plan": PLAN}
-    tracks = [{**t, "notes": np.asarray(t["notes"], np.float64).reshape(-1, 4)} for t in raw["tracks"]]
-    use = _parts(tracks, np.asarray(raw["beats"], np.float64), raw["lines"], raw["sections"], raw["loud"])
-    same = {t["id"]: t for t in raw["tracks"]}                      # _parts can change the order of the tracks
-    return {**raw, "tracks": [{**same[t["id"]], "part": use[t["id"]]} for t in tracks]}
+    """The song with what each button plays (variations.choose), and the part of the style for each track. The result is checked, and chosen again
+    until it is good:
+    - a song can have more instruments than the style has parts: then only the instruments that got one count, else a button could have bars in which
+      only the others play;
+    - no Main, intro or ending has a bar in which the style is silent (`_silent`)."""
+    every = [{**t, "notes": np.asarray(t["notes"], np.float64).reshape(-1, 4)} for t in raw["tracks"]]
+    same = {t["id"]: t for t in raw["tracks"]}
+    use, silent, out = {t["id"]: "?" for t in every}, set(), raw
+    for _ in range(ROUNDS):
+        before = {k for k, part in use.items() if part}
+        band = [t for t in every if t["id"] in before or t["stem"] == "vocals"]
+        found = variations.choose({**raw, "tracks": [same[t["id"]] for t in band]}, silent)
+        part = _parts(band, np.asarray(raw["beats"], np.float64), raw["lines"], found["sections"], raw["loud"])
+        use = {t["id"]: part.get(t["id"], "") for t in every}
+        first = [t["id"] for t in band]                                      # _parts can change the order of the tracks
+        order = first + [t["id"] for t in every if t["id"] not in first]
+        out = {**raw, **found, "plan": PLAN, "tracks": [{**same[k], "part": use[k]} for k in order]}
+        if before != {k for k, x in use.items() if x}:
+            continue
+        more = _silent(out) - silent
+        if not more:
+            break
+        silent |= more
+    return out
+
+
+def _silent(raw: dict) -> set[int]:
+    """The bars of the song in which a Main, an intro or an ending of the style has nothing to play."""
+    out, meter = set(), raw["meter"]
+    for s in _arrange(raw, check(raw, {}))[0]:
+        if s["name"].startswith(("Main", "Intro", "Ending")):
+            plays = sum((_sounding(x, s["bars"][1] - s["bars"][0], meter) for x in s["notes"].values()), np.zeros(s["bars"][1] - s["bars"][0]))
+            quiet = np.flatnonzero(plays == 0)
+            # a rest inside an intro, and the silence after the last chord, belong to the song
+            late = [b for b in quiet if s["name"].startswith("Main") or b == 0 or not plays.any()]
+            out |= {s["bars"][0] + int(b) for b in late}
+    return out
 
 
 def _parts(tracks: list[dict], beats: np.ndarray, lines, sections: list[dict], loud: dict | None) -> dict[int, str]:
@@ -669,12 +701,16 @@ def _even(notes: dict[str, np.ndarray], bars: int, meter: int, held: list[tuple[
         plays = np.bincount(at, minlength=bars)[:bars].astype(float) if drums else _sounding(x, bars, meter)
         usual = float(np.median(plays))
         empty = [b for b in range(bars) if plays[b] < NEARLY_STOPS * usual and (b == 0 or not part.startswith("Phr"))]
-        full = [b for b in range(bars) if plays[b] >= 0.8 * usual and b not in empty]
+        full = [b for b in range(bars) if plays[b] >= 0.8 * usual and plays[b] and b not in empty]
         if empty and full:
             new = [x[~np.isin(at, empty)]]
             for b in empty:
                 other = min(full, key=lambda f, b=b: ((f - b) % 2, abs(f - b)))                     # bar 1 is like bar 3
-                rows = x[at == other] + [(b - other) * meter, (b - other) * meter, 0, 0]
+                rows = x[at == other]
+                if not drums:                                    # also what started before this bar and still sounds: a long chord
+                    here = (x[:, 0] < (other + 1) * meter - 0.05) & (x[:, 1] > other * meter + 0.05)
+                    rows = np.column_stack([np.maximum(x[here, 0], other * meter), np.minimum(x[here, 1], (other + 1) * meter), x[here, 2:]])
+                rows = rows + [(b - other) * meter, (b - other) * meter, 0, 0]
                 for row in () if drums else rows:
                     beat = min(int(row[0] + 0.05), (b + 1) * meter - 1)
                     row[2] = _in_chord(row[2], held[beat + (other - b) * meter], held[beat])

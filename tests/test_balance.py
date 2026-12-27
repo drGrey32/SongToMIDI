@@ -201,3 +201,13 @@ def test_the_test_song_measures_a_keyboard(tmp_path):
             b = bank[m.channel]
             played.append((round(now / 960, 2), f"{b[0]}/{b[32]}/{b['program']}", m.note))
     assert played == [(round(e["at"], 2), e["key"], e["pitch"]) for e in rows]
+
+
+def test_the_drums_of_a_fill_do_not_jump_out():
+    """Next to a Main with a few soft hits, a roll of the snare was 7 to 10 dB louder (2026-12-27)."""
+    few = np.array([[b, b + 0.1, 42, 90] for b in range(0, 16, 2)], float)
+    roll = np.array([[k / 4, k / 4 + 0.1, 38, 90] for k in range(16)], float)
+    rows = [{"name": "Main A", "beats": 16, "notes": {"Rhy2": few}}, {"name": "Fill A", "beats": 4, "notes": {"Rhy2": roll}}]
+    volume = BA.level(rows, {"Rhy2": "kit"}, 0.5)["Rhy2"]
+    loud = [BA.playing("kit", [(s["notes"]["Rhy2"], s["beats"])], 0.5) + 40 * np.log10(volume / 100 * s["expression"]["Rhy2"] / 127) for s in rows]
+    assert loud[1] - BA.EACH <= BA.FILL_OVER + 0.3

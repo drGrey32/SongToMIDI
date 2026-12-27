@@ -144,6 +144,43 @@ def test_no_bar_has_one_beat():
     assert np.diff(g.bars).min() >= 2
 
 
+def test_the_chords_say_where_a_bar_starts():
+    """202 songs with marked bars, 2026-12-27: for a part of a song, the network heard the bar lines on beat 3, and the count had two short bars that
+    the song does not have. The bass and the chords change on beat 1."""
+    beat = 0.5
+    grid = B.Grid(np.arange(128) * beat, np.concatenate([np.arange(48) % 4, np.arange(2), np.arange(46) % 4, np.arange(32) % 4]), 4)
+    heard = np.full((int(128 * beat * B.FPS) + 20, 2), -6.0)
+    for k, n in enumerate(grid.numbers):
+        heard[int(round(k * beat * B.FPS))] = 4.0, 1.0 if n == 0 else -4.0
+    roots = [(0, 5, 7, 9)[b % 4] for b in range(32)]
+    chord = np.array([[b * 4 * beat, (b * 4 + 3.9) * beat, 48 + roots[b] + t, 80] for b in range(32) for t in (0, 4, 7)], float)
+    bass = np.array([[b * 4 * beat, (b * 4 + 3.9) * beat, 36 + roots[b], 80] for b in range(32)], float)
+    parts = [PartIn("Piano", "piano", False, chord, 0), PartIn("Bass", "bass", False, bass, 33)]
+    assert np.array_equal(B.first_beats(grid, heard, parts).numbers, np.arange(128) % 4)
+    assert np.array_equal(B.first_beats(grid, heard, []).numbers, grid.numbers)                # without notes, the network decides
+
+
+def test_no_button_is_silent_when_the_song_has_more_instruments_than_the_style():
+    """A song of the test set, 2026-12-27: 14 instruments, and Main A had bars in which only three without a part played: the button was silent."""
+    raw, _, _ = raw_of()
+    beats, lines = np.asarray(raw["beats"]), raw["lines"]
+    busy = next(t for t in raw["tracks"] if t["stem"] == "piano")
+    more = []
+    for k in range(8):                                                 # eight more instruments, all with many notes ...
+        notes = [[a, b, min(100, p + k), v] for a, b, p, v in busy["notes"] if a > beats[lines[12]]]
+        more.append({**busy, "id": 100 + k, "name": f"piano {k}", "notes": notes})
+    a, b = lines[4], lines[8]                                          # ... and one that plays alone for 4 bars, and never again
+    solo = {**busy, "id": 200, "name": "celesta", "notes": [[beats[i], beats[i] + 0.2, 84, 80] for i in range(a, b)]}
+    quiet = lambda t: [x for x in t["notes"] if not beats[a] - 0.1 <= x[0] < beats[b] - 0.1]
+    tracks = [{**t, "notes": quiet(t)} for t in raw["tracks"]] + more + [solo]
+    out = Y._buttons({**raw, "tracks": tracks})
+    sections = Y._arrange(out, Y.check(out, {}))[0]
+    assert not Y._silent(out) and {s["name"] for s in sections if s["name"].startswith("Main")} == {f"Main {x}" for x in "ABCD"}
+    for s in sections:
+        if s["name"].startswith(("Main", "Intro", "Ending")):
+            assert sum(len(x) for x in s["notes"].values()) > 0, s["name"]
+
+
 def test_the_notes_of_the_midi_file_are_on_the_beat():
     """The note writer hears notes some ms early or late: strings all late, because they get loud slowly."""
     rng, beat = np.random.default_rng(1), 0.5
@@ -208,9 +245,10 @@ def test_the_sections_start_where_the_song_changes():
     assert tags[0] == "intro" and tags[-1] == "ending" and tags[1] == tags[3] != tags[2] == tags[4]
     by = {s["name"]: s for s in raw["sections"]}
     assert by["Intro 1"]["bar"] - first == 0 and by["Intro 1"]["bars"] == 4
-    # each Main starts with a phrase of its part
-    assert by["Main A"]["bar"] - first in (4, 8, 20, 24) and by["Main B"]["bar"] - first in (12, 28)
-    assert by["Fill A"]["bar"] - first == 19 and by["Fill B"]["bar"] - first in (11, 27)             # the bars with the toms that lead to them
+    # each Main starts with a phrase of its part, and no button is empty: the two verses, and the two choruses
+    assert {by[f"Main {x}"]["bar"] - first for x in "AB"} == {4, 20} and {by[f"Main {x}"]["bar"] - first for x in "CD"} == {12, 28}
+    assert all(by[f"Fill {x}"]["bar"] - first == 19 for x in "AB")                                    # the bars with the toms that lead to them
+    assert {by[f"Fill {x}"]["bar"] - first for x in "CD"} == {11, 27}
     end = by["Ending 1"]["bar"] - first                       # F, G, then C for two bars: the song is fast
     assert raw["final"] is None and end + by["Ending 1"]["bars"] - 2 in (26, 38) and by["Ending 1"]["bars"] == 6
 

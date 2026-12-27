@@ -666,6 +666,7 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-27 | SongToMIDI checks the buttons of each song by itself and chooses again until none is silent. The rules are tested on 1,339 songs | Owner: "you only tested 22 songs" and "the app is supposed to do that, not you" |
 | 2026-12-27 | All notes of the MIDI file and of the style are on the beat, a song has one speed, and strings sound on the beat on the style page | Owner: "why is everything not playing on beat". In live songs the count changed between two speeds, and the note writer hears strings and horns late |
 | 2026-12-27 | A Main is 4 bars (2 in a slow song) in which the same band plays all the time, and the four Mains are the usual bands of the song, from the smallest to the fullest. A fill is the last bar of its Main with the drum fill of the song (4.16, EXPERTS). Withdrawn: phrases of 8 bars, the parts that differ the most, the whole bar before a Main as its fill | Owner: "when it loops, it starts quiet and gets busy again and again", "their fills sound so random and do not transition well into the main", about Desperado |
 | 2026-12-27 | An instrument that the recording does not confirm, or that only leaked from the others, is off at the start, and its line says so ("The recording does not confirm this instrument"). The user can switch it on (4.16, `instruments.py`) | Owner: "why is it assigning a completely different instrument compared to the original song?" |

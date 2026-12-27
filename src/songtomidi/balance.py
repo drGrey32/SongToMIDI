@@ -58,6 +58,7 @@ UNDER_LEAD = 1.0               # dB: six parts together are this much softer
 EACH = LEAD - UNDER_LEAD - 7.8 # dB: how loud each part is while it plays
 NOMINAL = 90                   # the middle velocity of each part
 ACCENTS = 0.5                  # the part of an accent that stays (in dB)...
+FILL_OVER = 3.0                # dB: how much louder than usual the drums can be in a fill
 KIT_ACCENTS = 1.0              # ... in a drum kit, where the velocities are the balance between its sounds
 VELOCITY = (45, 118)
 GATE = 10.0                    # dB: a beat this much under the mean of a part is a pause
@@ -177,10 +178,12 @@ def level(sections: list[dict], kinds: dict[str, str], beat_s: float) -> dict[st
             s["notes"][p][:, 3] = velocities(s["notes"][p][:, 3], KIT_ACCENTS if kind == "kit" else ACCENTS)
         need = [EACH - playing(kind, [(s["notes"][p], s["beats"])], beat_s) for s in rows]
         mains = {s["name"][-1]: x for s, x in zip(rows, need) if s["name"].startswith("Main")}
-        # a fill goes from its Main to its Main: the same volume, and busy drums are louder in it, as in the song. "short": a break, one bar of
+        # a fill goes from its Main to its Main: the same volume, and busy drums are louder in it, as in the song, but not more than FILL_OVER: next
+        # to a quiet Main, a roll of the snare would jump out. "short": a break, one bar of
         # drums before the style and the last chord alone have the volume of the Mains too: a few hits are no reason to turn an instrument up
         middle = float(np.median(list(mains.values()))) if mains else None
-        need = [mains.get(s["name"][-1], x) if s["name"].startswith("Fill") else middle if s.get("short") and mains else x
+        over = FILL_OVER if kind == "kit" else 99.0
+        need = [min(mains.get(s["name"][-1], x), x + over) if s["name"].startswith("Fill") else middle if s.get("short") and mains else x
                 for s, x in zip(rows, need)]
         most = max((x for s, x in zip(rows, need) if s["name"]), default=None)
         if most is None:

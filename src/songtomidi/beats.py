@@ -7,7 +7,8 @@
    bar in a 4/4 song) allowed at a cost. A song never goes from one count to one that is two times as fast.
 3. `refine` moves the beats from the 20 ms steps of the network onto the notes: the drums and the bass say where a beat
    is to a few milliseconds.
-4. `tighten` puts the notes of the MIDI file on their places in the beat. The style uses the same rule (`placed`).
+4. `first_beats` looks a second time which beats start a bar, now with the chords, the bass and the bass drum too.
+5. `tighten` puts the notes of the MIDI file on their places in the beat. The style uses the same rule (`placed`).
 """
 from __future__ import annotations
 
@@ -23,9 +24,11 @@ SLOWEST, FASTEST = 62, 14      # frames per beat: 48 to 214 beats a minute
 STAY = 100.0                   # how much a change of the tempo from one beat to the next costs
 CHANGES = 1.25                 # beats that are so much longer than others in the same song: maybe a wrong count (`_one_speed`)
 TWICE = 1.7                    # and so much: two times as long, one of the two counts is wrong
+SHORT_AGAIN = 25.0             # the same in the second look (`first_beats`)
 SHORT_BAR = -9.0               # the cost of a bar that ends early
 CLIP = 4.0                     # one very sure frame counts no more than this
-KICK_SNARE = (35, 36, 38, 40)
+KICKS = (35, 36)
+KICK_SNARE = (*KICKS, 38, 40)
 NEAR = 0.07                    # s: an onset this close to a beat belongs to it
 NOTES = 0.5                    # how much the notes count in the choice between 3 and 4 beats in a bar
 RARE = 0.25                    # songs with 3 or 6 beats in a bar are rare: they must fit clearly better
@@ -143,7 +146,7 @@ def accent(parts, grid: Grid) -> float:
         on = np.abs(notes[:, 0] - grid.times[k]) < 0.1
         pitch = notes[:, 2].astype(int)
         if p.is_drum:
-            np.add.at(kick, k[on & np.isin(pitch, (35, 36))], 1.0)
+            np.add.at(kick, k[on & np.isin(pitch, KICKS)], 1.0)
         else:
             np.add.at(low if p.stem == "bass" else chroma, (k, pitch % 12), 1.0)
     value = np.zeros(n)
@@ -286,8 +289,66 @@ def find(heard: np.ndarray, parts) -> Grid | None:
     ends = [np.asarray(p.notes, np.float64) for p in parts if len(p.notes)]
     if grid is None or not ends:
         return None
-    grid = smooth(refine(grid, parts))
+    grid = smooth(refine(first_beats(grid, heard, parts), parts))
     return cover(grid, min(float(n[:, 0].min()) for n in ends), max(float(n[:, 1].max()) for n in ends))
+
+
+def first_beats(grid: Grid, heard: np.ndarray, parts) -> Grid:
+    """The same beats, and a second look at which of them start a bar: what the network heard, and the notes. The network alone sometimes hears the
+    bar lines two beats late for a part of a song, and then the count has two short bars that the song does not have."""
+    n, m = len(grid.times), grid.meter
+    if grid.eighths or n < 4 * m:
+        return grid
+    sure = 1 / (1 + np.exp(-np.clip(heard, -15, 15)))
+    frames = np.clip(np.round(grid.times * FPS).astype(int), 0, len(heard) - 1)
+    beat, line = (np.array([sure[max(0, f - 2): f + 3, i].max() for f in frames]) for i in (0, 1))
+    line = np.minimum(line, beat * 0.999)
+    value = np.clip(np.log(line + 1e-6) - np.log(np.maximum(beat - line, 1e-3)), -CLIP, CLIP) + _news(grid.times, parts)
+    score, came = np.full((n, m), -1e9), np.zeros((n, m), int)
+    score[0] = 0.0
+    score[0, 0] = value[0]
+    for i in range(1, n):
+        score[i, 1:], came[i, 1:] = score[i - 1, :-1], np.arange(m - 1)
+        ends = score[i - 1] - SHORT_AGAIN
+        ends[0], ends[-1] = -1e9, score[i - 1, -1]
+        came[i, 0] = k = int(np.argmax(ends))
+        score[i, 0] = ends[k] + value[i]
+    numbers = [int(np.argmax(score[-1]))]
+    for i in range(n - 1, 0, -1):
+        numbers.append(int(came[i, numbers[-1]]))
+    return replace(grid, numbers=np.array(numbers[::-1]))
+
+
+def _news(times: np.ndarray, parts) -> np.ndarray:
+    """How much changes in the music on each beat (0: as usual): a bass drum, another bass note, another chord (next to the beat before, and next to
+    the two beats before), many notes that start together. All of this is most likely on the first beat of a bar."""
+    n = len(times)
+    kick, starts, low, chord = np.zeros(n), np.zeros(n), np.zeros((n, 12)), np.zeros((n, 12))
+    ends = np.append(times[1:], 2 * times[-1] - times[-2])
+    for p in parts:
+        notes = np.asarray(p.notes, np.float64)
+        if not len(notes) or p.stem == "vocals":
+            continue
+        k = np.clip(np.searchsorted(times, notes[:, 0] + 0.08, "right") - 1, 0, n - 1)
+        on, pitch = np.abs(notes[:, 0] - times[k]) < 0.1, notes[:, 2].astype(int)
+        if p.is_drum:
+            np.add.at(kick, k[on & np.isin(pitch, KICKS)], 1.0)
+            continue
+        if p.stem != "bass":
+            np.add.at(starts, k[on], 1.0)
+        for a, b, q, i in zip(notes[:, 0], notes[:, 1], pitch % 12, k):               # how long it sounds in each beat, 6 s at most
+            j = np.arange(i, max(i + 1, min(n, int(np.searchsorted(times, min(b, a + 6))))))
+            (low if p.stem == "bass" else chord)[j, q] += np.clip(np.minimum(b, ends[j]) - np.maximum(a, times[j]), 0, None)
+
+    def change(x: np.ndarray, beats: int) -> np.ndarray:
+        so_far, i = np.concatenate([np.zeros((1, 12)), np.cumsum(x, 0)]), np.arange(n)
+        before, after = so_far[i] - so_far[np.maximum(i - beats, 0)], so_far[np.minimum(i + beats, n)] - so_far[i]
+        size = np.linalg.norm(before, axis=1) * np.linalg.norm(after, axis=1)
+        return np.where(size > 0, 1 - (before * after).sum(1) / np.maximum(size, 1e-9), 0.0)
+
+    usual = lambda x: (x - x.mean()) / (x.std() + 1e-6)
+    return (0.5 * usual(np.minimum(kick, 1)) + 0.5 * usual(change(low, 1)) + 0.75 * usual(change(chord, 1)) + 0.6 * usual(change(chord, 2))
+            + 0.3 * usual(np.sqrt(starts)))
 
 
 def cover(grid: Grid, start: float, end: float) -> Grid:

@@ -53,6 +53,7 @@ SHORTEST = 4                   # bars of a part
 # bars of a Main: how good each length is. In 39 style files of Yamaha keyboards, 52 % of the Mains have 2 bars, 40 % have 4 and 7 % have 8
 SIZES = {4: 0.45, 2: 0.0, 8: 0.45}
 LONGEST_S, SHORTEST_S = 17.0, 4.5                      # s: 4 bars that take longer are 2 bars, and 2 bars that are shorter ...
+NOT_SHORTER_S = 3.0            # s: and a loop shorter than this is no Main
 TOO_SHORT = 0.6                # ... come back too soon: so much worse are they
 FAST_BAR_S = 1.5               # s: only bars that are shorter than this can be 8
 EVEN = 0.7                     # what it costs that the band changes inside a Main (even)
@@ -83,9 +84,9 @@ FADED = 10.0                   # dB: a last chord that is so much softer than th
 
 
 class Band:
-    """What the band does in each bar of the song. raw: yamaha.prepare."""
+    """What the band does in each bar of the song. raw: yamaha.prepare; silent: bars in which the style had nothing to play (yamaha._silent)."""
 
-    def __init__(self, raw: dict):
+    def __init__(self, raw: dict, silent=()):
         self.meter, self.lines = raw["meter"], np.asarray(raw["lines"])
         self.n, self.places = len(self.lines) - 1, raw["meter"] * SLOTS
         self.beats = np.asarray(raw["beats"], np.float64)
@@ -105,6 +106,7 @@ class Band:
         self.plays, self.weight, self.count = self._plays()
         usual = float(np.median(self.count[self.count > 0])) if self.count.any() else 0.0
         self.empty = self.count < LATE_START * usual                                 # no instrument plays there, or one note: maybe the drums
+        self.empty[[b for b in silent if b < self.n]] = True
 
     def _at(self, t: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(the bar of each note, its place in the bar in sixteenths, the rows of the notes that are in a bar)"""
@@ -290,13 +292,13 @@ def windows(band: Band, spans, bad: np.ndarray, odd: np.ndarray, like: np.ndarra
     own = np.concatenate([np.arange(a, b) for a, b in spans])
     for later, (a, b) in enumerate(spans):
         for size, extra in SIZES.items():
-            if b - a < size or not (size == 2 or size * band.bar_s <= LONGEST_S) or (size == 8 and band.bar_s > FAST_BAR_S):
+            long = size * band.bar_s
+            if b - a < size or long < NOT_SHORTER_S or (size > 2 and long > LONGEST_S) or (size == 8 and band.bar_s > FAST_BAR_S):
                 continue
-            places = range(a, b - size + 1)
+            # no 2/4 bar, and no bar with the drums only: a rest of the band
+            places = [x for x in range(a, b - size + 1) if band.whole[x: x + size].all() and not band.empty[x: x + size].any()]
             for at in [x for x in places if opens[x] or (size == 2 and (x - a) % 2 == 0)] or places[:1]:
                 w, then = np.arange(at, at + size), at + size
-                if not band.whole[w].all() or band.empty[w].any():                   # only the drums: a rest of the band
-                    continue
                 v = extra - TOO_SHORT * (size * band.bar_s < SHORTEST_S) - EVEN * even(band, w)
                 v -= INSIDE * float(min(2.0, bad[w].sum())) + 0.05 * float(np.clip(odd[w[-1]], 1, 4) - 1)
                 v -= 0.2 * (np.ptp(band.lift[w]) > 0) + 0.05 * (opens[at] == 0) + LATER * later
@@ -310,12 +312,12 @@ def pick(band: Band, parts: list[tuple[int, int, str]], bad, odd, like, opens) -
     """The grooves for Main A to D: [{"role", "bars", "spans"}]. Together they are the band of as much of the song as possible: a verse and a chorus
     first, then what the song has the most of and no other Main has. So a rare moment (a stop, one instrument alone) is no Main."""
     found = []
-    for a, b, role in parts:                                    # only the bars that are nearly the best ones of their part
+    for a, b, role in parts:                                    # "best": the bars that are nearly the best ones of their part
         some = windows(band, [(a, b)], bad, odd, like, opens)
-        found += [{"role": role, "bars": np.arange(at, at + size), "good": v} for v, at, size in some if v >= max(some)[0] - NEARLY]
+        found += [{"role": role, "bars": np.arange(at, at + size), "good": v, "best": v >= max(some)[0] - NEARLY} for v, at, size in some]
     if not found:                                               # a very short song, or only drums
         a, b, role = parts[0]
-        found = [{"role": role, "bars": np.arange(a, min(b, a + 4)), "good": 0.0}]
+        found = [{"role": role, "bars": np.arange(a, min(b, a + 4)), "good": 0.0, "best": True}]
     bars = np.concatenate([np.arange(a, b) for a, b, _ in parts])
     roles = np.concatenate([[role] * (b - a) for a, b, role in parts])
     counts = np.array([COUNTS.get(role, 1.0) for role in roles])
@@ -332,8 +334,8 @@ def pick(band: Band, parts: list[tuple[int, int, str]], bad, odd, like, opens) -
     value = lambda g: (float((counts * np.maximum(have, g["like"])).sum() / counts.sum()) + GOOD * g["good"]
                        + COVER * float(np.maximum(heard, g["band"]).sum()) / every)
     # no button stays empty when the song has other bars for it: the last choices can be nearer to the others
-    for role, new in (("verse", NEW), ("chorus", NEW), ("", NEW), ("", NEW), ("", NEW / 6), ("", NEW / 6), ("", NEW / 6)):
-        rest = [g for g in found if (not role or g["role"] == role)
+    for role, new in (("verse", NEW), ("chorus", NEW), ("", NEW), ("", NEW), *[("", NEW / 6)] * 3, *[("", 0.0)] * 3):
+        rest = [g for g in found if (g["best"] or not new) and (not role or g["role"] == role)
                 and all(not len(np.intersect1d(g["bars"], h["bars"])) and band.apart(g["bars"], h["bars"]) >= new for h in out)]
         if rest and len(out) < len(MAINS):
             out.append(max(rest, key=value))
@@ -485,7 +487,7 @@ def way_in(band: Band, parts, home: tuple[int, bool], sure: np.ndarray, repeats:
     for at in range(4, band.n):
         for size in (8, 4) if at >= 8 else (4,):
             w = np.arange(at - size, at)
-            if not band.whole[w].all() or (size == 8 and not alone(w)):
+            if not band.whole[w].all() or band.empty[w[0]] or (size == 8 and not alone(w)):
                 continue
             v = leads_home(band, at, home) + 2.0 * float(loud[w].mean()) - 1.0 * (np.ptp(band.lift[w]) > 0) + 0.5 * float(sure[at - 1])
             v += {"verse": 2.5, "chorus": 2.0}.get(first[at], 1.5) if at in first else 0.0
@@ -548,8 +550,11 @@ def ending(band: Band, parts, home: tuple[int, bool], bar_s: float, times: int =
     loud = band.energy >= np.median(band.energy) - 10
     first = next((a for a, _, role in parts if role == "ending"), parts[-1][0])
     last = parts[-1][1]
-    best = (-99.0, max(0, band.n - ring - longest))
+    plays = np.flatnonzero(~band.empty)
+    best = (-99.0, max(0, min(band.n - ring, int(plays[-1]) + 1 if len(plays) else band.n) - longest))
     for at in range(2, band.n - ring + 1):
+        if band.empty[at - 1]:                                   # nobody leads to a last chord there
+            continue
         lead = min(longest, at)
         w = np.arange(at - lead, at)
         v = leads_home(band, at, home) - 0.5 * (longest - lead)
@@ -668,14 +673,26 @@ def last_chord(lead: np.ndarray, part: str, kind: str, home: tuple[int, bool], a
 
 # ---- the choice of all buttons ------------------------------------------------------------------------------------------------
 
-def choose(raw: dict) -> dict:
+def joined(parts: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
+    """The parts of the song, and each one that is too short for a Main goes with its neighbour of the same kind. A song that is cut into pieces of
+    two bars would else have one Main."""
+    out: list[tuple[int, int, str]] = []
+    for a, b, role in parts:
+        if out and out[-1][1] == a and out[-1][2] == role and min(out[-1][1] - out[-1][0], b - a) < SHORTEST:
+            out[-1] = (out[-1][0], b, role)
+        else:
+            out.append((a, b, role))
+    return out
+
+
+def choose(raw: dict, silent=()) -> dict:
     """-> {"sections": [{"name", "bar", "bars"}], "phrases": [[first bar, bar after the last, the letter of its Main (or "intro" or "ending"), role,
     its best bars: the first and how many, the bar of its fill]], "roles": {Main: role}, "looks": {Main: a word}, "final": `final`, "stop": the bar of
-    a break that the song does not have (else -1)}."""
-    band = Band(raw)
+    a break that the song does not have (else -1)}. silent: bars that no button can use (`Band`)."""
+    band = Band(raw, silent)
     cut = [(int(p[0]), min(int(p[1]), band.n), p[3]) for p in raw["phrases"] if p[0] < band.n]
     parts = [(a, b, role) for x, y, role in cut for a, b in ([(x, y)] if role in ("intro", "ending") else split(band, x, y))]
-    inside = [p for p in parts if p[2] not in ("intro", "ending")]
+    inside = joined([p for p in parts if p[2] not in ("intro", "ending")])
     body = [p for p in inside if p[1] - p[0] >= SHORTEST] or inside or [max(parts, key=lambda p: p[1] - p[0])]
     body = [(a, b, role if role in ORDER else "verse") for a, b, role in body]
     odd, opens = oddness(band, parts), phrase_starts(cut, band.n)

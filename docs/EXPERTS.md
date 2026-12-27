@@ -89,6 +89,10 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   **One speed** (`_one_speed`, 0.38): in a live song, the count could go from one beat to one that is two times as fast. In "Desperado" the verses had 60 beats a minute and the choruses 120, the style played both at 71, and nothing was on the beat.
   Now such a song is counted again with beats of one length, and this count wins when it fits nearly as well: 95 % of the free count, or 70 % when the speeds differ by a factor of two. Desperado, "We Belong Together" and "This Magic Moment"
   now have one speed. A bar of one beat is not possible any more. On 169 songs and clips with marked beats (61 Harmonix, 27 RWC, 81 GTZAN), the result is the same as before (beats 0.951, 0.985, 0.891): songs that really change their speed keep it.
+  **A second look at the bar lines** (`first_beats`, 0.39): the network alone sometimes heard the bar lines two beats late for a part of a song, and the count then had two short bars that the song does not have. Now the chords, the bass and
+  the bass drum decide with it, and a short bar costs more. Measured on 202 complete songs with marked beats (RWC Popular and RWC Genre, only for this test) and their true notes with made-up errors: in 161 songs with a band, bars F1 0.933 to 0.938
+  on the half that made the rule and 0.949 to 0.955 on the other half; 7 songs got better and none got worse. Of the 100 pop songs, 97 have the correct beat, 1 has exactly half of it, and 93 have correct bar lines. Without a band (classical, solo songs, Indian and Japanese traditional
+  music), 10 of 42 have the correct beat: the style is not made for these.
   **Steady**: a band that moves 28 ms or more away from one straight line gets its own beats (0.37: 40 ms). In "Ang Huling El Bimbo" the grid was up to 97 ms beside the band, more than half of a sixteenth note.
 - **Score engine:** beats and bars from `beats.py` (or from the note onsets: autocorrelation tempo, dynamic-programming
   beats, half-time check from kick and snare, metre from the accents on the beats), key by Krumhansl–Kessler profiles, spelling on the
@@ -172,6 +176,18 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | Fills with more snare and toms at the end | 43 % | 93 % | 27 % | 84 % |
   | Songs with a break as busy as a Main | 50 % | 18 % | | |
 
+  **1,339 songs** (0.39; owner, 2026-12-27: "you only tested 22 songs"). The rules for the buttons ran over the 163 songs with a band of RWC and over one song of each of 1,176 artists of the Lakh MIDI dataset. This found what 22 songs did not show:
+
+  | Fault of 0.37 | Cause | Now |
+  |---|---|---|
+  | A Main, an intro or an ending is silent | A style has 8 parts, but the choice of the bars also counted the instruments that got none | The buttons are chosen again with the instruments that got a part, then each bar is checked and a silent one is forbidden (`yamaha._buttons`, `_silent`) |
+  | A long chord comes in late in each round | The bar that was copied had no start of a note, so nothing was copied | A chord that still sounds counts too (`yamaha._even`) |
+  | Only one or two Mains | The song was cut into pieces of 1 to 3 bars, or it is one groove all the time | Short pieces go together (`variations.joined`), and the last choices can be nearly the same |
+  | A roll of the snare jumps out next to a quiet Main | The drums of a quiet Main are turned up, and the fill with them | At most 3 dB louder than usual (`balance.FILL_OVER`) |
+
+  In the same 487 songs, 0.37 has 6 with a silent button, 4 with an empty one and 8 with an instrument that comes late in a Main. 0.39: 0 silent and 0 late in all 1,339, and 2 with an empty button (one in 7/4).
+  **Tested and not used:** a comparison of the written notes with the recording for each bar (it does not find the bars with wrong notes: rank correlation -0.3 to 0.3 with the true exactness in 4 songs), and for each note (33 values of the spectrum, 33,926 notes of 63 pieces,
+  tested on songs that it did not know: 0.69 where 0.5 is chance; to leave out the doubtful 18 % loses 12 % of the correct ones).
   Of the fills in songs that have a clear drum fill, 87 % use one of the song; 56 of 243 fills are in songs without any, and get the short one. The style as a whole sounds only a little more like the recording than before: the
   likeness that CED-tiny hears between each 10 s of the band and the nearest Main went from 0.45 to 0.47, better in 13 of the 22 songs.
   The note writer finds the fills: in 4 real songs, 81 to 90 % of the drum hits are found in the bars before a new part, and 82 to 94 % in the others (a fast metal song: 43 and 50 %). A **hole** is the exception:
