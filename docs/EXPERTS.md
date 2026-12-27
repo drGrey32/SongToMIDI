@@ -564,21 +564,21 @@ note and a missing note both cost):
 | Notes in the style that are in the harmony of the song at that moment | 95 % | 95 % | 97 % | 85 % |
 | Parts of the style with the correct instrument, without the drums (0.18.0) | 4 of 4 (1 of 6) | 5 of 6 (2 of 5) | 1 of 4 (2 of 6) | 2 of 2 (2 of 2) |
 
-**The four qualities** (0.34, guitars, piano and strings of Best and Medium 0.36; owner, 2026-12-26: "The quality descriptions are not even close to being accurate"). Three pieces of 25 s of real songs with voice, drums, bass, guitar, piano and strings (RWC Popular 44, 47 and 52,
+**The four qualities** (0.40, the complete program; owner, 2026-12-26: "The quality descriptions are not even close to being accurate"). Three pieces of 25 s of real songs with voice, drums, bass, guitar, piano and strings (RWC Popular 44, 47 and 52,
 which no test had used before) went through the whole program with each quality. People wrote down the true notes. Each cell has the F1, and in brackets the part of the written notes that is correct:
 
 | | Best | Medium | Quick | Do not separate |
 |---|---|---|---|---|
-| Drums | 0.99 (99 %) | 0.98 (99 %) | 0.98 (99 %) | 0.88 (81 %) |
-| Bass, in any octave | 0.87 (86 %) | 0.82 (74 %) | 0.75 (63 %) | 0.78 (66 %) |
-| Voice, in any octave | 0.89 (87 %) | 0.77 (67 %) | 0.81 (73 %) | 0.79 (72 %) |
-| Guitars, piano, strings and others together | 0.77 (74 %); 0.35: 0.75 (72 %) | 0.71 (70 %); 0.35: 0.67 (58 %) | 0.70 (71 %) | 0.65 (75 %, but only 57 % of the notes are there) |
-| Correct piano notes that are on the piano track | 74 % | 77 % (0.35: 26 %) | 88 % | 88 % |
-| Correct guitar notes that are on the guitar track | 59 % | 59 % (0.35: 77 %) | 48 % | 49 % |
-| Correct notes of the other instruments that are on their track | 65 % | 57 % (0.35: 4 %) | 67 % | 65 % |
-| All correct notes that are on the track of their instrument | 66 % | 67 % (0.35: 48 %) | 69 % | 70 % |
+| Drums | 0.98 (97 %) | 0.98 (97 %) | 0.98 (97 %) | 0.88 (81 %) |
+| Bass, in any octave | 0.91 (94 %); 0.36: 0.87 (86 %) | 0.93 (97 %); 0.36: 0.82 (74 %) | 0.93 (97 %); 0.36: 0.75 (63 %) | 0.78 (66 %) |
+| Voice, in any octave | 0.92 (93 %); 0.36: 0.89 (87 %) | 0.78 (68 %); 0.36: 0.77 (67 %) | 0.87 (83 %); 0.36: 0.81 (73 %) | 0.79 (72 %) |
+| Guitars, piano, strings and others together | 0.75 (74 %) | 0.72 (70 %) | 0.74 (72 %); 0.36: 0.70 (71 %) | 0.65 (75 %, but only 57 % of the notes are there) |
+| Correct piano notes that are on the piano track | 74 % | 76 % | 89 % | 88 % |
+| Correct guitar notes that are on the guitar track | 60 % | 61 % | 38 % | 49 % |
+| Correct notes of the other instruments that are on their track | 64 % | 56 % | 65 % | 65 % |
+| All correct notes that are on the track of their instrument | 66 % | 68 % | 63 % | 70 % |
 
-Two complete songs (RWC Popular 8 and 90) with Medium and Quick give the same picture: bass 0.87 and 0.89 with Medium, 0.97 and 0.95 with Quick; guitars, piano and others 0.75 and 0.59, 0.75 and 0.58. With Quick,
+(0.36 had 0.77 for the guitars, piano and strings of Best: measured with these three tracks alone, without the clean-up against the voice and the bass.) Two complete songs (RWC Popular 8 and 90) with Medium and Quick gave the same picture in 0.34: bass 0.87 and 0.89 with Medium, 0.97 and 0.95 with Quick; guitars, piano and others 0.75 and 0.59, 0.75 and 0.58. With Quick,
 the note writer itself gives the notes of the guitar, the piano and the strings to different tracks; only their sound is one file. The published
 numbers of the separation (SDR in dB, more is cleaner; the sets of songs are not the same): Medium has 8.5 for drums, 10.1 for bass and 9.6 for the voice, Quick 9.4, 11.6 and 9.9 (the list in audio-separator), and the newest version of
 the model of Best 14.3, 14.9 and 12.5 ([MVSEP](https://mvsep.com/en/algorithms)). The fills are weaker than the Mains: toms are often missing (8 to 33 % found).

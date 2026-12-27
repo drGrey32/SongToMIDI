@@ -53,7 +53,7 @@ MODELS = [
                # lead vocals vs. the rest: median 8.4 dB SDR on audio-separator's test set (6_HP: 4.6 dB)
                "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt", 913),
     SplitModel("balanced", "Medium quality", 3, ("vocals", "drums", "bass", "guitar", "piano", "other"), "htdemucs_6s.yaml",
-               "More wrong notes in the voice and the bass. The sound of guitar and piano is less clean.", 55,
+               "More wrong notes in the voice. The sound of guitar and piano is less clean.", 55,
                "6_HP-Karaoke-UVR.pth", 127),
     SplitModel("fast", "Quick", 3, ("vocals", "drums", "bass", "other"), "htdemucs.yaml",
                "As many wrong notes as Medium. Guitar, piano and strings have one sound together.", 84,
