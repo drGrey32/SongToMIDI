@@ -194,6 +194,14 @@ def test_each_button_goes_on_as_in_the_song():
     assert all(at["Fill " + x][0] + 1 == at["Main " + x][0] for x in "CD")
 
 
+def test_an_intro_starts_with_music():
+    """Two empty bars before the guitar are no intro: the player would hear a late start. Two bars with only the drums are one."""
+    at = by_name(V.choose(song([("intro", 2, "", 0, False), *SONG])))
+    assert at["Intro 1"] == (2, 4)
+    at = by_name(V.choose(song([("intro", 2, "d", 0, False), *SONG])))
+    assert at["Intro 1"] == (0, 6)
+
+
 def test_a_long_intro_is_on_two_buttons():
     at = by_name(V.choose(song([("intro", 12, "g", 0, False), *SONG[1:]])))
     assert at["Intro 1"] == (4, 8) and at["Intro 2"] == (8, 4) and at["Intro 3"] == (0, 12)

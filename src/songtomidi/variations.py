@@ -76,6 +76,7 @@ FULLER = {"verse": -0.4, "bridge": 0.2, "chorus": 0.3, "solo": 0.5}      # Main 
 EDGE_BARS = 8                  # Intro I has no more bars than this: the ones next to the song. Intro III has two times as many
 RING_S = 2.2                   # s: the last chord of an ending rings at least this long: 1 bar, or 2 bars of a fast song
 LEAD_S = 12.5                  # s: 4 bars lead to it, or 2 when 4 take longer than this
+LATE_START = 0.12              # an intro does not start with a bar that has less than this part of the usual notes
 SPARSE = 0.08                  # a bar with less than this part of the usual notes has no chord of the band
 RINGS = 0.4                    # this part of the instruments still sounds in the last chord
 FADED = 10.0                   # dB: a last chord that is so much softer than the song is the end of a fade-out
@@ -436,9 +437,15 @@ def intros(band: Band, parts, home: tuple[int, bool], sure: np.ndarray, repeats:
                 runs[-1][1:] = [b, after]
             else:
                 runs.append([a, b, after])
+    begin = runs[0] if runs and runs[0][0] == parts[0][0] else None                                    # the song begins with it
+    usual = float(np.median(band.count[band.count > 0])) if band.count.any() else 0.0
+    hits = (band.drums > 0).sum((1, 2)) if band.drums is not None else np.zeros(band.n)
+    for r in runs:                                              # nothing yet, or one note: a listener hears a late start
+        while r[0] < r[1] and band.count[r[0]] < LATE_START * usual and hits[r[0]] < band.meter:
+            r[0] += 1
     own = lambda r: any(b in repeats for b in range(max(r[0], r[1] - EDGE_BARS), r[1]))                # bars that a Main has
-    runs = sorted((r for r in runs if r[2] in ("verse", "chorus") and (r[1] - r[0] >= 4 or r[1] == main or r[0] == parts[0][0])),
-                  key=lambda r: (r[0] != parts[0][0] or parts[0][2] != "intro", r[1] != main, own(r), r[2] != "verse", r[0]))
+    runs = sorted((r for r in runs if r[1] > r[0] and r[2] in ("verse", "chorus") and (r[1] - r[0] >= 4 or r[1] == main or r is begin)),
+                  key=lambda r: (r is not begin or parts[0][2] != "intro", r[1] != main, own(r), r[2] != "verse", r[0]))
     part = lambda r, most: (max(r[0], r[1] - most), r[1])
     first = part(runs[0], EDGE_BARS) if runs else way_in(band, parts, home, sure, repeats)
     if not first:
@@ -508,7 +515,7 @@ def final(band: Band, bar_s: float) -> tuple[int, int] | None:
     if home >= band.n or here[home] < RINGS * here[home - 1]:
         return None
     end = min(band.n, home + ring_bars(bar_s))
-    while end - 1 > home and band.energy[end - 1] < np.median(band.energy) - 40:     # silence
+    while end - 1 > home and (not band.plays[:, end - 1].any() or band.energy[end - 1] < np.median(band.energy) - 40):               # silence
         end -= 1
     return home, end
 
