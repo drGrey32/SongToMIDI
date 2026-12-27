@@ -400,3 +400,28 @@ def test_the_time_left_never_goes_away_and_grows_when_a_step_is_late():
             assert step.remaining() == pytest.approx(left, abs=0.1)
             assert worker.view_of(state, set())[0]["remaining"] == pytest.approx(left + after, abs=0.2)
         state.finish(key, "")
+
+
+def local_tops(p, limit):
+    """As dettato.drums.infer.peaks: (frame, lane) of each local maximum over the limit of its lane"""
+    before, after = np.vstack([p[:1], p[:-1]]), np.vstack([p[1:], p[-1:]])
+    return np.nonzero((p >= limit) & (p >= before) & (p >= after))
+
+
+def test_the_hits_of_a_drums_track():
+    """Up to 0.39, 43 % of the snare hits and 75 % of the toms were missing: the drum model was 0.25 to 0.5 sure of them."""
+    from songtomidi import notes as N
+
+    keys = [36, 37, 38, 39, 42, 45, 54]
+    kit = np.zeros((100, len(keys)))
+    kit[10, 0], kit[20, 2], kit[30, 5], kit[40, 4], kit[50, 6] = 0.9, 0.4, 0.45, 0.45, 0.55    # bass drum, soft snare, tom; no hi-hat, no tambourine
+    kit[60, 1], kit[61, 2] = 0.55, 0.4                                                        # one stroke of a side stick
+    kit[70, 2], kit[70, 3] = 0.9, 0.8                                                         # a snare and claps together
+    kit[80, 0], kit[81, 0] = 0.9, 0.6                                                         # between two frames
+    at, key, loud = N.drum_hits(kit, kit, np.full_like(kit, 0.7), keys, local_tops)
+    hits = [(round(float(t), 3), int(k)) for t, k in zip(at, key)]
+    assert hits[:2] == [(0.2, 36), (0.4, 38)] and hits[2:5] == [(1.2, 37), (1.4, 38), (1.4, 39)]
+    assert hits[5][1] == 36 and 1.6 < hits[5][0] < 1.61 and len(hits) == 6 and (loud == 0.7).all()     # no sure tom: none
+    kit[90, 5] = 0.8
+    assert [int(k) for k in N.drum_hits(kit, kit, kit, keys, local_tops)[1]].count(45) == 2
+    assert [len(x) for x in N.drum_hits(kit[:0], kit[:0], kit[:0], keys, local_tops)] == [0, 0, 0]

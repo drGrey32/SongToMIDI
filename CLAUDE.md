@@ -76,6 +76,8 @@ change the window. These values override your own taste.
 - `pipeline.Beside`: what needs only the audio files (the beats, the parts of the song, the sound files) runs next to the clean-up of the notes: Combine and Save
   need a third less time. The result must stay the same as one after the other.
 - `names.py`: the names of the tracks, as on the mixer of a studio ("Strummed acoustic guitar", "Low strings"). Two tracks never have the same name.
+- The loudness of a note in its own track says who plays it, not its name and not the number of notes: `merge._one_bass` (the Bass track holds one bass, one note at a time, in the octave of the
+  recording) and `merge._drop_soft` (vocals). `notes.drum_hits` decides about the drum hits of a separated track. Choose a limit on some songs and measure it on songs that it has not seen: a snare limit of 0.25 was better on 27 songs and worse on 19 others (EXPERTS).
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).

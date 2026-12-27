@@ -31,6 +31,8 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   8.6 to 3.9 % (rock), 17.2 to 14.6 % (fast swing), 0.7 to 0.5 % (pop). On 44 songs with exact notes and made-up errors of 12 ms, 0.4 % of the notes land more than 45 ms from the correct place.
   In the 22 recordings of the buttons test, 23 % of all notes were less than 5 ms from a place of the beat, and now 83 %. The hits of the Mains next to those of the recording (spectral flux in 5 bands, 1 = the same): 0.36 to 0.39 for all, 0.24
   to 0.30 for the 10 live songs ("Wonderful Tonight" 0.16 to 0.39, "Desperado" 0.13 to 0.20); 2 songs got a little worse.
+  0.40: the second start of one stroke (25 to 50 ms after the first) came to the same place, and then cut the note to 20 ms: in "Desperado", strings of 9 s were lost, and 18 of 22 real songs had such notes. Now they are one
+  note. Six even notes in a beat stay even.
 - **The sounds of the app** (`library.speaks`): the strings of the library were heard 76 ms after the start of the note, pads 84 ms. For the user they now start in their middle: 8 ms.
 - The MIDI file plays back like the song. Bar 1 starts at 0 s, so the
   notes move later by less than one bar (the saved MP3 and WAV files move with them). A steady song gets one tempo
@@ -60,9 +62,22 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   measures that pitch in the separated audio of both tracks (FFT, first 4 harmonics, 10 ms after the start). When one
   track is at least 4 times louder (12 dB), the note in the quieter track is the other instrument heard there, and
   SongToMIDI removes it. A guitar that really plays the same notes as the voice is about as loud, so it stays.
-- **Leaks in the Bass track:** a part with another name in the Bass track is added to the bass part only where the bass part
-  is silent, and only up to 7 semitones over its high notes. A bass plays one note at a time. Measured on one song with known
-  notes ("Medium"): 178 wrong notes in the bass part before, 0 after, and no correct note lost.
+- **One bass in the Bass track** (`merge._one_bass`, 0.40). The note writer hears each track at the same loudness, so in the Bass track it also writes the voice, the
+  guitars and the strings that leaked in, and it often gives the bass itself another name ("synth lead"). Up to 0.39 the part with the most notes became the bass when no part
+  had the name of a bass: in 5 of the first 24 test songs, this was a leak. Now the loudness of each note in the track decides. In the 28 test songs, the notes that the bass plays are 0
+  to 18 dB under the loud notes of the track, and the leaks 25 to 50 dB: a note that is 24 dB softer is not the bass. Then: one note at a time (of two notes that start together, the
+  lower one, except when it is much less sure), no high note over a low one, and the octave of the recording (`audio.PitchLevels.below`): when the tone one octave under the notes is
+  nearly as strong as their strongest tone (-10 dB, the middle of 61 notes), the bass sounds there. In 2 of 28 songs, the whole bass was written one octave too high.
+  Measured on 48 pieces of 20 s from 48 songs (RWC Popular, Medium; starts within 60 ms), the rule was made on the first 28:
+
+  | Bass, F1 (part of the written notes that is correct) | 0.39 | 0.40 |
+  |---|---|---|
+  | All 48 songs | 0.61 (53 %) | 0.81 (83 %) |
+  | The same, in any octave | 0.78 (72 %) | 0.92 (94 %) |
+  | The 20 songs that the rule has not seen | 0.65 (60 %) | 0.77 (79 %) |
+  | The same, in any octave | 0.83 (79 %) | 0.93 (94 %) |
+- **Soft notes in the Vocals track** (`merge._drop_soft`, 0.40): a note that is 24 dB softer than the singer is an instrument that leaked in, above all where nobody sings. On 26 test songs,
+  59 % of the written notes are correct now, not 52 %, and 66 % of the sung notes are found, not 67 % (starts within 0.1 s, in any octave).
 - **Second strikes:** when an earlier note of the same pitch still sounds and the note writer is not sure of the new one (a
   confidence under 75 % of the median of the part), SongToMIDI measures the pitch in the audio of the track just before and
   just after the start (FFT, harmonics 1, 3 and 5). When it gets less than 3 dB louder, nobody played the note: the earlier
@@ -70,6 +85,18 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   removed notes were wrong; 0.7 % of the correct notes were lost, each of them under a note that still sounds.
 - **The same result each time:** the Demucs models move the song by a random time before they listen to it. SongToMIDI gives
   them the same start value, so a song gives the same notes in each conversion on one computer.
+- **More drum hits** (`notes.drum_hits`, 0.40). The drum model says for each key how sure it is, and dettato takes 0.5 as the limit for all of them. The model also has three networks for the drums of an
+  orchestra, which run for each song: the mean of both finds more. In a separated Drums track, snares (0.35), toms and cymbals (0.4) are correct at lower values; the bass drum, the hi-hat and the shakers are not. Doubtful
+  hits of a kind of drum count only in a song that has sure ones. Of a snare, a side stick and claps at one moment, only the surest one counts, except when the others are over 0.5 too. The time of a hit is between
+  two frames of 20 ms: 3.3 ms from the true time in the middle, not 5.5. Measured on 46 pieces of 20 s with true notes (RWC Popular, Medium; found / correct):
+
+  | | Bass drum | Snare | Loud snare hits found | Hi-hat | Cymbals | Toms | All (F1) |
+  |---|---|---|---|---|---|---|---|
+  | 0.39 | 94 / 90 % | 64 / 91 % | 85 % | 84 / 85 % | 52 / 80 % | 26 / 81 % | 0.825 |
+  | 0.40 | 95 / 89 % | 71 / 85 % | 91 % | 89 / 81 % | 65 / 69 % | 36 / 71 % | 0.834 |
+
+  The limits are chosen on these pieces. With limits from other songs (6 groups), the snare has F1 0.774 (0.39: 0.749), the cymbals 0.658 (0.633) and the toms 0.461 (0.395). A first try with 0.25 for the snare was better
+  on 27 songs and worse on the 19 others. A song that is not separated keeps the limits of dettato: there, the lower ones give more wrong hits than correct ones. Congas, bongos and bells are nearly never found (2 %).
 - **One key for each drum hit** (`merge._one_key`): the drum model writes one snare hit as two kinds of snare (38 and 40), and a hi-hat
   hit also as a cabasa or a tambourine, with a probability just over its limit. SongToMIDI keeps one kind of snare, one kind of hi-hat
   at a time, and removes a shaker or tambourine whose hits are at least 90 % at a hi-hat hit, if it is not clearly louder than the hi-hat.
@@ -93,6 +120,12 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the bass drum decide with it, and a short bar costs more. Measured on 202 complete songs with marked beats (RWC Popular and RWC Genre, only for this test) and their true notes with made-up errors: in 161 songs with a band, bars F1 0.933 to 0.938
   on the half that made the rule and 0.949 to 0.955 on the other half; 7 songs got better and none got worse. Of the 100 pop songs, 97 have the correct beat, 1 has exactly half of it, and 93 have correct bar lines. Without a band (classical, solo songs, Indian and Japanese traditional
   music), 10 of 42 have the correct beat: the style is not made for these.
+  **5/4 and 7/4** (0.40): the count also tries 5 and 7 beats in a bar, but only when the usual count has bars that end early or bar lines that nobody hears, and it takes them only when 80 % of their bar
+  lines are heard and the path is 5 % better. The 202 songs give the same result as before; made-up songs in 5/4 and 7/4 at 120 to 190 beats a minute now have all their bar lines.
+  **Short bars** (0.40): the MIDI file gets a new time signature where the bars change (2/4 between bars of 4/4). Up to 0.39 it had one, and after a short bar only half of the bar lines of a
+  music program were at their places. In 15 songs with a short bar, the bar lines of the file went from F1 0.62 to 0.76.
+  **A fast swing** (0.40): triplets in beats shorter than 0.5 s are a swing in 4/4. Before, a song with 167 beats a minute was "12/8" with 252.
+  **A sudden change of the tempo, or a pause** (0.40): the mean over 9 beats bent the beats around it by up to 0.15 s, and the notes with them. A beat that the mean moves by more than 28 ms stays where it was heard.
   **Steady**: a band that moves 28 ms or more away from one straight line gets its own beats (0.37: 40 ms). In "Ang Huling El Bimbo" the grid was up to 97 ms beside the band, more than half of a sixteenth note.
 - **Score engine:** beats and bars from `beats.py` (or from the note onsets: autocorrelation tempo, dynamic-programming
   beats, half-time check from kick and snare, metre from the accents on the beats), key by Krumhansl–Kessler profiles, spelling on the
@@ -186,6 +219,20 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | A roll of the snare jumps out next to a quiet Main | The drums of a quiet Main are turned up, and the fill with them | At most 3 dB louder than usual (`balance.FILL_OVER`) |
 
   In the same 487 songs, 0.37 has 6 with a silent button, 4 with an empty one and 8 with an instrument that comes late in a Main. 0.39: 0 silent and 0 late in all 1,339, and 2 with an empty button (one in 7/4).
+  **Nine more faults** (0.40, found by an independent review of the 22 real songs and 294 of the songs above):
+
+  | Fault of 0.39 | Now |
+  |---|---|
+  | The page does not play a shaker (key 82) and 15 other drum sounds: silent on the page, but not on the keyboard. In 9 of 22 songs | Each of the 61 drum sounds of the note writer has a sound (`library.LIKE`) |
+  | A few hits of a hi-hat in an intro, a break or an ending are 9 to 17 dB louder than in each Main (3 of 22 songs) | The drums there are at most 3 dB over the Mains (0 of 22) |
+  | The groove gets softer when a fill starts: more than 3 dB in 7 % of the fills | The groove goes on as in the Main, and only the hits of the fill itself get softer (0 %) |
+  | Hand claps count as a drum kit: a second roll of claps on top of the drum roll (37 of 172 songs with both) | Claps are percussion (0) |
+  | The drummer is a moment early on beat 1: the button starts without its bass drum, and plays it at its end | A note up to 0.1 s before a bar line is on it (`beats.on_the_line`) |
+  | A drum fill or a crash inside a Main comes back in each round | The bar gets the drums of the bar next to it, and the fill goes to the Fill In button (`yamaha._rolls`, `_no_crash`) |
+  | A tambourine stops in the middle of a fill | It goes on |
+  | The level slider of a part goes up, and the file stays the same: the volume is at its end (25 % of the piano parts) | The velocities do the rest |
+  | A note that starts at the last moment of a button never stops (1 of 882 songs) | It starts two ticks earlier |
+
   **Tested and not used:** a comparison of the written notes with the recording for each bar (it does not find the bars with wrong notes: rank correlation -0.3 to 0.3 with the true exactness in 4 songs), and for each note (33 values of the spectrum, 33,926 notes of 63 pieces,
   tested on songs that it did not know: 0.69 where 0.5 is chance; to leave out the doubtful 18 % loses 12 % of the correct ones).
   Of the fills in songs that have a clear drum fill, 87 % use one of the song; 56 of 243 fills are in songs without any, and get the short one. The style as a whole sounds only a little more like the recording than before: the
@@ -544,6 +591,13 @@ is in the recording, and the true notes that people wrote have another octave th
 - **Medium: guitar, piano and the other instruments are one pass.** The 6-track Demucs model puts the piano into the Guitar and the Other track too, so each track gave the same notes again. Now the note writer hears the three together, and its
   names say who plays. By the loudness of each note in the three tracks instead of the names: 0.38 in place of 0.58 (F1 with the correct track). Six harder pieces of 14 s (RWC Popular 10, 17, 29, 30, 42 and 54), after the clean-up:
   57 % of the written notes are correct (0.35: 47 %), F1 with the correct track 0.33 (0.31): piano 0.27 (0.19), the others 0.44 (0.40), guitar 0.30 (0.29). Test each song alone: several songs in one file confuse the names.
+
+**What the wrong notes are** (0.40; 28 pieces of 20 s from 28 songs of RWC Popular, Medium, after the clean-up, guitar, piano, strings and others together): of 7,815 written notes, 59 % are the true note. 17 % have the right name in another
+octave (most of them one octave under a true note, and the recording has them: see above), 13 % are a second start of a note that sounds, 4 % belong to the bass or the voice, and 6 % are in no true part.
+
+**Tested and not used** (0.40): networks for one instrument (guitar, piano, bass and saxophone, [MIT licence](https://huggingface.co/xavriley/midi-transcription-models)): on separated tracks of songs, the one for the guitar has F1 0.37 where the note writer has 0.57, and the one for the bass 0.70 where SongToMIDI has 0.80 on the same songs; to
+let the note writer hear guitar, piano and strings a second time in the song without the drums (0.556 to 0.561, for a third more time); 12 signs in the sound that a note starts again (0.70 where 0.5 is chance: half of the notes that it removes are
+correct); a loudness limit in the Guitar, Piano and Other tracks of Best (0.773 to 0.775).
 
 **Tested and not used:** to leave out the notes that the note writer is not sure of (0.77 to 0.78 on three pieces, 0.22 to 0.19 on six others); to hear the guitar, the piano and the others of Best together one more time and compare (0.77 to 0.78, for one more pass);
 to add notes that only the pass over the whole song has (5 to 10 % of them are correct); to give a note that two tracks have only to the surer one (0.74 to 0.71 with the correct track); the voices model with two looks at each moment, not four (with two

@@ -318,7 +318,7 @@ def test_a_drum_hit_gets_one_key():
 
 
 def test_the_bass_track_holds_one_bass_whatever_the_note_writer_calls_it():
-    """7 of 24 real songs: the note writer called the bass "synth lead" and heard more notes of the voice, 30 dB softer, which became the bass."""
+    """5 of 24 real songs: the note writer called the bass "synth lead" and heard more notes of the voice, 30 dB softer, which became the bass."""
     bass = notes(60, pitch=43)
     bass[:, :2] *= 0.5                                                   # each half second
     voice = np.array([[k * 0.25, k * 0.25 + 0.2, 67 + k % 3, 120] for k in range(120)], float)
@@ -335,3 +335,14 @@ def test_the_bass_track_holds_one_bass_whatever_the_note_writer_calls_it():
     two = np.array([[0, 1.5, 40, 100], [0, 1, 52, 100], [1, 2, 28, 20], [1, 2, 45, 100], [2, 3, 47, 90], [3, 4, 40, 90]], float)
     line = next(p for _, p, m in plan({"bass": [Part("electric bass", 33, two)]}) if m.kept).notes
     assert line[:, 2].tolist() == [40, 45, 47, 40] and line[0, 1] == 1.0
+
+
+def test_soft_notes_in_the_vocals_track_are_not_the_singer():
+    voice = notes(40, pitch=64)
+    guitar = notes(30, start=30, pitch=71)
+    loud = lambda stem, group, on, pitch: (0.02 if pitch == 71 else 0.3 if on % 0.5 < 0.05 else 1.0) if stem == "vocals" else 0.0
+    parts = {"vocals": [Part("voice", 52, np.concatenate([voice, guitar]))], "piano": [Part("piano", 0, notes(40, pitch=40))]}
+    planned = plan(parts, level=loud)
+    kept = {line.name: p for _, p, line in planned if line.kept}
+    assert set(kept["Vocals"].notes[:, 2]) == {64} and len(kept["Vocals"].notes) == 40       # the soft start of a note is no reason
+    assert any(line.reason == "Instruments that leaked into the Vocals track" and line.notes == 30 for _, _, line in planned)

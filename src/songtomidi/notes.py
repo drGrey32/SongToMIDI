@@ -246,11 +246,13 @@ STEP = 0.5                              # a new piece after this part of a piece
 DRUM_WORK = {"stem": 3, "on": 2, "cq": 1, "rnn": 1, "ln": 1}
 
 
-# How sure the drum model must be of a hit in a separated Drums track. dettato takes 0.5 for all kinds, and misses 43 % of the snare hits and 75 % of
-# the toms. Measured with true notes (EXPERTS): soft snares and toms are right at much lower values, the others are not.
-DRUM_LIMIT, DRUM_LIMITS = 0.5, {**dict.fromkeys((28, 37, 38, 39, 40), 0.25), **dict.fromkeys((41, 43, 45, 47, 48, 50), 0.4),
-                                **dict.fromkeys((49, 51, 52, 53, 55, 57, 59), 0.4), **dict.fromkeys((54, 69, 70, 82), 0.6)}
-SIDE_STICK, OTHER_SNARES = 37, (38, 40)
+# How sure the drum model must be of a hit in a separated Drums track (`drum_hits`). dettato takes 0.5 for all kinds, and misses a third of the snare
+# hits and three of four toms. Measured with true notes (EXPERTS): snares, toms and cymbals are right at lower values, the others are not.
+DRUM_LIMIT = 0.5
+STROKES = {(38, 40): 0.35, (37,): 0.35, (39,): 0.35}                                       # snares, side stick, hand claps: one stroke is one of them
+DOUBTFUL = {**STROKES, (41, 43, 45, 47, 48, 50): 0.4, (49, 52, 55, 57): 0.4, (51, 53, 59): 0.4}         # toms, crashes, rides
+DRUM_LIMITS = {key: limit for keys, limit in {**DOUBTFUL, (35, 36): 0.55, (54, 69, 70, 82): 0.6}.items() for key in keys}
+SURE_SHARE = 0.3        # doubtful hits of one of these kinds count when this part of all its hits is over DRUM_LIMIT: the song has this drum
 DRUM_FPS = 50
 
 
@@ -259,11 +261,19 @@ def drum_hits(kit: np.ndarray, more: np.ndarray, loud: np.ndarray, keys: list[in
     its networks for the drums of an orchestra, which run anyway: the mean of both finds more. peaks: dettato.drums.infer.peaks"""
     n = min(len(kit), len(more))
     p, keys = (kit[:n] + more[:n]) / 2, np.asarray(keys)
-    snares = p[:, np.isin(keys, OTHER_SNARES)].max(1, initial=0.0)
-    around = np.stack([snares, np.append(snares[1:], 0), np.insert(snares[:-1], 0, 0)]).max(0) if n else snares
-    side = keys == SIDE_STICK
-    p[:, side] = np.where(p[:, side] >= around[:, None], p[:, side], 0.0)                  # one stroke is a snare or a side stick, not both
+    if n:                                          # one stroke is a snare, a side stick or hand claps: the others must be sure too
+        strokes = np.stack([p[:, np.isin(keys, kind)].max(1, initial=0.0) for kind in STROKES])
+        near = np.maximum(strokes, np.maximum(np.pad(strokes, ((0, 0), (0, 1)))[:, 1:], np.pad(strokes, ((0, 0), (1, 0)))[:, :-1]))
+        for i, kind in enumerate(STROKES):
+            other, lanes = np.delete(near, i, 0).max(0)[:, None], np.isin(keys, kind)
+            p[:, lanes] = np.where((p[:, lanes] >= other) | (p[:, lanes] >= DRUM_LIMIT), p[:, lanes], 0.0)
     at, lane = peaks(p, np.array([DRUM_LIMITS.get(int(k), DRUM_LIMIT) for k in keys]))
+    sure, stays = p[at, lane] >= DRUM_LIMIT, np.ones(len(at), bool)
+    for kind in DOUBTFUL:                                           # a song without a sure snare has none: the doubtful ones are another drum
+        mine = np.isin(keys[lane], kind)
+        if mine.any() and sure[mine].mean() < SURE_SHARE:
+            stays[mine & ~sure] = False
+    at, lane = at[stays], lane[stays]
     before, here, after = p[np.maximum(at - 1, 0), lane], p[at, lane], p[np.minimum(at + 1, n - 1), lane]
     top = 2 * (here - np.minimum(before, after))                          # between two frames of 20 ms: 3 ms from the true time, not 5.5
     move = np.clip((after - before) / np.where(top > 1e-6, top, np.inf), -0.5, 0.5)

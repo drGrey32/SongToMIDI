@@ -986,6 +986,7 @@ tests["a saved file that the user moved"] = async (p) => {
   await openPast(p);
   await p.click("#save");
   await p.waitForSelector("#show-folder:not([hidden])");
+  await p.waitForTimeout(600);                                    // sooner, it is the second press of a double click
   await patch(p, "run", "(...a) => old(...a).then((s) => { s.final.files.forEach((f) => { f.name = f.folder = ''; }); return s; })");
   await patch(p, "openFolder", "() => Promise.reject(Object.assign(new Error('The file is not in its folder any more. Save it again.'), { hint: '' }))");
   await p.click("#show-folder");

@@ -9,6 +9,7 @@ each track holds, so with clean-up on (the default):
   found in the Drums track are ringing drums;
 * a track made for one instrument (Vocals, Guitar, Piano) only holds that instrument. A part the note writer
   named as something else is added to that track's main part (notes it already has are not added twice);
+* notes of the Vocals track that are much softer than the singer are instruments that leaked in (`_drop_soft`, needs `level`);
 * the Bass track holds one bass, which plays one note at a time: the loud notes of the track, whatever the note writer calls them
   (`_one_bass`), in the octave that the recording has (needs `level` and `below`);
 * a part with only a handful of notes left is a leak, not a real part;
@@ -102,6 +103,7 @@ BASS_HIGH, BASS_HIGH_SOFT = 16, 18.0     # ... a little less is enough for one t
 BASS_SURE = 0.6         # of two notes that start together, the lower one is the bass when it is at least this part as sure as the other one
 BASS_LOW_DB = -10.0     # dB next to the strongest tone: the tone one octave under the note is so strong when the note is written one octave too high
 BASS_LOWEST = 23        # the lowest note of a bass with 5 strings
+VOICE_SOFT, VOICE_S = 24.0, 0.4          # dB, s: a note in the Vocals track that is so much softer, in its first moments, is not the singer
 BASS_AROUND = 61        # so many notes together say it
 HIT_S = 0.03            # s: drum hits this close together can be one hit with two keys
 SNARES = (38, 40)
@@ -221,7 +223,7 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
                 rows = [r for g in _groups(rows) for r in _fold_strangers(stem, g)]
             rows = _join_sides(stem, rows, level)
             if stem == "vocals":
-                rows = _join_voices(stem, rows, level, removed)
+                rows = _join_voices(stem, _drop_soft(stem, rows, level, removed) if clean_up else rows, level, removed)
             if clean_up and rise is not None and stem not in ("vocals", "drums", "song"):
                 rows = _drop_strikes(stem, rows, rise, removed)
             if clean_up and stem == "drums":
@@ -625,7 +627,7 @@ def _split_chords(stem: str, rows):
 def _one_bass(stem: str, rows, level, below, removed):
     """The Bass track holds one bass: one part, one note at a time. The note writer hears each track at the same loudness, so there it also writes
     the voice, the guitars and the strings that leaked in, 25 to 50 dB softer, and it often gives the bass itself another name ("synth lead").
-    Up to 0.39 the part with the most notes became the bass: in 7 of 24 songs, this was a leak (EXPERTS). Now the loudness says what is the bass."""
+    Up to 0.39 the part with the most notes became the bass: in 5 of 24 songs, this was a leak (EXPERTS). Now the loudness says what is the bass."""
     pitched = [r for r in rows if r[1].kept and not r[0].is_drum and len(r[0].notes)]
     if not pitched:
         return rows
@@ -665,6 +667,24 @@ def _one_bass(stem: str, rows, level, below, removed):
             added, left = int((keep & (who == i)).sum()), int((~keep & (who == i)).sum())
             line.kept, line.into, line.name = False, stem_title(stem), track_name(stem, p)
             line.reason = f"{added:,} notes added" + (f", {left:,} left out" if left else "")
+        out.append((p, line))
+    return out
+
+
+def _drop_soft(stem: str, rows, level, removed):
+    """The Vocals track without the notes that are much softer than the singer (VOICE_SOFT): the instruments that leaked in, which the writer hears
+    above all where nobody sings."""
+    out = []
+    for p, line in rows:
+        x = np.asarray(p.notes, np.float64).reshape(-1, 4)
+        if level is not None and line.kept and not p.is_drum and len(x):
+            moments = lambda on, off: np.arange(on, max(on + 0.01, min(off, on + VOICE_S)), 0.06)
+            loud = [[level(stem, p.group, t, int(pitch)) for t in moments(on, off)] for on, off, pitch, _ in x]
+            loud = np.array([max((v for v in row if v), default=1e-7) for row in loud])      # a singer gets loud slowly: the loudest moment
+            soft = 20 * np.log10(np.percentile(loud, 95) / loud) > VOICE_SOFT
+            if soft.any():
+                removed.append((line, x[soft], "Instruments that leaked into the Vocals track"))
+                p = replace(p, notes=x[~soft])
         out.append((p, line))
     return out
 
