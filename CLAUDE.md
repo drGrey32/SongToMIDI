@@ -88,6 +88,8 @@ change the window. These values override your own taste.
   `keyboards.py`: every sound of 16 keyboards (`keyboards.json.gz`, from Yamaha's lists by `tools/keyboard_lists.py`); `kind_of` finds the
   kind of a sound from its name and group, `nearest` gives the 5 sounds for the style page from all sounds of the keyboard; the file for Yamaha's app gets
   standard ones only (`is_standard`), because the app does not know the others. All of it comes with the app: no download.
+- On the beat (owner, 2026-12-27: "why is everything not playing on beat"): `beats._one_speed` keeps one speed through a song (Desperado was counted at 60 and at 120), `beats.tighten` puts the notes of the MIDI file
+  on the beat and `beats.placed` those of the style, and `library.speaks` lets slow sounds (strings) start on the beat. Measure a change on songs with marked beats and on live songs, not only on songs with a machine beat (EXPERTS).
 - `beats.py`: the beats and bar lines from the recording (`beatthis/`: the network and its weights, MIT, no download), moved
   onto the notes; `score.build(..., grid)` and `sections.py` use them. `sections.hear` listens to
   the separated instruments with `allin1/` (All-In-One, weights MIT, no download, made by `tools/section_weights.py`): the parts of the

@@ -307,3 +307,15 @@ def test_resample():
     y = S.resample(x, 44100, 16000)
     want = np.sin(2 * np.pi * 440 * np.arange(16000) / 16000)
     assert len(y) == 16000 and np.abs(y - want)[100:-100].max() < 0.02                                          # 15 kHz is gone, not folded
+
+
+def test_each_sound_is_there_on_the_beat():
+    """Strings and pads get loud slowly: they were heard 0.08 s after the beat (2026-12-27)."""
+    def late(kind: str, live: bool) -> float:
+        x = np.square(L.play(kind, np.array([[0.1, 1.1, 60, 95.0]]), 1.3, live=live))
+        loud = np.sqrt(np.convolve(x, np.ones(128) / 128, "same"))
+        return float(np.argmax(loud > 0.3 * loud[: int(0.4 * L.RATE)].max()) / L.RATE - 0.1)
+
+    assert late("strings", False) > 0.05                                   # so the recorded note is late: the comparison with a recording needs it
+    for kind in ("strings", "slowstrings", "warmpad", "choiraah", "trombone", "grand", "steel", "clean", "fingerbass"):
+        assert late(kind, True) < 0.02, kind

@@ -27,6 +27,7 @@ import numpy as np
 from . import balance, keyboards, library, variations
 from . import chords as C
 from .audio import read_part
+from .beats import placed, song_rhythm
 from .merge import chord_mask, same_notes
 from .variations import CRASHES, FADE, FILL_HITS, KICKS, NAMES, ONE_BAR, SNARES, TOMS, tonic
 
@@ -273,61 +274,6 @@ def _weight(t: dict, sounds: dict[int, np.ndarray] | None) -> float:
     return (float(sounds[t["id"]].sum()) if sounds else float(len(t["notes"]))) * (BASS_FIRST if t["stem"] == "bass" else 1.0)
 
 
-# ---- the rhythm of the song ------------------------------------------------------------------------------------------
-
-def rhythm(u: np.ndarray, compound: bool) -> np.ndarray:
-    """The places in a beat (0 to 1) that the notes of the song use: 4 sixteenths, a swing with its own ratio, or
-    triplets. u: the starts of the notes in beats."""
-    if compound:
-        return np.arange(6) / 6
-    f = np.asarray(u) % 1.0
-    choices = [np.arange(4) / 4]
-    if len(f) >= 32:
-        choices.append(np.arange(3) / 3)
-        for s in np.arange(0.54, 0.73, 0.01):
-            choices += [np.array([0, s]), np.array([0, s / 2, 0.5, 0.5 + s / 2])]
-    best = None
-    for c in choices:
-        d = np.min(np.abs(f[:, None] - np.append(c, 1.0)[None]), 1)
-        cost = float(np.mean(np.minimum(d, 0.1))) + 0.004 * len(c) + (0.004 if c is not choices[0] else 0.0) if len(f) else 0
-        if best is None or cost < best[0]:
-            best = (cost, c)
-    return best[1]
-
-
-def snap(u: np.ndarray, places: np.ndarray, compound: bool) -> np.ndarray:
-    """Each start at its exact place. Beats that fit triplets much better get triplets (a fill in a straight song)."""
-    def to(c):
-        c = np.append(c, 1.0)
-        base = np.floor(u)
-        k = np.argmin(np.abs((u - base)[:, None] - c[None]), 1)
-        return base + c[k]
-
-    out = to(places)
-    if compound:
-        return out
-    # beats with other places than the rest of the song: a straight fill in a swing song, triplets, a roll of 32nd notes
-    others = [(to(np.arange(n) / n), at_least) for n, at_least in ((4, 3), (3, 3), (8, 5)) if n != len(places)
-              or not np.allclose(places, np.arange(n) / n)]
-    beat = np.floor(u + 0.1).astype(int)
-    for b in np.unique(beat):
-        sel = beat == b
-        own, new = float(np.abs(out[sel] - u[sel]).mean()), None
-        if own <= 0.03:
-            continue
-        for v, at_least in others:
-            far = float(np.abs(v[sel] - u[sel]).mean())
-            if len(np.unique(v[sel])) >= at_least and far < 0.4 * own:
-                own, new = far, v
-        if new is not None:
-            out[sel] = new[sel]
-    # a single note far from each place, but exactly on a sixteenth note or a triplet (in a straight song: a triplet or a 32nd note)
-    for v, _ in others[:2]:
-        sel = (np.abs(out - u) > 0.07) & (np.abs(v - u) < 0.025)
-        out[sel] = v[sel]
-    return out
-
-
 # ---- the song as data for the window ----------------------------------------------------------------------------------
 
 def prepare(planned, grid, parts: list, song_chords, key: dict, title: str, artist: str, seconds: float,
@@ -340,13 +286,13 @@ def prepare(planned, grid, parts: list, song_chords, key: dict, title: str, arti
     beat_s = float(np.median(np.diff(beats)))
     tracks = tracks_of(planned)
     onsets = [t["notes"][:, 0] for t in tracks if t["stem"] != "vocals"] or [t["notes"][:, 0] for t in tracks]
-    u = np.interp(np.concatenate(onsets), beats, np.arange(len(beats))) if onsets else np.zeros(0)
+    places = song_rhythm([np.interp(t, beats, np.arange(len(beats))) for t in onsets], compound, beat_s)
     return _buttons({
         "title": title, "artist": artist, "seconds": float(seconds),
         "beats": [round(float(x), 4) for x in beats], "lines": [int(x) for x in grid.bars], "meter": int(grid.meter),
         "compound": bool(compound), "sure": round(float(grid.sure), 3), "key": key,
         "tempo": 60.0 / beat_s * (1.5 if compound else 1.0),
-        "places": [round(float(x), 4) for x in rhythm(u, compound)],
+        "places": [round(float(x), 4) for x in places],
         "phrases": [[a, b, "", role] for a, b, role in parts],
         "chords": [[c.root, c.kind, c.bass] if c else None for c in song_chords],
         "lift": C.song_key(song_chords, grid.bars)[1],
@@ -531,7 +477,7 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
         x = np.asarray(t["notes"], np.float64)
         u = np.interp(x[:, 0], beats, index)
         end = np.interp(x[:, 1], beats, index)
-        on = snap(u, places, compound)
+        on = placed(u, places, compound, _beat_s(raw))
         length = np.maximum(end - u, 0.06)
         pitch = x[:, 2].astype(int) + (0 if t["drums"] else c["shift"])
         rows = [(float(a), float(a + n), int(p), int(max(1, min(127, round(v))))) for a, n, p, v in zip(on, length, pitch, x[:, 3])]
@@ -1043,7 +989,7 @@ def example(raw: dict, track: int, kind: str = "", song: str = "") -> bytes:
     start = max(lines, key=lambda a: (int(np.sum((notes[:, 0] >= a - 0.05) & (notes[:, 0] < a + EXAMPLE_S))), -a))
     if kind:
         near = notes[(notes[:, 0] >= start - 0.05) & (notes[:, 0] < start + EXAMPLE_S)] - [start, start, 0, 0]
-        x, rate = library.play(kind, np.maximum(near, [0, 0, 0, 1]), EXAMPLE_S, cymbals=True), library.RATE
+        x, rate = library.play(kind, np.maximum(near, [0, 0, 0, 1]), EXAMPLE_S, live=True), library.RATE
     else:
         with sf.SoundFile(song) as f:
             rate, x = f.samplerate, read_part(f, start, start + EXAMPLE_S).mean(1)
@@ -1127,7 +1073,7 @@ def piece(raw: dict, choice: dict, name: str, part: str, line: int | None = None
         """The notes that start from first to end (s), from first to until. At end, the keyboard stops the notes that are held."""
         rows = near[(near[:, 0] >= first - 1e-9) & (near[:, 0] < end - 1e-6)] - [first, first, 0, 0]
         rows[:, 1] = np.minimum(rows[:, 1], end - first - 0.01)
-        return library.play(kind, rows, until - first + 0.01, cymbals=True)[: int(round((until - first) * rate))]
+        return library.play(kind, rows, until - first + 0.01, live=True)[: int(round((until - first) * rate))]
 
     whole = play(0.0, s["seconds"], s["seconds"] + RING_S) if len(near) and ((name, part, kind) not in gains or line is slow is None) else None
     if whole is not None and (name, part, kind) not in gains:

@@ -697,7 +697,7 @@ def build(parts: list[PartIn], title: str = "", artist: str = "", grid=None, sca
 
 # ---- 7. the beat grid in the MIDI file ---------------------------------------------------------------------------
 
-STEADY = 0.04          # seconds: beats this close to one straight line get one tempo for the whole file
+STEADY = 0.028         # seconds: beats this close to one straight line get one tempo for the whole file. A live band moves 0.03 to 0.1 s away from it
 SMOOTH = 4             # beats on each side: the tempo map follows real tempo changes, not the jitter of the tracker
 ENDING_BEATS = 16      # a steady song that slows down only in this many last beats keeps one tempo before them...
 SLOWER = 1.03          # ... when those beats are at least 3 % longer than the song's beat

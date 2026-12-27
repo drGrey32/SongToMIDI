@@ -115,6 +115,57 @@ def test_a_short_bar_does_not_move_the_bars_after_it():
     assert all(np.min(np.abs(found - t)) < 0.01 for t in times[lines[:-1]])
 
 
+def pulses(*parts) -> np.ndarray:
+    """What the network hears: parts of (beats, s for each beat, peaks for each beat, beats in a bar)"""
+    at, out = 0.4, []
+    for beats, long, each, meter in parts:
+        out += [(at + k * long / each, k % each == 0 and k // each % meter == 0) for k in range(beats * each)]
+        at += beats * long
+    heard = np.full((int((at + 1) * B.FPS), 2), -6.0)
+    for t, line in out:
+        heard[int(round(t * B.FPS))] = 4.0, 4.0 if line else -6.0
+    return heard
+
+
+def test_a_song_keeps_its_speed():
+    """Desperado (Eagles), 2026-12-27: the verses were counted at 60 beats a minute and the choruses, with their eighth notes, at 120. The style then
+    played both at a speed in the middle, and nothing was on the beat."""
+    g = B.count(pulses((32, 1.0, 1, 4), (120, 1.0, 2, 4), (32, 1.0, 1, 4)))
+    long = np.diff(g.times)
+    assert long.max() / long.min() < 1.1 and (abs(np.median(long) - 1.0) < 0.02 or abs(np.median(long) - 0.5) < 0.02)
+    # a song that really gets slower by a third keeps its two speeds
+    long = np.diff(B.count(pulses((64, 0.5, 1, 4), (48, 0.68, 1, 4))).times)
+    assert abs(np.median(long[:50]) - 0.5) < 0.02 and abs(np.median(long[-30:]) - 0.68) < 0.02
+
+
+def test_no_bar_has_one_beat():
+    heard = pulses((17, 0.5, 1, 16), (32, 0.5, 1, 4))                 # a bar line that comes one beat late
+    g = B.count(heard)
+    assert np.diff(g.bars).min() >= 2
+
+
+def test_the_notes_of_the_midi_file_are_on_the_beat():
+    """The note writer hears notes some ms early or late: strings all late, because they get loud slowly."""
+    rng, beat = np.random.default_rng(1), 0.5
+    grid = B.Grid(np.arange(65) * beat, np.arange(65) % 4, 4)
+    row = lambda t, p=60, long=0.2: [t, t + long, p, 80]
+    exact = np.arange(2, 122) * beat / 2
+    guitar = np.array([row(t + d, p) for t in exact for p, d in zip((52, 56, 59), rng.uniform(-0.02, 0.02, 3))])
+    strings = np.array([row(t + 0.035 + rng.uniform(-0.01, 0.01), 72, 0.4) for t in np.arange(60) * beat])
+    tremolo = np.array([row(k * 0.0731, 76, 0.05) for k in range(400)])
+    grace = np.array([row(t, 64) for t in exact[:40]] + [row(4.0 - 0.07, 63, 0.05)])
+    part = lambda stem, name, x: (stem, Part(name, 0, x), MergeLine(stem, name, len(x), True))
+    planned = [part("guitar", "guitar", guitar), part("other", "strings", strings), part("other", "mandolin", tremolo), part("piano", "piano", grace)]
+    out = {p.name: p.notes for _, p, _ in B.tighten(planned, grid)}
+    on = lambda x: np.abs(x[:, 0] / beat * 2 - np.round(x[:, 0] / beat * 2)) < 1e-6
+    assert on(out["guitar"]).all() and len(np.unique(out["guitar"][:, 0])) == 120                               # each chord starts at one moment
+    assert on(out["strings"]).all() and np.allclose(np.diff(out["strings"][:, :2], axis=1), 0.4, atol=1e-6)     # and a note keeps its length
+    assert np.allclose(out["mandolin"], tremolo)                                                       # no rhythm that the beat has
+    before = out["piano"][~on(out["piano"]), 0]
+    assert len(before) == 1 and abs(before[0] - 3.93) < 0.01                                              # the grace note stays before its note
+    assert np.array_equal(planned[0][1].notes, guitar)                                                    # the plan itself does not change
+
+
 def test_no_beat_in_the_recording_gives_no_grid():
     assert B.count(np.full((4000, 2), -5.0)) is None
     assert B.count(np.full((20, 2), 3.0)) is None
@@ -310,13 +361,13 @@ def test_two_tracks_in_one_part_do_not_give_a_note_two_times():
 def test_the_rhythm_keeps_a_swing_and_a_straight_fill_in_it():
     rng = np.random.default_rng(0)
     u = np.concatenate([[k, k + 0.64] for k in range(80)]) + rng.normal(0, 0.012, 160)
-    places = Y.rhythm(u, False)
+    places = B.rhythm(u, False)
     assert len(places) == 2 and abs(places[1] - 0.64) < 0.011
     fill = np.array([80, 80.25, 80.5, 80.75]) + 0.004
-    assert np.allclose(Y.snap(fill, places, False), [80, 80.25, 80.5, 80.75])
-    assert np.allclose(Y.rhythm(np.arange(100) / 4, False), [0, 0.25, 0.5, 0.75])
+    assert np.allclose(B.snap(fill, places, False), [80, 80.25, 80.5, 80.75])
+    assert np.allclose(B.rhythm(np.arange(100) / 4, False), [0, 0.25, 0.5, 0.75])
     three = np.array([4, 4.333, 4.667]) + 0.002
-    assert np.allclose(Y.snap(three, np.arange(4) / 4, False), [4, 13 / 3, 14 / 3])
+    assert np.allclose(B.snap(three, np.arange(4) / 4, False), [4, 13 / 3, 14 / 3])
 
 
 def test_the_key_changes_the_notes_the_chords_and_the_key_signature():

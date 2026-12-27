@@ -1102,6 +1102,15 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
     planned = sounds.choose(planned, paths, state.song_seconds or 0.0, state.check_stop)
     names.give(planned)
     state.merge_lines = [line for _, _, line in planned]
+    secs = state.song_seconds or 1
+    # The window shows these tracks from now on, before the beats are found and the file is saved (worker.view_of)
+    state.final_rolls = [roll_of([p]) for _stem, p, line in planned if line.kept]
+    state.final_tracks = [(line.name, line.notes, density(p.notes, secs, ENV_COLUMNS), stem)
+                          for stem, p, line in planned if line.kept]
+    step.phase, step.now = "Finding the tempo and the beats", {"key": "beats"}
+    grid, spec = _beats(planned, beside)
+    if grid is not None:
+        planned = _on_the_beat(planned, grid)
     pm = build_midi(planned)
     curve = D.expression(fade)
     if curve:
@@ -1110,13 +1119,6 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
         for ins in pm.instruments:
             if not ins.is_drum:
                 ins.control_changes += [pretty_midi.ControlChange(11, v, t) for t, v in curve]
-    secs = state.song_seconds or 1
-    # The window shows these tracks from now on, before the beats are found and the file is saved (worker.view_of)
-    state.final_rolls = [roll_of([p]) for _stem, p, line in planned if line.kept]
-    state.final_tracks = [(line.name, line.notes, density(p.notes, secs, ENV_COLUMNS), stem)
-                          for stem, p, line in planned if line.kept]
-    step.phase, step.now = "Finding the tempo and the beats", {"key": "beats"}
-    grid, spec = _beats(planned, beside)
     song_chords = _chords(planned, grid)
     state.score = _score(opts, planned, grid, song_chords)
     if grid is not None and state.score and opts.style:
@@ -1200,6 +1202,17 @@ def _beats(planned, beside: Beside):
     log.info("beats: %d, %d in a bar%s, %.0f %% of the bar lines heard clearly", len(grid.times), grid.meter,
              " (6/8)" if grid.eighths else "", 100 * grid.sure)
     return grid, spec
+
+
+def _on_the_beat(planned, grid):
+    """The notes of the MIDI file on the beat (beats.tighten): the note writer hears some of them too early or too late."""
+    from . import beats
+
+    try:
+        return beats.tighten(planned, grid)
+    except Exception:
+        log.exception("could not put the notes on the beat; they keep the times of the recording")
+        return planned
 
 
 def _chords(planned, grid) -> list:

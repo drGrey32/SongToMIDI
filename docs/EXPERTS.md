@@ -25,7 +25,14 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 | Quick | Demucs htdemucs | vocals, drums, bass, other |
 | Do not separate | — | the whole song goes to the note writer |
 
-- The notes keep the timing of the recording, so the MIDI file plays back like the song. Bar 1 starts at 0 s, so the
+- **Notes on the beat** (`beats.tighten`, 0.38; owner, 2026-12-27: "why is everything not playing on beat"). The note writer hears some notes too early or too late, above all of strings and horns, which get loud slowly. Up to 0.37 the MIDI file
+  kept these errors. Now each note goes to its place in the beat of the recording: sixteenths, triplets or the swing of the song (`rhythm`, `snap`). First, a delay of a whole track up to 40 ms goes away. Notes that are more than 55 ms from
+  each place stay where they are, and so do fast runs (two notes would sound together) and a tremolo. The tempo map still follows the band. Measured on 3 complete RWC songs with true notes: notes more than 35 ms from their true place
+  8.6 to 3.9 % (rock), 17.2 to 14.6 % (fast swing), 0.7 to 0.5 % (pop). On 44 songs with exact notes and made-up errors of 12 ms, 0.4 % of the notes land more than 45 ms from the correct place.
+  In the 22 recordings of the buttons test, 23 % of all notes were less than 5 ms from a place of the beat, and now 83 %. The hits of the Mains next to those of the recording (spectral flux in 5 bands, 1 = the same): 0.36 to 0.39 for all, 0.24
+  to 0.30 for the 10 live songs ("Wonderful Tonight" 0.16 to 0.39, "Desperado" 0.13 to 0.20); 2 songs got a little worse.
+- **The sounds of the app** (`library.speaks`): the strings of the library were heard 76 ms after the start of the note, pads 84 ms. For the user they now start in their middle: 8 ms.
+- The MIDI file plays back like the song. Bar 1 starts at 0 s, so the
   notes move later by less than one bar (the saved MP3 and WAV files move with them). A steady song gets one tempo
   (the slope of a straight line through the beats); a song that changes speed gets a tempo map from the beats,
   smoothed over 9 beats. A steady song that slows down only in its last 16 beats (by 3 % or more) gets one tempo,
@@ -79,6 +86,10 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   bass notes around it (8 beats on each side). Measured: 14 clips of 30 s (GTZAN, marked by hand) have all bar lines
   correct in 64 % (29 % with the notes alone, as before 0.11); on 7 made-up songs with known bars, the bar lines are 0.5 to
   2 ms from the truth on average. When the network cannot run, the notes give the beats.
+  **One speed** (`_one_speed`, 0.38): in a live song, the count could go from one beat to one that is two times as fast. In "Desperado" the verses had 60 beats a minute and the choruses 120, the style played both at 71, and nothing was on the beat.
+  Now such a song is counted again with beats of one length, and this count wins when it fits nearly as well: 95 % of the free count, or 70 % when the speeds differ by a factor of two. Desperado, "We Belong Together" and "This Magic Moment"
+  now have one speed. A bar of one beat is not possible any more. On 169 songs and clips with marked beats (61 Harmonix, 27 RWC, 81 GTZAN), the result is the same as before (beats 0.951, 0.985, 0.891): songs that really change their speed keep it.
+  **Steady**: a band that moves 28 ms or more away from one straight line gets its own beats (0.37: 40 ms). In "Ang Huling El Bimbo" the grid was up to 97 ms beside the band, more than half of a sixteenth note.
 - **Score engine:** beats and bars from `beats.py` (or from the note onsets: autocorrelation tempo, dynamic-programming
   beats, half-time check from kick and snare, metre from the accents on the beats), key by Krumhansl–Kessler profiles, spelling on the
   line of fifths, a 16th-note or triplet grid, and note values split at the strongest metric position (Gould,

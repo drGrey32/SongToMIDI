@@ -4,13 +4,14 @@
    (beatthis). It says for each fiftieth of a second how sure it is of a beat and of a bar line.
 2. `count` finds the one count through the song ("1 2 3 4 1 2 ...") that fits this best: the Viterbi path of a bar
    pointer (Whiteley et al. 2006, Krebs et al. 2015), with the tempo free to move a little and with short bars (a 2/4
-   bar in a 4/4 song) allowed at a cost.
+   bar in a 4/4 song) allowed at a cost. A song never goes from one count to one that is two times as fast.
 3. `refine` moves the beats from the 20 ms steps of the network onto the notes: the drums and the bass say where a beat
    is to a few milliseconds.
+4. `tighten` puts the notes of the MIDI file on their places in the beat. The style uses the same rule (`placed`).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -20,6 +21,8 @@ from .hardware import on_device
 FPS = 50
 SLOWEST, FASTEST = 62, 14      # frames per beat: 48 to 214 beats a minute
 STAY = 100.0                   # how much a change of the tempo from one beat to the next costs
+CHANGES = 1.25                 # beats that are so much longer than others in the same song: maybe a wrong count (`_one_speed`)
+TWICE = 1.7                    # and so much: two times as long, one of the two counts is wrong
 SHORT_BAR = -9.0               # the cost of a bar that ends early
 CLIP = 4.0                     # one very sure frame counts no more than this
 KICK_SNARE = (35, 36, 38, 40)
@@ -27,6 +30,10 @@ NEAR = 0.07                    # s: an onset this close to a beat belongs to it
 NOTES = 0.5                    # how much the notes count in the choice between 3 and 4 beats in a bar
 RARE = 0.25                    # songs with 3 or 6 beats in a bar are rare: they must fit clearly better
 EIGHTH_MAX = 0.42              # s: 6 beats in a bar that are shorter than this are eighth notes
+FAR = 0.055                    # s: a note that is farther than this from its place stays where it is
+CHORD = 0.05                   # s: the notes of a chord start within this time, also when a guitar strums them
+NO_RHYTHM = 0.75               # a track whose notes are nearly as far from the places as chance would put them (1.0) does not go with them
+LATE_COST = 0.25               # a track that is late as a whole must fit so much better
 AROUND = 8                     # beats on each side that say how far the notes are from the grid
 
 
@@ -63,7 +70,22 @@ def count(heard: np.ndarray, parts=()) -> Grid | None:
     none = np.log(1 - beat + 1e-6)
     first = np.clip(np.log(line + 1e-6) - none, -CLIP, CLIP)
     other = np.clip(np.log(np.maximum(beat - line, 1e-6)) - none, -CLIP, CLIP)
-    steps = np.arange(FASTEST, SLOWEST + 1)
+    def fit(a: float, b: float):
+        return _fit(beat, line, first, other, parts, max(FASTEST, round(FPS * a)), min(SLOWEST, round(FPS * b)))
+
+    best = fit(FASTEST / FPS, SLOWEST / FPS)
+    for middles, wide, enough in _one_speed(np.diff(best[1].times)) if best else ():
+        tries = [x for m in middles if (x := fit(m / wide, m * wide))]
+        one = max(tries, key=lambda x: x[2], default=None)
+        if one and one[2] >= enough * best[2]:
+            best = one
+            break
+    return _six(best[1]) if best else None
+
+
+def _fit(beat, line, first, other, parts, fastest: int, slowest: int) -> tuple[float, Grid, float] | None:
+    """(how well it fits, the best count, its score in the path) with beats of fastest to slowest frames: 3, 4 or 6 in a bar"""
+    steps = np.arange(fastest, slowest + 1)
     move = -STAY * np.abs(steps[None, :] / steps[:, None] - 1)             # from one beat length (row) to the next
     best = None
     for m in (3, 4, 6):
@@ -79,8 +101,24 @@ def count(heard: np.ndarray, parts=()) -> Grid | None:
         if m != 4:
             fit -= RARE
         if best is None or fit > best[0]:
-            best = (fit, grid)
-    return _six(best[1]) if best else None
+            best = (fit, grid, total)
+    return best
+
+
+def _one_speed(lengths: np.ndarray) -> list[tuple[tuple[float, ...], float, float]]:
+    """[(lengths of a beat in s, how much shorter and longer the beats around it can be, how well this must fit next to the free count)]: the counts
+    with one speed to try when the free count changes its speed. Nobody plays like this, but the count can go wrong in two ways:
+    - in a soft end, it takes 4 triplets for a beat and not 3 ("We Belong Together", 2026-12-27), or it goes on at another speed;
+    - it counts a soft verse at 60 beats a minute and the chorus, in which the drums play eighth notes, at 120 ("Desperado", 2026-12-27).
+    A song that really changes its speed does not fit so well."""
+    long, short = np.percentile(lengths, (97, 3))
+    if long < CHANGES * short:
+        return []
+    ways = [((float(np.median(lengths)),), 1.18, 0.95)]
+    if long >= TWICE * short:
+        middle = np.sqrt(long * short)
+        ways.append(((float(np.median(lengths[lengths >= middle])), float(np.median(lengths[lengths < middle]))), 1.3, 0.7))
+    return ways
 
 
 def _six(grid: Grid) -> Grid:
@@ -134,6 +172,7 @@ def _path(value: np.ndarray, steps: np.ndarray, move: np.ndarray):
     came = np.full((n, m, k), -1, np.int8)                   # the length of the beat before; -1: the count starts here
     ended = np.zeros((n, k), np.int8)                        # before a bar line: the number of the last beat of the bar
     early = np.full((m, 1), SHORT_BAR)
+    early[0] = -1e6                                          # no song has a bar of one beat
     early[-1] = 0.0
     back, room = move.T.copy(), np.empty((block, m, k, k))
     for a in range(0, n, block):                             # no beat is shorter than a block, so its frames do not need each other
@@ -174,8 +213,8 @@ def _fine(beat: np.ndarray, f: int) -> float:
     return float((w * np.arange(lo, hi)).sum() / w.sum()) if w.max() > 0.2 else float(f)
 
 
-def _onsets(parts) -> tuple[np.ndarray, np.ndarray]:
-    """(times, weights) of the notes that show the beat best: bass drum, snare and bass; all notes without them."""
+def _onsets(parts) -> list[tuple[np.ndarray, np.ndarray]]:
+    """[(times, weights)] of the notes that show the beat: the bass drum, snare and bass, which show it best, and all notes of the band."""
     strong, rest = [], []
     for p in parts:
         notes = np.asarray(p.notes, np.float64)
@@ -192,14 +231,12 @@ def _onsets(parts) -> tuple[np.ndarray, np.ndarray]:
             strong.append(rows)
         elif p.stem != "vocals":                                  # a singer is often before or after the beat
             rest.append(rows)
-    use = [r for r in strong if len(r)]
-    if sum(map(len, use)) < 64:
-        use += [r for r in rest if len(r)]
-    if not use:
-        return np.zeros(0), np.zeros(0)
-    all_ = np.concatenate(use)
-    all_ = all_[np.argsort(all_[:, 0])]
-    return all_[:, 0], all_[:, 1]
+    out = []
+    for rows in (strong, strong + rest):
+        x = np.concatenate([np.zeros((0, 2)), *rows])
+        x = x[np.argsort(x[:, 0])]
+        out.append((x[:, 0], x[:, 1]))
+    return out
 
 
 def weighted_median(x: np.ndarray, w: np.ndarray) -> float:
@@ -209,22 +246,23 @@ def weighted_median(x: np.ndarray, w: np.ndarray) -> float:
 
 
 def refine(grid: Grid, parts) -> Grid:
-    """The same count, with each beat where the notes around it say it is."""
+    """The same count, with each beat where the notes around it say it is: the drums and the bass, or the others where these two do not play."""
     beats = np.asarray(grid.times, np.float64)
-    t, w = _onsets(parts)
-    if len(t) < 16 or len(beats) < 4:
+    notes = _onsets(parts)
+    if len(notes[-1][0]) < 16 or len(beats) < 4:
         return grid
     for near in (NEAR, 0.04):
-        k = np.clip(np.searchsorted(beats, t), 1, len(beats) - 1)
-        k -= (t - beats[k - 1]) < (beats[k] - t)
-        d = t - beats[k]
-        ok = np.abs(d) <= near
-        kk, dd, ww = k[ok], d[ok], w[ok]
         off = np.full(len(beats), np.nan)
-        for i in range(len(beats)):
-            a, b = np.searchsorted(kk, [i - AROUND, i + AROUND + 1])           # the notes are in the order of time, so kk is too
-            if b - a >= 6:
-                off[i] = weighted_median(dd[a:b], ww[a:b])
+        for t, w in notes:
+            k = np.clip(np.searchsorted(beats, t), 1, len(beats) - 1)
+            k -= (t - beats[k - 1]) < (beats[k] - t)
+            d = t - beats[k]
+            ok = np.abs(d) <= near
+            kk, dd, ww = k[ok], d[ok], w[ok]
+            for i in np.flatnonzero(np.isnan(off)):
+                a, b = np.searchsorted(kk, [i - AROUND, i + AROUND + 1])       # the notes are in the order of time, so kk is too
+                if b - a >= 6:
+                    off[i] = weighted_median(dd[a:b], ww[a:b])
         good = np.flatnonzero(~np.isnan(off))
         if len(good) < 2:
             return grid
@@ -267,3 +305,131 @@ def cover(grid: Grid, start: float, end: float) -> Grid:
         t.append(t[-1] + b)
         k.append((k[-1] + 1) % m)
     return Grid(np.array(head + t), np.array(head_k + k), m, grid.sure, grid.eighths)
+
+
+# ---- the notes on the beat -------------------------------------------------------------------------------------------
+
+def rhythm(u: np.ndarray, compound: bool) -> np.ndarray:
+    """The places in a beat (0 to 1) that the notes of the song use: 4 sixteenths, a swing with its own ratio, or
+    triplets. u: the starts of the notes in beats."""
+    if compound:
+        return np.arange(6) / 6
+    f = np.asarray(u) % 1.0
+    choices = [np.arange(4) / 4]
+    if len(f) >= 32:
+        choices.append(np.arange(3) / 3)
+        for s in np.arange(0.54, 0.73, 0.01):
+            choices += [np.array([0, s]), np.array([0, s / 2, 0.5, 0.5 + s / 2])]
+    best = None
+    for c in choices:
+        d = np.min(np.abs(f[:, None] - np.append(c, 1.0)[None]), 1)
+        cost = float(np.mean(np.minimum(d, 0.1))) + 0.004 * len(c) + (0.004 if c is not choices[0] else 0.0) if len(f) else 0
+        if best is None or cost < best[0]:
+            best = (cost, c)
+    return best[1]
+
+
+def _late(u: np.ndarray, places: np.ndarray, beat_s: float) -> float | None:
+    """How late (in beats) all notes of a track are: strings and horns get loud slowly, so the note writer hears them late. None: the notes are nearly
+    as far from the places as chance would put them, as in a tremolo."""
+    if len(u) < 16:
+        return 0.0
+    steps, at = np.diff(np.append(places, 1.0)), np.append(places, 1.0)
+    far = lambda x: float(np.abs(((u - x) % 1.0)[:, None] - at[None]).min(1).mean())
+    late = min(np.arange(-4, 5) * 0.01 / beat_s, key=lambda x: far(x) + LATE_COST * abs(x))
+    return late if far(late) <= NO_RHYTHM * float(np.mean(steps ** 2) / np.mean(steps) / 4) else None
+
+
+def song_rhythm(tracks: list[np.ndarray], compound: bool, beat_s: float) -> np.ndarray:
+    """The places in a beat that the band uses (`rhythm`), without the tracks that have no rhythm of the beat. tracks: the starts of their notes"""
+    tracks = [u for u in tracks if _late(u, rhythm(u, compound), beat_s) is not None] or tracks
+    return rhythm(np.concatenate(tracks) if tracks else np.zeros(0), compound)
+
+
+def snap(u: np.ndarray, places: np.ndarray, compound: bool) -> np.ndarray:
+    """Each start at its exact place. Beats that fit triplets much better get triplets (a fill in a straight song)."""
+    def to(c):
+        c = np.append(c, 1.0)
+        base = np.floor(u)
+        k = np.argmin(np.abs((u - base)[:, None] - c[None]), 1)
+        return base + c[k]
+
+    out = to(places)
+    if compound:
+        return out
+    # beats with other places than the rest of the song: a straight fill in a swing song, triplets, a roll of 32nd notes
+    others = [(to(np.arange(n) / n), at_least) for n, at_least in ((4, 3), (3, 3), (8, 5)) if n != len(places)
+              or not np.allclose(places, np.arange(n) / n)]
+    beat = np.floor(u + 0.1).astype(int)
+    for b in np.unique(beat):
+        sel = beat == b
+        own, new = float(np.abs(out[sel] - u[sel]).mean()), None
+        if own <= 0.03:
+            continue
+        for v, at_least in others:
+            far = float(np.abs(v[sel] - u[sel]).mean())
+            if len(np.unique(v[sel])) >= at_least and far < 0.4 * own:
+                own, new = far, v
+        if new is not None:
+            out[sel] = new[sel]
+    # a single note far from each place, but exactly on a sixteenth note or a triplet (in a straight song: a triplet or a 32nd note)
+    for v, _ in others[:2]:
+        sel = (np.abs(out - u) > 0.07) & (np.abs(v - u) < 0.025)
+        out[sel] = v[sel]
+    return out
+
+
+def placed(u: np.ndarray, places: np.ndarray, compound: bool, beat_s: float) -> np.ndarray:
+    """The starts of the notes of one track (in beats) on their places in the beat. The note writer hears a note some
+    ms too early or too late, above all of strings and voices, and a player is not exact too. These notes stay where they are:
+    - a note that is far from each place (a grace note, or a rhythm that this grid does not have);
+    - one of two notes that come after each other and would then sound at the same moment (a fast run);
+    - all notes of a track that does not go with the places at all (a tremolo)."""
+    if not len(u):
+        return u
+    order = np.argsort(u, kind="stable")
+    back, u = np.argsort(order, kind="stable"), np.asarray(u, np.float64)[order]
+    late = _late(u, places, beat_s)
+    if late is None:                                              # a rhythm of its own: triplets over a straight song
+        places = rhythm(u, compound)
+        late = _late(u, places, beat_s)
+    if late is None:
+        return u[back]
+    u = u - late
+    on = snap(u, places, compound)
+    off = np.abs(on - u)
+    keep = off * beat_s > FAR
+    first = 0
+    for i in range(1, len(u) + 1):                                # the notes at one place: a chord, or notes that were not together
+        if i < len(u) and abs(on[i] - on[first]) < 1e-6:
+            continue
+        if i - first > 1 and (u[i - 1] - u[first]) * beat_s > CHORD:
+            near = first + int(np.argmin(off[first:i]))
+            keep[first:i] |= np.abs(u[first:i] - u[near]) * beat_s > CHORD
+        first = i
+    return np.where(keep, u, on)[back]
+
+
+def tighten(planned, grid: Grid):
+    """The parts of the MIDI file (merge.plan) with their notes on the beat (`placed`). A note keeps its length."""
+    times, index = grid.times, np.arange(len(grid.times), dtype=np.float64)
+    beat = lambda t: np.interp(t, times, index)
+    starts = [beat(np.asarray(p.notes, np.float64)[:, 0]) for stem, p, line in planned if line.kept and stem != "vocals" and len(p.notes)]
+    if not starts:
+        return planned
+    beat_s = float(np.median(np.diff(times)))
+    places = song_rhythm(starts, grid.eighths, beat_s)
+    out = []
+    for stem, p, line in planned:
+        x = np.asarray(p.notes, np.float64).reshape(-1, 4)
+        if line.kept and len(x):
+            inside = (x[:, 0] > times[0]) & (x[:, 0] < times[-1])
+            on = np.where(inside, np.interp(placed(beat(x[:, 0]), places, grid.eighths, beat_s), index, times), x[:, 0])
+            x = np.column_stack([on, x[:, 1] + on - x[:, 0], x[:, 2:]])
+            x = x[np.lexsort((x[:, 2], x[:, 0]))]
+            for pitch in np.unique(x[:, 2]):                       # the next note of the same key stops this one
+                same = np.flatnonzero(x[:, 2] == pitch)
+                x[same[:-1], 1] = np.minimum(x[same[:-1], 1], np.maximum(x[same[1:], 0] - 0.005, x[same[:-1], 0] + 0.02))
+            p = replace(p, notes=x)
+        out.append((stem, p, line))
+    return out
