@@ -38,6 +38,17 @@ def test_an_instrument_that_is_not_there_gets_the_name_of_the_one_that_is():
     assert I.right(53, line(76), sure(voice=0.1, saxophone=0.9)) == ("alto saxophone", 65) and I.right(73, line(50), sure(saxophone=0.9))[1] == 66
 
 
+def test_a_synthesizer_only_when_the_recording_is_very_sure():
+    """Blinding Lights (synth-pop), 2026-12-27: its synthesizers were a voice, a guitar and an organ. The voice got no part of the style."""
+    chords = np.array([[k * 0.5, k * 0.5 + 0.4, 60 + p, 90] for k in range(30) for p in (0, 4, 7)], float)
+    heard = sure(synthesizer=0.98, voice=0.27, organ=0.16)
+    assert I.right(52, line(63), heard) == ("synth lead", 81) and I.right(16, chords, heard) == ("synth pad", 89)
+    assert I.right(48, chords, heard) == ("synth strings", 50)
+    assert I.right(0, chords, heard) is None                                                  # the note writer knows a piano
+    assert I.right(52, line(63), sure(synthesizer=0.8)) is None and I.right(52, line(63), sure(synthesizer=0.95, voice=0.4)) is None
+    assert I.right(24, line(63), sure(synthesizer=0.92, violin=0.9)) == ("string ensemble", 48)                       # strings, and clearly so
+
+
 def test_a_rare_instrument_must_be_confirmed():
     """In 20 real songs, 16 % of the rare names were right, and 58 % of the common ones."""
     assert not I.confirmed(73, sure(violin=0.4)) and I.confirmed(73, sure(flute=0.5)) and I.confirmed(42, sure(violin=0.5))
@@ -71,6 +82,9 @@ def test_the_parts_of_one_instrument_become_one_part(tmp_path, monkeypatch, sile
     assert kept == [("piano", 0, 40, True), ("brass section", 61, 180, True), ("synth pad", 89, 40, True)]
     assert planned[1][2].kept and all(line.into == "trumpet" for _, _, line in out if not line.kept)       # the plan itself does not change
     assert I.check(planned, {}, lambda: None, lambda: None) is planned
+    monkeypatch.setattr(I, "hear", lambda ear, p: {k: np.full(5, v) for k, v in sure(synthesizer=0.98).items()})
+    kept = [(p.name, len(p.notes)) for _, p, line in I.check(planned, {"other": str(path)}, lambda: None, lambda: None) if line.kept]
+    assert kept == [("piano", 40), *[("synth lead", n) for n in (40, 60, 40)], ("synth pad", 40), ("synth lead", 40)]         # each stays a part
 
 
 def test_a_piano_without_a_piano_track_is_the_guitar(monkeypatch):

@@ -79,7 +79,7 @@ change the window. These values override your own taste.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).
-- `instruments.py`: a second opinion about the names of the instruments in the Other track, from the recording (`heard.npz`, made by `tools/instrument_table.py`). It gives a new name only when strings, brass or a saxophone are clear, and a rare
+- `instruments.py`: a second opinion about the names of the instruments in the Other track, from the recording (`heard.npz`, made by `tools/instrument_table.py`). It gives a new name only when strings, brass, a saxophone or a synthesizer are clear, and a rare
   instrument that it does not confirm gets no part of the style: a wrong instrument is worse than none (owner, 2026-12-27). Measure before you let it do more: a free choice made the names worse (EXPERTS).
 - `sounds.py`: `rank` plays the notes of each part with every kind of sound that it can be (`library.py`, `library/sounds.ogg`, MIT, made
   by `tools/sound_library.py`), and compares it with the recording (`ced/`: the network, Apache 2.0; `near.npz` and `sounds.npz`,

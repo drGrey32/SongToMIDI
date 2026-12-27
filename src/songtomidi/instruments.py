@@ -8,7 +8,8 @@ This module is a second opinion. A small network (ced/) hears the separated trac
 music in which people named the instruments, OpenMIC-2018) says how sure it is that each of 20 instruments is there. It does not know which part is
 which, and it is not sure about each sound of a synthesizer. So it does three things only:
 
-- a part gets another name when the recording clearly has strings, brass or a saxophone there, and clearly not what the note writer says;
+- a part gets another name when the recording clearly has strings, brass, a saxophone or a synthesizer there, and clearly not what the note writer
+  says (in "Blinding Lights", a synthesizer was a voice, a guitar and an organ);
 - with Medium quality, a "piano" is the guitar when the separation found a guitar and no piano, and the other way round;
 - a rare instrument that the recording does not confirm is not sure (Part.sure): it stays in the MIDI file, and gets no part of the style. A wrong
   instrument is worse than none.
@@ -40,6 +41,7 @@ FAMILIES = {
 }
 NOT_THERE, THERE = 0.25, 0.6   # the instrument of the name is not in the track, and another one is ...
 CLEARER = 3.0                  # ... and that one is so much surer
+SYNTH = 0.9                    # only a very sure synthesizer is one: each sound that the separation changed is a little like one
 CLEAR = ("strings", "brass", "sax")                              # the families that the table knows well enough to give a new name
 CONFIRMED = 0.35               # a rare instrument is there
 # General MIDI programs of instruments that few songs have: bells, organs, solo strings, horns and woodwinds, and the ones of one country
@@ -96,6 +98,10 @@ def right(program: int, notes: np.ndarray, sure: dict[str, float]) -> tuple[str,
         return None
     there = _families(sure)
     best = max(CLEAR, key=there.get)
+    if sure.get("synthesizer", 0.0) >= max(SYNTH, CLEARER * there[said], CLEARER * there[best]):
+        if float(np.mean(chord_mask(notes))) < 0.3:
+            return "synth lead", 81
+        return ("synth strings", 50) if said == "strings" else ("synth pad", 89)
     if there[said] >= NOT_THERE or there[best] < max(THERE, CLEARER * there[said]):
         return None
     middle = float(np.median(notes[:, 2]))
@@ -143,7 +149,7 @@ def check(planned, tracks: dict[str, str], ear, stop):
         log.info("%s in the Other track: %s%s", p.name, ", ".join(f"{k} {v:.2f}" for k, v in sorted(sure.items(), key=lambda x: -x[1])[:5]),
                  f": it is a {now[0]}" if now else "")
         out[i] = (stem, replace(p, name=now[0], program=now[1]) if now else replace(p, sure=confirmed(p.program, sure)), line)
-        if now:
+        if now and family(now[1]):                             # a song can have more than one synthesizer
             changed.add(family(now[1]))
     for name in changed:                                       # one instrument, not two or three with the same name
         same = [i for i, (stem, p, line) in enumerate(out)

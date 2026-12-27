@@ -194,6 +194,14 @@ def test_each_button_goes_on_as_in_the_song():
     assert all(at["Fill " + x][0] + 1 == at["Main " + x][0] for x in "CD")
 
 
+def test_a_main_is_never_only_drums():
+    """Blinding Lights, 2026-12-27: after the chorus, only the drums play for some bars. They were Main A."""
+    drums = ("verse", 8, "d", 0, False)
+    found = V.choose(song([*SONG[1:4], drums, ("chorus", 8, "dbgs", 4, True), drums, ("chorus", 8, "dbgs", 4, True)]))
+    mains = [range(s["bar"], s["bar"] + s["bars"]) for s in found["sections"] if s["name"].startswith("Main")]
+    assert len(mains) >= 3 and not any(24 <= b < 32 or 40 <= b < 48 for m in mains for b in m)
+
+
 def test_an_intro_starts_with_music():
     """Two empty bars before the guitar are no intro: the player would hear a late start. Two bars with only the drums are one."""
     at = by_name(V.choose(song([("intro", 2, "", 0, False), *SONG])))

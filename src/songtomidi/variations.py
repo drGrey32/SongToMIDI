@@ -76,7 +76,7 @@ FULLER = {"verse": -0.4, "bridge": 0.2, "chorus": 0.3, "solo": 0.5}      # Main 
 EDGE_BARS = 8                  # Intro I has no more bars than this: the ones next to the song. Intro III has two times as many
 RING_S = 2.2                   # s: the last chord of an ending rings at least this long: 1 bar, or 2 bars of a fast song
 LEAD_S = 12.5                  # s: 4 bars lead to it, or 2 when 4 take longer than this
-LATE_START = 0.12              # an intro does not start with a bar that has less than this part of the usual notes
+LATE_START = 0.12              # a bar with less than this part of the usual notes is empty: an intro does not start with it, and a Main has none
 SPARSE = 0.08                  # a bar with less than this part of the usual notes has no chord of the band
 RINGS = 0.4                    # this part of the instruments still sounds in the last chord
 FADED = 10.0                   # dB: a last chord that is so much softer than the song is the end of a fade-out
@@ -103,6 +103,8 @@ class Band:
         self.look = self._look()
         self.bar_s = 60.0 / raw["tempo"] * (1.5 if raw["compound"] else 1.0) * self.meter
         self.plays, self.weight, self.count = self._plays()
+        usual = float(np.median(self.count[self.count > 0])) if self.count.any() else 0.0
+        self.empty = self.count < LATE_START * usual                                 # no instrument plays there, or one note: maybe the drums
 
     def _at(self, t: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(the bar of each note, its place in the bar in sixteenths, the rows of the notes that are in a bar)"""
@@ -293,7 +295,7 @@ def windows(band: Band, spans, bad: np.ndarray, odd: np.ndarray, like: np.ndarra
             places = range(a, b - size + 1)
             for at in [x for x in places if opens[x] or (size == 2 and (x - a) % 2 == 0)] or places[:1]:
                 w, then = np.arange(at, at + size), at + size
-                if not band.whole[w].all():
+                if not band.whole[w].all() or band.empty[w].any():                   # only the drums: a rest of the band
                     continue
                 v = extra - TOO_SHORT * (size * band.bar_s < SHORTEST_S) - EVEN * even(band, w)
                 v -= INSIDE * float(min(2.0, bad[w].sum())) + 0.05 * float(np.clip(odd[w[-1]], 1, 4) - 1)
@@ -301,7 +303,7 @@ def windows(band: Band, spans, bad: np.ndarray, odd: np.ndarray, like: np.ndarra
                 if then < band.n and band.starts_with(then) == band.starts_with(at):          # the song goes from its last bar to its first chord
                     v += LOOPS * (1 - min(1.0, band.apart([then], [at])))
                 out.append((v + LIKE * float(like[np.ix_(own, w)].max(1).mean()), at, size))
-    return out or [(-9.0, spans[0][0], min(spans[0][1] - spans[0][0], 4))]
+    return out
 
 
 def pick(band: Band, parts: list[tuple[int, int, str]], bad, odd, like, opens) -> list[dict]:
@@ -311,6 +313,9 @@ def pick(band: Band, parts: list[tuple[int, int, str]], bad, odd, like, opens) -
     for a, b, role in parts:                                    # only the bars that are nearly the best ones of their part
         some = windows(band, [(a, b)], bad, odd, like, opens)
         found += [{"role": role, "bars": np.arange(at, at + size), "good": v} for v, at, size in some if v >= max(some)[0] - NEARLY]
+    if not found:                                               # a very short song, or only drums
+        a, b, role = parts[0]
+        found = [{"role": role, "bars": np.arange(a, min(b, a + 4)), "good": 0.0}]
     bars = np.concatenate([np.arange(a, b) for a, b, _ in parts])
     roles = np.concatenate([[role] * (b - a) for a, b, role in parts])
     counts = np.array([COUNTS.get(role, 1.0) for role in roles])
@@ -438,10 +443,9 @@ def intros(band: Band, parts, home: tuple[int, bool], sure: np.ndarray, repeats:
             else:
                 runs.append([a, b, after])
     begin = runs[0] if runs and runs[0][0] == parts[0][0] else None                                    # the song begins with it
-    usual = float(np.median(band.count[band.count > 0])) if band.count.any() else 0.0
     hits = (band.drums > 0).sum((1, 2)) if band.drums is not None else np.zeros(band.n)
     for r in runs:                                              # nothing yet, or one note: a listener hears a late start
-        while r[0] < r[1] and band.count[r[0]] < LATE_START * usual and hits[r[0]] < band.meter:
+        while r[0] < r[1] and band.empty[r[0]] and hits[r[0]] < band.meter:
             r[0] += 1
     own = lambda r: any(b in repeats for b in range(max(r[0], r[1] - EDGE_BARS), r[1]))                # bars that a Main has
     runs = sorted((r for r in runs if r[1] > r[0] and r[2] in ("verse", "chorus") and (r[1] - r[0] >= 4 or r[1] == main or r is begin)),
@@ -698,7 +702,7 @@ def choose(raw: dict) -> dict:
     out += [(name, *x) for name, x in ends.items()]
     phrases = []
     for a, b, role in parts:
-        _, at, size = max(windows(band, [(a, b)], sure, odd, like, opens))
+        _, at, size = max(windows(band, [(a, b)], sure, odd, like, opens), default=(0.0, a, min(b - a, 4)))
         if role in ("intro", "ending"):
             tag = role
         else:                                                  # the Main with this name whose band is most alike
