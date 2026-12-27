@@ -442,7 +442,6 @@ def sounds(filename: str, wav: str, out_dir: str, models_dir: str, on_progress, 
 
 LOOKS, LOOK_S = 4, 10.0         # how many, and s: the pieces of a long Vocals track that show if there are backing vocals. audio-separator
                                 # gives the model a much shorter view of a sound under 10 s, which takes longer and is less exact
-SOFTER = 0.8                    # in the loudest pieces, the backing vocals can be so much softer than in the whole song (measured, EXPERTS)
 
 
 def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str, on_progress: Callable[[str, float, float | None], None],
@@ -464,17 +463,16 @@ def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str,
         return lead, backing
 
     def one_singer(split) -> bool:
-        piece, found = os.path.join(out_dir, "piece.wav"), 0.0
-        with sf.SoundFile(vocals) as f:
-            sound = [A.read_part(f, at, at + LOOK_S) for at in A.loudest(vocals, LOOKS, LOOK_S)]
-            rate = f.samplerate
-        enough = (SOFTER * least) ** 2 * sum(A.rms(x.mean(1)) ** 2 for x in sound)
-        for x in sound:
-            sf.write(piece, x, rate, subtype="FLOAT")
-            found += A.rms(A.read_mono(voices(split, piece)[1])[0]) ** 2
-            if found >= enough:
-                return False
-        return bool(sound)
+        """Fewer than two pieces have backing vocals. One is not enough: in a short piece, the model can take the lead voice itself for them."""
+        piece, pieces, found = os.path.join(out_dir, "piece.wav"), A.loudest(vocals, LOOKS, LOOK_S), 0
+        for i, at in enumerate(pieces):
+            with sf.SoundFile(vocals) as f:
+                x = A.read_part(f, at, at + LOOK_S)
+                sf.write(piece, x, f.samplerate, subtype="FLOAT")
+            found += A.rms(A.read_mono(voices(split, piece)[1])[0]) >= least * A.rms(x.mean(1))
+            if found >= 2 or found + len(pieces) - i - 1 < 2:
+                break
+        return bool(pieces) and found < 2
 
     os.makedirs(out_dir, exist_ok=True)
     with loaded(choice.voices, out_dir, models_dir, on_progress, device) as split:
