@@ -145,7 +145,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   this test), played with a sound set, so that the notes and the instruments are known. The rules were made with 26 of them:
 
   The second pair of columns is 22 real recordings that went through the whole program with Medium quality (10 English, 6 Filipino, 5 Spanish, 1 Ilocano; country, soul, funk, disco, rock, synth-pop, reggaeton, salsa, bachata,
-  bolero, tejano, ballads, folk; 6 of them complete or nearly, 16 as pieces of 80 s):
+  bolero, tejano, ballads, folk; 5 of them from 111 to 253 s long, 17 as pieces of 80 s):
 
   | | MIDI, 0.36 | MIDI, 0.37 | Recordings, 0.36 | Recordings, 0.37 |
   |---|---|---|---|---|
@@ -162,7 +162,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | Songs with a break as busy as a Main | 50 % | 18 % | | |
 
   Of the fills in songs that have a clear drum fill, 87 % use one of the song; 56 of 243 fills are in songs without any, and get the short one. The style as a whole sounds only a little more like the recording than before: the
-  likeness that CED-tiny hears between each 10 s of the band and the nearest Main went from 0.45 to 0.47, better in 13 of the 22 songs. The notes, not the choice of the bars, are the limit there.
+  likeness that CED-tiny hears between each 10 s of the band and the nearest Main went from 0.45 to 0.47, better in 13 of the 22 songs.
   The note writer finds the fills: in 4 real songs, 81 to 90 % of the drum hits are found in the bars before a new part, and 82 to 94 % in the others (a fast metal song: 43 and 50 %). A **hole** is the exception:
   no hit for two beats, while the recording has drums as loud as in other bars (`hole`).
   **Tested and not used:** a vote of the repeats of a verse or chorus about each note (a note that only one of them has goes away, a note that most have is added). In 4 real songs, the notes got no better
