@@ -5,10 +5,10 @@ holds. The facts come from the Reference Manual of the PSR-SX720 (pages 20 to 32
 keyboards (EXPERTS, "The style file").
 
 The player gives the chords, as in each style: a Main, a fill or a break plays the chord that the player holds. So each bar is written over the
-chord C, and the keyboard moves it. When the player plays the chords of the song, the notes of the song come back. When the player holds another chord, or
-one chord all the time, each instrument stays about where it is and does not jump an octave from bar to bar (`_high_key`). Each part has two versions, one
-for major chords and one for minor chords, as the intros of Yamaha's styles have. An intro and an ending have their own chords: the player holds
-one chord, the first chord of the key.
+chord C, and the keyboard moves it. When the player plays the chords of the song, the notes of the song come back. When the player holds another
+chord, or one chord all the time, each instrument stays about where it is and does not jump an octave from bar to bar (`_high_key`). Each part has
+two versions, one for major chords and one for minor chords, as the intros of Yamaha's styles have. An intro and an ending have their own chords: the
+player holds one chord, the first chord of the key.
 
 SongToMIDI has no connection with Yamaha.
 """
@@ -80,15 +80,17 @@ def _up(root, high: int = HIGH_KEY):
 
 def _high_key(notes: np.ndarray, held: list[tuple[int, bool]], meter: int, then: float | None = None) -> tuple[int, float]:
     """(the "High Key" of an instrument in a section, the pitch in the middle of its first bar over the chord C). The notes of the song come back with
-    each value, but over one chord a bar in F can sound an octave under the bar in G before it. This is the value with the smallest steps from bar to bar,
-    and into what comes next (then; else the section itself, again). The keyboard also plays other chords near the usual pitch of the instrument."""
+    each value, but over one chord a bar in F can sound an octave under the bar in G before it. This is the value with the smallest steps from bar to
+    bar, and into what comes next (then; else the section itself, again). The keyboard also plays other chords near the usual pitch of the
+    instrument."""
     at = (notes[:, 0] + 1e-6).astype(int)
     root, bar = np.array([r for r, _ in held])[np.minimum(at, len(held) - 1)], at // meter
     every, usual, best = np.arange(12), np.median(notes[:, 2]), (np.inf, 0, HIGH_KEY, 0.0)
     for high in range(12):
         over = notes[:, 2] - _up(root, high)
         line = [float(np.median(over[bar == b])) for b in np.unique(bar)]
-        cost = float(np.abs(np.diff([*line, line[0] if then is None else then])).mean() + AWAY * np.abs(np.median(over) + _up(every, high) - usual).mean())
+        steps = np.abs(np.diff([*line, line[0] if then is None else then])).mean()
+        cost = float(steps + AWAY * np.abs(np.median(over) + _up(every, high) - usual).mean())
         best = min(best, (round(cost, 6), abs(high - HIGH_KEY), high, line[0]))
     return best[2:]
 

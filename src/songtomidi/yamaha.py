@@ -28,7 +28,7 @@ from . import balance, keyboards, library, variations
 from . import chords as C
 from .audio import read_part
 from .merge import chord_mask, same_notes
-from .variations import CRASHES, FADE, KICKS, NAMES, ONE_BAR, SNARES, TOMS, tonic
+from .variations import CRASHES, FADE, FILL_HITS, KICKS, NAMES, ONE_BAR, SNARES, TOMS, tonic
 
 PPQ = 480
 # part, name in the window, MIDI channel (0 = channel 1): the channels that a style file uses
@@ -43,7 +43,7 @@ NO_KEYBOARD = "none"
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 82))
 LEVEL_MAX = 84.2               # dB: the user can move a level slider from one end to the other (volume 1 to 127)
 LONGEST = 32                   # bars: a style has no longer sections (Style Creator, Pattern Length)
-PLAN = 7                       # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
+PLAN = 8                       # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
 GM = """Grand Piano|Bright Piano|Electric Grand|Honky-tonk|E.Piano 1|E.Piano 2|Harpsichord|Clavi|Celesta|Glockenspiel|
@@ -153,7 +153,7 @@ def tracks_of(planned) -> list[dict]:
                 rows = [(line.name, notes[~extra]), ("Percussion", notes[extra])]
         for name, x in rows:
             out.append({"id": len(out), "name": name, "stem": stem, "drums": bool(p.is_drum),
-                        "program": int(p.program), "pan": int(p.pan), "near": list(p.near), "notes": x})
+                        "program": int(p.program), "pan": int(p.pan), "near": list(p.near), "sure": bool(p.sure), "notes": x})
     return out
 
 
@@ -198,6 +198,14 @@ def _copies(tracks: list[dict], loud: dict) -> set[int]:
     return out
 
 
+def _leaks(tracks: list[dict], loud: dict) -> set[int]:
+    """The tracks of an instrument that is not in the song: its separated track has only what leaked from the others, much softer than they are. In
+    the style it would be as loud as the others (balance.py)."""
+    top = {k: float(np.percentile(np.asarray(v, np.float64), 85)) for k, v in loud.items() if k != "vocals" and len(v)}
+    return {t["id"] for t in tracks if t["stem"] in top and top[t["stem"]] < max(top.values()) - LEAK_DB}
+
+
+LEAK_DB = 20.0                 # dB: so much softer than the loudest instrument, in their loud bars
 COPY, COPY_DB = 0.45, 3.0      # a soft copy: this part of its notes are also in the guitar or the piano, and those are so much louder (dB)
 CONTRABASS = 43
 BASS_FIRST = 1.5               # the bass guitar of the Bass track is the bass, also when a synthesizer bass plays a little more
@@ -359,7 +367,7 @@ def _buttons(raw: dict) -> dict:
 def _parts(tracks: list[dict], beats: np.ndarray, lines, sections: list[dict], loud: dict | None) -> dict[int, str]:
     """The part of the style for each track (assign), from what plays in the bars of the sections."""
     heard = presence(tracks, _half_beats(beats, lines, sections), loud)
-    for k in _copies(tracks, loud or {}):
+    for k in _copies(tracks, loud or {}) | _leaks(tracks, loud or {}) | {t["id"] for t in tracks if not t.get("sure", True)}:
         heard[k] = 0 * heard[k]
     plays = {t["id"]: _plays(t["notes"], beats, lines, sections) for t in tracks}
     for k in (k for k, on in plays.items() if not on and any(plays.values())):
@@ -483,12 +491,13 @@ def _beat_s(raw: dict) -> float:
 
 
 def _layout(sections: list[dict], bars: int) -> tuple[list[dict], list[tuple[int, int]]]:
-    """How the sections fit into the song: (the ones whose bars another section has too, the bars that no section has: [(first, last + 1)])."""
+    """How the sections fit into the song: (the ones that come after it, the bars that no section has: [(first, last + 1)]). A section comes after
+    the song when another section has its bars too, and a fill always: it has the band of its Main and the drums of the song."""
     free, twice = np.ones(bars, bool), []
     # Intro II and III and Ending II and III come last: they have the bars of Intro I and Ending I
     for s in sorted(sections, key=lambda s: (s["name"][-1] in "23", s["name"] in ONE_BAR, s["name"].startswith("Main"))):
         a, b = s["bar"], s["bar"] + s["bars"]
-        if free[a:b].all():
+        if free[a:b].all() and not s["name"].startswith("Fill"):
             free[a:b] = False
         else:
             twice.append(s)
@@ -536,6 +545,8 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
     lift = [*(raw.get("lift") or []), *[0] * len(lines)]
     away = lambda x: lift[max(0, int(np.searchsorted(lines, x + 1e-6, "right")) - 1)]
     in_order = {part: sorted(rows if part in DRUM_PARTS else [(x, y, p - away(x), v) for x, y, p, v in rows]) for part, rows in notes.items()}
+    played = {part: _sounding(np.array(rows) - [lines[0], lines[0], 0, 0], len(lines) - 1, raw["meter"]) for part, rows in in_order.items()}
+    usual = {part: float(np.median(x[x > 0])) if x.any() else 0.0 for part, x in played.items()}
 
     def bars(first: int, count: int, parts) -> tuple[list[int], list[int], dict[str, np.ndarray]]:
         """(bar lines, lift of each bar, the notes of these parts) of some bars of the song."""
@@ -563,15 +574,46 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
 
     sections, at, meter, none = [], {s["name"]: s for s in c["sections"]}, raw["meter"], np.zeros((0, 4))
 
+    @functools.cache
+    def loop(bar: int, count: int) -> dict[str, np.ndarray]:
+        """What a Main plays: the instruments that belong to it, without the crash that opens this part of the song."""
+        here = _steady(bars(bar, count, in_order)[2], count, meter, usual)
+        return {p: _no_crash(x) if p in DRUM_PARTS else x for p, x in here.items()}
+
+    def main_notes(main: dict) -> dict[str, np.ndarray]:
+        return loop(main["bar"], main["bars"])
+
+    def main_bars(main: dict, k: int) -> dict[str, np.ndarray]:
+        """Bar k of what a Main plays"""
+        out = {p: _cut(x, k * meter, (k + 1) * meter, drums=p in DRUM_PARTS) for p, x in main_notes(main).items()}
+        return {p: np.array(x, np.float64).reshape(-1, 4) for p, x in out.items() if x}
+
     def fill_of(main: dict) -> dict[str, np.ndarray]:
         """The drums of this Main with a short fill (variations.fill_in)"""
-        groove = _steady(bars(main["bar"], main["bars"], [p for p in in_order if p in DRUM_PARTS])[2], main["bars"], meter)
-        out = {p: variations.fill_in(_no_crash(groove.get(p, none)), meter, places, _beat_s(raw)) for p in DRUM_PARTS}
-        return {p: x for p, x in out.items() if len(x)}
+        out = {p: variations.fill_in(main_notes(main).get(p, none), meter, places, _beat_s(raw)) for p in DRUM_PARTS}
+        return {p: np.array(one_by_one(x), np.float64) for p, x in out.items() if len(x)}
+
+    def fill_drums(main: dict, song: dict[str, np.ndarray], bar: int) -> dict[str, np.ndarray]:
+        """The drums of a fill: the groove of its Main, and in the second half of the bar the fill of the song (song: its drums in this bar). When
+        this is no fill, or the note writer has a hole there: a short fill on the last beat."""
+        groove, every = main_bars(main, main["bars"] - 1), np.concatenate([song.get(p, none) for p in DRUM_PARTS])
+        half = meter / 2 if meter % 2 == 0 else meter - 2
+        rolls = np.isin(every[:, 2], SNARES + TOMS) & (every[:, 0] >= half - 0.05)
+        usual = np.concatenate([groove.get(p, none) for p in DRUM_PARTS])
+        more = rolls.sum() - (np.isin(usual[:, 2], SNARES + TOMS) & (usual[:, 0] >= half - 0.05)).sum()
+        if not variations.is_kit(usual) or more < FILL_HITS or variations.hole(raw, bar, every):
+            return fill_of(main)
+        out = {}
+        for p in DRUM_PARTS:
+            a, b = groove.get(p, none), song.get(p, none)
+            x = np.concatenate([a[a[:, 0] < half - 0.05], b[b[:, 0] >= half - 0.05]])
+            if len(x):
+                out[p] = np.array(one_by_one(x), np.float64)
+        return out
 
     for s in c["sections"]:
         own, up, here = bars(s["bar"], s["bars"], in_order)
-        home, made = None, False
+        chords_, home, made = own, None, False
         main = at.get("Main " + s["name"][-1]) if s["name"].startswith("Fill") else None
         then = at.get("Main A") if s["name"].startswith("Intro") else main           # what the keyboard plays after it
         if s["name"] == "Break":                                 # after it, the keyboard goes on with the Main that played before
@@ -580,14 +622,14 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
                 around = next((x for n, x in at.items() if n.startswith("Main") and x["bar"] <= s["bar"] < x["bar"] + x["bars"]), at.get("Main A"))
                 here = variations.stop({p: x for p, x in here.items() if p not in DRUM_PARTS}, fill_of(around) if around else {}, meter, _beat_s(raw))
                 here = {p: np.array(one_by_one(x), np.float64) for p, x in here.items()}
-        if main:                                                 # the bar of the song, with all its instruments
-            here = here or bars(main["bar"] + main["bars"] - 1, 1, in_order)[2]          # a silent bar: the last one of the Main
-            made_up = fill_of(main)
-            kit = lambda x: any(variations.is_kit(v) for p, v in x.items() if p in DRUM_PARTS)
-            if not kit(made_up) or variations.hole(raw, s["bar"], np.concatenate([here.get(p, none) for p in DRUM_PARTS])):
-                here = {**{p: x for p, x in here.items() if p not in DRUM_PARTS}, **made_up}
+        if main:                                                 # the last bar of the Main goes on, with the drum fill of the song
+            last = main["bar"] + main["bars"] - 1
+            song_drums = {p: x for p, x in here.items() if p in DRUM_PARTS}
+            chords_, up, _ = bars(last, 1, ())
+            here = {p: x for p, x in main_bars(main, main["bars"] - 1).items() if p not in DRUM_PARTS}
+            here.update(fill_drums(main, song_drums, s["bar"]))
         elif s["name"].startswith("Main"):
-            here = {p: _no_crash(x) if p in DRUM_PARTS else x for p, x in _steady(here, s["bars"], meter).items()}
+            here = main_notes(s)
         elif s["name"].startswith("Ending"):
             last_bar, final = s["bar"] + s["bars"], raw.get("final")
             made = not final or c["beat"] != 0 or not s["bar"] < final[0] < last_bar <= final[1]
@@ -604,7 +646,7 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
         short = s["name"] == "Break" or home == 0
         lands = None if s["name"].startswith(("Main", "Ending")) else _landing(in_order, here, beats_, own[-1], then and lines[then["bar"]])
         sections.append({"name": s["name"], "bars": (s["bar"], s["bar"] + s["bars"]), "lines": own, "beats": beats_,
-                         "seconds": beats_ * _beat_s(raw), "notes": here, "chords": own, "lift": up, "home": home, "made": made, "lands": lands,
+                         "seconds": beats_ * _beat_s(raw), "notes": here, "chords": chords_, "lift": up, "home": home, "made": made, "lands": lands,
                          "short": short})
     for first, end in _layout(c["sections"], len(lines) - 1)[1] if song else ():
         own, up, here = bars(first, end - first, in_order)
@@ -635,15 +677,24 @@ def _in_gaps(first: list[tuple], more: list[tuple]) -> list[tuple]:
 
 
 TIME_KEEPERS = (42, 44, 46, 51, 53, 59)
-STEADY = 0.3                                                    # an instrument plays in this part of the bars of a Main at least
+LITTLE = 0.25                                                  # less than this part of what an instrument usually plays in a bar is a few notes only
+STEADY = 0.5                                                    # an instrument plays in this part of the bars of a Main at least
 LAST = 0.01                                                     # beats: the last moment of a fill
 CRASH = (60, 85)                                                # the velocity of the crash there (real style files: 71 in the middle)
 
 
-def _steady(notes: dict[str, np.ndarray], bars: int, meter: int) -> dict[str, np.ndarray]:
-    """The instruments that belong to a Main: one that plays in a bar or two only would come and go in each round."""
-    share = lambda x: np.mean([np.any((x[:, 0] < (b + 1) * meter - 0.1) & (x[:, 1] > b * meter + 0.1)) for b in range(bars)])
-    return {p: x for p, x in notes.items() if share(x) >= STEADY} or notes
+def _sounding(x: np.ndarray, bars: int, meter: int) -> np.ndarray:
+    """How many beats of each bar a part sounds. x: rows (start, end in beats, ...)."""
+    edges = np.arange(bars + 1) * meter
+    x = np.asarray(x, np.float64).reshape(-1, 4)
+    return np.array([np.clip(np.minimum(x[:, 1], b) - np.maximum(x[:, 0], a), 0, None).sum() for a, b in pairwise(edges)])
+
+
+def _steady(notes: dict[str, np.ndarray], bars: int, meter: int, usual: dict[str, float]) -> dict[str, np.ndarray]:
+    """The instruments that belong to a Main: one that plays in a bar or two only would come and go in each round, and one that plays much less than
+    in the rest of the song (usual: `_sounding` of its usual bar) is one that leaked into another track, or a few notes that lead somewhere else."""
+    share = lambda p, x: np.mean(_sounding(x, bars, meter) >= LITTLE * usual[p])
+    return {p: x for p, x in notes.items() if share(p, x) >= STEADY} or notes
 
 
 def _landing(in_order: dict[str, list], own: dict[str, np.ndarray], beats: float, line: float, main: float | None) -> tuple[str, int, float] | None:
@@ -894,11 +945,13 @@ def _why(raw: dict) -> dict[int, str]:
     """{track: why it is off at the start}: the user sees each track of the song, and must not think that SongToMIDI missed one."""
     tracks = [{**t, "notes": np.asarray(t["notes"], np.float64).reshape(-1, 4)} for t in raw["tracks"]]
     off = [t for t in tracks if not t["part"]]
-    copies = _copies(tracks, raw.get("loud") or {}) if off else set()
+    copies, leaks = (find(tracks, raw.get("loud") or {}) if off else set() for find in (_copies, _leaks))
     out = {}
     for t in off:
         out[t["id"]] = ("You sing or play this part" if t["stem"] == "vocals" else "Sounds like a voice" if family(t["program"]) == "voice"
                         else "Has the notes of another instrument" if t["id"] in copies
+                        else "Too soft: the sound of the other instruments" if t["id"] in leaks
+                        else "The recording does not confirm this instrument" if not t.get("sure", True)
                         else "The style has no free part for it" if _plays(t["notes"], np.asarray(raw["beats"]), raw["lines"], raw["sections"])
                         else "Plays only in other bars of the song")
     return out

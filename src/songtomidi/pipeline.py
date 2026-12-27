@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from . import audio as A
-from . import card, names, sounds
+from . import card, instruments, names, sounds
 from . import dynamics as D
 from .live import LiveNotes, LiveSound
 from .merge import FAMILIES, Part, build_midi, density, one_key_at_a_time, plan, stem_title
@@ -1097,6 +1097,7 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
     finally:
         levels.close()
     step.phase, step.now = "Finding the nearest sounds", {"key": "sounds"}
+    planned = instruments.check(planned, stems.get("other") or "", sounds.Ear, state.check_stop)
     planned = sounds.choose(planned, paths, state.song_seconds or 0.0, state.check_stop)
     names.give(planned)
     state.merge_lines = [line for _, _, line in planned]

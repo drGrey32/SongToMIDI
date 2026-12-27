@@ -121,8 +121,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   bars before the singer are the intro, the bars after the last word are the ending, and a "chorus" with no voice is an
   interlude. SongToMIDI has its own code for the network (`allin1/`), so it needs no other library. A song that was not separated has no such parts:
   then phrases that sound alike give them.
-- **The buttons** (`variations.py`, 0.34). Each button is a piece of the song itself, and it joins the next one as in the recording (owner, 2026-12-26: "I want it to sound like
-  an actual real song"). The player still uses the buttons in any order and holds any chord. The 39 different style files of Yamaha keyboards that JJazzLab has give the lengths:
+- **The buttons** (`variations.py`, 0.37). A Main is a groove: the usual band of a part of the song, the same from its first beat to its last. The owner, 2026-12-27: "when it loops, it starts quiet and gets
+  busy again and again, which is not how a real song works", and "their fills sound so random and do not transition well into the main". The rules of 0.34 took the parts that differ the most, in phrases of up to 8 bars, so a
+  Main could be a stop, one instrument alone, or a phrase in which the band comes in bar by bar. The 39 different style files of Yamaha keyboards that JJazzLab has give the lengths:
 
   | In Yamaha's styles | |
   |---|---|
@@ -130,35 +131,19 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | Fill In | 1 bar, always; the band goes on in it |
   | Ending | 1 to 3 bars (I), 2 to 8 (II): the last chord on beat 1 of the last bar in most of them, and it rings for the whole bar |
 
-  `variations.py` looks at what the band does in each bar: which instruments play (from the level of each separated track), how loud, and the pattern
-  of the drums. A part of the song where the band changes is cut in two. Parts with the same name and the same band are one group. A to D are the groups that
-  differ the most, first a verse and a chorus; of two verses, the one after the intro comes first, then the one with fewer instruments.
+  `variations.py` looks at what the band does in each bar: which instruments play (from the level of each separated track), how loud, how many notes, and the pattern of the drums.
 
   | Button | What it is |
   |---|---|
-  | Main A to D | A whole phrase of 8 or 4 bars that starts where a phrase of the song starts, with the same band in all its bars and no drum fill inside, best one after which the song starts the same phrase again (`window`), and the one that gives the most of the song back when it plays in all its parts (`alike`). Of two good places, the first one after the intro. An instrument that plays in fewer than 30 % of the bars is not in it |
-  | Fill In | The bar before the phrase of its Main, with all its instruments and its own drums (`fill`). When another phrase of the same part has a clearer drum fill and the same band before it: that bar |
+  | Main A to D | 4 bars, or 2 when 4 take more than 17 s or no 4 bars are even (8 only in a song with very short bars). `even` says what it costs that an instrument is not in all of them, that a bar is softer or has fewer notes, or that the drums change. `pick` takes the four grooves that together sound like as much of the song as possible, a verse and a chorus first: a rare moment is like few bars, so it is no Main. A is the smallest band and D the fullest. An instrument that plays in less than half of the bars, or with less than a quarter of what it usually plays, is not in it (`yamaha._steady`) |
+  | Fill In | The last bar of its Main, and the drum fill of the song in the second half of the bar (`fill`, `yamaha._arrange`). When the song has no clear fill, or the note writer has a hole there: a short fill on the last beat (`fill_in`) |
   | Intro I, II, III | They end where a verse or a chorus starts (`intros`). I: the intro of the song, 8 bars at most. II: its last 4 or 2 bars. III: all of an intro that is longer than 8 bars (16 at most), else the next place where the band plays alone before the singer |
-  | Break | The bar of the song where the drums or the band stop and start again, or its clearest drum fill (`pause`). Only when there is none: the band plays beat 1 of a bar and stops, and the drums go on with a short fill (`stop`) |
+  | Break | The bar of the song where the drums or the band stop and start again (`pause`). When there is none: the band plays beat 1 of a bar and stops, and the drums go on with a short fill (`stop`) |
   | Ending I, II, III | The last bars of the song with its own last chord (`final`): about 4 bars before it (2 in a slow song), 1 bar, about 8 bars, I and III from the start of a phrase. A song that fades out or stops with no last chord: the bars that lead best to the chord of the key, and this chord for each instrument (`ending`, `last_chord`), which rings for 1 bar, or 2 in a fast song, and dies away |
 
-  Measured on 28 full pop songs (27 of the RWC Popular Music Database with the parts that people marked, only for this test, with 20 % errors in the notes on purpose) and on the real notes of 4 of them:
-
-  | | 0.33 | 0.34 |
-  |---|---|---|
-  | Notes in a fill that the song has at that place | 56 % | 99 % |
-  | The same in the endings | 72 % | 94 % |
-  | The same in the second intro | 52 % | 100 % |
-  | Fills that are the bar before their Main | 35 % | 73 % (the others lead into another place of the same part) |
-  | The intro goes on into Main A as in the song | 22 % | 50 % (the others go into a chorus, or into another verse) |
-  | After the last bar of a Main, the song itself plays its first chord again | 46 % | 63 % |
-  | Mains that start where people say that a part starts | 67 % | 75 % |
-  | Mains inside one part of the song | 97 % | 96 % |
-  | Bars in which another band plays than in the rest of the Main | 4 % | 6 % |
-
-  Up to 0.33, a fill of the song stayed only when it started with the groove of its Main (40 of 103), and the last bar of the Main gave the band. The reason was that the note writer
-  could be wrong in a fill. It is not: in 4 real songs, 81 to 90 % of the drum hits are found in the bars before a new part, and 82 to 94 % in the others (a fast metal song: 43 and 50 %). A **hole** is the exception:
-  no hit for two beats, while the recording has drums as loud as in other bars (`hole`, 8 of 123 fills). Then the Main goes on with a short fill on the last beat: snare, then toms, a little louder each time (`fill_in`).
+@@TABLE@@
+  The note writer finds the fills: in 4 real songs, 81 to 90 % of the drum hits are found in the bars before a new part, and 82 to 94 % in the others (a fast metal song: 43 and 50 %). A **hole** is the exception:
+  no hit for two beats, while the recording has drums as loud as in other bars (`hole`).
   **Tested and not used:** a vote of the repeats of a verse or chorus about each note (a note that only one of them has goes away, a note that most have is added). In 4 real songs, the notes got no better
   (drums 0.4 to 4 % worse, the others within 1 %): the note writer makes the same errors each time, and a band does not play each verse the same.
 
@@ -212,6 +197,17 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   fill, 2 to 6 for an intro and 4 or 5 for an ending. It never fills Intro I, Break and Ending I (page 29), and the setting for the texts
   of the file is off at first (page 13). It converts the notes of the Mains and fills with its own chord analysis. The manual does not
   say that it uses the XF chords, so the notes must make the chord clear.
+- **Is this instrument really in the song?** (`instruments.py`, 0.37; owner, 2026-12-27: "why is it assigning a completely different instrument compared to the original song"). The note writer names the parts of the
+  Other track, and in 20 s of 20 real songs 14 of 38 names had the correct group: the common names (piano, guitar, strings, brass section, synthesizer) in 58 % of the parts, the rare ones (flute, cello, bassoon,
+  vibraphone, organ ...) in 16 %. In "Vivir Mi Vida" (Marc Anthony), trumpets and trombones became a banjo, a guitar and a choir. Now a table hears the Other track too: 20 logistic regressions on the numbers of CED-tiny, trained with
+  10,000 pieces of real music from OpenMIC-2018 (`tools/instrument_table.py`). On pieces of artists that it did not know, it is right for guitar 96 %, piano 97 %, violin 90 %, trumpet 87 %, trombone 85 %, saxophone 87 %, flute 86 %,
+  ukulele 77 % (the lowest). It hears the 3 pieces of 10 s in which a part plays the most, and the whole track. A part gets a new name when strings, brass or a saxophone are clearly there (60 %, and 3 times as sure as the name) and the
+  name is not; parts that are then the same instrument become one. A rare instrument that it does not confirm (35 %) gets no part of the style: of 16 such parts, 13 had a wrong name. In the style, half of the names in the Other track are
+  now right (0.36: 37 %), and most of the others are a synthesizer pad in place of strings, or a soft copy of the piano.
+  **Tested and not used:** a new name whenever the table hears another instrument better (26 % right: it hears an accordion in synthesizers), the 527 sounds of the network itself (11 % in the Other track), only the sound of the notes of one
+  part (the harmonics of its notes cut out of the track).
+- **Leaks** (`yamaha._leaks`): the style makes each instrument as loud as the others. So a track that has only what leaked from the others would be a loud, wrong instrument: in "We Belong Together" (Los Lobos) the bass is 33 dB softer than the
+  guitar. A track that is 20 dB softer than the loudest one, in their loud bars, gets no part.
 - **The sound of each track** (`sounds.py`, `library.py`): the note writer names the instrument (73 kinds), but not its sound. So
   SongToMIDI has a library with 179 kinds of sound, 6 MB, from two free sound sets (FluidR3 GM and MuseScore General, some with
   effects). It takes two windows of 10 s where the instrument plays alone, plays the notes of each window with every kind that
@@ -220,7 +216,8 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   bands describe a sound with 222 numbers. The separation changes a sound: 450 known sounds before and after the separation
   tell which differences say little (`near.npz`). For the guitar (acoustic, clean, distorted) and the drums (drummer,
   machine, brushes), a table of known sounds helps too (`sounds.npz`). `tools/sound_match.py` makes both files, and
-  `tools/sound_library.py` makes the library. The MIDI file also gets the place of each instrument between left and right.
+  `tools/sound_library.py` makes the library. The MIDI file also gets the place of each instrument between left and right. A small difference says nothing: the usual sound of an instrument
+  (a grand piano, a clean guitar) wins, unless another one is clearly nearer (0.37: `USUAL`, `RARE`). Before, a slow ballad got a slap funk guitar, and Desperado an upright piano.
 - **Two guitars in one track** nearly never play alone. When a guitar plays alone for less than 10 s, SongToMIDI hears it together with the
   other guitars of its track, and the name from the note writer ("acoustic" or "electric") and the table of known sounds count. The note
   writer also calls many clean electric guitars "acoustic". When such a guitar sounds less than 15 % acoustic in the table, it is electric

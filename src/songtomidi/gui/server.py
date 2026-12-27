@@ -1331,10 +1331,11 @@ class Backend:
             raise ApiError("The request is not valid.") from e
 
     def yamaha_original(self, body) -> dict:
-        """The song without the voice for the parts of the page, the most important one first ({"parts": [[start, end] in seconds]}): a process makes what is
-        not there yet. When that needs a download or much time (no graphics card), it starts only when the user wants to hear it ("asked").
-        -> {"ready": how many of the first parts are there, "of": all parts, "getting": 0 to 1 while the model downloads (else None), "waits": nothing runs,
-        "failed": the model does not work on this computer, or the recording is gone; then all are ready: the page plays the separated instruments}."""
+        """The song without the voice for the parts of the page, the most important one first ({"parts": [[start, end] in seconds]}): a process makes
+        what is not there yet. When that needs a download or much time (no graphics card), it starts only when the user wants to hear it ("asked").
+        -> {"ready": how many of the first parts are there, "of": all parts, "getting": 0 to 1 while the model downloads (else None), "waits":
+        nothing runs, "failed": the model does not work on this computer, or the recording is gone; then all are ready: the page plays the separated
+        instruments}."""
         from .. import minus
         from ..separate import model, needs_download
         from ..settings import models_folder
@@ -1371,7 +1372,8 @@ class Backend:
         return out
 
     def yamaha_sound(self, stem: str, start: str, end: str, loop: bool = False, like: tuple[str, str] | None = None) -> bytes:
-        """The recording of one instrument, or of the song without the voice (stem "song"), from start to end (seconds) as WAV. loop, like: minus.part"""
+        """The recording of one instrument, or of the song without the voice (stem "song"), from start to end (seconds) as WAV. loop, like:
+        minus.part"""
         from .. import minus
         from ..yamaha import sound
 
@@ -1815,7 +1817,8 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 if name == "yamaha-sounds":
                     return backend.yamaha_sounds()
                 if name == "yamaha-sound":
-                    return backend.yamaha_sound(q("stem"), q("from"), q("to"), q("loop") == "1", (q("likeFrom"), q("likeTo")) if q("likeTo") else None)
+                    like = (q("likeFrom"), q("likeTo")) if q("likeTo") else None
+                    return backend.yamaha_sound(q("stem"), q("from"), q("to"), q("loop") == "1", like)
                 if name == "yamaha-example":
                     return backend.yamaha_example(q("track"), q("kind"))
                 if name == "history":

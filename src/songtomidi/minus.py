@@ -3,12 +3,14 @@
 It is the recording itself, and only the voice is gone. Nothing else changes: no instrument gets louder, softer, drier or silent for a moment. Each of
 these changes makes the small faults of the separation easy to hear (EXPERTS, "The original song", with all versions that were tried).
 
-The model of "Best quality" does the work: it recognises a voice better than the models for karaoke. The mean of two results is the minus one (`Mix`): the
-recording minus the voice, and all instruments together. Both come from the sound with full quality: a compressed voice leaves a ghost of itself.
+The model of "Best quality" does the work: it recognises a voice better than the models for karaoke. The mean of two results is the minus one
+(`Mix`): the recording minus the voice, and all instruments together. Both come from the sound with full quality: a compressed voice leaves a ghost
+of itself.
 
 - A conversion with Best quality has these sounds already: `keep` writes the minus one.
-- For all other songs, also the ones of older versions, `run` makes it from the recording that the history keeps, in a process of its own (worker.ProcessRun).
-  It works on pieces of STEP seconds, the ones that the buttons need first: the user hears Main A long before the whole song is ready.
+- For all other songs, also the ones of older versions, `run` makes it from the recording that the history keeps, in a process of its own
+  (worker.ProcessRun). It works on pieces of STEP seconds, the ones that the buttons need first: the user hears Main A long before the whole song is
+  ready.
 
 Each piece is a file in the folder of the song, so it is made one time. `part` cuts a button out of them: with a seam that nobody hears where a Main
 starts again, and as loud as the style."""
@@ -32,14 +34,16 @@ log = logging.getLogger("songtomidi")
 
 RATE = 44100
 STEP = 13.9                    # s: one piece. With EDGE on both sides, the model (9.28 s) looks 4 times
-EDGE = 4.64                    # s: the model hears this much before and after the piece, so it looks two times at each moment of it: with one look, the
+# s: the model hears this much before and after the piece, so it looks two times at each moment of it: with one look, the
+EDGE = 4.64
                                # rest of the voice is 5 dB louder
 JOIN = 0.05                    # s: two pieces lie this much over each other, and one goes over into the other
 LEAD = 0.05                    # s: a part comes in this much before its bar line, over the end of the part before it (LEAD in static/yamaha.js)
 HIT = 0.015                    # s: ... and it is there this much before the bar line: a drummer plays some notes a little early
 NEAR = 0.04                    # s: the grid of the beats is this exact. `_even` finds the end of a loop to 1 ms
 ALIKE, SOFT = 1.2, 20          # s of the music after the two places that it compares, and ms: two hits this near count as one
-SURE = 0.6                     # so much alike must the two places be: 65 of 100 loops of 27 songs are. Their ends move by 4 ms in the middle, by 10 ms at most
+# so much alike must the two places be: 65 of 100 loops of 27 songs are. Their ends move by 4 ms in the middle, by 10 ms at most
+SURE = 0.6
 IDLE = 0.5                     # s: how often the process looks for new wishes
 WAIT = 20.0                    # s: with no wish for so long, the process ends and gives the memory back
 
@@ -229,7 +233,8 @@ def _attacks(x: np.ndarray, rate: int) -> np.ndarray:
 
 
 def _even(read, start: float, end: float) -> float:
-    """The end of a loop, corrected by NEAR at most: the band must play beat 1 after the seam at the moment when it would play it there in the song."""
+    """The end of a loop, corrected by NEAR at most: the band must play beat 1 after the seam at the moment when it would play it there in the
+    song."""
     (a, rate), (b, _) = read(start - 0.06, start + ALIKE), read(end - 0.06 - NEAR, end + ALIKE + NEAR)
     x, y = _attacks(a, rate), _attacks(b, rate)
     score = [float(x @ y[k: k + len(x)]) / (np.linalg.norm(x) * np.linalg.norm(y[k: k + len(x)]) + 1e-9) for k in range(len(y) - len(x) + 1)]
@@ -262,7 +267,8 @@ def loudness(x: np.ndarray, rate: int) -> float:
 
 
 def together(paths: dict[str, str], start: float, end: float) -> tuple[np.ndarray, int]:
-    """In the place of the minus one, when the model does not work on this computer: the separated instruments, as they are. paths: {instrument: file}"""
+    """In the place of the minus one, when the model does not work on this computer: the separated instruments, as they are. paths: {instrument:
+    file}"""
     import soundfile as sf
 
     out, rate = np.zeros((1, 1), np.float32), RATE

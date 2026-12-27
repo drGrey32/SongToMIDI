@@ -30,9 +30,11 @@ def heard(data):
 
 def test_the_pieces_of_a_part():
     assert M.pieces(-2.0, 10.0, 60.0) == [0] and M.pieces(12.0, 27.0, 60.0) == [0, 1, 2]
-    assert M.pieces(14.1, 26.0, 60.0) == [1] and M.pieces(14.1, 27.0, 60.0) == [1, 2] and M.pieces(56.0, 70.0, 60.0) == [4] and M.pieces(61.0, 62.0, 60.0) == []
+    assert M.pieces(14.1, 26.0, 60.0) == [1] and M.pieces(14.1, 27.0, 60.0) == [1, 2]
+    assert M.pieces(56.0, 70.0, 60.0) == [4] and M.pieces(61.0, 62.0, 60.0) == []
     look = 512 * 800
-    assert 2 * look < (M.STEP + 2 * M.EDGE) * M.RATE <= 2.5 * look and M.EDGE * M.RATE == pytest.approx(look / 2, rel=0.01)       # two looks at each moment
+    assert 2 * look < (M.STEP + 2 * M.EDGE) * M.RATE <= 2.5 * look
+    assert pytest.approx(look / 2, rel=0.01) == M.EDGE * M.RATE                              # two looks at each moment
 
 
 def test_the_pieces_join_without_a_seam(tmp_path):
@@ -136,7 +138,7 @@ def test_a_piece_is_made_one_time(tmp_path, monkeypatch):
 
     from songtomidi import separate, state
 
-    monkeypatch.setattr(M, "WAIT", 0.0)
+    monkeypatch.setattr(M, "WAIT", 0.01)                                  # it ends when nobody wants a piece
     looks = []
 
     @contextlib.contextmanager

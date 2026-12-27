@@ -186,9 +186,10 @@ def by_program() -> dict[int, str]:
     return out
 
 
-# the kind that is by far the most frequent for an instrument, and kinds that are rare in songs (sounds.rank)
+# the kind that is by far the most frequent for an instrument, and kinds that are rare in songs, or that are for one style of music only (sounds.rank)
 USUAL = frozenset(("grand", "rhodes", "jazzorgan", "steel", "clean", "fingerbass", "strings", "sawlead", "warmpad", "synthbass1", "brass", "synthbrass1", "choiraah"))
-RARE = frozenset(("ukulele", "mandolin", "pedalsteel", "cleantremolo", "cleanphaser", "cleanwah", "distortionwah", "nylonmute", "steelmute", "steel12", "honky",
+ALSO_USUAL = frozenset(("nylon", "overdrive", "distortion"))     # guitars: each of these groups has its own usual sound
+RARE = frozenset(("funkguitar", "mutedguitar", "ukulele", "mandolin", "pedalsteel", "cleantremolo", "cleanphaser", "cleanwah", "distortionwah", "nylonmute", "steelmute", "steel12", "honky",
                   "ambientpiano", "pianostrings", "egrand", "theatreorgan", "violins", "cellos", "spiccato", "calliope", "chifflead", "charang", "voxlead", "fifths",
                   "basslead", "goblin", "echoes", "startheme", "rain", "mutedbass", "slapbass", "fretless", "fiddle", "musette"))
 

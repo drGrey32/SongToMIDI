@@ -306,7 +306,7 @@ MIDI; they want to play the same song; the page has its own step; it is simple f
    the rest of the song is faint (`--line`): the other verses and choruses, which have the same button.
 2. **Change this piece** (at the right end over the song) opens the editor under the song: **Main A** or **Fill A** (for a letter), **Place in the song** (a list of all parts with
    their names and times; the parts in the picture of the song do the same), **Earlier / Later**, **Shorter / Longer**, **Beat 1**, the frame with two handles over
-   the notes, **Restore A** (only after a change) and **Remove A**. Another part gives a letter the best phrase of 4 or 8 bars of that part, and its fill goes
+   the notes, **Restore A** (only after a change) and **Remove A**. Another part gives a letter the best 4 (or 2) bars of that part, and its fill goes
    with it if the user did not move the fill; a fill gets the bar that leads into the part. The piece then plays as a loop, and each change plays at once. Only now, a button with no content has a plus: a click adds its piece. Without a
    Main, its fill goes away too. A caution line shows when a fill or the break is inside a letter that the user changed (it repeats), or
    when two letters have the same bars. There is no mark "probably wrong": the doubt of the network does not predict the errors
@@ -666,6 +666,8 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-27 | A Main is 4 bars (2 in a slow song) in which the same band plays all the time, and the four Mains are the usual bands of the song, from the smallest to the fullest. A fill is the last bar of its Main with the drum fill of the song (4.16, EXPERTS). Withdrawn: phrases of 8 bars, the parts that differ the most, the whole bar before a Main as its fill | Owner: "when it loops, it starts quiet and gets busy again and again", "their fills sound so random and do not transition well into the main", about Desperado |
+| 2026-12-27 | An instrument that the recording does not confirm, or that only leaked from the others, is off at the start, and its line says so ("The recording does not confirm this instrument"). The user can switch it on (4.16, `instruments.py`) | Owner: "why is it assigning a completely different instrument compared to the original song?" |
 | 2026-12-27 | The line goes through the Drums track too, and through each track whose notes come between two looks of the window (5). Withdrawn: all the drum hits at once with no line | Owner: "the drum track never gets a cursor playhead go through it" |
 | 2026-12-27 | The note writer hears a left and a right guitar in one go, and with Medium quality guitar, piano and the others in one go: the line goes through all these tracks together (5). The voices model hears four short pieces first; in a song with one singer, the long split does not run | Owner: "find out if there are any inefficacies, bottlenecks and system resource hogs. make the guitar, piano and strings more accurate". Measured: EXPERTS |
 | 2026-12-27 | The original song is the recording without the voice, taken out with the model of Best quality from the sound with full quality, for each song also when another quality made its notes (`minus.py`, 4.16). Two pieces go over into each other, and a loop into its own start. Withdrawn: the new mix of the instruments (`remix.py`, 0.31 to 0.34) | Owner: "still sounds absolutely horrendous. Make it sound like a clean professional karaoke minus one". Gates and levels make the faults of a separation easy to hear |

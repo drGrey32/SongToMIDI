@@ -79,10 +79,12 @@ change the window. These values override your own taste.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).
+- `instruments.py`: a second opinion about the names of the instruments in the Other track, from the recording (`heard.npz`, made by `tools/instrument_table.py`). It gives a new name only when strings, brass or a saxophone are clear, and a rare
+  instrument that it does not confirm gets no part of the style: a wrong instrument is worse than none (owner, 2026-12-27). Measure before you let it do more: a free choice made the names worse (EXPERTS).
 - `sounds.py`: `rank` plays the notes of each part with every kind of sound that it can be (`library.py`, `library/sounds.ogg`, MIT, made
   by `tools/sound_library.py`), and compares it with the recording (`ced/`: the network, Apache 2.0; `near.npz` and `sounds.npz`,
   made by `tools/sound_match.py`). The result is `Part.near`, the kinds in order; the first one gives the General MIDI sound. Guitars
-  that never play alone are heard together (`_guitars`). `yamaha._copies`: a soft copy of the guitar in the Other track gets no part.
+  that never play alone are heard together (`_guitars`). `yamaha._copies`: a soft copy of the guitar in the Other track gets no part, and `_leaks`: a track that is 20 dB softer than the others neither.
   `keyboards.py`: every sound of 16 keyboards (`keyboards.json.gz`, from Yamaha's lists by `tools/keyboard_lists.py`); `kind_of` finds the
   kind of a sound from its name and group, `nearest` gives the 5 sounds for the style page from all sounds of the keyboard; the file for Yamaha's app gets
   standard ones only (`is_standard`), because the app does not know the others. All of it comes with the app: no download.
@@ -90,11 +92,12 @@ change the window. These values override your own taste.
   onto the notes; `score.build(..., grid)` and `sections.py` use them. `sections.hear` listens to
   the separated instruments with `allin1/` (All-In-One, weights MIT, no download, made by `tools/section_weights.py`): the parts of the
   song. `variations.py` makes the buttons from them (owner, 2026-12-26: "consistent parts of the song in different variations that i can play along with"):
-  Main A to D with a whole phrase of 4 or 8 bars in which the band stays the same, the ones that differ the most (a verse without drums and one with drums are two). Each button is a piece of the
-  song itself and goes into the next one as in the recording (owner, 2026-12-26: "I want it to sound like an actual real song"): a fill is the bar before its Main, an ending has the last chord of the song. Never put
-  made-up notes where the song has its own; only a hole of the note writer, a song with no break and a song that fades out get some. Each song fills all buttons (owner, 2026-12-26). It needs only the data of the history: when its rules
+  Main A to D are grooves: 4 bars (2 in a slow song) in which the same band plays from the first beat to the last, the four that together sound like the most of the song, from the smallest band to the fullest. Never a
+  Main that starts softer or with fewer instruments than it ends (owner, 2026-12-27: "it starts quiet and gets busy again and again"), and never a rare moment of the song. A fill is the last bar of its Main with the drum fill of the song in
+  its second half (owner: "their fills sound so random"); an ending has the last chord of the song. Each button is a piece of the song itself (owner, 2026-12-26: "I want it to sound like an actual real song"). Never put
+  made-up notes where the song has its own; only a hole of the note writer, a song with no drum fill, with no break and a song that fades out get some. Each song fills all buttons (owner, 2026-12-26). It needs only the data of the history: when its rules
   change, add 1 to `yamaha.PLAN`, and the songs of older versions get the new buttons.
-  Measure a change on songs with known parts before you keep it (EXPERTS, Sections). `chords.py`, `sections.py`, `variations.py` and `yamaha.py` make
+  Measure a change on many songs of many styles and languages (English, Filipino, Ilocano, Spanish), not on one song, before you keep it (EXPERTS, Sections). `chords.py`, `sections.py`, `variations.py` and `yamaha.py` make
   `RunState.yamaha`; the window process writes the file, so it needs no PyTorch: `stylefile.style` makes the style file (the band follows the
   chords of the player; no automatic chords: owner, 2026-12-25), and `yamaha.midi` the file for Yamaha's app. The texts and channels in
   `yamaha.py` come from Yamaha's manual, page 32: do not change them. `balance.py` sets the volumes and velocities of the

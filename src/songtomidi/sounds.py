@@ -31,7 +31,7 @@ MIDDLE, NEAR_MIDDLE = 64, 10   # an instrument that is this near to the middle i
 SIDES = {"left": 16, "right": 112}                               # the two sides of a guitar track that was split (merge.plan)
 WINDOW, WINDOWS = 10.0, 2      # s: the comparison uses this many windows of each part, the ones where it plays the most
 # how much a kind costs more or less, when the middle kind costs 10 (tuned with sounds that the training did not have)
-RARE, USUAL, OTHER_GUITAR, TABLE = 1.0, 0.7, 3.0, 0.7
+RARE, USUAL, OTHER_GUITAR, TABLE = 1.5, 1.5, 3.0, 0.7
 GUITARS = ("acoustic guitar", "electric guitar")                 # the names of the note writer
 NOT_ACOUSTIC = 0.15            # a guitar that sounds less acoustic than this is electric, also when the note writer says "acoustic"
 DRIVEN = frozenset(("crunch", "overdrive", "blueslead", "distortion", "heavy", "distortionwah"))
@@ -142,16 +142,22 @@ class Ear:
         """222 numbers for 10 s of sound: what the network hears, the level of 24 bands, and how the loudness moves."""
         return self.profiles([x], rate)[0]
 
-    def profiles(self, sounds: list[np.ndarray], rate: int) -> np.ndarray:
+    def _rows(self, sounds: list[np.ndarray], rate: int) -> list[np.ndarray]:
+        rows = [resample(x, rate, self.rate) for x in sounds]
+        return [x / (float(np.sqrt(np.mean(np.square(x)))) + 1e-9) * 0.1 for x in rows]
+
+    def hear(self, sounds: list[np.ndarray], rate: int) -> np.ndarray:
+        """192 numbers for each of some sounds of the same length, all at the same loudness: what the network hears."""
         import torch
 
-        rows = [resample(x, rate, self.rate) for x in sounds]
-        rows = [x / (float(np.sqrt(np.mean(np.square(x)))) + 1e-9) * 0.1 for x in rows]
-        heard = []
+        rows, heard = self._rows(sounds, rate), []
         with torch.inference_mode():
             for i in range(0, len(rows), 8):
                 heard.append(self.net(torch.from_numpy(np.stack(rows[i: i + 8]).astype(np.float32))).numpy())
-        return np.concatenate([np.concatenate(heard), [spectrum(x, self.rate) for x in rows]], 1)
+        return np.concatenate(heard)
+
+    def profiles(self, sounds: list[np.ndarray], rate: int) -> np.ndarray:
+        return np.concatenate([self.hear(sounds, rate), [spectrum(x, self.rate) for x in self._rows(sounds, rate)]], 1)
 
     def differences(self, song: np.ndarray, rate: int, played: list[np.ndarray], played_rate: int) -> np.ndarray:
         """How far each played sound is from the separated sound of the song. A silent one is infinitely far."""
@@ -239,7 +245,7 @@ def rank(ear: Ear, path: str, heard: tuple[np.ndarray, int] | None, notes: np.nd
         cost[kind] = min(v, cost.get(kind, np.inf))
     table = ear.compare("guitar", ear.describe(*heard)) if guitars and heard is not None else None
     for kind in cost:
-        cost[kind] += RARE * (kind in library.RARE) - USUAL * (kind in library.USUAL)
+        cost[kind] += RARE * (kind in library.RARE) - USUAL * ((kind in library.USUAL) + 0.9 * (kind in library.ALSO_USUAL))
         if guitars:
             acoustic = kind in library.ACOUSTIC
             cost[kind] += (100.0 if sure else OTHER_GUITAR) * (acoustic != (name == "acoustic guitar"))

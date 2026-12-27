@@ -70,6 +70,7 @@ class Part:
     group: str = ""     # the part of a split track: "lead", "backing", "left", "right", "melody", "chords"
     pan: int = 64       # its place between left (0) and right (127), sounds.py
     near: tuple[str, ...] = ()      # the kinds of sound (library.py), the nearest to the recording first
+    sure: bool = True   # False: the recording does not confirm this rare instrument (instruments.py)
 
 
 SAME_ONSET = 0.06       # s: notes of the same pitch that start this close together are the same note

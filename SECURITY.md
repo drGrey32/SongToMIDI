@@ -95,8 +95,8 @@ uninstaller removes the program, and asks before it removes the models and the s
 - **Beat model and section model.** They are parts of SongToMIDI (`src/songtomidi/beatthis/small0.safetensors`,
   `src/songtomidi/allin1/harmonix.safetensors`), so nothing is downloaded, and the signature of the update covers them. A
   safetensors file holds numbers only and cannot run code.
-- **Sound model and sound library.** Also parts of SongToMIDI (`src/songtomidi/ced/ced-tiny.safetensors`, the tables `sounds.npz`
-  and `near.npz`, `library/sounds.ogg`, `keyboards.json.gz`): no download, covered by the signature, and only numbers, names and
+- **Sound model and sound library.** Also parts of SongToMIDI (`src/songtomidi/ced/ced-tiny.safetensors`, the tables `sounds.npz`,
+  `near.npz` and `heard.npz`, `library/sounds.ogg`, `keyboards.json.gz`): no download, covered by the signature, and only numbers, names and
   sounds. The comparison runs on your computer; no sound leaves it.
 - **Separation models (audio-separator).** audio-separator 0.49.1 and newer check each model file against the SHA-256
   in its `model-checksums.json`. SongToMIDI loads only a model whose file is in that list.

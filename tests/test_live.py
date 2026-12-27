@@ -227,7 +227,8 @@ def test_the_drum_model_says_how_far_it_is(monkeypatch):
     torch = pytest.importorskip("torch")
     infer = types.ModuleType("dettato.drums.infer")
     infer.FPS, infer.KEYS, infer.peaks = 50, [36, 38], lambda prob, limit: (np.array([50, 100]), np.array([0, 1]))
-    for name, module in (("dettato", types.ModuleType("dettato")), ("dettato.drums", types.ModuleType("dettato.drums")), ("dettato.drums.infer", infer)):
+    empty = {name: types.ModuleType(name) for name in ("dettato", "dettato.drums")}
+    for name, module in {**empty, "dettato.drums.infer": infer}.items():
         monkeypatch.setitem(sys.modules, name, module)
 
     class Kit(torch.nn.Module):

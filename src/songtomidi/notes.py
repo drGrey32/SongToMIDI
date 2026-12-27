@@ -419,15 +419,16 @@ class NoteWriter:
         transcriber.windows = windows
 
     def _watch_drums(self, drums):
-        """The drum model has no pieces: four networks read the whole track, one after the other. The first one finds the hits of a drum kit. The other
-        three look for the drums of an orchestra, and their hits count only when it is one. So the place in the track is the part of this work that is
-        done, and the draft is the hits of the first network."""
+        """The drum model has no pieces: four networks read the whole track, one after the other. The first one finds the hits of a drum kit. The
+        other three look for the drums of an orchestra, and their hits count only when it is one. So the place in the track is the part of this work
+        that is done, and the draft is the hits of the first network."""
         try:
             import torch
             from dettato.drums.infer import FPS, KEYS, peaks
 
             nets, limit = [drums.kit, *drums.experts], drums.th_kit
-            parts = [{name: part for name, part in (*getattr(net, "base", net).named_children(), *net.named_children()) if name in DRUM_WORK} for net in nets]
+            children = [(*getattr(net, "base", net).named_children(), *net.named_children()) for net in nets]
+            parts = [{name: part for name, part in some if name in DRUM_WORK} for some in children]
         except Exception:
             log.info("dettato has another drum model; the place in the Drums track will not be shown", exc_info=True)
             return
@@ -455,7 +456,8 @@ class NoteWriter:
             def ends(_part, args, _out):
                 nonlocal heard
                 heard += args[0].shape[-2]
-                report(before + DRUM_WORK[name] * (min(1.0, heard / frames) if name == "stem" else 1.0))        # a long track goes into "stem" in pieces of 80 s
+                # a long track goes into "stem" in pieces of 80 s
+                report(before + DRUM_WORK[name] * (min(1.0, heard / frames) if name == "stem" else 1.0))
             part.register_forward_hook(ends)
 
         def draft(_net, _args, out):

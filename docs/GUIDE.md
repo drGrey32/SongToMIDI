@@ -137,10 +137,10 @@ left hand. To make the file for the app, choose **MIDI file for Yamaha's app** u
 **Utilize Song Meta Events for assigning Sections/Parts** must be on. Now open the file with "(Yamaha)" in its name. It has the whole song, and the app
 shows each section at its place in the song. If two sections have the same bar, for example a fill at the end of a verse, a copy comes after the song.
 
-**Which bars of the song are in the style?** Each button of the keyboard has a piece of the song itself, and goes into the next one as in the song.
-**A** to **D** have 4 or 8 bars in which the band plays the same all the time. They repeat while you play, so you can play along with any button, in any order. **A** is the verse, **B** often
-the verse with more instruments, **C** the chorus, and **D** another part. If the song has a verse without drums and a verse with drums, they are two buttons. A fill is the bar of the song before
-its button. The ending has the last chord of the song. A song that fades out has no last chord: SongToMIDI then writes one in the key of the song. The strong bars in the
+**Which bars of the song are in the style?** Each button of the keyboard has a piece of the song itself.
+**A** to **D** have 4 bars (2 in a slow song) in which the same band plays from the first beat to the last. They repeat while you play, so you can play along with any button, in any order. They are the
+usual band of the parts of the song, from the smallest band to the fullest: **A** is often the first verse, **B** the verse with more instruments, **C** and **D** the chorus. If the song has a verse without drums and a verse with
+drums, they are two buttons. A fill is one bar with the band of its button, and with the drum fill of the song. The ending has the last chord of the song. A song that fades out has no last chord: SongToMIDI then writes one in the key of the song. The strong bars in the
 picture of the song are on the buttons. The faint bars are the other verses and choruses: a part has only one button. For them, press the
 button of that part again.
 
@@ -154,7 +154,7 @@ A new page opens: step 4, **Keyboard style**.
    - **A**, **B**, **C** and **D** repeat while you play. The line under the buttons says which part of the song it is, for example "Main A is the verse
      without drums".
    - **Fill** is one bar that leads to its letter. When you go from A to C, you hear the fill of C first.
-   - **Break** is one bar in which the song stops, or its best drum fill. If the song has no such bar, the band stops and the drums go on. Then the button that played before goes on.
+   - **Break** is one bar in which the song stops. If the song has no such bar, the band stops and the drums go on. Then the button that played before goes on.
    - **Ending** plays one time, then the style stops. **I** is the end of the song with its last chord. **II** is short: one bar and the last chord. **III** is longer.
 
    You hear **The style**: the notes of the style, with the sounds and volumes that the file gets. Choose **The original song** to
@@ -162,7 +162,8 @@ A new page opens: step 4, **Keyboard style**.
    other songs, SongToMIDI takes the voice out when you choose it, first for the button that you chose. The line next to it shows how many parts are ready. With no graphics card, one part
    can take some minutes. The first time, SongToMIDI downloads the model of Best quality for this (700 MB, one time). The green line shows where in the song the button comes from. The strong bars of the song are in the style, the faint
    ones are not. The letters over the song show which button to press when you play the whole song.
-2. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. You
+2. Switch an instrument off when you do not want it in the style. The vocals are off, because you play the melody. An instrument that the
+   recording does not confirm is off too, and the line under it says why: switch it on if it is in the song. You
    hear the change at once.
 3. Is a button wrong? Click it, then **Change this piece**. You hear each change at once:
    - **Wrong part of the song:** choose the correct one in **Place in the song**, or click it in the picture of the song. The

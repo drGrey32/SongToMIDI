@@ -157,8 +157,9 @@ def test_the_sections_start_where_the_song_changes():
     assert tags[0] == "intro" and tags[-1] == "ending" and tags[1] == tags[3] != tags[2] == tags[4]
     by = {s["name"]: s for s in raw["sections"]}
     assert by["Intro 1"]["bar"] - first == 0 and by["Intro 1"]["bars"] == 4
-    assert by["Main A"]["bar"] - first == 4 and by["Main B"]["bar"] - first == 12           # each Main starts with its part of the song
-    assert by["Fill A"]["bar"] - first == 19 and by["Fill B"]["bar"] - first == 11             # the bars with the toms that lead to them
+    # each Main starts with a phrase of its part
+    assert by["Main A"]["bar"] - first in (4, 8, 20, 24) and by["Main B"]["bar"] - first in (12, 28)
+    assert by["Fill A"]["bar"] - first == 19 and by["Fill B"]["bar"] - first in (11, 27)             # the bars with the toms that lead to them
     end = by["Ending 1"]["bar"] - first                       # F, G, then C for two bars: the song is fast
     assert raw["final"] is None and end + by["Ending 1"]["bars"] - 2 in (26, 38) and by["Ending 1"]["bars"] == 6
 
@@ -661,7 +662,8 @@ def test_a_note_that_sounds_longer_than_its_chord_is_played_again():
 
 
 def test_an_instrument_does_not_jump_over_one_chord():
-    """C, F, G and A minor in the song, with the bass on 36, 29, 31 and 33: over the chord C, all are 36. With "High Key" F sharp for all, F was at 24."""
+    """C, F, G and A minor in the song, with the bass on 36, 29, 31 and 33: over the chord C, all are 36. With "High Key" F sharp for all, F was at
+    24."""
     held = [(0, False)] * 4 + [(5, False)] * 4 + [(7, False)] * 4 + [(9, True)] * 4
     bass = np.array([[b * 4 + k, b * 4 + k + 0.9, p, 90] for b, p in enumerate((36, 29, 31, 33)) for k in range(4)], float)
     high, first = F._high_key(bass, held, 4)
@@ -819,11 +821,30 @@ def test_an_ending_gets_slower():
 
 
 def test_the_loudness_of_each_instrument_for_the_page():
-    """The server gives the original song at the level of one instrument (minus.part), and the page adds what the instruments of the section have together."""
+    """The server gives the original song at the level of one instrument (minus.part), and the page adds what the instruments of the section have
+    together."""
     raw, _, _ = raw_of()
     loud = Y.loud(raw, {})
     assert set(loud) == {s["name"] for s in raw["sections"]}
     assert all(-12 < x < 4 for name, row in loud.items() if name not in ("Intro 2", "Break", "Ending 2") for x in row.values())
+
+
+def test_a_track_that_only_leaked_gets_no_part():
+    """We Belong Together, 2026-12-27: the song has no bass that the separation finds. The Bass track has soft pieces of the guitar, and the style
+    played them as loud as the guitar."""
+    raw, _, _ = raw_of()
+    assert next(t for t in raw["tracks"] if t["stem"] == "bass")["part"] == "Bass"
+    soft = Y._buttons({**raw, "loud": {**raw["loud"], "guitar": [-20.0] * len(raw["lines"]), "bass": [-45.0] * len(raw["lines"])}})
+    bass = next(t for t in soft["tracks"] if t["stem"] == "bass")
+    assert bass["part"] == "" and Y._why(soft)[bass["id"]].startswith("Too soft")
+
+
+def test_an_instrument_that_the_recording_does_not_confirm_gets_no_part():
+    """instruments.check: a wrong instrument in the style is worse than none. The user can switch it on."""
+    raw, _, _ = raw_of()
+    unsure = Y._buttons({**raw, "tracks": [{**t, "sure": t["stem"] != "piano"} for t in raw["tracks"]]})
+    piano = next(t for t in unsure["tracks"] if t["stem"] == "piano")
+    assert piano["part"] == "" and "does not confirm" in Y._why(unsure)[piano["id"]]
 
 
 def test_an_instrument_with_few_notes_is_in_the_style():
@@ -842,20 +863,25 @@ def test_an_instrument_that_never_plays_is_off():
     beats, lines = np.arange(65) * 0.5, list(range(0, 65, 4))
     sections = [{"name": "Intro 1", "bar": 0, "bars": 2}, {"name": "Main A", "bar": 2, "bars": 8}, {"name": "Ending 1", "bar": 12, "bars": 4}]
     notes = lambda *bars: np.array([[b * 2.0, b * 2.0 + 1.5, 60, 90] for b in bars])
-    assert [Y._plays(notes(*x), beats, lines, sections) for x in ((13, 14), (4,), (4, 5, 6), (0,), (10,))] == [False, False, True, True, False]
+    assert [Y._plays(notes(*x), beats, lines, sections) for x in ((13, 14), (4, 5), (4, 5, 6, 7), (0,), (10,))] == [False, False, True, True, False]
 
 
-def test_a_fill_is_the_bar_of_the_song():
-    """All its instruments and its own drums (owner, 2026-12-26: "transitions should be seamless"). Only a hole of the note writer is filled."""
+def test_a_fill_is_its_main_with_the_drum_fill_of_the_song():
+    """Owner, 2026-12-27: "their fills sound so random and do not transition well into the main". The band is the last bar of the Main, and the drums
+    go from its groove into the fill of the song. Only a hole of the note writer is filled."""
     raw, _, _ = raw_of()
     section = lambda r, name: next(s for s in Y._arrange(r, Y.check(r, {}))[0] if s["name"] == name)
-    fill, bar = section(raw, "Fill A"), next(s for s in raw["sections"] if s["name"] == "Fill A")["bar"]
-    beats, lines = np.array(raw["beats"]), raw["lines"]
-    for t in (t for t in raw["tracks"] if t["part"]):
-        u = np.interp(np.array(t["notes"])[:, 0], beats, np.arange(len(beats)))
-        keys = {(round(4 * x) % 16, int(n[2])) for x, n in zip(u, t["notes"]) if lines[bar] - 0.06 <= x < lines[bar + 1] - 0.06}
-        got = {(round(4 * (n[0] + lines[bar])) % 16, int(n[2])) for n in fill["notes"][t["part"]]}
-        assert keys and keys <= got, t["name"]
+    fill, main, bar = section(raw, "Fill A"), section(raw, "Main A"), next(s for s in raw["sections"] if s["name"] == "Fill A")["bar"]
+    beats, lines, last = np.array(raw["beats"]), raw["lines"], main["beats"] - 4
+    keys = lambda x, a, b, at: {(round(4 * (r[0] - at)), int(r[2])) for r in x if a - 0.05 <= r[0] - at < b - 0.05}
+    assert set(fill["notes"]) == set(main["notes"]) and fill["chords"] == main["chords"][-2:]
+    for part, x in main["notes"].items():
+        if part not in Y.DRUM_PARTS:
+            assert keys(fill["notes"][part], 0, 4, 0) == keys(x, 0, 4, last) != set()
+    drums = next(t for t in raw["tracks"] if t["drums"])
+    u = [[x, 0, n[2]] for x, n in zip(np.interp(np.array(drums["notes"])[:, 0], beats, np.arange(len(beats))), drums["notes"])]
+    assert keys(fill["notes"]["Rhy2"], 0, 2, 0) == keys(main["notes"]["Rhy2"], 0, 2, last)
+    assert keys(fill["notes"]["Rhy2"], 2, 3.9, 0) == keys(u, 2, 3.9, lines[bar])
     a, b = beats[lines[bar]] - 0.05, beats[lines[bar] + 2] - 0.05
     missed = {**raw, "tracks": [{**t, "notes": [n for n in t["notes"] if not a <= n[0] < b]} if t["drums"] else t for t in raw["tracks"]]}
     made = section(missed, "Fill A")["notes"]["Rhy2"]

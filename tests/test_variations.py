@@ -54,10 +54,10 @@ def test_a_verse_without_drums_and_a_verse_with_drums_are_two_buttons():
     """The Boxer (owner, 2026-12-26)."""
     found = V.choose(song())
     at = by_name(found)
-    assert at["Main A"][0] in (4, 8) and at["Main B"][0] in (12, 28) and at["Main C"][0] in (20, 36, 52) and at["Main D"][0] == 44
-    assert found["roles"] == {"Main A": "verse", "Main B": "verse", "Main C": "chorus", "Main D": "solo"}
+    assert at["Main A"][0] in (4, 8) and at["Main B"][0] in (12, 28) and at["Main C"][0] == 44 and at["Main D"][0] in (20, 36, 52)
+    assert found["roles"] == {"Main A": "verse", "Main B": "verse", "Main C": "solo", "Main D": "chorus"}              # D: the full band
     assert found["looks"] == {"Main A": "without drums", "Main B": "with drums"}
-    assert [p[2] for p in found["phrases"]] == ["intro", "A", "B", "C", "B", "C", "D", "C", "ending"]
+    assert [p[2] for p in found["phrases"]] == ["intro", "A", "B", "D", "B", "D", "C", "D", "ending"]
 
 
 def test_a_part_where_the_drums_start_becomes_two_parts():
@@ -69,18 +69,34 @@ def test_a_part_where_the_drums_start_becomes_two_parts():
 
 
 def test_a_main_is_short_and_the_band_does_not_change_in_it():
-    """A chorus of 40 bars gives 4 or 8 bars; no Main has a fill, the break or a bar of another part inside."""
+    """A chorus of 40 bars gives 2 or 4 bars; no Main has a fill, the break or a bar of another part inside."""
     found = V.choose(song([*SONG[:7], ("chorus", 40, "dbgs", 4, True), SONG[8]]))
     at, parts = by_name(found), [(p[0], p[1]) for p in found["phrases"]]
     busy = {19, 27, 35, 43, 51, 91}
     for name in V.MAINS:
         a, n = at[name]
-        assert n in (4, 8) and any(x <= a and a + n <= y for x, y in parts) and not busy & set(range(a, a + n)), (name, at)
+        assert n in (2, 4) and any(x <= a and a + n <= y for x, y in parts) and not busy & set(range(a, a + n)), (name, at)
+
+
+def test_a_main_does_not_get_busier_in_each_round():
+    """Owner, 2026-12-27: "when it loops, it starts quiet and gets busy again and again". The strings start in bar 3 of each phrase of the chorus,
+    and the drums of the second verse start in the middle: no Main has these bars."""
+    raw = song()
+    for t in raw["tracks"]:
+        if t["name"] == "s":
+            t["notes"] = [n for n in t["notes"] if int(n[0] / 2) % 4 >= 2 or not 20 <= n[0] / 2 < 24]
+        if t["drums"]:
+            t["notes"] = [n for n in t["notes"] if not 12 <= n[0] / 2 < 14]
+    band, at = V.Band(raw), by_name(V.choose(raw))
+    for name in V.MAINS:
+        a, n = at[name]
+        plays = band.plays[:, a: a + n]
+        assert np.ptp(plays, axis=1).max() < 0.2 and np.ptp(band.count[a: a + n]) <= 0.25 * band.count[a: a + n].max(), (name, a, n)
 
 
 def test_a_fill_leads_to_its_main():
     at = by_name(V.choose(song()))
-    assert at["Fill C"][0] in (19, 35, 51) and at["Fill D"][0] == 43 and at["Fill B"][0] in (19, 27, 35, 11)
+    assert at["Fill D"][0] in (19, 35, 51) and at["Fill C"][0] == 43 and at["Fill B"][0] in (19, 27, 35, 11)
     assert all(n == 1 for name, (_, n) in at.items() if name.startswith("Fill"))
 
 
