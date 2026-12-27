@@ -141,7 +141,23 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | Break | The bar of the song where the drums or the band stop and start again (`pause`). When there is none: the band plays beat 1 of a bar and stops, and the drums go on with a short fill (`stop`) |
   | Ending I, II, III | The last bars of the song with its own last chord (`final`): about 4 bars before it (2 in a slow song), 1 bar, about 8 bars, I and III from the start of a phrase. A song that fades out or stops with no last chord: the bars that lead best to the chord of the key, and this chord for each instrument (`ending`, `last_chord`), which rings for 1 bar, or 2 in a fast song, and dies away |
 
-@@TABLE@@
+  Measured on 62 songs of 61 artists (rock, metal, country, soul, disco, ballads, reggae, Latin; English, Spanish and Italian): MIDI files of real songs from the Lakh MIDI dataset (clean subset, CC BY 4.0, only for
+  this test), played with a sound set, so that the notes and the instruments are known. The rules were made with 26 of them:
+
+  | | 0.36 | 0.37 |
+  |---|---|---|
+  | Mains in which an instrument starts after the first quarter | 14 % | 4 % |
+  | Instruments of a Main that are silent in one of its bars | 9 % | 3 % |
+  | Mains with more than 3 dB between the softest and the loudest bar | 7 % | 1 % |
+  | Mains in which the busiest bar has more than 2 times the notes of the emptiest | 7 % | 1 % |
+  | Length of a Main in the middle, and the longest | 11 s, 24 s | 8 s, 17 s |
+  | Bars of the song (without the intro and the ending) that sound like one of the Mains | 80 % | 83 % |
+  | Mains that are like fewer than 6 bars of the song | 17 % | 12 % |
+  | Fills with an instrument that the Main does not have | 28 % | 0 % |
+  | Fills in which an instrument of the Main is silent | 34 % | 5 % |
+  | Fills with more snare and toms at the end | 43 % | 93 % |
+
+  Of the fills in songs that have a clear drum fill, 87 % use one of the song; 56 of 243 fills are in songs without any, and get the short one.
   The note writer finds the fills: in 4 real songs, 81 to 90 % of the drum hits are found in the bars before a new part, and 82 to 94 % in the others (a fast metal song: 43 and 50 %). A **hole** is the exception:
   no hit for two beats, while the recording has drums as loud as in other bars (`hole`).
   **Tested and not used:** a vote of the repeats of a verse or chorus about each note (a note that only one of them has goes away, a note that most have is added). In 4 real songs, the notes got no better

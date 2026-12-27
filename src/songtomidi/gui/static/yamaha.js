@@ -712,15 +712,15 @@ window.SongToMIDIYamaha = (function () {
       if (mine.busy) { mine.again = true; return; }
       mine.busy = true;
       mine.again = false;
-      const parts = new Map([...mine.waits.map((w) => w.part), ...[current(), ...sections].filter(Boolean).map(partOf)].map((x) => [x.join(), x]));
+      const pieces = new Map([...mine.waits.map((w) => w.part), ...[current(), ...sections].filter(Boolean).map(partOf)].map((x) => [x.join(), x]));
       let got = null, problem = null;
-      try { got = await api.yamahaOriginal([...parts.values()], !!mine.first, $("yam-hear-song").checked); mine.tries = 0; } catch (e) { problem = e; mine.tries++; }
+      try { got = await api.yamahaOriginal([...pieces.values()], !!mine.first, $("yam-hear-song").checked); mine.tries = 0; } catch (e) { problem = e; mine.tries++; }
       mine.busy = false;
       if (voice !== mine) return;                               // another song is open
       if (got) {
         mine.first = false;
         mine.failed = got.failed;
-        for (const key of [...parts.keys()].slice(0, got.ready)) mine.ready.add(key);
+        for (const key of [...pieces.keys()].slice(0, got.ready)) mine.ready.add(key);
       }
       const over = problem && (mine.tries > 5 || problem.status === 404), waits = mine.waits;
       mine.waits = over ? [] : waits.filter((w) => !mine.ready.has(w.part.join()));

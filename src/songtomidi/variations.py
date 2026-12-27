@@ -52,7 +52,8 @@ APART = 0.55                   # the band changes this much inside a part: two p
 SHORTEST = 4                   # bars of a part
 # bars of a Main: how good each length is. In 39 style files of Yamaha keyboards, 52 % of the Mains have 2 bars, 40 % have 4 and 7 % have 8
 SIZES = {4: 0.45, 2: 0.0, 8: 0.45}
-LONGEST_S = 17.0               # s: 4 bars that take longer than this are 2 bars
+LONGEST_S, SHORTEST_S = 17.0, 4.5                      # s: 4 bars that take longer are 2 bars, and 2 bars that are shorter ...
+TOO_SHORT = 0.6                # ... come back too soon: so much worse are they
 FAST_BAR_S = 1.5               # s: only bars that are shorter than this can be 8
 EVEN = 0.7                     # what it costs that the band changes inside a Main (even)
 STEADY = 0.6                   # the part of the groove in it
@@ -66,7 +67,8 @@ NEAR = 0.7                     # how far apart two bars are that sound a little 
 ALIKE = 0.65                   # ... and this much is as good as the same band
 OTHER_ROLE = 0.75              # a verse with the band of the chorus is not the chorus
 COUNTS = {"bridge": 0.8, "solo": 0.6, "break": 0.3}      # how much a bar of this part counts, next to a verse or a chorus
-GOOD = 0.12                    # how much good bars count next to the part of the song that sounds like them
+NEARLY = 0.3                   # bars that are so much worse than the best ones of their part do not count
+GOOD = 0.15                    # how much good bars count next to the part of the song that sounds like them
 MOSTLY = 0.7                   # a song has drums nearly all the time when this part of its bars has them
 COVER = 0.12                   # how much it counts that all instruments of the song are in one of the Mains
 NEW = 0.30                     # two Mains differ at least this much
@@ -292,7 +294,8 @@ def windows(band: Band, spans, bad: np.ndarray, odd: np.ndarray, like: np.ndarra
                 w, then = np.arange(at, at + size), at + size
                 if not band.whole[w].all():
                     continue
-                v = extra - EVEN * even(band, w) - INSIDE * float(min(2.0, bad[w].sum())) - 0.05 * float(np.clip(odd[w[-1]], 1, 4) - 1)
+                v = extra - TOO_SHORT * (size * band.bar_s < SHORTEST_S) - EVEN * even(band, w)
+                v -= INSIDE * float(min(2.0, bad[w].sum())) + 0.05 * float(np.clip(odd[w[-1]], 1, 4) - 1)
                 v -= 0.2 * (np.ptp(band.lift[w]) > 0) + 0.05 * (opens[at] == 0) + LATER * later
                 if then < band.n and band.starts_with(then) == band.starts_with(at):          # the song goes from its last bar to its first chord
                     v += LOOPS * (1 - min(1.0, band.apart([then], [at])))
@@ -303,8 +306,10 @@ def windows(band: Band, spans, bad: np.ndarray, odd: np.ndarray, like: np.ndarra
 def pick(band: Band, parts: list[tuple[int, int, str]], bad, odd, like, opens) -> list[dict]:
     """The grooves for Main A to D: [{"role", "bars", "spans"}]. Together they are the band of as much of the song as possible: a verse and a chorus
     first, then what the song has the most of and no other Main has. So a rare moment (a stop, one instrument alone) is no Main."""
-    found = [{"role": role, "bars": np.arange(at, at + size), "good": v}
-             for a, b, role in parts for v, at, size in windows(band, [(a, b)], bad, odd, like, opens)]
+    found = []
+    for a, b, role in parts:                                    # only the bars that are nearly the best ones of their part
+        some = windows(band, [(a, b)], bad, odd, like, opens)
+        found += [{"role": role, "bars": np.arange(at, at + size), "good": v} for v, at, size in some if v >= max(some)[0] - NEARLY]
     bars = np.concatenate([np.arange(a, b) for a, b, _ in parts])
     roles = np.concatenate([[role] * (b - a) for a, b, role in parts])
     counts = np.array([COUNTS.get(role, 1.0) for role in roles])

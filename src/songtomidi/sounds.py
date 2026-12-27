@@ -31,7 +31,7 @@ MIDDLE, NEAR_MIDDLE = 64, 10   # an instrument that is this near to the middle i
 SIDES = {"left": 16, "right": 112}                               # the two sides of a guitar track that was split (merge.plan)
 WINDOW, WINDOWS = 10.0, 2      # s: the comparison uses this many windows of each part, the ones where it plays the most
 # how much a kind costs more or less, when the middle kind costs 10 (tuned with sounds that the training did not have)
-RARE, USUAL, OTHER_GUITAR, TABLE = 1.5, 1.5, 3.0, 0.7
+RARE, USUAL, OTHER_GUITAR, TABLE = 1.5, 1.0, 3.0, 0.7
 GUITARS = ("acoustic guitar", "electric guitar")                 # the names of the note writer
 NOT_ACOUSTIC = 0.15            # a guitar that sounds less acoustic than this is electric, also when the note writer says "acoustic"
 DRIVEN = frozenset(("crunch", "overdrive", "blueslead", "distortion", "heavy", "distortionwah"))
