@@ -18,6 +18,7 @@ import numpy as np
 
 from .audio import read_mono
 from .hardware import on_device
+from .merge import one_key_at_a_time
 
 FPS = 50
 SLOWEST, FASTEST = 62, 14      # frames per beat: 48 to 214 beats a minute
@@ -32,11 +33,13 @@ KICK_SNARE = (*KICKS, 38, 40)
 NEAR = 0.07                    # s: an onset this close to a beat belongs to it
 NOTES = 0.5                    # how much the notes count in the choice between 3 and 4 beats in a bar
 RARE = 0.25                    # songs with 3 or 6 beats in a bar are rare: they must fit clearly better
+ODD, ODD_SURE, ODD_BETTER = (5, 7), 0.8, 1.05      # 5/4 and 7/4: so many bar lines are heard, and the path is so much better than with 3, 4 or 6
 EIGHTH_MAX = 0.42              # s: 6 beats in a bar that are shorter than this are eighth notes
 FAR = 0.055                    # s: a note that is farther than this from its place stays where it is
 CHORD = 0.05                   # s: the notes of a chord start within this time, also when a guitar strums them
 NO_RHYTHM = 0.75               # a track whose notes are nearly as far from the places as chance would put them (1.0) does not go with them
 LATE_COST = 0.25               # a track that is late as a whole must fit so much better
+EARLY, EARLY_S = 0.15, 0.1     # beats, s: a note that is not farther before a bar line than this belongs to beat 1 (on_the_line)
 AROUND = 8                     # beats on each side that say how far the notes are from the grid
 
 
@@ -87,11 +90,14 @@ def count(heard: np.ndarray, parts=()) -> Grid | None:
 
 
 def _fit(beat, line, first, other, parts, fastest: int, slowest: int) -> tuple[float, Grid, float] | None:
-    """(how well it fits, the best count, its score in the path) with beats of fastest to slowest frames: 3, 4 or 6 in a bar"""
+    """(how well it fits, the best count, its score in the path) with beats of fastest to slowest frames: 3, 4 or 6 in a bar. 5 and 7 (ODD) are so
+    rare that they must be clear: nearly each bar line is heard, and the path is better than those of 3, 4 and 6."""
     steps = np.arange(fastest, slowest + 1)
     move = -STAY * np.abs(steps[None, :] / steps[:, None] - 1)             # from one beat length (row) to the next
-    best = None
-    for m in (3, 4, 6):
+    best, most = None, -np.inf
+    for m in (3, 4, 6, *ODD):
+        if m in ODD and best and best[1].sure >= ODD_SURE and np.mean(np.diff(best[1].bars) == best[1].meter) >= ODD_SURE:
+            break                                            # the usual count has whole bars, and their lines are heard: no need for another one
         total, frames, numbers = _path(np.stack([first] + [other] * (m - 1), 1), steps, move)
         if len(frames) < 2 * m:
             continue
@@ -100,10 +106,13 @@ def _fit(beat, line, first, other, parts, fastest: int, slowest: int) -> tuple[f
         lines = frames[numbers == 0]
         near = [line[max(0, f - 2): f + 3].max() > 0.3 for f in lines]
         grid = Grid(np.array([_fine(beat, f) for f in frames]) / FPS, numbers, m, float(np.mean(near)) if near else 0.0)
+        if m in ODD and (grid.sure < ODD_SURE or total < ODD_BETTER * max(most, 0.0)):
+            continue
+        most = max(most, total)
         fit = total / len(frames) + (NOTES * accent(parts, grid) if len(parts) else 0.0)
         if m != 4:
             fit -= RARE
-        if best is None or fit > best[0]:
+        if best is None or fit > best[0] or m in ODD:
             best = (fit, grid, total)
     return best
 
@@ -365,7 +374,12 @@ def cover(grid: Grid, start: float, end: float) -> Grid:
     while t[-1] < end + b or k[-1] != 0:
         t.append(t[-1] + b)
         k.append((k[-1] + 1) % m)
-    return Grid(np.array(head + t), np.array(head_k + k), m, grid.sure, grid.eighths)
+    t, k = head + t, head_k + k
+    first = t[k.index(0)]
+    while k[0] != 0 and start < first - 0.05:                      # a pick-up: its bar starts before it
+        t.insert(0, t[0] - a)
+        k.insert(0, (k[0] - 1) % m)
+    return Grid(np.array(t), np.array(k), m, grid.sure, grid.eighths)
 
 
 # ---- the notes on the beat -------------------------------------------------------------------------------------------
@@ -419,7 +433,7 @@ def snap(u: np.ndarray, places: np.ndarray, compound: bool) -> np.ndarray:
     if compound:
         return out
     # beats with other places than the rest of the song: a straight fill in a swing song, triplets, a roll of 32nd notes
-    others = [(to(np.arange(n) / n), at_least) for n, at_least in ((4, 3), (3, 3), (8, 5)) if n != len(places)
+    others = [(to(np.arange(n) / n), at_least) for n, at_least in ((4, 3), (3, 3), (8, 5), (6, 4)) if n != len(places)
               or not np.allclose(places, np.arange(n) / n)]
     beat = np.floor(u + 0.1).astype(int)
     for b in np.unique(beat):
@@ -471,6 +485,18 @@ def placed(u: np.ndarray, places: np.ndarray, compound: bool, beat_s: float) -> 
     return np.where(keep, u, on)[back]
 
 
+def on_the_line(u: np.ndarray, pitch: np.ndarray, lines, beat_s: float) -> np.ndarray:
+    """The starts of the notes of one part (in beats), where a note that comes a moment before a bar line is on it: a drummer who is early on beat 1.
+    A button starts at the line, so it would lose this note, and play it at its end. Not when the key also starts on the line: two strokes."""
+    lines, u = np.asarray(lines, np.float64), np.array(u, np.float64)
+    line = lines[np.minimum(np.searchsorted(lines, u + 1e-9), len(lines) - 1)]
+    early = line - u
+    for k in np.flatnonzero((early > 0) & (early <= EARLY) & (early * beat_s < EARLY_S)):
+        if ((pitch == pitch[k]) & (np.abs(u - line[k]) < 0.05)).sum() <= (early[k] < 0.05):       # itself does not count
+            u[k] = line[k]
+    return u
+
+
 def tighten(planned, grid: Grid):
     """The parts of the MIDI file (merge.plan) with their notes on the beat (`placed`). A note keeps its length."""
     times, index = grid.times, np.arange(len(grid.times), dtype=np.float64)
@@ -486,7 +512,7 @@ def tighten(planned, grid: Grid):
         if line.kept and len(x):
             inside = (x[:, 0] > times[0]) & (x[:, 0] < times[-1])
             on = np.where(inside, np.interp(placed(beat(x[:, 0]), places, grid.eighths, beat_s), index, times), x[:, 0])
-            x = np.column_stack([on, x[:, 1] + on - x[:, 0], x[:, 2:]])
+            x = one_key_at_a_time(np.column_stack([on, x[:, 1] + on - x[:, 0], x[:, 2:]]))      # a stroke that was written two times is one note
             x = x[np.lexsort((x[:, 2], x[:, 0]))]
             for pitch in np.unique(x[:, 2]):                       # the next note of the same key stops this one
                 same = np.flatnonzero(x[:, 2] == pitch)

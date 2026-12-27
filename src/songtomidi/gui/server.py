@@ -251,6 +251,7 @@ class Backend:
         self.songs: dict[str, object] = {}
         self.lock = threading.RLock()
         self.save_lock = threading.Lock()                 # files of the user are written now
+        self.keyboard_lock = threading.Lock()             # a file goes to the keyboard or comes from it now
         self.run = None                       # the conversion (worker.ProcessRun), or a song of the history (history.SavedRun)
         self.make_run = make_run             # for the tests; else worker.ProcessRun
         self.placeholder: dict | None = None  # what the window shows before the conversion process reports
@@ -262,6 +263,7 @@ class Backend:
         self.last_saved = ""                  # the file that "Show in folder" shows
         self.sent: dict[str, dict] = {}       # {"style" or "lyrics": {"name", "state"}}: what the user sent to the keyboard
         self.lyrics: dict | None = None       # the words of this song from LRCLIB (lyrics.find), when the user asked for them
+        self.no_lyrics = False                # LRCLIB does not know this song: no file to save
         self.usb = None                       # usb.Watcher: the keyboard on the USB cable (the program starts it, not the tests)
         self.copied: int | None = None        # the per cent of a file that comes from the keyboard now
         self.from_keyboard = ""               # the last file that came from it
@@ -692,6 +694,8 @@ class Backend:
                 raise ApiError("SongToMIDI is updating its YouTube downloader. The conversion starts when that is "
                                "finished (about one minute).", status=503, code="downloader")
             song = self._song(body.get("song"))
+            if song.path and not os.path.isfile(song.path):
+                raise ApiError("The audio file is not in its folder any more.", "Open the file again.")
             quality = body.get("quality")
             if quality not in [m.key for m in MODELS]:
                 raise ApiError("Choose how carefully to separate the instruments.")
@@ -718,11 +722,16 @@ class Backend:
             self.run = (self.make_run or ProcessRun)(opts, str(self.settings.path), self.log_path, estimates, song.label)
             self.song, self.sid, self.result_seen = song, body.get("song"), False
             self.want_score = self.prefs()["score"] == "on"
-            self.saved, self.last_saved, self.sent, self.style, self.lyrics, self.entry = {}, "", {}, None, None, ""
+            self.saved, self.last_saved, self.sent, self.style, self.lyrics, self.no_lyrics, self.entry = {}, "", {}, None, None, False, ""
             self._clear_results()
             self.job = {"quality": quality}
             self._write_journal(song)
         return {"ok": True}
+
+    @property
+    def writes(self) -> bool:
+        """A file is saved, or the keyboard gets or gives one: the window must not close now."""
+        return self.save_lock.locked() or self.keyboard_lock.locked()
 
     def _over(self) -> bool:
         """The run has told how it ended (its process can still exist for a moment)."""
@@ -830,7 +839,7 @@ class Backend:
         return Result(midi=(lambda: self.history.midi(entry)) if entry else Path(folder, kept.get("midi") or "song.mid").read_bytes,
                       folder=Path(folder), kept=kept, yamaha=style, choice=choice if style else {},
                       score=self._chosen(score) if score else None,
-                      lyrics=(lambda: self._lyrics_text(raw, run, entry, song, choice)) if raw else None,
+                      lyrics=(lambda: self._lyrics_text(raw, run, entry, song, choice)) if raw and not self.no_lyrics else None,
                       tags={"title": song.title, "artist": song.artist, "album": song.album} if song else {})
 
     def _state(self, kind: str, result) -> str:
@@ -986,7 +995,7 @@ class Backend:
                 (k.move if do == "move" else k.rename)(path, new)
             return new, [self._folder(x, k) for x in ({parent, to} if do == "move" else {to})]
 
-        with self.save_lock:                          # the window closes only when the keyboard is ready
+        with self.keyboard_lock:                      # the window closes only when the keyboard is ready
             new, folders = self._on_keyboard(step)
         gone = do != "folder" and self._not_sent(lambda x: (x + b"\\").startswith(path.lower() + b"\\"))
         return {"path": new.hex(), "folders": folders, "files": self._files() if gone else []}
@@ -1029,8 +1038,9 @@ class Backend:
 
         folder = self.check_folder(self.output_dir())["folder"]
         try:
-            with self.save_lock:
+            with self.keyboard_lock:
                 name, content = self._on_keyboard(step)
+            with self.save_lock:
                 target = unique_path(os.path.join(folder, safe_file_name(name)))
                 write_whole(target, content)
         except OSError as e:
@@ -1060,7 +1070,7 @@ class Backend:
         except (TypeError, ValueError, KeyError, AttributeError) as e:
             log.warning("the choice for the style is not usable: %s", e)
             raise ApiError("The keyboard style has no buttons. Add one, then send it again.") from e
-        with self.save_lock:                          # the window closes only when the file is complete
+        with self.keyboard_lock:                      # the window closes only when the file is complete
             name = self._on_keyboard(lambda k: k.send(folder, name, content))
             with self.lock:
                 sent = {**(self.sent if self.run is run else {}), kind: {"name": name, "state": state}}
@@ -1081,13 +1091,15 @@ class Backend:
 
     def _sheet(self, raw, run, entry: str, song, choice: dict) -> dict:
         """The lyrics of this song and no other one: the window can show another song while LRCLIB is asked."""
-        from ..lyrics import LyricsError, find, sheet
+        from ..lyrics import NONE, LyricsError, find, sheet
 
         found = self.lyrics if self.run is run else None
         if found is None:
             try:
                 found = find(song.title, song.artist, float(raw["seconds"]))
             except LyricsError as e:
+                if self.run is run:
+                    self.no_lyrics = str(e) == NONE
                 raise ApiError(str(e), status=404, code="lyrics") from e
             with self.lock:
                 if self.run is run:
@@ -1108,11 +1120,10 @@ class Backend:
     def _save(self, kinds: list[str], folder: str, run, entry: str, result, name: str) -> str:
         """-> the problem in words for the user ("": none)"""
         from ..audio import unique_path
-        from ..system import free_bytes
 
         with self.lock:
             saved = dict(self.saved) if self.run is run else _saved(self.history.info(entry)) if entry and self._kept(entry) else {}
-        full, no_lyrics = "The disk is full. Make space on it, then save again.", ""
+        no_lyrics = ""
         for kind in kinds:
             path = (saved.get(kind) or {}).get("path") or ""
             if os.path.dirname(path) != folder or (saved.get(kind) or {}).get("stamp") not in (None, _stamp(path)):
@@ -1128,13 +1139,11 @@ class Backend:
             except OSError as e:
                 log.warning("could not save %s: %s", path, e)
                 if e.errno == errno.ENOSPC:
-                    return f"SongToMIDI could not save “{os.path.basename(path)}”. {full}"
+                    return f"SongToMIDI could not save “{os.path.basename(path)}”. The disk is full. Make space on it, then save again."
                 return f"SongToMIDI could not save “{os.path.basename(path)}”. Choose another folder, then save again."
             except RuntimeError as e:                              # ffmpeg
                 log.warning("could not make %s: %s", path, e)
-                left = free_bytes(Path(folder))
-                why = full if left is not None and left < FULL_BYTES else "Try again."
-                return f"SongToMIDI could not make “{os.path.basename(path)}”. {why}"
+                return f"SongToMIDI could not make “{os.path.basename(path)}”. Try again."
             except ApiError as e:                                  # nobody knows the lyrics: the other files are saved
                 no_lyrics = str(e)
                 continue
@@ -1172,6 +1181,7 @@ class Backend:
                 return
             self.remembered = run
             self.entry = self.history.add(run, self.song, self.job)
+            self._clear_journal()                     # it is finished, also when no window asked for the result
 
     def history_list(self) -> dict:
         from ..search import Song
@@ -1211,11 +1221,14 @@ class Backend:
             song = Song(**{k: v for k, v in info["song"].items() if k in Song.__dataclass_fields__})
             self._end_maker()
             self.run = self.remembered = run
-            self.entry, self.song, self.sid = sid, song, self._keep_song(song)["id"]
+            self.entry, self.song = sid, song
+            if song.path and not os.path.isfile(song.path):               # a dropped file, or one that the user moved: the history has a copy
+                song.path = self._result().recording() or song.path
+            self.sid = self._keep_song(song)["id"]
             self.want_score, self.result_seen = self.prefs()["score"] == "on", True
             self.saved, self.last_saved, self.style = _saved(info), "", info.get("style")
             self.sent = _sent(info)
-            self.lyrics = info.get("lyrics")
+            self.lyrics, self.no_lyrics = info.get("lyrics"), False
             self.job = info.get("job") or {}
         return self.snapshot([])
 
@@ -1568,7 +1581,7 @@ class Backend:
         """Close SongToMIDI (the user agreed to stop the conversion, or an update starts)."""
         self.close_ok = True
         self.end_run()
-        with self.save_lock:                  # a file that is saved now is complete before the window goes
+        with self.keyboard_lock, self.save_lock:                  # a file that is saved or sent now is complete before the window goes
             self.quit_requested = True
         if self.close_window is not None:
             threading.Thread(target=self.close_window, daemon=True).start()
@@ -2227,7 +2240,6 @@ def _splash(theme: str) -> str:
             + style + "</style></head><body><p>Starting SongToMIDI…</p></body></html>")
 
 
-FULL_BYTES = 20_000_000   # less free space than this: a file that could not be made did not fit
 SAVE_WAIT_S = 60          # a file is saved, or the keyboard is busy: the window closes when this is done, or after this time
 NO_ANSWER_S = 2           # a page that does not answer the close button for this time: the next click closes the window
 WATCHDOG_SECONDS = 30     # no page in the native window after this time: the window opens in a browser instead
@@ -2285,7 +2297,7 @@ def _show(backend: Backend, url: str) -> int:
             def on_closing():
                 # A file is saved now: the window closes when it is complete. A conversion runs: ask in the page first (the page
                 # calls /api/quit when the user agrees). Only a page that does not answer lets a later click close the window.
-                if backend.save_lock.locked() and not backend.running:
+                if backend.writes and not backend.running:
                     asked["save"] = asked["save"] or time.monotonic()
                     if time.monotonic() - asked["save"] < SAVE_WAIT_S:             # a second click must not cut the file or the keyboard off
                         if not backend.close_ok:
@@ -2393,7 +2405,7 @@ def _show(backend: Backend, url: str) -> int:
         ended["tick"] = now
         if backend.quit_requested:
             return True
-        if backend.save_lock.locked():
+        if backend.writes:
             return False
         if backend.running:
             ended["at"] = None

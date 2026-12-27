@@ -11,6 +11,7 @@ itself: the user chooses the kinds of file and the folder.
 """
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 from collections.abc import Callable
@@ -18,11 +19,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .system import replace_file, write_whole
+from .system import free_bytes, replace_file, write_whole
 
 KINDS = ("midi", "style", "lyrics", "app", "score", "mp3", "tracks")
 CHANGE = ("style", "lyrics", "app", "score")          # the user can change these after a save: then the file on the disk is old
 BLOCK = 1 << 16
+FULL_BYTES = 20_000_000                               # less free space than this: a file that could not be made did not fit
 
 
 @dataclass
@@ -74,7 +76,7 @@ def write(kind: str, path: str, result: Result):
     if kind == "mp3":
         from .audio import to_mp3
 
-        write_whole(path, lambda tmp: to_mp3(result.recording(), tmp, result.tags, result.kept.get("shift") or 0.0))
+        write_whole(path, lambda tmp: _made(tmp, lambda: to_mp3(result.recording(), tmp, result.tags, result.kept.get("shift") or 0.0)))
         return
     if kind == "midi":
         content = result.midi()
@@ -95,6 +97,18 @@ def write(kind: str, path: str, result: Result):
     write_whole(path, content)
 
 
+def _made(path, make):
+    """make(). A program that writes a sound file does not say that the disk is full, and the space is free again when the part of the file is
+    deleted: so SongToMIDI looks before that."""
+    try:
+        make()
+    except Exception as e:
+        left = free_bytes(Path(path).parent)
+        if left is not None and left < FULL_BYTES:
+            raise OSError(errno.ENOSPC, "The disk is full") from e
+        raise
+
+
 def _tracks(folder: Path, result: Result):
     """All the files or none: they are written next to the folder, which then gets its name."""
     partial = Path(f"{folder}.{os.getpid()}.part")
@@ -102,7 +116,7 @@ def _tracks(folder: Path, result: Result):
     try:
         partial.mkdir(parents=True, exist_ok=True)
         with ThreadPoolExecutor(3) as pool:
-            list(pool.map(lambda x: _to_wav(x[1], partial / f"{x[0]}.wav", shift), result.sounds().items()))
+            _made(partial, lambda: list(pool.map(lambda x: _to_wav(x[1], partial / f"{x[0]}.wav", shift), result.sounds().items())))
         replace_file(partial, folder)
     except BaseException:
         shutil.rmtree(partial, ignore_errors=True)

@@ -20,7 +20,8 @@ HOLD, GAP = 1.2, 0.3                                    # s: each note is held s
 KIT_S = 0.7                                             # s: each hit of a drum kit
 HITS = (36, 38, 37, 39, 42, 46, 49, 51, 41, 45, 48)
 # the hits of a drum track that sound like one of HITS
-LIKE = {35: 36, 40: 38, 44: 42, 26: 46, 52: 49, 55: 49, 57: 49, 53: 51, 59: 51, 43: 41, 47: 45, 50: 48, 31: 37, 28: 39, 27: 39}
+LIKE = {35: 36, 40: 38, 44: 42, 26: 46, 52: 49, 55: 49, 57: 49, 53: 51, 59: 51, 43: 41, 47: 45, 50: 48, 31: 37, 28: 39, 27: 39, 29: 37, 30: 37, 32: 37, 33: 37, 34: 37,
+        82: 70, 83: 54, 84: 81, 85: 75, 86: 64, 87: 64, 78: 62, 79: 63, 71: 76, 72: 76}         # ... or like one of PERCUSSION: a shaker, castanets
 PERCUSSION = (54, 56, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 73, 74, 75, 76, 77, 80, 81)      # the same in each kit
 LATE, SOFT_START = 0.02, 0.012                          # s: a sound that speaks later than this starts in its middle, with so short a fade-in
 KIT_FADE_S = 0.25                                       # a cymbal that is longer than KIT_S fades out

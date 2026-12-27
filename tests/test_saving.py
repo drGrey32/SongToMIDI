@@ -155,14 +155,48 @@ def test_problems_with_a_file(result, monkeypatch):
     monkeypatch.setattr(saving, "write", write)
     monkeypatch.setattr("songtomidi.audio.to_mp3", lambda *a: (_ for _ in ()).throw(RuntimeError("ffmpeg")))
     assert b.save({"kinds": ["mp3"], "folder": str(folder)})["problem"].endswith("Try again.")
-    monkeypatch.setattr("songtomidi.system.free_bytes", lambda _path: 1000)
+    monkeypatch.setattr(saving, "free_bytes", lambda _path: 1000)
     assert "The disk is full" in b.save({"kinds": ["mp3"], "folder": str(folder)})["problem"]
+    monkeypatch.setattr(saving, "_to_wav", lambda *a: (_ for _ in ()).throw(RuntimeError("the sound file")))
+    assert "The disk is full" in b.save({"kinds": ["tracks"], "folder": str(folder)})["problem"]
     (b.history.sound(b.entry) / "song.wav").unlink()                                    # the recording is gone: no MP3 file
     assert "mp3" not in {f["kind"] for f in b.snapshot([])["final"]["files"]}
     for bad in ("relative", str(folder / "Song - Band.mid")):
         with pytest.raises(ApiError):
             b.save({"kinds": ["midi"], "folder": bad})
     assert not [p for p in folder.rglob("*") if p.suffix in (".part", ".tmp")]
+
+
+def test_a_song_without_lyrics_has_no_lyrics_to_save(result, monkeypatch):
+    """The other files are saved, and the row of the lyrics goes away: else "Save file" stays for ever. No internet is another thing."""
+    from songtomidi import lyrics
+
+    b, folder, _ = result
+    kinds = lambda r: {f["kind"]: bool(f["name"]) for f in r["files"] if f["kind"] in ("midi", "lyrics")}
+    for why, left in ((lyrics.NO_ANSWER, {"midi": True, "lyrics": False}), (lyrics.NONE, {"midi": True})):
+        monkeypatch.setattr(lyrics, "find", lambda *a, why=why: (_ for _ in ()).throw(lyrics.LyricsError(why)))
+        r = b.save({"kinds": ["midi", "lyrics"], "folder": str(folder)})
+        assert r["problem"] == why and kinds(r) == left
+    b.history_open(b.entry)                                                              # LRCLIB can have them later
+    assert "lyrics" in {f["kind"] for f in b.snapshot([])["final"]["files"]}
+
+
+def test_a_file_that_comes_from_the_keyboard_does_not_stop_a_save(result):
+    b, folder, _ = result
+    with b.keyboard_lock:
+        assert b.writes and not b.save({"kinds": ["midi"], "folder": str(folder)})["problem"]
+    assert not b.writes
+
+
+def test_the_record_of_a_conversion_ends_with_it(tmp_path, monkeypatch, raw):
+    """No page is open when the conversion is done: the next start must not say that SongToMIDI closed before it was finished."""
+    b = backend(tmp_path, monkeypatch, raw)
+    b.journal = tmp_path / "run.json"
+    song = Song("Song", "Band", "", 3.0, "https://x")
+    b._write_journal(song)
+    b.run, b.song, b.job = finished(tmp_path, raw), song, {"quality": "fast"}
+    b._remember()
+    assert b.entry and not b.journal.exists()
 
 
 def test_a_save_that_waits_belongs_to_its_own_song(result, raw, monkeypatch):
@@ -206,6 +240,29 @@ def test_a_dropped_file_is_kept_with_the_result(tmp_path, monkeypatch):
     opts = P.Options(song=Song("mine", path=path), quality="none", out_dir=None, file_name="mine.mid")
     kept = keep(state, opts, path, tmp_path)
     assert kept["song"] == "song.wav" and os.path.exists(path) and os.path.isfile(os.path.join(kept["folder"], "song.wav"))
+
+
+def test_a_dropped_file_can_be_converted_again_from_the_history(result, tmp_path, monkeypatch):
+    """The dropped copy is deleted after a day. The history has the recording: a new conversion uses it, and keeps its own copy."""
+    b, _, state = result
+    kept = b._result().recording()
+    b.history.update(b.entry, song={"title": "Song", "artist": "Band", "album": "", "seconds": 3.0, "url": "", "path": str(tmp_path / "gone.mp3")})
+    b.history_open(b.entry)
+    assert kept and b.song.path == kept
+    cache = tmp_path / "cache"
+    inside = cache / "history" / "1"
+    inside.mkdir(parents=True, exist_ok=True)
+    again = click(inside / "song.wav")
+    opts = P.Options(song=Song("Song", "", path=again, seconds=3.0), quality="fast", out_dir=None, file_name="Song.mid")
+    monkeypatch.setattr(P, "cache_dir", lambda: cache)
+    work = tmp_path / "work"
+    work.mkdir()
+    assert keep(RunState("Song"), opts, again, work)["song"] == "song.wav" and os.path.isfile(again)
+    b.history.sound(b.entry).joinpath(os.path.basename(kept)).unlink()                  # nothing is left: the words say what to do
+    b.history_open(b.entry)
+    with pytest.raises(ApiError) as e:
+        b.start({"song": b.sid, "quality": "fast"})
+    assert str(e.value) == "The audio file is not in its folder any more."
 
 
 def test_a_file_of_the_user_is_not_moved(tmp_path, monkeypatch):

@@ -58,7 +58,7 @@ UNDER_LEAD = 1.0               # dB: six parts together are this much softer
 EACH = LEAD - UNDER_LEAD - 7.8 # dB: how loud each part is while it plays
 NOMINAL = 90                   # the middle velocity of each part
 ACCENTS = 0.5                  # the part of an accent that stays (in dB)...
-FILL_OVER = 3.0                # dB: how much louder than usual the drums can be in a fill
+FILL_OVER = 3.0                # dB: how much louder than in the Mains the drums can be in a fill, an intro, a break or an ending
 KIT_ACCENTS = 1.0              # ... in a drum kit, where the velocities are the balance between its sounds
 VELOCITY = (45, 118)
 GATE = 10.0                    # dB: a beat this much under the mean of a part is a pause
@@ -159,9 +159,18 @@ def heard(paths: dict[str, str], times) -> dict[str, list[float]]:
 
 # ---- the volumes and velocities of a style --------------------------------------------------------------------------------
 
-def velocities(v: np.ndarray, accents: float) -> np.ndarray:
-    """The velocities of a part in one section: near NOMINAL, with a part of the accents."""
-    return np.clip(NOMINAL * (np.maximum(v, 1) / max(float(np.median(v)), 1)) ** accents, *VELOCITY)
+def velocities(v: np.ndarray, accents: float, usual: float) -> np.ndarray:
+    """The velocities of a part in one section: near NOMINAL, with a part of the accents. usual: the middle of its velocities"""
+    return np.clip(NOMINAL * (np.maximum(v, 1) / max(usual, 1)) ** accents, *VELOCITY)
+
+
+def _softer_roll(notes: np.ndarray, beats: float, most: float, beat_s: float) -> float:
+    """A fill that is louder than `most` dB: the hits of its second half get softer. The groove before them goes on. -> how loud it is"""
+    late, now = notes[:, 0] >= beats / 2 - 0.05, playing("kit", [(notes, beats)], beat_s)
+    while late.any() and notes[late, 3].max() > VELOCITY[0] and now > most:
+        notes[late, 3] = np.maximum(notes[late, 3] * 0.95, VELOCITY[0])
+        now = playing("kit", [(notes, beats)], beat_s)
+    return now
 
 
 def level(sections: list[dict], kinds: dict[str, str], beat_s: float) -> dict[str, int]:
@@ -174,17 +183,27 @@ def level(sections: list[dict], kinds: dict[str, str], beat_s: float) -> dict[st
         s["expression"] = {}
     for p, kind in kinds.items():
         rows = [s for s in sections if len(s["notes"].get(p, ()))]
+        groove = {"Fill" + s["name"][4:]: float(np.median(s["notes"][p][:, 3])) for s in rows if s["name"].startswith("Main") and kind == "kit"}
         for s in rows:
-            s["notes"][p][:, 3] = velocities(s["notes"][p][:, 3], KIT_ACCENTS if kind == "kit" else ACCENTS)
+            v = s["notes"][p][:, 3]
+            s["notes"][p][:, 3] = velocities(v, KIT_ACCENTS if kind == "kit" else ACCENTS, groove.get(s["name"], float(np.median(v))))
         need = [EACH - playing(kind, [(s["notes"][p], s["beats"])], beat_s) for s in rows]
         mains = {s["name"][-1]: x for s, x in zip(rows, need) if s["name"].startswith("Main")}
         # a fill goes from its Main to its Main: the same volume, and busy drums are louder in it, as in the song, but not more than FILL_OVER: next
         # to a quiet Main, a roll of the snare would jump out. "short": a break, one bar of
         # drums before the style and the last chord alone have the volume of the Mains too: a few hits are no reason to turn an instrument up
         middle = float(np.median(list(mains.values()))) if mains else None
-        over = FILL_OVER if kind == "kit" else 99.0
-        need = [min(mains.get(s["name"][-1], x), x + over) if s["name"].startswith("Fill") else middle if s.get("short") and mains else x
-                for s, x in zip(rows, need)]
+        for i, s in enumerate(rows if mains else ()):
+            own = mains.get(s["name"][-1]) if s["name"].startswith("Fill") else None
+            if own is not None:
+                need[i] = own
+                if kind == "kit":
+                    now = _softer_roll(s["notes"][p], s["beats"], EACH - own + FILL_OVER, beat_s)
+                    need[i] = min(own, EACH - now + FILL_OVER)
+            elif s.get("short"):
+                need[i] = min(middle, need[i] + FILL_OVER) if kind == "kit" else middle
+            elif kind == "kit" and s["name"] and not s["name"].startswith("Main"):      # a few hits of a hi-hat in an intro are quiet in the song too
+                need[i] = min(need[i], max(mains.values()) + FILL_OVER)
         most = max((x for s, x in zip(rows, need) if s["name"]), default=None)
         if most is None:
             continue

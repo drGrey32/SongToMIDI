@@ -907,6 +907,60 @@ tests["a failed save shows its problem also when the window gets the focus in th
   assert.equal(await p.evaluate(() => document.activeElement.id), "save");
 };
 
+/* Two clicks at the same place, `ms` apart: the second one finds what the first one opened */
+async function twice(p, selector, ms = 150) {
+  const b = await p.locator(selector).first().boundingBox(), x = b.x + b.width / 2, y = b.y + Math.min(b.height / 2, 30);
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  await p.mouse.up();
+  await p.waitForTimeout(ms);
+  await p.mouse.down({ clickCount: 2 });
+  await p.mouse.up({ clickCount: 2 });
+}
+
+tests["a double click is one click: it chooses nothing on the next page"] = async (p) => {
+  await choose(p, "dreams");
+  const usual = await p.locator("#quality .choice input:checked").inputValue();
+  for (const nth of [0, 1, 2]) {
+    for (const ms of [60, 150, 250]) {
+      await p.click('.step[data-step="song"]');
+      await p.waitForSelector(VIEW("song") + " .result");
+      await p.waitForTimeout(600);                                    // the click on the step is another click
+      await twice(p, `.result >> nth=${nth}`, ms);
+      await p.waitForSelector(VIEW("quality"));
+      await p.waitForSelector("#quality .choice input:checked");
+      assert.equal(await p.locator("#quality .choice input:checked").inputValue(), usual, `result ${nth + 1}, ${ms} ms`);
+      assert.equal(await p.locator(VIEW("quality")).count(), 1, "the second click went on");
+    }
+  }
+  await p.waitForTimeout(600);
+  await twice(p, "#settings-btn");
+  await p.waitForTimeout(500);
+  assert.equal(await p.locator("#settings").evaluate((d) => d.open), true, "Settings closed again");
+  await p.click("#settings-close");
+  await closed(p, "#settings");
+  await openPast(p);
+  await patch(p, "openFolder", "(...a) => old(...a)");
+  await p.waitForSelector("#save:not([hidden])");
+  await twice(p, "#save");
+  await p.waitForSelector("#show-folder:not([hidden])");
+  assert.equal(await calls(p, "openFolder"), 0, "Save file also showed the folder");
+  await p.waitForTimeout(600);
+  await p.click("#show-folder");
+  assert.equal(await calls(p, "openFolder"), 1);
+};
+
+tests["a file window that is open already gives no message"] = async (p) => {
+  const busy = "async () => { throw Object.assign(new Error('The window to choose a file or a folder is open already.'), { code: 'dialog' }); }";
+  await patch(p, "pickFile", busy);
+  await p.click("#open-file");
+  assert.equal(await text(p, "#search-message"), "");
+  await openPast(p);
+  await patch(p, "pickFolder", busy);
+  await p.click("#change-folder");
+  assert.equal(await p.locator("#folder-typed").isHidden(), true);
+};
+
 tests["a double click removes one song"] = async (p) => {
   await p.click("#history-btn");
   await p.locator(".past").first().getByRole("button", { name: "Remove" }).dblclick({ delay: 20 });

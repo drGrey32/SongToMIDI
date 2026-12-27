@@ -304,6 +304,7 @@
       if (state.keyboard !== now.keyboard) setKeyboard(now.keyboard);
     }
     keyboard.changed();
+    setText($("save-note"), "");              // "The keyboard is not connected" is not true any more
     if (state.run && state.run.final) renderSave();
   }
   /* Send the style of this song, or its lyrics with chords, to the keyboard */
@@ -383,6 +384,19 @@
   /* A new song was chosen: the result of the song before it is in the history */
   const ofThisSong = () => !!state.song && !!state.run && !!state.run.song && state.run.song.id === state.song.id;
 
+  /* A double click is one click. The first press can open a view, a drawer or another button in the same place: the second press must not choose a
+     thing there that the user has not seen yet. */
+  const TWICE_MS = 500, TWICE_PX = 8;
+  let changedAt = -TWICE_MS, press = { at: -TWICE_MS, x: 0, y: 0 }, second = false;
+  const screenChanged = () => { changedAt = performance.now(); };
+  const swallow = (e) => { e.preventDefault(); e.stopPropagation(); };
+  window.addEventListener("pointerdown", (e) => {
+    const now = performance.now();
+    second = now - press.at < TWICE_MS && changedAt > press.at && Math.hypot(e.clientX - press.x, e.clientY - press.y) < TWICE_PX;
+    if (second) swallow(e); else press = { at: now, x: e.clientX, y: e.clientY };
+  }, true);
+  window.addEventListener("click", (e) => { if (second && e.detail) swallow(e); }, true);        // detail 0: the keyboard
+
   /* Address of each view. "settings" is not used as an address: the artifact viewer keeps that name for itself. */
   const HASH = { song: "song", quality: "quality", making: "making", done: "done", yamaha: "style" };
   const viewOfHash = (h) => Object.keys(HASH).find((k) => HASH[k] === h);
@@ -402,6 +416,7 @@
     if (leavingView) { leavingView.hidden = true; leavingView.classList.remove("leaving"); leavingView.inert = false; }
     const dir = VIEW_ORDER.indexOf(name) >= VIEW_ORDER.indexOf(state.view) ? 1 : -1;
     state.view = name;
+    screenChanged();
     for (const node of [prev, next]) node.style.setProperty("--dir", dir);
     prev.classList.add("leaving");
     prev.inert = true;
@@ -815,7 +830,7 @@
       if (state.song !== was) return;         // the user chose another song while the file window was open
       if (r.song) choose(r.song);
       else if (r.unsupported) message("info", "This window cannot open a file picker. Drag the audio file into this window.");
-    } catch (e) { message("error", words(e)); }
+    } catch (e) { if (e.code !== "dialog") message("error", words(e)); }           // "dialog": the file window is open already
   });
 
   // Drag and drop of an audio file anywhere in the window.
@@ -1083,6 +1098,7 @@
   function follow(run, opts) {
     state.run = run;
     state.running = true;
+    state.options = null;                     // the models that it downloads are there the next time
     renderUpdate();
     state.have = new Set();
     state.data = {};
@@ -1296,6 +1312,7 @@
     if (d.open) return;
     d.classList.add("entering");
     d.showModal();
+    screenChanged();
     d.getBoundingClientRect();
     d.classList.remove("entering");
     focus.focus();
@@ -1863,6 +1880,7 @@
     if (!files.some(chosen)) setText($("save-note"), "Choose a file.");
     else if ($("save-note").textContent === "Choose a file.") setText($("save-note"), "");
     // One main action (COMP-01): when all chosen files are saved, it is the way to them
+    if ($("show-folder").hidden === done) screenChanged();
     $("show-folder").hidden = !done;
     $("way-keyboard").hidden = !!state.plugged || !saved.some((f) => f.kind === "style");
     $("way-app").hidden = !saved.some((f) => f.kind === "app");
@@ -1921,7 +1939,7 @@
       const r = await api.pickFolder(state.choice.folder);
       if (r.folder) setFolder(r.folder);
       else if (r.unsupported) typeFolder("");
-    } catch (e) { typeFolder(words(e)); }
+    } catch (e) { if (e.code !== "dialog") typeFolder(words(e)); }
     if (document.activeElement === document.body) $("change-folder").focus();
   }
   /* A browser window has no folder picker: the user types the path. */

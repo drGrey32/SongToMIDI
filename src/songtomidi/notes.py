@@ -246,6 +246,30 @@ STEP = 0.5                              # a new piece after this part of a piece
 DRUM_WORK = {"stem": 3, "on": 2, "cq": 1, "rnn": 1, "ln": 1}
 
 
+# How sure the drum model must be of a hit in a separated Drums track. dettato takes 0.5 for all kinds, and misses 43 % of the snare hits and 75 % of
+# the toms. Measured with true notes (EXPERTS): soft snares and toms are right at much lower values, the others are not.
+DRUM_LIMIT, DRUM_LIMITS = 0.5, {**dict.fromkeys((28, 37, 38, 39, 40), 0.25), **dict.fromkeys((41, 43, 45, 47, 48, 50), 0.4),
+                                **dict.fromkeys((49, 51, 52, 53, 55, 57, 59), 0.4), **dict.fromkeys((54, 69, 70, 82), 0.6)}
+SIDE_STICK, OTHER_SNARES = 37, (38, 40)
+DRUM_FPS = 50
+
+
+def drum_hits(kit: np.ndarray, more: np.ndarray, loud: np.ndarray, keys: list[int], peaks) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(start in s, key, velocity 0 to 1) of the hits in a Drums track. kit: how sure the drum model is of each key in each frame; more: the same from
+    its networks for the drums of an orchestra, which run anyway: the mean of both finds more. peaks: dettato.drums.infer.peaks"""
+    n = min(len(kit), len(more))
+    p, keys = (kit[:n] + more[:n]) / 2, np.asarray(keys)
+    snares = p[:, np.isin(keys, OTHER_SNARES)].max(1, initial=0.0)
+    around = np.stack([snares, np.append(snares[1:], 0), np.insert(snares[:-1], 0, 0)]).max(0) if n else snares
+    side = keys == SIDE_STICK
+    p[:, side] = np.where(p[:, side] >= around[:, None], p[:, side], 0.0)                  # one stroke is a snare or a side stick, not both
+    at, lane = peaks(p, np.array([DRUM_LIMITS.get(int(k), DRUM_LIMIT) for k in keys]))
+    before, here, after = p[np.maximum(at - 1, 0), lane], p[at, lane], p[np.minimum(at + 1, n - 1), lane]
+    top = 2 * (here - np.minimum(before, after))                          # between two frames of 20 ms: 3 ms from the true time, not 5.5
+    move = np.clip((after - before) / np.where(top > 1e-6, top, np.inf), -0.5, 0.5)
+    return np.maximum(at + move, 0) / DRUM_FPS, keys[lane], loud[at, lane]
+
+
 def _quicker(transcriber):
     """On a processor, the network that hears the notes takes most of the time of a conversion. Two changes make it about two times
     quicker: fewer pieces that overlap, and the numbers in the order that a processor reads best (the results stay the same)."""
@@ -352,6 +376,7 @@ class NoteWriter:
             _quicker(getattr(self.model, "transcriber", None))
         self._watch(getattr(self.model, "transcriber", None))
         self._watch_drums(getattr(self.model, "drums", None))
+        self._more_drums(getattr(self.model, "drums", None))
 
     def _announce(self, idx: int, fn):
         @functools.wraps(fn)
@@ -379,6 +404,23 @@ class NoteWriter:
         if pitched is not None and hits is not None:
             none = {"transcribed": 0, "dropped": 0, "inserted": 0}
             self.model.pitched = lambda *a, **k: (None, None, none, [], {}) if self._want == "drums" else pitched(*a, **k)
+
+    def _more_drums(self, drums):
+        """The hits of a separated Drums track with `drum_hits`. A song that is not separated, and an orchestra, keep the way of dettato."""
+        original = getattr(drums, "decode", None)
+        try:
+            from dettato.drums.infer import KEYS, peaks
+        except ImportError:
+            original = None
+        if original is None:
+            log.info("dettato has another drum model; its own limits decide about the hits")
+            return
+
+        def decode(p: dict):
+            if self._want != "drums" or p["router"] >= drums.th_router:
+                return original(p)
+            return *drum_hits(p["kit"], p["drum"], p["kit_vel"], KEYS, peaks), "drum-kit"
+        drums.decode = decode
 
     def _watch(self, transcriber):
         """Reads the notes of the pieces as the transcriber gives them. The pieces are 8 s long, so the middle 4 s of a piece every 4 s

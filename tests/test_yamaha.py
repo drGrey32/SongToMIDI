@@ -18,7 +18,7 @@ from songtomidi import stylefile as F
 from songtomidi import variations as V
 from songtomidi import yamaha as Y
 from songtomidi.merge import MergeLine, Part
-from songtomidi.score import PartIn, build, find_key, key_name
+from songtomidi.score import PartIn, apply_to_midi, build, find_key, key_name
 
 PLAN = [("intro", ["C", "G", "Am", "F"]), ("verse", ["C", "G", "Am", "F"] * 2), ("chorus", ["F", "G", "C", "Am", "F", "G", "C", "C"]),
         ("verse", ["C", "G", "Am", "F"] * 2), ("chorus", ["F", "G", "C", "Am", "F", "G", "C", "C"]), ("outro", ["F", "G", "C", "C"])]
@@ -142,6 +142,75 @@ def test_no_bar_has_one_beat():
     heard = pulses((17, 0.5, 1, 16), (32, 0.5, 1, 4))                 # a bar line that comes one beat late
     g = B.count(heard)
     assert np.diff(g.bars).min() >= 2
+
+
+@pytest.mark.parametrize("meter, beat", [(5, 0.5), (5, 0.36), (7, 0.5), (7, 0.32)])
+def test_songs_with_5_or_7_beats_in_a_bar(meter, beat):
+    """5/4 became 4/4 with one bar line in four at its place, and fast ones got half of their speed."""
+    g = B.count(pulses((meter * 30, beat, 1, meter)))
+    assert g.meter == meter and not g.eighths and np.median(np.diff(g.times)) == pytest.approx(beat, abs=0.01)
+
+
+def test_a_sudden_change_of_the_tempo_does_not_bend_the_beats():
+    """100, then 130 beats a minute: the mean over 9 beats moved the beats near the change by 0.15 s, and the notes with them."""
+    beats = 0.4 + np.cumsum([0.0, *[0.6] * 96, *[60 / 130] * 96])
+    g = B.smooth(B.Grid(beats, np.arange(len(beats)) % 4, 4, 1.0))
+    assert np.abs(g.times - beats).max() < 0.03
+
+
+def test_the_file_has_the_bar_lines_of_a_song_with_a_short_bar():
+    """The file had one time signature: after a bar of 2/4, each bar line was two beats late in every music program."""
+    import pretty_midi
+
+    parts, times, lines, heard, _ = song(short_bar=11, jitter=0.0)
+    g = grid_of(parts, heard)
+    pm = pretty_midi.PrettyMIDI(initial_tempo=120.0)
+    pm.instruments.append(pretty_midi.Instrument(0))
+    pm.instruments[0].notes = [pretty_midi.Note(80, int(p), float(a), float(b)) for a, b, p, _ in parts[1].notes]
+    shift = apply_to_midi(pm, build(parts, "Test", "", g))
+    file = io.BytesIO()
+    pm.write(file)
+    file.seek(0)
+    found = pretty_midi.PrettyMIDI(file).get_downbeats() - shift
+    assert [(s.numerator, s.denominator) for s in pm.time_signature_changes] == [(4, 4), (2, 4), (4, 4)]
+    assert max(np.min(np.abs(found - t)) for t in times[lines[:-2]]) < 0.02
+
+
+def test_a_fast_swing_keeps_its_speed():
+    """RWC Popular 46 has 167 beats a minute, and the window said 252: triplets in 4 slow beats are 12/8, in fast beats they are a swing."""
+    def metre(beat):
+        g = B.Grid(0.5 + beat * np.arange(129), np.arange(129) % 4, 4, 1.0)
+        starts = np.concatenate([g.times[:-1], g.times[:-1] + beat * 2 / 3, g.times[:-1] + beat / 3])
+        x = np.column_stack([starts, starts + 0.1, np.full(len(starts), 42), np.full(len(starts), 90)])
+        return build([PartIn("Drums", "drums", True, x[np.argsort(x[:, 0])])], "Test", "", g)
+    assert metre(0.36)["time"] == [4, 4] and metre(0.36)["tempo"] == pytest.approx(167, abs=1)
+    assert metre(0.8)["time"] == [12, 8]
+
+
+def test_a_note_that_was_written_two_times_keeps_its_length():
+    """Desperado: strings of 9 s became 20 ms, because the second start of the same stroke came to the same place."""
+    g = B.Grid(0.5 * np.arange(65), np.arange(65) % 4, 4, 1.0)
+    x = np.array([[k * 0.5, k * 0.5 + 0.4, 40, 90] for k in range(64)] + [[8.0, 12.0, 60, 90], [8.035, 11.0, 60, 70]], float)
+    (_, p, _), = B.tighten([("other", Part("strings", 48, x), MergeLine("other", "Strings", len(x), True))], g)
+    held = p.notes[p.notes[:, 2] == 60]
+    assert len(held) == 1 and held[0, 1] - held[0, 0] == pytest.approx(4.0, abs=0.05)
+
+
+def test_six_notes_in_a_beat_stay_even():
+    places = np.array([0, 0.25, 0.5, 0.75])
+    u = np.concatenate([np.arange(0, 8, 0.5), 8 + np.arange(6) / 6, np.arange(9, 16, 0.5)])
+    assert np.allclose(B.snap(u, places, False), u)
+
+
+def test_an_upbeat_belongs_to_a_bar():
+    """The notes before the first bar line were in no bar: the style page and the file for Yamaha's app did not have them."""
+    parts, _, _, heard, _ = song()
+    g = B.smooth(B.refine(B.count(heard, parts), parts))
+    first = g.times[g.bars[0]]
+    with_ = B.cover(g, first - 0.6, 60.0)
+    assert with_.numbers[0] == 0 and with_.times[0] <= first - 0.6 and with_.times[with_.bars[1]] == pytest.approx(first)
+    without = B.cover(g, first, 60.0)
+    assert without.times[without.bars[0]] == pytest.approx(first)                          # no upbeat: no silent bar
 
 
 def test_the_chords_say_where_a_bar_starts():
@@ -850,10 +919,10 @@ def test_the_volume_of_the_bass_does_not_count_a_doubled_note():
 def test_a_main_does_not_repeat_the_crash_that_opens_it():
     hats = [[k / 2, k / 2 + 0.1, 42, 70] for k in range(1, 32)]
     drums = np.array([[0.0, 0.1, 49, 110], [0.0, 0.1, 36, 100], *hats])
-    out = Y._no_crash(drums)
+    out = Y._no_crash(drums, 4)
     assert 49 not in out[:, 2] and [42.0, 70.0] in out[out[:, 0] == 0][:, 2:].tolist() and len(out) == len(drums)
     ride = np.array([[float(k), k + 0.1, 57, 100] for k in range(16)])   # the crash is the rhythm
-    assert np.array_equal(Y._no_crash(ride), ride)
+    assert np.array_equal(Y._no_crash(ride, 4), ride)
 
 
 def test_a_fill_lands_on_the_main_with_a_crash():
@@ -925,13 +994,13 @@ def test_an_instrument_that_stops_for_a_bar_plays_its_own_bar_there():
     tones = {1: (55, 59, 62), 2: (57, 60, 64), 3: (53, 57, 60)}
     guitar = np.array([[b * 4 + k, b * 4 + k + 0.9, p, 80] for b in tones for k in range(4) for p in tones[b]], float)
     line = np.array([[b * 4 + k, b * 4 + k + 0.9, 72, 80] for b in (0, 1, 3) for k in range(4)], float)
-    out = Y._even({"Rhy2": drums, "Chd1": guitar, "Phr1": line}, 4, 4, chords)
+    out = Y._even({"Rhy2": drums, "Chd1": guitar, "Phr1": line}, 4, 4, chords, set())
     keys = lambda x, b: sorted((round(r[0] - 4 * b, 2), int(r[2])) for r in x if b * 4 - 0.05 <= r[0] < b * 4 + 3.95)
     assert all(keys(out["Rhy2"], b) == [(k / 2, 42) for k in range(8)] for b in range(4))
     assert keys(out["Chd1"], 0) == [(k, p) for k in range(4) for p in (60, 64, 67)]                             # bar 3 is Am: here it is C
     assert all(keys(out["Chd1"], b) == keys(guitar, b) for b in (1, 2, 3))
     assert np.array_equal(out["Phr1"], line)                                                                  # a single line can pause
-    assert Y._even({"Chd1": guitar[:0]}, 4, 4, chords)["Chd1"].shape == (0, 4)
+    assert Y._even({"Chd1": guitar[:0]}, 4, 4, chords, set())["Chd1"].shape == (0, 4)
 
 
 def test_a_track_that_only_leaked_gets_no_part():
@@ -1267,3 +1336,47 @@ def test_a_song_that_starts_before_its_first_bar_line(tmp_path):
 
 def test_a_fiddle_is_no_bell():
     assert [Y.family(p) for p in (108, 109, 110, 111, 112)] == ["bells", "wind", "strings", "wind", "bells"]
+
+
+def test_a_note_a_moment_before_a_bar_line_is_on_it():
+    """Desperado, 2026-12-27: the drummer is 88 ms early on beat 1, so a Main started without its bass drum and played it at its end."""
+    u, key, lines = np.array([1.0, 3.9, 3.9, 7.9, 8.0, 11.7]), np.array([38, 36, 51, 36, 36, 36]), [0, 4, 8, 12]
+    assert B.on_the_line(u, key, lines, 0.9).tolist() == [1.0, 4.0, 4.0, 7.9, 8.0, 11.7]         # two strokes of one key, and a real pickup, stay
+    assert B.on_the_line(u, key, lines, 1.2).tolist() == u.tolist()                               # 120 ms are no mistake of a player
+    assert B.on_the_line(np.array([7.98, 12.5]), np.array([36, 36]), lines, 0.5).tolist() == [8.0, 12.5]        # after the last line
+
+
+def test_a_drum_fill_inside_a_main_does_not_come_back_in_each_round():
+    beat = [[k / 2, k / 2 + 0.1, 42, 80] for k in range(8)] + [[k, k + 0.1, 38 if k % 2 else 36, 100] for k in range(4)]
+    bar = lambda b, more=(): np.array([[x + 4 * b, y + 4 * b, *z] for x, y, *z in [*beat, *more]], float)
+    roll = [[2 + k / 4, 2.1 + k / 4, 45, 100] for k in range(8)]
+    drums = np.concatenate([bar(0), bar(1), bar(2), bar(3, roll)])
+    assert Y._rolls({"Rhy2": drums}, 4, 4) == {3} and Y._rolls({"Rhy2": drums[:12]}, 1, 4) == set() and Y._rolls({}, 2, 4) == set()
+    out = Y._even({"Rhy2": drums}, 4, 4, [(0, False)] * 16, {3})["Rhy2"]
+    assert 45 not in out[:, 2] and len(out) == 4 * len(beat)
+    crash = np.concatenate([bar(0), bar(1, [[0, 0.1, 49, 110]])])                                 # a crash on a later line of the Main
+    assert 49 not in Y._no_crash(crash, 4)[:, 2]
+
+
+def test_a_slider_at_its_end_still_makes_the_part_louder():
+    raw, _, _ = raw_of()
+    bass = next(t for t in raw["tracks"] if t["part"] == "Bass")
+    at = lambda db: Y._levelled(raw, Y.check(raw, {"levels": {str(bass["id"]): db}}))
+    auto = at(0.0)[2]["Bass"]
+    end = 40 * np.log10(127 / auto)
+    middle = lambda x: float(np.median(np.concatenate([s["notes"]["Bass"][:, 3] for s in x[0] if "Bass" in s["notes"]])))
+    assert at(end)[3]["Bass"] == at(end + 3)[3]["Bass"] == 127 and middle(at(end + 3)) == pytest.approx(middle(at(end)) * 10 ** (3 / 40), rel=0.02)
+    assert Y.loud(raw, {"levels": {str(bass["id"]): end + 3}}) == Y.loud(raw, {})                   # the page adds what the user moved
+
+
+def test_no_note_starts_at_the_end_of_a_section(monkeypatch):
+    """Bobby Goldsboro, Honey: a note at beat 15.9999 started on the tick of the next button and never stopped."""
+    monkeypatch.setattr(Y, "placed", lambda u, *_: u)                            # a track with no rhythm: its notes stay where they are
+    raw, _, _ = raw_of()
+    first = next(s for s in raw["sections"] if s["name"] == "Main A")
+    line = Y.lines_of(raw, 0)[first["bar"] + first["bars"]]
+    at = lambda b: float(np.interp(b, np.arange(len(raw["beats"])), raw["beats"]))
+    more = [[at(line - 1e-4), at(line), 30, 90], [at(line), at(line + 1), 30, 90]]
+    raw = dict(raw, tracks=[dict(x, notes=[*x["notes"], *more]) if x["part"] == "Bass" else x for x in raw["tracks"]])
+    main = Keyboard(F.style(raw, {})).sections["Main A"]                       # it checks that no note goes on into the next section
+    assert any(a == main["end"] - 2 for _, a, *_ in main["notes"])

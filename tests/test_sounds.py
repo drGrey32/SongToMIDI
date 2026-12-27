@@ -319,3 +319,9 @@ def test_each_sound_is_there_on_the_beat():
     assert late("strings", False) > 0.05                                   # so the recorded note is late: the comparison with a recording needs it
     for kind in ("strings", "slowstrings", "warmpad", "choiraah", "trombone", "grand", "steel", "clean", "fingerbass"):
         assert late(kind, True) < 0.02, kind
+
+
+def test_the_page_plays_each_drum_sound_that_the_note_writer_knows():
+    """A shaker (82) was silent on the page, and the keyboard played it."""
+    for key in range(27, 88):
+        assert np.abs(L.play("kit", [(0.0, 0.1, key, 100)], 0.5)).max() > 0.001, key

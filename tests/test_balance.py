@@ -101,7 +101,7 @@ def test_an_instrument_with_few_notes_is_not_louder():
 
 def test_the_velocities_stay_in_the_middle_and_keep_the_accents():
     v = np.array([20.0, 40, 40, 40, 120])
-    out = BA.velocities(v, BA.ACCENTS)
+    out = BA.velocities(v, BA.ACCENTS, 40.0)
     assert out[1] == BA.NOMINAL and out[0] < out[1] < out[4] and out.min() >= BA.VELOCITY[0] and out.max() <= BA.VELOCITY[1]
 
 
@@ -211,3 +211,19 @@ def test_the_drums_of_a_fill_do_not_jump_out():
     volume = BA.level(rows, {"Rhy2": "kit"}, 0.5)["Rhy2"]
     loud = [BA.playing("kit", [(s["notes"]["Rhy2"], s["beats"])], 0.5) + 40 * np.log10(volume / 100 * s["expression"]["Rhy2"] / 127) for s in rows]
     assert loud[1] - BA.EACH <= BA.FILL_OVER + 0.3
+
+
+def test_the_groove_goes_on_in_a_fill_and_only_the_roll_gets_softer():
+    hats = [[k / 2, k / 2 + 0.1, 42, 40] for k in range(8)] + [[0, 0.1, 36, 60], [2, 2.1, 36, 60]]
+    roll = [[2 + k / 4, 2.1 + k / 4, 38, 120] for k in range(8)]
+    rows = [{"name": "Main A", "beats": 4, "notes": {"Rhy2": np.array(hats, float)}},
+            {"name": "Fill A", "beats": 4, "notes": {"Rhy2": np.array([h for h in hats if h[0] < 2] + roll, float)}},
+            {"name": "Intro 1", "beats": 4, "notes": {"Rhy2": np.array([[2, 2.1, 42, 100]], float)}}]
+    BA.level(rows, {"Rhy2": "kit"}, 0.5)
+    main, fill, intro = (s["notes"]["Rhy2"] for s in rows)
+    same = lambda x: x[(x[:, 0] < 1.9)]
+    assert np.allclose(same(main)[:, 2:], same(fill)[:, 2:]) and rows[0]["expression"] == rows[1]["expression"]
+    loud = lambda i: BA.playing("kit", [(rows[i]["notes"]["Rhy2"], 4)], 0.5) + 40 * np.log10(rows[i]["expression"]["Rhy2"] / 127)
+    assert loud(1) <= loud(0) + BA.FILL_OVER + 0.1
+    hit = lambda i, x: 40 * np.log10(x[0, 3] * rows[i]["expression"]["Rhy2"] / 127)
+    assert hit(2, intro) <= hit(0, main[main[:, 2] == 42]) + BA.FILL_OVER + 0.5                    # one hit of a hi-hat does not jump out

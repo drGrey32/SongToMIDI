@@ -315,3 +315,23 @@ def test_a_drum_hit_gets_one_key():
     loud = hits(42, beat, 70) + hits(38, beat[1::2], 100) + hits(54, beat[1::2], 110)
     notes = next(p.notes for _, p, line in plan({"drums": [Part("Drums", 0, np.array(loud, float), True)]}) if line.kept)
     assert (notes[:, 2] == 54).sum() == 16
+
+
+def test_the_bass_track_holds_one_bass_whatever_the_note_writer_calls_it():
+    """7 of 24 real songs: the note writer called the bass "synth lead" and heard more notes of the voice, 30 dB softer, which became the bass."""
+    bass = notes(60, pitch=43)
+    bass[:, :2] *= 0.5                                                   # each half second
+    voice = np.array([[k * 0.25, k * 0.25 + 0.2, 67 + k % 3, 120] for k in range(120)], float)
+    loud = lambda stem, group, on, pitch: 0.01 if pitch > 60 else 1.0
+    parts = {"bass": [Part("violin", 40, voice), Part("synth lead", 80, bass)], "vocals": [Part("voice", 52, voice)]}
+    kept = {line.name: p for _, p, line in plan(parts, level=loud) if line.kept}
+    assert set(kept) == {"Vocals", "Bass"} and kept["Bass"].program == 33 and set(kept["Bass"].notes[:, 2]) == {43} and len(kept["Bass"].notes) == 60
+    # the recording has the tone one octave lower: the bass is there. A single drum hit under some notes does not move them
+    low = plan(parts, level=loud, below=lambda stem, group, on, pitch: -5.0)
+    assert set(next(p for _, p, line in low if line.name == "Bass").notes[:, 2]) == {31}
+    some = plan(parts, level=loud, below=lambda stem, group, on, pitch: -5.0 if int(on) % 4 == 0 else -30.0)
+    assert set(next(p for _, p, line in some if line.name == "Bass").notes[:, 2]) == {43}
+    # two notes together: the lower one, but not a doubtful one. A bass plays one note at a time
+    two = np.array([[0, 1.5, 40, 100], [0, 1, 52, 100], [1, 2, 28, 20], [1, 2, 45, 100], [2, 3, 47, 90], [3, 4, 40, 90]], float)
+    line = next(p for _, p, m in plan({"bass": [Part("electric bass", 33, two)]}) if m.kept).notes
+    assert line[:, 2].tolist() == [40, 45, 47, 40] and line[0, 1] == 1.0

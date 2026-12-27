@@ -1090,7 +1090,11 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
     paths = {key: path for key, path in files.items() if key[0] != "song"}
     levels = A.PitchLevels(paths)
     try:
-        planned = plan(parts, opts.clean_up, opts.split, level=levels if len(paths) > 1 else None, rise=levels.rise)
+        def loud(stem: str, group: str, on: float, pitch: int) -> float | None:
+            """As before the fade-out of the song: the last notes of an instrument are soft, but no leaks"""
+            x = levels(stem, group, on, pitch)
+            return x if x is None or fade is None else x * 10 ** (float(fade.fall_at(on)) / 20)
+        planned = plan(parts, opts.clean_up, opts.split, level=loud if len(paths) > 1 else None, rise=levels.rise, below=levels.below)
         if not any(line.kept for _, _, line in planned):       # a short clip: each part has only a few notes, so keep them
             planned = plan(parts, False, opts.split)
         planned = _dynamics(state, planned, fade, levels, files)
@@ -1302,7 +1306,8 @@ def _keep(state: RunState, opts: Options, pm, beside: Beside) -> dict:
             raise FriendlyError("The disk is full, so the result could not be kept.", "Free up some space (a few GB) and try again.") from e
         raise FriendlyError("SongToMIDI could not keep the result on this computer.", "Restart the computer, then try again.") from e
     kept = {"folder": str(folder), "midi": "song.mid", "files": {}, "parts": {}, "song": opts.song.path or "", "shift": state.audio_shift}
-    dropped = bool(kept["song"]) and Path(kept["song"]).is_relative_to(cache_dir() / "dropped")       # a copy, which is deleted after a day
+    # a copy that SongToMIDI made: a dropped file is deleted after a day, and a song of the history with its entry
+    dropped = bool(kept["song"]) and any(Path(kept["song"]).is_relative_to(cache_dir() / x) for x in ("dropped", "history"))
     original = kept["song"] if dropped else "" if kept["song"] else state.original
     if original:
         name = "song" + os.path.splitext(original)[1].lower()

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from itertools import pairwise
 from xml.sax.saxutils import escape
 
 import numpy as np
@@ -269,7 +270,8 @@ def heard_metre(parts: list[PartIn], grid) -> tuple[Meter, int]:
     m = int(grid.meter)
     u = [_positions(np.asarray(p.notes, np.float64)[:, 0], grid.times) for p in parts if len(p.notes)]
     u = np.concatenate(u) if u else np.zeros(0)
-    compound = bool(grid.eighths) or (m == 4 and _compound(u - np.floor(u)))
+    slow = float(np.median(np.diff(grid.times))) > SWING_S          # triplets in fast beats are a swing: 4/4, not 12/8 at 1.5 times the tempo
+    compound = bool(grid.eighths) or (m == 4 and slow and _compound(u - np.floor(u)))
     return Meter(m, compound), int(np.argmax(np.bincount(np.flatnonzero(grid.numbers == 0) % m, minlength=m)))
 
 
@@ -690,6 +692,7 @@ def build(parts: list[PartIn], title: str = "", artist: str = "", grid=None, sca
     num, den = meter.signature
     return {"title": title, "artist": artist, "tempo": bpm, "beat": "q." if meter.compound else "q",
             "beat_times": [float(x) for x in beats], "smooth": grid is not None, "downbeat": int(b0),
+            "lines": np.flatnonzero(grid.numbers == 0).tolist() if grid is not None else [],
             "time": [num, den], "beats": meter.beats, "compound": meter.compound,
             "key": {"fifths": fifths, "mode": mode, "name": key_name(fifths, mode)},
             "bars": end - first, "parts": out_parts}
@@ -697,6 +700,7 @@ def build(parts: list[PartIn], title: str = "", artist: str = "", grid=None, sca
 
 # ---- 7. the beat grid in the MIDI file ---------------------------------------------------------------------------
 
+SWING_S = 0.5          # seconds: beats shorter than this are never the four beats of 12/8
 STEADY = 0.028         # seconds: beats this close to one straight line get one tempo for the whole file. A live band moves 0.03 to 0.1 s away from it
 SMOOTH = 4             # beats on each side: the tempo map follows real tempo changes, not the jitter of the tracker
 ENDING_BEATS = 16      # a steady song that slows down only in this many last beats keeps one tempo before them...
@@ -723,6 +727,7 @@ def beat_grid(score: dict):
     sm = np.array([beats[max(0, i - h): i + h + 1].mean() for i, h in ((i, min(SMOOTH, i, n - 1 - i)) for i in range(n))])
     if float(np.max(np.abs(sm - (base + slope * k)))) < STEADY:
         return (lambda j: base + slope * j), float(slope)
+    sm = np.where(np.abs(sm - beats) > STEADY, beats, sm)          # a sudden change of the tempo, or a pause: these beats are where they were heard
     h = min(2 * SMOOTH, n - 1)
     head, tail = (sm[h] - sm[0]) / h, (sm[-1] - sm[-1 - h]) / h
     # A steady song that slows down in its last beats: one tempo, then the beats of the ending. When the last beats
@@ -768,7 +773,9 @@ def apply_to_midi(pm, score: dict) -> float:
     per_beat = pm.resolution * (1.5 if score["compound"] else 1.0)          # ticks in one beat
     first = min(nt.start for nt in notes)
     # the last bar line at or before the first note and at or before 0 s (0.05 s after it at most: a cut of silence)
-    d = int(score["downbeat"])
+    lines = score.get("lines") or []                                         # the first beat of each bar that was heard
+    short = any(b - a != m for a, b in pairwise(lines))                      # 2/4 between bars of 4/4: the file counts from the first bar line on
+    d = int(lines[0] if short else score["downbeat"])
     d += m * math.floor((min(first + 0.001, 0.05) - at(d)) / (m * max(steady or (at(d + 1) - at(d)), 1e-3)))
     while at(d + m) <= min(first + 0.001, 0.05):
         d += m
@@ -798,6 +805,11 @@ def apply_to_midi(pm, score: dict) -> float:
     pm._update_tick_to_time(int(last_tick + max(0.0, end - last_time) / last_scale + 4 * per_beat) + 1)
     num, den = score["time"]
     pm.time_signature_changes = [pretty_midi.TimeSignature(num, den, 0.0)]
+    now = m                                                     # a new time signature where the bars change, so that each bar line stays right
+    for a, b in pairwise(lines) if short else ():
+        if a >= d and b - a != now and at(a) + shift <= end:
+            now = b - a
+            pm.time_signature_changes.append(pretty_midi.TimeSignature(now * num // m, den, float(at(a)) + shift))
     fifths, mode = score["key"]["fifths"], score["key"]["mode"]
     tonic = (fifths * 7) % 12 if mode == "major" else ((fifths * 7) - 3) % 12
     pm.key_signature_changes = [pretty_midi.KeySignature(tonic + (12 if mode == "minor" else 0), 0.0)]

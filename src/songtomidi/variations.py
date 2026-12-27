@@ -38,7 +38,7 @@ ONE_BAR = ("Fill A", "Fill B", "Fill C", "Fill D", "Break")
 ORDER = {"verse": 0, "lift": 1, "chorus": 2, "bridge": 3, "solo": 4, "break": 5}      # "lift": the part between verse and chorus
 
 KICK, SNARE, CYMBAL, TOM = range(4)
-KICKS, SNARES, TOMS = (35, 36), (37, 38, 39, 40), (41, 43, 45, 47, 48, 50)
+KICKS, SNARES, TOMS, CLAP = (35, 36), (37, 38, 39, 40), (41, 43, 45, 47, 48, 50), 39
 KINDS = (KICKS, SNARES, (), TOMS)                    # the keys of each kind of drum; all others are cymbals
 CRASHES = (49, 52, 55, 57)
 HIT = (1.0, 1.2, 0.5, 1.5)     # how much a hit of each kind counts in the picture of a bar
@@ -576,8 +576,8 @@ QUIET = 0.35                   # a bar with less than this part of the notes (or
 
 
 def is_kit(drums: np.ndarray) -> bool:
-    """A drum kit, and not only a tambourine or a shaker"""
-    return bool(np.isin(drums[:, 2], KICKS + SNARES + TOMS).any())
+    """A drum kit, and not only a tambourine, a shaker or hand claps"""
+    return bool(np.isin(drums[:, 2], [k for k in KICKS + SNARES + TOMS if k != CLAP]).any())
 
 
 def _hits(notes: np.ndarray, beats: float) -> np.ndarray:
