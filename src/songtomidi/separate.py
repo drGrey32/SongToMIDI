@@ -440,8 +440,9 @@ def sounds(filename: str, wav: str, out_dir: str, models_dir: str, on_progress, 
     return {k: sf.read(path, dtype="float32")[0] for k, path in _run(filename, wav, out_dir, models_dir, on_progress, device).items()}
 
 
-LOOKS, LOOK_S = 6, 6.0          # how many, and s: the pieces of a long Vocals track that show if there are backing vocals
-SINGS = 0.25                    # a piece softer than this part of the loudest one has only a rest of the band
+LOOKS, LOOK_S = 4, 10.0         # how many, and s: the pieces of a long Vocals track that show if there are backing vocals. audio-separator
+                                # gives the model a much shorter view of a sound under 10 s, which takes longer and is less exact
+SOFTER = 0.8                    # in the loudest pieces, the backing vocals can be so much softer than in the whole song (measured, EXPERTS)
 
 
 def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str, on_progress: Callable[[str, float, float | None], None],
@@ -449,9 +450,11 @@ def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str,
     """Split the Vocals track into the lead voice and the backing voices. -> (lead wav, backing wav), None when there are no backing vocals.
 
     A karaoke model takes the lead voice out of a mix and leaves the rest: given only the Vocals track, the rest is the
-    backing vocals. The model needs longer than the song on a processor, and most of the work would be for nothing in a song with one
-    singer: so it hears the loudest pieces of the Vocals track first. least: the backing vocals are at least this part of the Vocals track in
-    one of them (RMS), else there are none."""
+    backing vocals. The model needs longer than the song on a processor, and all of this work would be for nothing in a song with one
+    singer: so it hears the loudest pieces of the Vocals track first, each one alone (several pieces in one file sound like several singers to it).
+    least: how loud the backing vocals must be next to the Vocals track (RMS)."""
+    import soundfile as sf
+
     def voices(split, wav: str) -> tuple[str, str]:
         found = split(wav)
         lead = found.get("vocals")
@@ -460,17 +463,24 @@ def split_voices(vocals: str, out_dir: str, choice: SplitModel, models_dir: str,
             raise RuntimeError(f"the voices model gave {sorted(found)}, not vocals and the rest")
         return lead, backing
 
+    def one_singer(split) -> bool:
+        piece, found = os.path.join(out_dir, "piece.wav"), 0.0
+        with sf.SoundFile(vocals) as f:
+            sound = [A.read_part(f, at, at + LOOK_S) for at in A.loudest(vocals, LOOKS, LOOK_S)]
+            rate = f.samplerate
+        enough = (SOFTER * least) ** 2 * sum(A.rms(x.mean(1)) ** 2 for x in sound)
+        for x in sound:
+            sf.write(piece, x, rate, subtype="FLOAT")
+            found += A.rms(A.read_mono(voices(split, piece)[1])[0]) ** 2
+            if found >= enough:
+                return False
+        return bool(sound)
+
     os.makedirs(out_dir, exist_ok=True)
-    short = os.path.join(out_dir, "pieces.wav")
-    first = A.loudest(vocals, short, LOOKS, LOOK_S)
     with loaded(choice.voices, out_dir, models_dir, on_progress, device) as split:
-        if first:
-            _Hub.callback = lambda *_: on_progress("look", 0, None)
-            whole, rest = (A.piece_rms(x, int(LOOK_S * rate)) for x, rate in map(A.read_mono, (short, voices(split, short)[1])))
-            sings = whole > SINGS * whole.max()
-            share = float((rest[sings] / whole[sings]).max()) if sings.any() else 0.0
-            _Hub.callback = on_progress
-            log.info("backing vocals in the loudest pieces: at most %.2f of the Vocals track", share)
-            if share < least:
-                return None
+        _Hub.callback = lambda *_: on_progress("look", 0, None)
+        if one_singer(split):
+            log.info("one singer: no backing vocals in the loudest pieces")
+            return None
+        _Hub.callback = on_progress
         return voices(split, vocals)

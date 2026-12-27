@@ -547,9 +547,9 @@ def test_a_song_with_one_singer_needs_no_long_voices_split(tmp_path, monkeypatch
 
     monkeypatch.setattr(sep, "loaded", loaded)
     split = lambda: sep.split_voices(str(tmp_path / "vocals.wav"), str(tmp_path / "v"), sep.model("best"), "", lambda *a: None, "cpu", 0.18)
-    assert split() is None and heard == [pytest.approx(sep.LOOKS * sep.LOOK_S, abs=0.1)]
+    assert split() is None and heard and set(np.round(heard, 1)) == {sep.LOOK_S} and len(heard) <= sep.LOOKS
     second[0], heard[:] = 0.4, []
-    assert split() is not None and len(heard) == 2 and heard[1] == pytest.approx(130)
+    assert split() is not None and len(heard) < sep.LOOKS and heard[-1] == pytest.approx(130)
 
 
 def test_pitch_levels_hear_a_note_in_each_track(tmp_path):

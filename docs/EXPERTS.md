@@ -87,8 +87,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   6_HP-Karaoke for the others); its "rest" is the backing vocals, used when it is at least 0.18 of the Vocals track
   (RMS). A backing note of the same pitch that starts while a lead note sounds, or up to 0.3 s after it, is the lead
   again (a double or an echo): when 50 % or more of the backing notes are like this, the two become one part;
-  otherwise these notes leave the backing part unless they are louder there. In a song longer than 108 s, the model hears the 6 loudest pieces of 6 s first: when the
-  backing vocals are under 0.18 in each of them, the song has one singer, and the long split does not run (0.36). The Guitar track is split by channel when the side signal is at least
+  otherwise these notes leave the backing part unless they are louder there. In a song longer than 80 s, the model hears the 4 loudest pieces of 10 s first, each one alone: when the
+  backing vocals in them are under 0.8 of this limit, the song has one singer, and the long split does not run (0.36). Several pieces in one file sound like several singers to the model.
+  Measured on 120 s of 3 songs: 0.27, 0.03 and 0.38 in the pieces, 0.28, 0.02 and 0.38 in the whole. With Best, the look takes 2 minutes on 4 cores at 2.3 GHz, and the whole split of a song of 113 s takes 16. The Guitar track is split by channel when the side signal is at least
   0.5 of the mid signal (RMS). The note writer hears the whole track one time, and each note goes to the channel where it sounds, or to both when they are less than 6 dB apart
   (0.36, `pipeline._passes`). Notes in both channels stay in the louder one, and when 50 % or more of the notes of
   the smaller side are in both, the two become one part. Melody and chords

@@ -343,6 +343,7 @@ def rms(x: np.ndarray) -> float:
 
 
 PIECE_S = 0.05          # the level of a track is measured in pieces of 50 ms
+QUIET = 0.06            # a piece with less than this part of the power of the loudest one (-12 dB) has only a rest of the band
 
 
 def piece_rms(x: np.ndarray, step: int) -> np.ndarray:
@@ -365,24 +366,22 @@ def add_up(paths: list[str], out: str):
                 g.write(block)
 
 
-def loudest(path: str, out: str, count: int, seconds: float) -> bool:
-    """Write the loudest piece of each of `count` equal parts of a sound file, one after the other. False, and no file: the sound is not much
-    longer than these pieces."""
-    import soundfile as sf
-
+def loudest(path: str, count: int, seconds: float) -> list[float]:
+    """Where the loudest piece of each of `count` equal parts of a sound file starts (s), the loudest one first. []: the sound is not much longer
+    than these pieces."""
     x, rate = read_mono(path)
-    piece, part = int(seconds * rate), len(x) // count
-    if part < 3 * piece:
-        return False
     step = max(1, rate // 10)
+    long, part = round(seconds * rate / step), len(x) // step // count
+    if part < 2 * long:
+        return []
     power = np.concatenate([[0.0], np.cumsum(piece_rms(x, step) ** 2)])
-    long = piece // step
-    with sf.SoundFile(path) as f, sf.SoundFile(out, "w", rate, f.channels, f.subtype, format="WAV") as g:
-        for i in range(count):
-            a, b = i * part // step, (i + 1) * part // step - long
-            f.seek((a + int(np.argmax(power[a + long: b + long] - power[a:b]))) * step)
-            g.write(f.read(piece, dtype="float32", always_2d=True))
-    return True
+    best = []
+    for i in range(count):
+        a, b = i * part, (i + 1) * part - long
+        loud = power[a + long: b + long] - power[a:b]
+        best.append((float(loud.max()), (a + int(loud.argmax())) * step / rate))
+    top = max(best)[0]
+    return [at for loud, at in sorted(best, reverse=True) if loud > QUIET * top]
 
 
 NAME_BYTES = 180     # file systems allow 255 bytes per name; room is kept for " (2)", " - instrument tracks", ".musicxml"
