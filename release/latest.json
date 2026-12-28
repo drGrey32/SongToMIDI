@@ -5,8 +5,8 @@
   ".github/workflows/computers.yml": "34fe2da1efdd866cb35b94a0e16ed6883f79600fb2f38843113187c112957222",
   ".github/workflows/sign-release.yml": "e5a77b35e7035375e1267b0df9d52952e697319c9126ee29ded7270c71cf084c",
   ".gitignore": "b647552e0b31d8a09461e3afdbb2068e2a646a17e34e5e49aecb1a857e49c0e0",
-  "CLAUDE.md": "47d1719bc63444d21eda8a5662923898a9906f24831e27c43e913c6b621e4855",
-  "DESIGN.md": "38a9f1129652e5599616120b37ac2fcb376398e99aa09ef2d6bc0cc18db876ce",
+  "CLAUDE.md": "f79ac0695982c32e9f69c11e762bdb889be4f0608c6ca0d3ef836ff3aed86d72",
+  "DESIGN.md": "22e31cbc997d349eab97e51f666c0f0fe0a8e2151567733e524b3eb20ea29a12",
   "README.md": "0ef230d152705478df8bace632e47a6000423cda53f5b596730b5e77855dccd8",
   "SECURITY.md": "fdf5bf95be37f2c7dd4c75f628a4343ca472557cba18995ff3eab6f937423e1e",
   "SongToMIDI.bat": "d871e9c0cc26fa3368c3b5f4b15f2ecf3d168449f2b0243825713c02156deae4",
@@ -25,7 +25,7 @@
   "old-mac-apple.txt": "984a3ed30921d1ecd93ac05d356902dd99fbf9f1528012cf6ae3da789649922a",
   "old-mac-intel.txt": "9c1e8d105396885f51b6de5afaf2b9be6049ac9b4b825bdf94afdae642db9bfc",
   "pyproject.toml": "82f55fd8e72c997bcaf3370b744307059a535d3b4ef61d1149ffe04d0ea01cf7",
-  "src/songtomidi/__init__.py": "392a21dd6455a1c9b6a9f6a0265ddcf34c388e791abd580a9fe563256d946277",
+  "src/songtomidi/__init__.py": "1823e91d1b11b447c2b1d18bb3e40522a93b282e0d97f3e5152543bea208b074",
   "src/songtomidi/__main__.py": "b5dca2e5c0af96c6f591ecf9548732d16fc4cc46763c4219540c4007df3927b2",
   "src/songtomidi/allin1/LICENSE.txt": "f75e7cd094466fd9a06b31eff35068d07f120fcd0c04e2893df75384ae1c4abf",
   "src/songtomidi/allin1/__init__.py": "5a37acb3d01292d2321619bff8b2e61323c9cac0682c0ae99f73debb2b41f7cd",
@@ -53,7 +53,7 @@
   "src/songtomidi/gui/place.py": "e91bcb8d8303c9242c151ddadd115f4493677662fa4f97d7506b068f32bc4ba2",
   "src/songtomidi/gui/server.py": "fd906ecb1b782c16d7d7312a888dc645c1739b4729d6a3c65a2a22803d19b358",
   "src/songtomidi/gui/static/app.css": "94f144f06ee5368c5e2e9ea64183900000af38019956672a89a87aee56ac5f7a",
-  "src/songtomidi/gui/static/app.js": "5684f4381a727992878b210964b343441b07027d4c2fa222413816e7caca77ec",
+  "src/songtomidi/gui/static/app.js": "1fb0d32fc7f22f25282c815217a76b87a03d67516031cbf93f43865a17aba57b",
   "src/songtomidi/gui/static/chords.html": "4a2654d14bae4ce409b96dcd758b8bdbb0c94e3d9a52b6e1a97455ef2a701b2a",
   "src/songtomidi/gui/static/chords.js": "81d35472f07b59b5158feeabc542ef3a0d7767b72a7350aaf541cd317ae4b739",
   "src/songtomidi/gui/static/fonts/AtkinsonHyperlegibleNext-latin-ext-wght.woff2": "1737c04f5f04aed14bca3a97e5833cc6202b248c612e72880fc2388a47cc2827",
@@ -167,7 +167,7 @@
   "tools/instrument_table.py": "a7c9fe622333b581cae6de458f09c5c678e7feb9348612096467d952344527bf",
   "tools/keyboard_lists.py": "a011627a5d56cce28078d07567562e24e5ba1e513129825aa43cd1a1c020a798",
   "tools/keyboard_volumes.py": "d4af9c8d634749326eb47b1dd5aabe5e619a80d620e7844c1bcdc4256330e432",
-  "tools/page_test.cjs": "234e2e85ae07cd47e824e7bfac380628624e073727f303162ff895da3c130e1c",
+  "tools/page_test.cjs": "33e62527736f39f8066121fd242643823aa604b337762c4194133573aba63b6a",
   "tools/popular_songs.py": "8a553cebcca0fbc59672921d399508f7654994b894d395c511f448b40a3dec4d",
   "tools/release.py": "05a30a72786e1f3f50240c0ee0c12c9512fc14af7f6d81313f1cd87a756f0130",
   "tools/section_weights.py": "3b358a8651d7d2a9e8a2b89d25db5b9f9a003c8440db05226ba222c6427535e4",
@@ -177,6 +177,6 @@
   "uninstall.ps1": "edfa618db611c44731f7c9a5be90d35bc91433399ffe79bf07b6f233881faba1",
   "uninstall.sh": "46b4a1a9ac06ff993393406c74b1b7008de9b05f8bc8ffe92669762b8ab5572a"
  },
- "tag": "v0.43.0",
- "version": "0.43.0"
+ "tag": "v0.43.1",
+ "version": "0.43.1"
 }
