@@ -360,3 +360,20 @@ def test_a_second_bass_in_the_other_track_is_the_left_hand_of_the_piano():
     # no bass in the Bass track: it is the bass of the song
     alone = plan({"other": parts["other"]})
     assert "Other · double bass" in {line.name for _, _, line in alone if line.kept}
+
+
+def test_the_bass_that_the_separation_put_into_the_guitar_track_stays_a_bass():
+    """"This Magic Moment" (Ben E. King) and a country song, 2026-12-28: an empty Bass track, and the style had no bass."""
+    guitar, bass = notes(100, pitch=64), notes(60, start=2, pitch=40)
+    parts = {"guitar": [Part("acoustic guitar", 25, guitar), Part("double bass", 32, bass)]}
+    kept = {p.name: len(p.notes) for _, p, line in plan(parts, split=True) if line.kept}
+    assert kept == {"acoustic guitar": 100, "double bass": 60}
+    both = {**parts, "bass": [Part("electric bass", 33, notes(100, pitch=36))]}               # now these are the low strings of the guitar
+    kept = {p.name: len(p.notes) for _, p, line in plan(both) if line.kept}
+    assert set(kept) == {"electric bass", "acoustic guitar"} and kept["acoustic guitar"] > 100
+    assert {p.name for _, p, line in plan({**parts, "bass": []}) if line.kept} == {"acoustic guitar", "double bass"}
+    # a guitar with a left and a right side: the bass is in both
+    sides = [Part("acoustic guitar", 25, guitar, group="left"), Part("acoustic guitar", 25, notes(100, start=0.25, pitch=60), group="right"),
+             Part("double bass", 32, bass, group="left"), Part("double bass", 32, bass[:40], group="right")]
+    kept = [(p.name, p.group, len(p.notes)) for _, p, line in plan({"guitar": sides}, split=True) if line.kept]
+    assert kept == [("acoustic guitar", "left", 100), ("acoustic guitar", "right", 100), ("double bass", "", 60)]

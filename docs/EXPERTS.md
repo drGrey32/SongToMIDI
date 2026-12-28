@@ -208,6 +208,8 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   bars before the singer are the intro, the bars after the last word are the ending, and a "chorus" with no voice is an
   interlude. SongToMIDI has its own code for the network (`allin1/`), so it needs no other library. A song that was not separated has no such parts:
   then phrases that sound alike give them.
+  **Are the buttons the right parts of the song?** (0.42) 27 songs of RWC in which people wrote down the sections, with notes that have errors: 99 % of the Mains are inside one part of the song, 99 % are no intro and no ending, and in 24 of 27
+  songs the Mains have the verse and the chorus. The name of the Main is right for 88 %. Intro I ends where a part starts in 75 %.
 - **The buttons** (`variations.py`, 0.37). A Main is a groove: the usual band of a part of the song, the same from its first beat to its last. The owner, 2026-12-27: "when it loops, it starts quiet and gets
   busy again and again, which is not how a real song works", and "their fills sound so random and do not transition well into the main". The rules of 0.34 took the parts that differ the most, in phrases of up to 8 bars, so a
   Main could be a stop, one instrument alone, or a phrase in which the band comes in bar by bar. The 39 different style files of Yamaha keyboards that JJazzLab has give the lengths:
@@ -331,15 +333,36 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   fill, 2 to 6 for an intro and 4 or 5 for an ending. It never fills Intro I, Break and Ending I (page 29), and the setting for the texts
   of the file is off at first (page 13). It converts the notes of the Mains and fills with its own chord analysis. The manual does not
   say that it uses the XF chords, so the notes must make the chord clear.
-- **Is this instrument really in the song?** (`instruments.py`, 0.37; owner, 2026-12-27: "why is it assigning a completely different instrument compared to the original song"). The note writer names the parts of the
-  Other track, and in 20 s of 20 real songs 14 of 38 names had the correct group: the common names (piano, guitar, strings, brass section, synthesizer) in 58 % of the parts, the rare ones (flute, cello, bassoon,
-  vibraphone, organ ...) in 16 %. In "Vivir Mi Vida" (Marc Anthony), trumpets and trombones became a banjo, a guitar and a choir. Now a table hears the Other track too: 20 logistic regressions on the numbers of CED-tiny, trained with
-  10,000 pieces of real music from OpenMIC-2018 (`tools/instrument_table.py`). On pieces of artists that it did not know, it is right for guitar 96 %, piano 97 %, violin 90 %, trumpet 87 %, trombone 85 %, saxophone 87 %, flute 86 %,
-  ukulele 77 % (the lowest). It hears the 3 pieces of 10 s in which a part plays the most, and the whole track. A part gets a new name when strings, brass or a saxophone are clearly there (60 %, and 3 times as sure as the name) and the
-  name is not; parts that are then the same instrument become one. A synthesizer needs 90 %, because each separated sound is a little like one: in "Blinding Lights" (The Weeknd), its synthesizers were a voice, a guitar and an organ. With Medium quality, a "piano" is the guitar when the separation found a guitar and no piano ("Pamulinawen", an Ilocano song), and the other way round. A rare instrument that it does not confirm (35 %) gets no part of the style: of 13 such parts, 10 had a wrong name. In the style, half of the names in the Other track are
-  now right (0.36: 37 %), and most of the others are a synthesizer pad in place of strings, or a soft copy of the piano.
+- **Is this instrument really in the song?** (`instruments.py`; owner, 2026-12-27: "why is it assigning a completely different instrument compared to the original song", and 2026-12-28: "so i'm going to have to tell you to fix
+  pretty much every song it does"). The names of the note writer are often wrong, so the app confirms each part with the recording, in three steps:
+
+  1. **Where is its sound?** (`settle`, 0.42) The level of each note (`audio.PitchLevels`) in the separated tracks of the guitar, the piano, the other instruments and the bass. The separation knows better than a name who plays: with less than 40 % of
+     its sound in the Other track, 4 of 36 names were right; with half of its sound in the Piano track, 24 of 24 pianos were pianos. A low part with half of its sound in the Bass track is the bass again (1 of 20 names right) and goes away. A guitar, a
+     piano or a voice with its sound in the Guitar track is the guitar, and its notes go there (53 % of them are notes of the guitar; its own: 56 %). All other parts with their sound in another track stay in the MIDI file and get no part of the style:
+     of the notes that sound in the Piano track, 16 % were from the piano (its own: 65 %). A string section stays: it is spread over the tracks, and 14 of 16 were right.
+  2. **Is it another instrument?** (`right`, 0.37) A table hears the Other track: 20 logistic regressions on the numbers of CED-tiny, trained with 10,000 pieces of real music from OpenMIC-2018 (`tools/instrument_table.py`). On pieces of artists that
+     it did not know, it is right for guitar 96 %, piano 97 %, violin 90 %, trumpet 87 %, trombone 85 %, saxophone 87 %, flute 86 %, ukulele 77 % (the lowest). It hears the 3 pieces of 10 s in which a part plays the most, and the whole track. A part gets
+     a new name when strings, brass or a saxophone are clearly there (60 %, and 3 times as sure as the name) and the name is not; parts that are then the same instrument become one. A synthesizer needs 90 %, because each separated sound is a little
+     like one: in "Blinding Lights" (The Weeknd), its synthesizers were a voice, a guitar and an organ. Brass and a saxophone never become a synthesizer (0.42: in 3 of 3 songs, it was real brass).
+  3. **Is it in the song at all?** (`confirmed`) A rare instrument that the table does not hear in its track (35 %), or any instrument that it does not hear in the band (2 %; the guitar, the piano and the other instruments together), gets no part of the
+     style. The table misses 2 of 29 real pianos, so it says no only to a piano whose sound is not in the Piano track. The note writer gives a string section the number 44 (tremolo strings): until 0.41 it was a rare instrument, and real strings were
+     left out.
+
+  Measured with 96 pieces of 20 s of real songs with true notes for each instrument (RWC: 68 pop songs, 28 of other genres; Medium quality). The limits were chosen on 48 of the pop songs (first number), and the last details with all of them. "Clear" parts have at least 30 % of their notes from one true
+  instrument:
+
+  | Parts of the style without the drums and the bass | 0.41 | 0.42 |
+  |---|---|---|
+  | Clear parts with the right name (or a near one: strings and synthesizer strings) | 67 of 90 and 48 of 65 (74 %) | 72 of 82 and 47 of 60 (84 %) |
+  | Songs with an instrument that nobody plays | 8 of 48 and 6 of 48 | 3 of 48 and 3 of 48 |
+  | Important instruments of the song that are in the style | 75 of 106 and 64 of 99 | 73 of 106 and 60 of 99 |
+
+  In 18 real recordings (English, Filipino, Ilocano, Spanish), 5 wrong instruments became 2.
+- **The bass in the Guitar track** (`merge._bass_apart`, 0.42): in old recordings, the separation can put the bass into the Guitar track. The Bass track is empty then, and the note writer finds a "double bass" next to the guitar. Until 0.41 its notes went
+  to the guitar, and the style had no bass (2 of these 18 songs: "This Magic Moment" by Ben E. King and a country song). Now it is one part with the notes of both sides of the guitar, and it stays a bass (`_bass_apart`).
   **Tested and not used:** a new name whenever the table hears another instrument better (26 % right: it hears an accordion in synthesizers), the 527 sounds of the network itself (11 % in the Other track), only the sound of the notes of one
-  part (the harmonics of its notes cut out of the track).
+  part (the harmonics of its notes cut out of the track). In 0.42: each part played with 40 sounds of all instruments and compared with the recording (`Ear.differences`): the nearest one is right for 45 % of the parts, the name of the note writer for
+  74 %; a judge from both, the place and the table: 72 % (place alone: 69 %, name alone: 67 %, all parts), for 6 s more for each part.
 - **Leaks** (`yamaha._leaks`): the style makes each instrument as loud as the others. So a track that has only what leaked from the others would be a loud, wrong instrument: in "We Belong Together" (Los Lobos) the bass is 33 dB softer than the
   guitar. A track that is 20 dB softer than the loudest one, in their loud bars, gets no part.
 - **The sound of each track** (`sounds.py`, `library.py`): the note writer names the instrument (73 kinds), but not its sound. So

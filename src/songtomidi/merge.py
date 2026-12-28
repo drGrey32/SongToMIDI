@@ -200,6 +200,7 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
     rise(stem, group, onset, pitch) -> how much louder (dB) that pitch gets at onset; without it, no check of the strikes.
     voice(stem, group) -> the measured pitch (singer.Voice) of the vocals, the lead vocals or the bass; without it, the note writer decides alone."""
     has_drum_stem = "drums" in parts_by_stem
+    has_bass = any(len(p.notes) for p in parts_by_stem.get("bass", ()))
     length = max((float(np.max(np.asarray(p.notes)[:, 1])) for parts in parts_by_stem.values() for p in parts if len(p.notes)), default=0.0)
     least = max(3, round(MIN_NOTES * min(1.0, length / MIN_NOTES_S)))
     out: list[tuple[str, Part, MergeLine]] = []
@@ -217,11 +218,15 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
                         "Sharp sounds, for example consonants: this song has no drum part")
                 elif not p.is_drum and stem == "drums":
                     line.kept, line.reason = False, "The sound of drums, heard as notes"
+            bass = _bass_apart(rows) if stem == "guitar" and not has_bass else []
+            if bass:
+                mine = {id(line) for _, line in bass}
+                rows = [r for r in rows if id(r[1]) not in mine]
             if stem == "bass":
                 rows = _one_bass(stem, rows, level, voice, removed)
             elif stem in FAMILIES:
                 rows = [r for g in _groups(rows) for r in _fold_strangers(stem, g)]
-            rows = _join_sides(stem, rows, level)
+            rows = _join_sides(stem, rows, level) + bass
             if stem == "vocals":
                 rows = _join_voices(stem, _drop_soft(stem, rows, level, removed) if clean_up else rows, level, removed)
                 if clean_up and voice is not None:
@@ -609,7 +614,7 @@ def tune_mask(notes: np.ndarray) -> np.ndarray:
 
 def _split_chords(stem: str, rows):
     """One Guitar or Piano part that plays a tune over chords -> a melody part and a chords part."""
-    pitched = [r for r in rows if r[1].kept and not r[0].is_drum]
+    pitched = [r for r in rows if r[1].kept and not r[0].is_drum and r[0].program not in FAMILIES["bass"][0]]
     if len(pitched) != 1 or pitched[0][0].group:
         return rows
     p, line = pitched[0]
@@ -736,6 +741,21 @@ def _second_bass(by_stem: dict[str, list]):
         line.kept, line.into, line.name = False, track_name("other", rows[j][0]), track_name("other", p)
         line.reason = f"{added:,} notes added"
         rows[j] = (replace(rows[j][0], notes=notes), rows[j][1])
+
+
+def _bass_apart(rows: list[tuple[Part, MergeLine]]) -> list[tuple[Part, MergeLine]]:
+    """The bass in the Guitar track of a song with an empty Bass track, as one part: the separation can put it there ("This Magic Moment", Ben E.
+    King). The rest of its rows (a guitar with a left and a right side has it two times) go into the first one. []: no bass."""
+    basses = [(p, line) for p, line in rows if line.kept and not p.is_drum and p.program in FAMILIES["bass"][0]]
+    basses.sort(key=lambda r: -len(r[0].notes))
+    if sum(len(p.notes) for p, _ in basses) < MIN_NOTES:
+        return []
+    (first, line), *rest = basses
+    notes = first.notes
+    for p, other in rest:
+        notes, _ = fold(notes, p.notes)
+        other.kept, other.into, other.reason = False, first.name, "The same instrument"
+    return [(replace(first, notes=notes, group=""), line), *rest]
 
 
 def _fold_strangers(stem: str, rows: list[tuple[Part, MergeLine]]) -> list[tuple[Part, MergeLine]]:

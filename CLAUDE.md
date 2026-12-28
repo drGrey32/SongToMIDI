@@ -82,8 +82,9 @@ change the window. These values override your own taste.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).
-- `instruments.py`: a second opinion about the names of the instruments in the Other track, from the recording (`heard.npz`, made by `tools/instrument_table.py`). It gives a new name only when strings, brass, a saxophone or a synthesizer are clear, and a rare
-  instrument that it does not confirm gets no part of the style: a wrong instrument is worse than none (owner, 2026-12-27). Measure before you let it do more: a free choice made the names worse (EXPERTS).
+- `instruments.py`: each part is confirmed with the recording (owner, 2026-12-28: "so i'm going to have to tell you to fix pretty much every song it does?"). First the separated track that has its sound (`settle`): it knows better
+  than the name of the note writer who plays. Then a table (`heard.npz`, made by `tools/instrument_table.py`): a new name only when strings, brass, a saxophone or a synthesizer are clear, and an instrument that it does not hear gets no part of
+  the style: a wrong instrument is worse than none (owner, 2026-12-27). `Stem.heard_in` is the band together (Medium): the check opens the separate tracks itself. Measure before you let it do more: a free choice made the names worse (EXPERTS).
 - `sounds.py`: `rank` plays the notes of each part with every kind of sound that it can be (`library.py`, `library/sounds.ogg`, MIT, made
   by `tools/sound_library.py`), and compares it with the recording (`ced/`: the network, Apache 2.0; `near.npz` and `sounds.npz`,
   made by `tools/sound_match.py`). The result is `Part.near`, the kinds in order; the first one gives the General MIDI sound. Guitars
