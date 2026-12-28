@@ -1073,6 +1073,26 @@ def test_a_break_that_the_song_does_not_have():
     assert real["notes"]["Bass"][:, 0].max() >= 3
 
 
+def test_a_break_never_loses_the_beat():
+    """The song stops in this bar. At its start or before the next Main, a silence of more than 1.5 beats is a hole: the drummer leads in, and when
+    nobody can, another bar is the break."""
+    raw, _, _ = raw_of()
+    bar = next(s for s in raw["sections"] if s["name"] == "Main B")["bar"] + 1
+    beats, lines = np.asarray(raw["beats"]), raw["lines"]
+    a, b, beat = beats[lines[bar]] - 0.1, beats[lines[bar + 1]] - 0.1, beats[1] - beats[0]
+
+    def song(keep, drums=True):
+        short = lambda n: [n[0], min(n[1], n[0] + 0.4 * beat), *n[2:]] if a <= n[0] < b else n
+        tracks = [{**t, "notes": [short(n) for n in t["notes"] if not a <= n[0] < b or keep(n[0] - a)]} for t in raw["tracks"]
+                  if drums or not t["drums"]]
+        return {**raw, "stop": -1, "tracks": tracks, "sections": [{**s, "bar": bar} if s["name"] == "Break" else s for s in raw["sections"]]}
+    stops = song(lambda t: t < 0.5 * beat)
+    here = next(s for s in Y._arrange(stops, Y.check(stops, {}))[0] if s["name"] == "Break")["notes"]
+    assert here["Rhy2"][:, 0].max() >= 3.4 and not ((here["Rhy2"][:, 0] > 0.5) & (here["Rhy2"][:, 0] < 2.9)).any() and bar not in Y._silent(stops)
+    assert bar in Y._silent(song(lambda t: t > 2.5 * beat)) and bar in Y._silent(song(lambda t: t < 0.5 * beat, drums=False))
+    assert bar not in Y._silent({**song(lambda t: t > 2.5 * beat), "stop": bar})              # a break that SongToMIDI makes is never silent
+
+
 def test_an_ending_with_the_last_chord_of_the_song():
     """The notes of the song, and no chord that SongToMIDI writes. Other bars that the user chooses get one."""
     raw, _, _ = raw_of()

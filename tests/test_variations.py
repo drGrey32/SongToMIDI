@@ -233,6 +233,40 @@ def test_a_long_intro_is_on_two_buttons():
     assert at["Intro 1"] == (4, 8) and at["Intro 2"] == (8, 4) and at["Intro 3"] == (0, 12)
 
 
+def test_an_intro_and_an_ending_of_a_slow_song_are_not_too_long():
+    """At 60 beats a minute, 8 bars are 32 s (owner, 2026-12-28: "what about the parts' length")."""
+    plan = [("intro", 16, "g", 0, False), *SONG[1:]]
+    slow, fast = song(plan, bpm=60.0), song(plan, bpm=160.0)
+    at = by_name(V.choose(slow))
+    assert at["Intro 1"] == (12, 4) and all(n * 4 <= V.LONG_S for name, (_, n) in at.items() if name.startswith(("Intro", "Ending")))
+    at = by_name(V.choose(fast))
+    assert at["Intro 1"] == (8, 8) and at["Intro 3"] == (0, 16)
+    every = V.real_endings(V.Band(song(bpm=60.0)), 60, 62, V.phrase_starts(song()["phrases"], 64), 4.0)
+    assert set(every) == {"Ending 1", "Ending 2", "Ending 3"} and all((a + n, n * 4 <= V.LONG_S) == (62, True) for a, n in every.values())
+
+
+def test_no_intro_and_no_ending_with_a_silent_bar():
+    """"Bésame Mucho", 2026-12-28: its ending started with two bars in which only the voice sang."""
+    raw = song()
+    assert by_name(V.choose(raw, {2}))["Intro 1"] == (3, 1) and by_name(V.choose(raw, {3}))["Intro 1"] == (0, 3)
+    band = V.Band(raw, {55, 56})
+    assert all(a >= 57 and a + n == 62 for a, n in V.real_endings(band, 60, 62, V.phrase_starts(raw["phrases"], band.n), band.bar_s).values())
+    assert len(V.real_endings(V.Band(raw), 60, 62, V.phrase_starts(raw["phrases"], band.n), band.bar_s)) == 3
+    for name, (a, n) in by_name(V.choose(raw, {55, 56})).items():
+        assert not name.startswith("Ending") or not {55, 56} & set(range(a, a + n)), name
+
+
+def test_the_drummer_leads_into_the_next_part_when_the_band_stops():
+    """The band stops on beat 1 of the break: without a hit before the Main, the player loses the beat."""
+    hit, drums = {"Chd1": np.array([[0, 0.5, 60, 80]], float)}, {"Rhy2": V.fill_in(groove(1), 4, (), 0.5)}
+    out = V.lead_in(hit, drums, 4, 4, 0.5)
+    assert out["Chd1"] is hit["Chd1"] and out["Rhy2"][:, 0].min() == 3 and len(out["Rhy2"]) >= 3
+    long = V.lead_in({"Chd1": np.array([[0, 13, 60, 80]], float), "Rhy2": groove(2)}, drums, 16, 4, 0.5)
+    assert len(long["Rhy2"]) > len(groove(2)) and long["Rhy2"][len(groove(2)):, 0].min() == 15                       # the last beat of 4 bars
+    goes_on = {"Chd1": np.array([[0, 3, 60, 80]], float)}
+    assert V.lead_in(goes_on, drums, 4, 4, 0.5) is goes_on and V.lead_in(hit, {}, 4, 4, 0.5) is hit                  # no hole; no drummer
+
+
 def test_a_break_stops_the_band_and_the_drums_go_on():
     chord = np.array([[0, 3.9, 60, 80], [0.02, 0.5, 64, 80], [1, 2, 60, 80], [3, 4, 62, 80]], float)
     drums = {"Rhy2": groove(1)}

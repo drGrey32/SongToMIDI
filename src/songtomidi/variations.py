@@ -74,7 +74,9 @@ MOSTLY = 0.7                   # a song has drums nearly all the time when this 
 COVER = 0.12                   # how much it counts that all instruments of the song are in one of the Mains
 NEW = 0.30                     # two Mains differ at least this much
 FULLER = {"verse": -0.4, "bridge": 0.2, "chorus": 0.3, "solo": 0.5}      # Main A is the smallest band and Main D the fullest, a verse before a chorus
-EDGE_BARS = 8                  # Intro I has no more bars than this: the ones next to the song. Intro III has two times as many
+EDGE_BARS = 8                  # Intro I has no more bars than this: the ones next to the song. Intro III has two times as many ...
+INTRO_S, LONG_S = 20.0, 27.0   # ... s: Intro I takes no longer than this, and Intro III and Ending III no longer than that
+HOLE = 1.5                     # beats: a longer silence before the next part, and the player loses the beat (lead_in)
 RING_S = 2.2                   # s: the last chord of an ending rings at least this long: 1 bar, or 2 bars of a fast song
 LEAD_S = 12.5                  # s: 4 bars lead to it, or 2 when 4 take longer than this
 LATE_START = 0.12              # a bar with less than this part of the usual notes is empty: an intro does not start with it, and a Main has none
@@ -106,7 +108,8 @@ class Band:
         self.plays, self.weight, self.count = self._plays()
         usual = float(np.median(self.count[self.count > 0])) if self.count.any() else 0.0
         self.empty = self.count < LATE_START * usual                                 # no instrument plays there, or one note: maybe the drums
-        self.empty[[b for b in silent if b < self.n]] = True
+        self.silent = np.isin(np.arange(self.n), list(silent))
+        self.empty |= self.silent
 
     def _at(self, t: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(the bar of each note, its place in the bar in sixteenths, the rows of the notes that are in a bar)"""
@@ -413,7 +416,7 @@ def pause(band: Band, spans, taken) -> int | None:
         near = {b: min(x[b - 1], x[b + 1]) for b in inside}
         return {b: x[b] / near[b] for b in inside if near[b] >= least and x[b] <= QUIET * near[b]}
 
-    inside = [b for x, y in spans for b in range(x + 1, min(y, band.n - 1)) if band.whole[b] and b not in taken]
+    inside = [b for x, y in spans for b in range(x + 1, min(y, band.n - 1)) if band.whole[b] and not band.silent[b] and b not in taken]
     hits = (band.drums > 0).sum((1, 2)).astype(float) if band.drums is not None else np.zeros(band.n)
     notes = np.sum([np.bincount(bar, minlength=band.n) for _, (bar, _, _) in band.tracks], 0).astype(float) if band.tracks else hits
     for x in (hits, notes):
@@ -452,14 +455,19 @@ def intros(band: Band, parts, home: tuple[int, bool], sure: np.ndarray, repeats:
     own = lambda r: any(b in repeats for b in range(max(r[0], r[1] - EDGE_BARS), r[1]))                # bars that a Main has
     runs = sorted((r for r in runs if r[1] > r[0] and r[2] in ("verse", "chorus") and (r[1] - r[0] >= 4 or r[1] == main or r is begin)),
                   key=lambda r: (r is not begin or parts[0][2] != "intro", r[1] != main, own(r), r[2] != "verse", r[0]))
+    for r in runs:                                              # no bar in which the style is silent: the player would lose the beat
+        while r[1] - 1 > r[0] and band.silent[r[1] - 1]:
+            r[1] -= 1
+        r[0] = max([r[0], *(b + 1 for b in range(r[0], r[1] - 1) if band.silent[b])])
     part = lambda r, most: (max(r[0], r[1] - most), r[1])
-    first = part(runs[0], EDGE_BARS) if runs else way_in(band, parts, home, sure, repeats)
+    bars, most = EDGE_BARS if EDGE_BARS * band.bar_s <= INTRO_S else EDGE_BARS // 2, max(EDGE_BARS // 2, int(LONG_S / band.bar_s) // 4 * 4)
+    first = part(runs[0], bars) if runs else way_in(band, parts, home, sure, repeats)
     if not first:
         return {}
     out, size = {"Intro 1": first}, first[1] - first[0]
-    if runs and runs[0][1] - runs[0][0] > EDGE_BARS:
-        out["Intro 3"] = part(runs[0], 2 * EDGE_BARS)
-    elif other := part(runs[1], EDGE_BARS) if len(runs) > 1 else way_in(band, parts, home, sure, repeats, first):
+    if runs and runs[0][1] - runs[0][0] > bars and most > bars:
+        out["Intro 3"] = part(runs[0], min(most, 2 * EDGE_BARS))
+    elif other := part(runs[1], bars) if len(runs) > 1 else way_in(band, parts, home, sure, repeats, first):
         out["Intro 3"] = other
     short = first if size >= 3 else out.get("Intro 3", first)                       # the last bars of the intro, or of the other start
     size = short[1] - short[0]
@@ -487,7 +495,7 @@ def way_in(band: Band, parts, home: tuple[int, bool], sure: np.ndarray, repeats:
     for at in range(4, band.n):
         for size in (8, 4) if at >= 8 else (4,):
             w = np.arange(at - size, at)
-            if not band.whole[w].all() or band.empty[w[0]] or (size == 8 and not alone(w)):
+            if not band.whole[w].all() or band.empty[w[0]] or band.silent[w].any() or (size == 8 and (size * band.bar_s > INTRO_S or not alone(w))):
                 continue
             v = leads_home(band, at, home) + 2.0 * float(loud[w].mean()) - 1.0 * (np.ptp(band.lift[w]) > 0) + 0.5 * float(sure[at - 1])
             v += {"verse": 2.5, "chorus": 2.0}.get(first[at], 1.5) if at in first else 0.0
@@ -531,10 +539,12 @@ def real_endings(band: Band, home: int, end: int, opens: np.ndarray, bar_s: floa
     when the song gets slower and nearly stops before its last chord: one bar of it is no ending."""
     near = 4 if 4 * bar_s <= LEAD_S else 2
     out, after = {}, home - 1
+    # not too long, and after the last bar in which the style is silent. Ending 1 leaves a bar for Ending 3, which starts before it
+    low = max([0, end - int(LONG_S / bar_s), *(b + 1 for b in range(home) if band.silent[b])])
     if band.count[home - 1] >= QUIET * np.median(band.count[band.count > 0]):
         out["Ending 2"] = (home - 1, end - home + 1)
     for name, lead in (("Ending 1", near), ("Ending 3", 2 * near)):
-        starts = range(max(0, home - lead - 4), min(after, home - lead + 3))
+        starts = range(max(low + (name == "Ending 1"), home - lead - 4), min(after, home - lead + 3))
         if starts:
             after = max(starts, key=lambda a: (opens[a] - 0.6 * abs(home - a - lead), a))
             out[name] = (after, end - after)
@@ -560,7 +570,7 @@ def ending(band: Band, parts, home: tuple[int, bool], bar_s: float, times: int =
         v = leads_home(band, at, home) - 0.5 * (longest - lead)
         v += 2.0 * float(loud[w].mean()) + 0.5 * float(band.whole[w].all()) - 1.0 * (np.ptp(band.lift[w]) > 0)
         v += 1.0 * (at > first) + 0.5 * (at >= last) - 0.04 * abs(last - at) - 0.3 * ((at - first) % 4 > 0)
-        v -= 0.3 * float(np.clip(band.apart(w[:1], w) - 0.3, 0, 1))
+        v -= 0.3 * float(np.clip(band.apart(w[:1], w) - 0.3, 0, 1)) + 5.0 * float(band.silent[w].any())
         if v > best[0]:
             best = (v, at - lead)
     return best[1], min(longest, band.n - best[1] - ring) + ring
@@ -632,6 +642,22 @@ def stop(band: dict[str, np.ndarray], drums: dict[str, np.ndarray], meter: int, 
         if len(x):
             out[part] = x
     return {**out, **drums}
+
+
+def lead_in(notes: dict[str, np.ndarray], drums: dict[str, np.ndarray], beats: int, meter: int, beat_s: float) -> dict[str, np.ndarray]:
+    """An intro or a break of the song that stops more than HOLE beats before its end: the drummer leads into the next part with the last beat of a
+    short fill, as on a stage. drums: one bar with this fill (fill_in), {} when nobody plays the drums."""
+    if not is_kit(np.concatenate([*drums.values(), np.zeros((0, 4))])):
+        return notes
+    stops, out = max((float(x[:, 1].max()) for x in notes.values() if len(x)), default=0.0), dict(notes)
+    if beats - stops <= HOLE:
+        return notes
+    first = max(meter - (2 if beat_s < FAST and meter > 2 else 1) - 0.05, stops - (beats - meter))
+    for part, x in drums.items():
+        x = x[x[:, 0] >= first] + [beats - meter, beats - meter, 0, 0]
+        if len(x):
+            out[part] = np.concatenate([out.get(part, np.zeros((0, 4))), x])
+    return out
 
 
 def last_chord(lead: np.ndarray, part: str, kind: str, home: tuple[int, bool], at: float, end: float) -> np.ndarray:

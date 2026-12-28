@@ -44,7 +44,7 @@ NO_KEYBOARD = "none"
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 88))
 LEVEL_MAX = 84.2               # dB: the user can move a level slider from one end to the other (volume 1 to 127)
 LONGEST = 32                   # bars: a style has no longer sections (Style Creator, Pattern Length)
-PLAN = 9                       # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
+PLAN = 10                      # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
 ROUNDS = 6                     # times that the buttons and the instruments are chosen at most, until the result is good (_buttons)
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
@@ -307,7 +307,7 @@ def _buttons(raw: dict) -> dict:
     until it is good:
     - a song can have more instruments than the style has parts: then only the instruments that got one count, else a button could have bars in which
       only the others play;
-    - no Main, intro or ending has a bar in which the style is silent (`_silent`)."""
+    - no Main, intro, break or ending has a bar in which the style is silent (`_silent`)."""
     every = [{**t, "notes": np.asarray(t["notes"], np.float64).reshape(-1, 4)} for t in raw["tracks"]]
     same = {t["id"]: t for t in raw["tracks"]}
     use, silent, out = {t["id"]: "?" for t in every}, set(), raw
@@ -330,15 +330,19 @@ def _buttons(raw: dict) -> dict:
 
 
 def _silent(raw: dict) -> set[int]:
-    """The bars of the song in which a Main, an intro or an ending of the style has nothing to play."""
+    """The bars of the song in which a Main, an intro, a break or an ending of the style has nothing to play: the player would lose the beat. The
+    silence after the last chord belongs to the song. A break of the song can stop, but not at its start or before the next Main."""
     out, meter = set(), raw["meter"]
     for s in _arrange(raw, check(raw, {}))[0]:
-        if s["name"].startswith(("Main", "Intro", "Ending")):
-            plays = sum((_sounding(x, s["bars"][1] - s["bars"][0], meter) for x in s["notes"].values()), np.zeros(s["bars"][1] - s["bars"][0]))
-            quiet = np.flatnonzero(plays == 0)
-            # a rest inside an intro, and the silence after the last chord, belong to the song
-            late = [b for b in quiet if s["name"].startswith("Main") or b == 0 or not plays.any()]
-            out |= {s["bars"][0] + int(b) for b in late}
+        if s["name"] == "Break" and s["bars"][0] != raw["stop"]:
+            x = np.concatenate([*s["notes"].values(), np.zeros((0, 4))])
+            if not len(x) or max(x[:, 0].min(), meter - x[:, 1].max()) > variations.HOLE:
+                out.add(s["bars"][0])
+        elif s["name"].startswith(("Main", "Intro", "Ending")):
+            bars = s["bars"][1] - s["bars"][0]
+            plays = sum((_sounding(x, bars, meter) for x in s["notes"].values()), np.zeros(bars))
+            until = bars if s["home"] is None or not plays.any() else s["home"] // meter
+            out |= {s["bars"][0] + int(b) for b in np.flatnonzero(plays == 0) if b < until}
     return out
 
 
@@ -595,6 +599,11 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
             return out
         return fill_of(main)
 
+    def drummer(main: dict | None) -> dict[str, np.ndarray]:
+        """The short fill of this Main, or of the first one with a drum kit"""
+        kits = (fill_of(x) for x in (main, *(at.get(n) for n in variations.MAINS)) if x)
+        return next((x for x in kits if variations.is_kit(np.concatenate([*x.values(), none]))), {})
+
     for s in c["sections"]:
         own, up, here = bars(s["bar"], s["bars"], in_order)
         chords_, home, made = own, None, False
@@ -602,10 +611,14 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
         then = at.get("Main A") if s["name"].startswith("Intro") else main           # what the keyboard plays after it
         if s["name"] == "Break":                                 # after it, the keyboard goes on with the Main that played before
             then = None
+            around = next((x for n, x in at.items() if n.startswith("Main") and x["bar"] <= s["bar"] < x["bar"] + x["bars"]), at.get("Main A"))
             if s["bar"] == raw.get("stop"):                      # the song has no break: the band stops, and the drums of this Main go on
-                around = next((x for n, x in at.items() if n.startswith("Main") and x["bar"] <= s["bar"] < x["bar"] + x["bars"]), at.get("Main A"))
                 here = variations.stop({p: x for p, x in here.items() if p not in DRUM_PARTS}, fill_of(around) if around else {}, meter, _beat_s(raw))
                 here = {p: np.array(one_by_one(x), np.float64) for p, x in here.items()}
+            else:
+                here = variations.lead_in(here, drummer(around), meter, meter, _beat_s(raw))
+        elif s["name"].startswith("Intro") and then:
+            here = variations.lead_in(here, fill_of(then), s["bars"] * meter, meter, _beat_s(raw))
         if main:                                                 # the last bar of the Main goes on, with the drum fill of the song
             last = main["bar"] + main["bars"] - 1
             chords_, up, _ = bars(last, 1, ())
@@ -787,6 +800,9 @@ def _levelled(raw: dict, c: dict, song: bool = False):
     sections, sounds, kinds = _arrange(raw, c, song)
     style = [s for s in sections if s["name"]]
     auto = balance.level(sections, kinds, _beat_s(raw))
+    for s in style:
+        if s["name"].startswith("Main"):
+            balance.even(s, auto, kinds, raw["meter"], _beat_s(raw))
     # it belongs to the next section, so it does not count in the loudness of this one. The file for Yamaha's app has its notes on the beats only
     for s in (s for s in style if s["lands"] and not song):
         part, key, loud = s["lands"]

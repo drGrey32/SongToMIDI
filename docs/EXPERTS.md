@@ -226,9 +226,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   |---|---|
   | Main A to D | 4 bars, or 2 when 4 take more than 17 s or no 4 bars are even (8 only in a song with very short bars). `even` says what it costs that an instrument is not in all of them, that a bar is softer or has fewer notes, or that the drums change. `pick` takes the four grooves that together sound like as much of the song as possible, a verse and a chorus first: a rare moment is like few bars, so it is no Main. A is the smallest band and D the fullest. An instrument that plays in less than half of the bars, or with less than a quarter of what it usually plays, is not in it (`yamaha._steady`). When an instrument nearly stops for one bar, it plays its own bar from the same Main there, moved to the chord of this bar (`yamaha._even`) |
   | Fill In | The last bar of its Main, and the drum fill of the song in the second half of the bar (`fill`, `yamaha._arrange`). When the song has no clear fill, or the note writer has a hole there: a short fill on the last beat (`fill_in`) |
-  | Intro I, II, III | They end where a verse or a chorus starts (`intros`). I: the intro of the song, 8 bars at most. II: its last 4 or 2 bars. III: all of an intro that is longer than 8 bars (16 at most), else the next place where the band plays alone before the singer |
-  | Break | The bar of the song where the drums or the band stop and start again (`pause`). When there is none: the band plays beat 1 of a bar and stops, and the drums go on with a short fill (`stop`) |
-  | Ending I, II, III | The last bars of the song with its own last chord (`final`): about 4 bars before it (2 in a slow song), 1 bar, about 8 bars, I and III from the start of a phrase. A song that fades out or stops with no last chord: the bars that lead best to the chord of the key, and this chord for each instrument (`ending`, `last_chord`), which rings for 1 bar, or 2 in a fast song, and dies away |
+  | Intro I, II, III | They end where a verse or a chorus starts (`intros`). I: the intro of the song, 8 bars at most, or 4 when 8 take more than 20 s. II: its last 4 or 2 bars. III: all of an intro that is longer than that (16 bars and 27 s at most), else the next place where the band plays alone before the singer |
+  | Break | The bar of the song where the drums or the band stop and start again (`pause`), with no silence of more than 1.5 beats at its start. Before the next Main, the drummer leads in (`lead_in`). When there is none: the band plays beat 1 of a bar and stops, and the drums go on with a short fill (`stop`) |
+  | Ending I, II, III | The last bars of the song with its own last chord (`final`): about 4 bars before it (2 in a slow song), 1 bar, about 8 bars, I and III from the start of a phrase. III takes 27 s at most. A song that fades out or stops with no last chord: the bars that lead best to the chord of the key, and this chord for each instrument (`ending`, `last_chord`), which rings for 1 bar, or 2 in a fast song, and dies away |
 
   Measured on 62 songs of 61 artists (rock, metal, country, soul, disco, ballads, reggae, Latin; English, Spanish and Italian): MIDI files of real songs from the Lakh MIDI dataset (clean subset, CC BY 4.0, only for
   this test), played with a sound set, so that the notes and the instruments are known. The rules were made with 26 of them:
@@ -274,6 +274,24 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | The level slider of a part goes up, and the file stays the same: the volume is at its end (25 % of the piano parts) | The velocities do the rest |
   | A note that starts at the last moment of a button never stops (1 of 882 songs) | It starts two ticks earlier |
 
+  **The changes between the buttons** (0.43; owner, 2026-12-28: "what about the transitions between, to and from intros, mains, break and outros?? what about the parts' length?? can one part be quiet in the beginning then gets more busy at
+  the end and gets quieter again when it loops back"). Every possible change in 20 real recordings, the 163 songs of RWC and 588 songs of the Lakh MIDI dataset (3,081 Mains):
+
+  | | 0.42: recordings, RWC, Lakh | 0.43 |
+  |---|---|---|
+  | Main to itself, to its fill and back: more than 4 dB louder or softer | 0 %, 0 %, 0 % | 0 %, 0 %, 0 % |
+  | Mains with more than 2 dB between the softest and the loudest bar | 24 %, 5 %, 5 % | 0 %, 0 %, 0 % |
+  | Mains with a softer start and more notes at the end | 2.5 %, 0.2 %, 0.2 % | 0 %, 0 %, 0 % |
+  | Songs with a silent bar in an intro, or in an ending before its last chord | 1, 0, 5 | 0, 0, 0 |
+  | Songs with a break that is silent for more than 1.5 beats before the Main | 0, 3, 21 | 0, 0, 0 |
+  | Songs with an intro that stops more than 1 beat before the Main | 0, 3, 7 | 0, 0, 3 |
+  | Longest Intro I, Intro III, Ending III | 34 s, 52 s, 37 s | 20 s, 27 s, 28 s |
+
+  `balance.even` changes the velocities of all instruments of a bar together, so they stay in balance. From an intro into Main A, 9 to 12 % of the changes are more than 4 dB (RWC and Lakh), as in the songs themselves at the same place (10 to 12 %). But 24 to 31 % of
+  the instruments of the intro stop there (in the songs: 8 to 16 %), because Main A is the smallest band. A break is 2 dB softer than its Main in the middle: that is what a break is.
+
+  **The beat at a change.** All buttons are whole bars and have one tempo. A chain of 18 buttons (Intro I, all Mains and fills, two breaks, Ending I) as sound, and the network for the beats listened to it (`beatthis`): in 20 songs it hears beat 1 at 100 % of
+  the 340 changes, at most 32 ms from its exact place in 95 % of the beats, the same as in the middle of a button (29 ms). In 41 songs of RWC (0.42): 93 to 100 % at the changes, 96 % in the middle.
   **Tested and not used:** a comparison of the written notes with the recording for each bar (it does not find the bars with wrong notes: rank correlation -0.3 to 0.3 with the true exactness in 4 songs), and for each note (33 values of the spectrum, 33,926 notes of 63 pieces,
   tested on songs that it did not know: 0.69 where 0.5 is chance; to leave out the doubtful 18 % loses 12 % of the correct ones).
   Of the fills in songs that have a clear drum fill, 87 % use one of the song; 56 of 243 fills are in songs without any, and get the short one. The style as a whole sounds only a little more like the recording than before: the

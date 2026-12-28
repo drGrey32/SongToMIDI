@@ -88,6 +88,19 @@ def test_a_section_with_few_notes_is_as_loud_as_a_full_one():
     assert turned[0] == turned[2] == 127 and turned[1] < 115 and volume < 127                # a fill has the volume of its Main
 
 
+def test_a_main_is_as_loud_at_its_end_as_at_its_start():
+    """Owner, 2026-12-28: "can one part be quiet in the beginning then gets more busy at the end and gets quieter again when it loops"."""
+    bars = lambda x: [BA.loudness("piano", x[(x[:, 0] >= b * 4) & (x[:, 0] < b * 4 + 4)], 2.0, 0.5) for b in range(4)]
+    notes = np.array([[b * 4 + k / (1 + b), b * 4 + k / (1 + b) + 0.2, 60, 90] for b in range(4) for k in range(4 * (1 + b))], float)
+    quiet = {"beats": 16, "expression": {"Chd1": 127, "Pad": 127}, "notes": {"Chd1": notes.copy(), "Pad": np.zeros((0, 4))}}
+    assert np.ptp(bars(notes)) > 5
+    BA.even(quiet, {"Chd1": 100, "Pad": 100}, {"Chd1": "piano", "Pad": "pad"}, 4, 0.5)
+    assert np.ptp(bars(quiet["notes"]["Chd1"])) <= 2 * BA.EVEN + 0.3 and np.array_equal(quiet["notes"]["Chd1"][:, :3], notes[:, :3])
+    same = {"beats": 4, "expression": {"Chd1": 100}, "notes": {"Chd1": notes[:4].copy()}}
+    BA.even(same, {"Chd1": 100}, {"Chd1": "piano"}, 4, 0.5)
+    assert np.array_equal(same["notes"]["Chd1"], notes[:4])
+
+
 def test_an_instrument_with_few_notes_is_not_louder():
     """Four beats of a chord in 16 beats, or in all of them: the same loudness while it plays."""
     chord = lambda beats: np.array([[b, b + 1, p, 90] for b in beats for p in (60, 64, 67)], float)

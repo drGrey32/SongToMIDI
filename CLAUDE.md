@@ -103,7 +103,8 @@ change the window. These values override your own taste.
   its second half (owner: "their fills sound so random"); an ending has the last chord of the song. Each button is a piece of the song itself (owner, 2026-12-26: "I want it to sound like an actual real song"). Never put
   made-up notes where the song has its own; only a hole of the note writer, a song with no drum fill, with no break and a song that fades out get some. Each song fills all buttons (owner, 2026-12-26). It needs only the data of the history: when its rules
   change, add 1 to `yamaha.PLAN`, and the songs of older versions get the new buttons.
-  `yamaha._buttons` checks its own result and chooses again until no button is silent (owner, 2026-12-27: "the app is supposed to do that, not you").
+  `yamaha._buttons` checks its own result and chooses again until no button is silent (owner, 2026-12-27: "the app is supposed to do that, not you"). The bars of a Main are equally loud (`balance.even`), and no change between two buttons loses
+  the beat (`variations.lead_in`, `HOLE`): measure each change with the changes of the song itself (EXPERTS, The changes between the buttons).
   Measure a change on hundreds of songs of many styles and languages (English, Filipino, Ilocano, Spanish), not on one song or on 22, before you keep it (EXPERTS, 1,339 songs). `chords.py` adds what the notes say and what five small networks hear in the recording (`chordnet/`, MIT, no download, made by `tools/chord_weights.py`): both together are better than each of them. `chords.py`, `sections.py`, `variations.py` and `yamaha.py` make
   `RunState.yamaha`; the window process writes the file, so it needs no PyTorch: `stylefile.style` makes the style file (the band follows the
   chords of the player; no automatic chords: owner, 2026-12-25), and `yamaha.midi` the file for Yamaha's app. The texts and channels in
