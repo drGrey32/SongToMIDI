@@ -270,10 +270,11 @@ def _weight(t: dict, sounds: dict[int, np.ndarray] | None) -> float:
 # ---- the song as data for the window ----------------------------------------------------------------------------------
 
 def prepare(planned, grid, parts: list, song_chords, key: dict, title: str, artist: str, seconds: float,
-            loud: dict | None = None) -> dict:
+            loud: dict | None = None, surer: list[float] | None = None) -> dict:
     """Everything that the section screen and `midi` need, as plain numbers and texts. A shuffle is 4/4 with triplets here,
     as in the styles of the keyboard, also when the score sheet writes it as 12/8. parts: the parts of the song (sections.choose);
-    loud: how loud each instrument track is in each bar of the recording (balance.heard)."""
+    loud: how loud each instrument track is in each bar of the recording (balance.heard); surer: how much surer the note writer is of the notes of
+    each bar than in most bars (repeats.surer)."""
     compound = bool(grid.eighths)
     beats = np.asarray(grid.times, np.float64)
     beat_s = float(np.median(np.diff(beats)))
@@ -289,7 +290,7 @@ def prepare(planned, grid, parts: list, song_chords, key: dict, title: str, arti
         "chords": [[c.root, c.kind, c.bass] if c else None for c in song_chords],
         "lift": C.song_key(song_chords, grid.bars)[1],
         "tracks": [{**t, "part": "", "notes": np.round(t["notes"], 4).tolist()} for t in tracks],
-        "loud": loud or {},
+        "loud": loud or {}, "surer": surer or [],
     })
 
 

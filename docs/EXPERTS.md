@@ -125,11 +125,31 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 
   The true MIDI notes of the voices in RWC are often one or two octaves too high: in 11 of 14 songs, the octave of SongToMIDI agrees with the measured pitch. The places of the words of the lyrics are as exact as before (4 songs, 850 words: 0.21 s in the
   middle, 0.40: 0.22 s). **Tested and not used:** the voice of another separation model (Quick), or the mean of both, for the notes of Medium: with the pitch meter there is no difference; the notes from the pitch alone (starts: F1 0.53, not 0.66).
-- **Second strikes:** when an earlier note of the same pitch still sounds and the note writer is not sure of the new one (a
-  confidence under 75 % of the median of the part), SongToMIDI measures the pitch in the audio of the track just before and
-  just after the start (FFT, harmonics 1, 3 and 5). When it gets less than 3 dB louder, nobody played the note: the earlier
-  note goes on, and the second one is removed. Not in the Vocals track. Measured on 2 songs with known notes: 85 % of the
-  removed notes were wrong; 0.7 % of the correct notes were lost, each of them under a note that still sounds.
+- **The song corrects its own notes** (`repeats.py`, 0.46; owner, 2026-12-28: "fix the weak stuff"). The sound has no more information about a doubtful note (see The limit of the note writer), but the song has: most bars come again. SongToMIDI
+  compares each bar with the 12 nearest other bars (what the bass, the drums and the band start on each quarter of a beat) and looks, for each note of guitar, piano and the other instruments, in which part of them it is there too (`_again`). A note goes away
+  when the note writer is not sure of it and it is missing the other times (`steady`). When it was only a second start of a note that sounds, that note goes on. Three limits keep right notes:
+  - A solo is new music each time. So a note is compared with how often the other notes of its own instrument come again around it (`_usual`). Without this, a distorted solo lost 45 % of its right notes, and a lead guitar 31 %.
+  - Soft picked strings give notes of which the note writer is not sure, and they are right. The song says this too: its doubtful notes then come again nearly as often as the sure ones (`_trust`).
+  - Bars that are not like others, songs with no steady beat, the voice, the bass and the drums stay as they are.
+
+  Measured on 10 complete songs of RWC Popular with true notes, 4 separated with Best and 6 with Medium, after all other clean-up. The limits come from 7 songs; the last 4 of the 10 had no part in them:
+
+  | Guitar, piano, strings and others together | 0.45 | 0.46 |
+  |---|---|---|
+  | Written notes that are right | 58.1 % | 62.0 % |
+  | True notes that are found | 60.8 % | 59.7 % |
+  | F1 | 0.585 | 0.600, better in 10 of 10 songs |
+  | Wrong notes in a song | 1,617 | 1,317 (19 % fewer) |
+  | Right notes of single lines and solos, and of chords, that stay | | 98.4 and 99.2 % |
+
+  A stronger limit gives fewer wrong notes and the same F1 (31 % fewer), but the solo of a distorted guitar then loses 31 to 40 % of its right notes. Of the notes that are still wrong, a third are a second start of a note that sounds, and a quarter have the right name in another octave.
+- **The Mains come from the bars whose notes are sure** (`repeats.surer`, `variations.SURER`, 0.46). In one song, the notes of some bars are 87 % right and those of others 25 %. The app cannot see this, but the note writer is surer in the better bars: in 10 of 11 songs (rank correlation 0.41 in
+  the middle, up to 0.9). So each bar gets a number, and of two places that are as good for a Main, the surer one wins. In the Mains of 11 songs, with both changes of 0.46, 62 % of these notes are right (0.45: 55 %) and 60 % of the true ones are found (60 %), F1 0.559 to 0.593. Weights from 1.5 to 10 all
+  give a better result, and the Mains are as even as before (0.9 dB between their loudest and softest bar). A song in the history that an older version made has no such numbers and keeps its buttons.
+  **Withdrawn: second strikes** (0.4 to 0.45). A note went away when its pitch did not get 3 dB louder at its start while an earlier one still sounded. On 2 artificial songs, 85 % of these notes were wrong. On real songs, 38 % of them were right (28 pieces of 20 s, 580 notes), in 7 songs more than half,
+  and the notes were a little better without this rule (F1 0.572, not 0.566). The repeats do this work now.
+  **Tested and not used** (0.46): to put in the notes that a bar does not have and most of its repeats have (17 to 40 % of them are right, so it adds more wrong notes than right ones); the mean of the numbers of the note writer over all repeats, before it decides (F1 as good as this rule, but it needs the inner
+  numbers of the network); to let the repeats choose the track of a note (3 to 4 % of the notes move, 1 % more are on the track of their instrument).
 - **The same result each time:** the Demucs models move the song by a random time before they listen to it. SongToMIDI gives
   them the same start value, so a song gives the same notes in each conversion on one computer.
 - **More drum hits** (`notes.drum_hits`, 0.40). The drum model says for each key how sure it is, and dettato takes 0.5 as the limit for all of them. The model also has three networks for the drums of an
@@ -176,6 +196,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   plays on some of the 8 beats before and after and not on others: a count that is one beat late has the back beat on 1 and 3 (`_news`). And a count that moves by half a bar and later moves back, with no other short bar in the song, needs clear bar lines between (`_there_and_back`): in two
   sets of songs (163 with a band of RWC, 61 of Harmonix), the bar lines between two real short bars are 6.8 to 12 surer for each bar (11 pairs, one has 3.7), and between two wrong ones 4.5 to 6.4 (3 songs). Of the 100 pop songs, 95 have correct bar lines now (0.44: 93), of the 60 other songs with a band 44 (42), and no song that was right got wrong.
   The time signature: 60 of 61 complete songs of Harmonix are right, with all in 3/4 and 6/8.
+  **The same music has the same count** (`_same_count`, 0.46): a wrong short bar divides the song, and the second verse then has its beat 1 where the first one has its beat 3. Now each count of each piece is tried: how likely its bar lines are, how many short bars the song needs,
+  and how much of the music that comes again (pieces of 8 beats: bass, drums and band) gets the same number again. Of the 102 songs of RWC Genre, 51 have correct bar lines, not 47 (of the 60 with a band 46, not 44): a reggae, a samba and two others. Of the 100 pop songs, 95 as before, and no song that was right got wrong.
+  The weight of the repeats can be 6 to 12 with the same result.
   **Tested and not used** (0.45): the bar lines that All-In-One hears in the separated tracks (its networks have them too). In 20 songs, most of them with wrong bar lines or beats, it corrects 2 to 3 pop and house songs and makes 2 to 3 of samba, reggae and fusion wrong. A decoder for
   songs that slow down before their last chord (24 of 163 songs; it lets each beat be longer than the one before, up to 3 times): in the last 12 beats, 11 of these songs are right, not 8, but 2 to 6 of the steady ones get wrong; when the last chord must be on beat 1: 8 and 8.
   **5/4 and 7/4** (0.40): the count also tries 5 and 7 beats in a bar, but only when the usual count has bars that end early or bar lines that nobody hears, and it takes them only when 80 % of their bar
@@ -718,7 +741,8 @@ In 0.41 the voice and the bass got their notes with the pitch meter (`singer.py`
 the note writer itself gives the notes of the guitar, the piano and the strings to different tracks; only their sound is one file. The published
 numbers of the separation (SDR in dB, more is cleaner; the sets of songs are not the same): Medium has 8.5 for drums, 10.1 for bass and 9.6 for the voice, Quick 9.4, 11.6 and 9.9 (the list in audio-separator), and the newest version of
 the model of Best 14.3, 14.9 and 12.5 ([MVSEP](https://mvsep.com/en/algorithms)). The fills are weaker than the Mains: toms are often missing (8 to 33 % found). In 46 other pieces (0.45), 36 % of 184 toms are found, but in 2 of
-the 29 songs with toms they only double the bass drum and the snare; without these two songs it is half, and where a tom is missing, a drum hit with another name is there in most cases. **Tested and not used:** a judge that sees the toms, the snare and the bass drum around a doubtful tom (F1 0.48 to 0.51).
+the 29 songs with toms they only double the bass drum and the snare; without these two songs it is half, and where a tom is missing, a drum hit with another name is there in most cases. **Tested and not used:** a judge that sees the toms, the snare and the bass drum around a doubtful tom (F1 0.48 to 0.51); the sound of the hit (0.46: how far it is from the snares and the bass drums of the same song, its pitch, how
+long it rings: 0.49, the drum model alone 0.50).
 
 **Guitar, piano and strings** (0.36; owner, 2026-12-27: "make the guitar, piano and strings more accurate"). Where the wrong notes with Best came from, in the same three pieces: 1,227 written, 885 correct. 35 % of the
 wrong ones have the right name in another octave. Most of these are guitar, and the recording has the low note: its odd harmonics are as strong as in the correct notes (4.7 and 4.0 dB). So a part of these "wrong" notes

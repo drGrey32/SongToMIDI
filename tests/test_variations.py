@@ -303,6 +303,20 @@ def groove(bars=4):
     return np.array(sorted(rows + [[b * 4 + k / 2, b * 4 + k / 2 + 0.1, 42, 80] for b in range(bars) for k in range(8)]), float)
 
 
+def test_a_main_comes_from_bars_whose_notes_are_sure():
+    """RWC Popular 3 (2026-12-28): 47 % of the notes of its Mains were right, and 77 % in the bars in which the note writer was surer."""
+    raw = song()
+    first = by_name(V.choose(raw))["Main D"][0]
+    chorus = [4 * k for k in (5, 6, 9, 10, 13, 14)]                                   # the places of the chorus: 20, 24, 36, 40, 52, 56
+    assert first in chorus
+    for at in chorus:
+        surer = [0.0] * 56
+        surer[at: at + 4] = [0.15] * 4
+        chosen = by_name(V.choose({**raw, "surer": surer}))["Main D"][0]
+        assert chosen == at or at in (24, 40), at                                    # a drum fill in the last bar costs more
+    assert by_name(V.choose({**raw, "surer": [0.0] * 56}))["Main D"][0] == first
+
+
 def test_a_fill_that_the_note_writer_missed():
     """Two beats without a hit, and the recording has drums there. When the band of the song stops, it is no hole."""
     bar = groove(1)

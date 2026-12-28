@@ -82,6 +82,8 @@ change the window. These values override your own taste.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).
+- `repeats.py`: most songs play a bar more than one time, so the song corrects itself (owner, 2026-12-28: "fix the weak stuff"): a doubtful note of guitar, piano or the others that is missing the other times goes away (`steady`), and the same music has the
+  same count (`beats._same_count`). The Mains come from the bars in which the note writer is the surest (`surer`, `variations.SURER`). A solo is new each time: never judge it by the repeats (`_usual`). Measure on complete songs, not on pieces of 20 s: a piece has no repeats.
 - `bends.py`: the pitch meter puts bends, slides and vibrato of a guitar into the MIDI file, in addition to the notes: never join or remove a note for a bend, and the recording must confirm each one. The style has them too (`yamaha._bends_in`). `balance.song`: all
   tracks of the MIDI file are equally loud (owner, 2026-12-28). The loudness table of `balance.py` comes from FluidSynth (`tools/sound_levels.py`): another player gave pianos that were 6 dB too loud.
 - `instruments.py`: each part is confirmed with the recording (owner, 2026-12-28: "so i'm going to have to tell you to fix pretty much every song it does?"). First the separated track that has its sound (`settle`): it knows better

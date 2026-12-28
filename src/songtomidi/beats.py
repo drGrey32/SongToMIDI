@@ -7,18 +7,20 @@
    bar in a 4/4 song) allowed at a cost. A song never goes from one count to one that is two times as fast.
 3. `refine` moves the beats from the 20 ms steps of the network onto the notes: the drums and the bass say where a beat
    is to a few milliseconds.
-4. `first_beats` looks a second time which beats start a bar, now with the chords, the bass and the bass drum too.
+4. `first_beats` looks a second time which beats start a bar, now with the chords, the bass, the bass drum and the music that comes again.
 5. `tighten` puts the notes of the MIDI file on their places in the beat. The style uses the same rule (`placed`).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from itertools import pairwise
 
 import numpy as np
 
 from .audio import read_mono
 from .hardware import on_device
 from .merge import one_key_at_a_time
+from .repeats import MOST_BEATS, alike, starts
 
 FPS = 50
 SLOWEST, FASTEST = 62, 14      # frames per beat: 48 to 214 beats a minute
@@ -28,6 +30,8 @@ TWICE = 1.7                    # and so much: two times as long, one of the two 
 SHORT_AGAIN = 25.0             # the same in the second look (`first_beats`)
 SHORT_BAR = -9.0               # the cost of a bar that ends early
 MOVES = 6.5                    # for each bar: so much surer must the bar lines be when the count moves and comes back (_there_and_back)
+AGAIN, AGAIN_BEATS = 8.0, 8    # how much each beat counts whose music comes again (pieces of so many beats) with the same number (_same_count)
+MOST_COUNTS = 70_000           # _same_count tries all counts of the pieces of a song: not with 9 short bars
 CLIP = 4.0                     # one very sure frame counts no more than this
 KICKS = (35, 36)
 SNARES = (37, 38, 39, 40)
@@ -329,7 +333,7 @@ def first_beats(grid: Grid, heard: np.ndarray, parts) -> Grid:
     numbers = [int(np.argmax(score[-1]))]
     for i in range(n - 1, 0, -1):
         numbers.append(int(came[i, numbers[-1]]))
-    return replace(grid, numbers=_there_and_back(np.array(numbers[::-1]), value, m))
+    return replace(grid, numbers=_same_count(_there_and_back(np.array(numbers[::-1]), value, m), value, grid.times, parts, m))
 
 
 def _there_and_back(numbers: np.ndarray, value: np.ndarray, m: int) -> np.ndarray:
@@ -344,6 +348,34 @@ def _there_and_back(numbers: np.ndarray, value: np.ndarray, m: int) -> np.ndarra
     straight[a:b] = np.arange(b - a) % m
     surer = value[a:b][numbers[a:b] == 0].sum() - value[a:b][straight[a:b] == 0].sum()
     return straight if surer < MOVES * (short[1] - short[0]) else numbers
+
+
+def _same_count(numbers: np.ndarray, value: np.ndarray, times: np.ndarray, parts, m: int) -> np.ndarray:
+    """The same music has the same count each time it comes. A short bar divides the song into two pieces, and when it is wrong, the second verse has
+    its beat 1 where the first one has its beat 3. This tries each count for each piece: how likely its bar lines are, how many short bars the song
+    needs then, and how much of the music that comes again has the same number again."""
+    lines = np.flatnonzero(numbers == 0)
+    edges = np.array([0, *lines[1:][np.diff(lines) != m], len(numbers)])
+    k = len(edges) - 1
+    if k < 2 or m ** k > MOST_COUNTS or len(numbers) > MOST_BEATS:
+        return numbers
+    moves = np.indices((m,) * k).reshape(k, -1)                    # each column: so many beats more for each piece
+    pieces = [np.arange(a, b) for a, b in pairwise(edges)]
+    total = sum(np.array([value[i][(numbers[i] + o) % m == 0].sum() for o in range(m)])[move] for i, move in zip(pieces, moves))
+    for a in range(k - 1):
+        gap = numbers[edges[a + 1]] - numbers[edges[a + 1] - 1] - 1
+        total = total - SHORT_AGAIN * ((gap + moves[a + 1] - moves[a]) % m != 0)
+    same = alike(starts(times, parts), AGAIN_BEATS)
+    whole = [i[: max(1, len(i) - AGAIN_BEATS + 1)] for i in pieces]
+    for a in range(k):
+        for b in range(a + 1, k):
+            both = same[np.ix_(whole[a], whole[b])]
+            apart = (numbers[whole[b]][None] - numbers[whole[a]][:, None]) % m
+            shorter = 1 if len(whole[a]) <= len(whole[b]) else 0
+            again = np.array([np.where(apart == o, both, 0.0).max(shorter).sum() for o in range(m)])
+            total = total + AGAIN * (again - again.mean())[(moves[a] - moves[b]) % m]
+    best = moves[:, int(np.argmax(total))]
+    return np.concatenate([(numbers[i] + o) % m for i, o in zip(pieces, best)])
 
 
 def _news(times: np.ndarray, parts) -> np.ndarray:

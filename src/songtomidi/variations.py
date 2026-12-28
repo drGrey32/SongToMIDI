@@ -63,6 +63,7 @@ FILL_HITS = 2                  # ... for a Main when it has this many more hits 
 INSIDE = 0.3                   # what a drum fill inside a Main costs: it would come back in each round
 LOOPS = 0.2                    # how much better bars are that the song itself starts again after them
 LIKE = 1.0                     # how much it counts what these bars play of their part of the song (alike)
+SURER = 6.0                    # how much it counts that the note writer is surer of the notes of these bars than in most bars (repeats.surer)
 LATER = 0.03                   # what each later place of the same part costs
 NEAR = 0.7                     # how far apart two bars are that sound a little alike ...
 ALIKE = 0.65                   # ... and this much is as good as the same band
@@ -101,6 +102,7 @@ class Band:
         self.late = (self.drums[:, self.places // 2:][:, :, [SNARE, TOM]] > 0).sum((1, 2)).astype(float) if self.drums is not None else None
         self.level = self._levels(raw.get("loud") or {})
         self.lift = np.array([*(raw.get("lift") or []), *[0] * self.n][: self.n])
+        self.surer = np.array([*(raw.get("surer") or []), *[0.0] * self.n][: self.n])          # not in the songs of older versions
         self.chords = [[tuple(c) if c else None for c in raw["chords"][a:b]] for a, b in zip(self.lines, self.lines[1:])]
         power = sum(10 ** (np.asarray(v) / 10) for v in self.level.values()) if self.level else np.ones(self.n)
         self.energy = 10 * np.log10(np.maximum(power, 1e-9))
@@ -309,7 +311,7 @@ def windows(band: Band, spans, bad: np.ndarray, odd: np.ndarray, like: np.ndarra
                 v -= 0.2 * (np.ptp(band.lift[w]) > 0) + 0.05 * (opens[at] == 0) + LATER * later
                 if then < band.n and band.starts_with(then) == band.starts_with(at):          # the song goes from its last bar to its first chord
                     v += LOOPS * (1 - min(1.0, band.apart([then], [at])))
-                out.append((v + LIKE * float(like[np.ix_(own, w)].max(1).mean()), at, size))
+                out.append((v + LIKE * float(like[np.ix_(own, w)].max(1).mean()) + SURER * float(band.surer[w].mean()), at, size))
     return out
 
 

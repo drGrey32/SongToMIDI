@@ -1112,10 +1112,11 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
             """As before the fade-out of the song: the last notes of an instrument are soft, but no leaks"""
             x = levels(stem, group, on, pitch)
             return x if x is None or fade is None else x * 10 ** (float(fade.fall_at(on)) / 20)
-        planned = plan(parts, opts.clean_up, opts.split, level=loud if len(paths) > 1 else None, rise=levels.rise,
+        planned = plan(parts, opts.clean_up, opts.split, level=loud if len(paths) > 1 else None,
                        voice=functools.partial(_voice, state, paths))
         if not any(line.kept for _, _, line in planned):       # a short clip: each part has only a few notes, so keep them
             planned = plan(parts, False, opts.split)
+        sure = _belief(planned)
         planned = _dynamics(state, planned, fade, levels, files)
     finally:
         levels.close()
@@ -1124,14 +1125,12 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
     planned = instruments.check(planned, loud, sounds.Ear, state.check_stop)
     planned = sounds.choose(planned, paths, state.song_seconds or 0.0, state.check_stop)
     names.give(planned)
-    state.merge_lines = [line for _, _, line in planned]
-    secs = state.song_seconds or 1
-    # The window shows these tracks from now on, before the beats are found and the file is saved (worker.view_of)
-    state.final_rolls = [roll_of([p]) for _stem, p, line in planned if line.kept]
-    state.final_tracks = [(line.name, line.notes, density(p.notes, secs, ENV_COLUMNS), stem)
-                          for stem, p, line in planned if line.kept]
+    _show_tracks(state, planned)
     step.phase, step.now = "Finding the tempo and the beats", {"key": "beats"}
     grid, spec = _beats(planned, beside)
+    if grid is not None and opts.clean_up:
+        planned = _steady(planned, grid, sure)
+        _show_tracks(state, planned)
     heard = planned
     if grid is not None:
         planned = _on_the_beat(planned, grid)
@@ -1149,7 +1148,7 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
     state.score = _score(opts, planned, grid, song_chords)
     if grid is not None and state.score and opts.style:
         step.now = {"key": "sections"}
-        state.yamaha = _sections(state, opts, planned, grid, spec, song_chords, fade is not None, stems, beside)
+        state.yamaha = _sections(state, opts, planned, grid, spec, song_chords, fade is not None, stems, beside, sure)
     kept = sum(1 for line in state.merge_lines if line.kept)
     folded = [line for line in state.merge_lines if line.into]
     removed = [line for line in state.merge_lines if not line.kept and not line.into and line.notes]
@@ -1161,6 +1160,38 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
     state.finish("combine", msg)
     settings.learn_rate(COMBINE_RATE, time.monotonic() - started, state.song_seconds or 0)
     return pm
+
+
+def _show_tracks(state: RunState, planned):
+    """The window shows these tracks from now on, before the file is saved (worker.view_of)."""
+    secs = state.song_seconds or 1
+    state.merge_lines = [line for _, _, line in planned]
+    state.final_rolls = [roll_of([p]) for _stem, p, line in planned if line.kept]
+    state.final_tracks = [(line.name, line.notes, density(p.notes, secs, ENV_COLUMNS), stem) for stem, p, line in planned if line.kept]
+
+
+def _belief(planned) -> dict[tuple[float, float], float]:
+    """{(onset, pitch): how sure the note writer is of this note, 0 to 1} for the guitar, the piano and the others. Later, the velocities are the
+    level of the track (_dynamics)."""
+    out: dict[tuple[float, float], float] = {}
+    for stem, p, line in planned:
+        if stem in HARMONY and line.kept and not p.is_drum and len(p.notes):
+            for on, _, pitch, v in np.asarray(p.notes, np.float64):
+                out[on, pitch] = max(v / 127, out.get((on, pitch), 0.0))
+    return out
+
+
+def _steady(planned, grid, sure: dict[tuple[float, float], float]):
+    """The parts without the notes that the repeats of the song do not confirm (repeats.steady)."""
+    from . import repeats
+
+    try:
+        out = repeats.steady(planned, grid, _note_parts(planned), HARMONY, sure)
+    except Exception:
+        log.exception("could not compare the bars of the song; all notes stay")
+        return planned
+    log.info("%d notes that the repeats of the song do not confirm", sum(line.notes for _, _, line in out if line.reason == repeats.MISSING))
+    return out
 
 
 def _voice(state: RunState, paths: dict[tuple[str, str], str], stem: str, group: str):
@@ -1284,17 +1315,18 @@ def _chords(planned, grid, beside: Beside) -> list:
         return []
 
 
-def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords: list, fades: bool, stems, beside: Beside) -> dict | None:
+def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords: list, fades: bool, stems, beside: Beside, sure) -> dict | None:
     """What the Yamaha screen needs: the sections, the chords and the notes. It is extra: the MIDI file is saved without
     it, too."""
-    from . import sections, yamaha
+    from . import repeats, sections, yamaha
 
     try:
         found = sections.choose(spec, grid, _note_parts(planned), fades, beside.parts.result())
         if not found:
             return None
         out = yamaha.prepare(planned, grid, found, found_chords, state.score["key"],
-                             opts.song.title or "", opts.song.artist or "", state.song_seconds or 0.0, _loud(state, grid, stems))
+                             opts.song.title or "", opts.song.artist or "", state.song_seconds or 0.0, _loud(state, grid, stems),
+                             repeats.surer(grid, sure))
         log.info("sections: %s", ", ".join(f"{s['name']} {s['bar'] + 1}+{s['bars']}" for s in out["sections"]))
         return out
     except Stopped:
