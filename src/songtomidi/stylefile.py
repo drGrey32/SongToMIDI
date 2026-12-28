@@ -27,6 +27,7 @@ PPQ = 1920
 SET_UP = 4 * PPQ               # the bar "SInt" with the sounds: four quarter notes in each real file, also in 3/4
 HIGH_KEY = 6                   # a chord from C to F sharp moves the notes up, one from G to B moves them down: for an intro and an ending
 AWAY = 0.3                     # how much the usual pitch of an instrument counts next to an even line (_high_key)
+BESIDE = 1.0                   # ... and a semitone from one Main to the next one, over the same chord
 SHORT = 0.25                   # beats: the rest of a note that sounds less than this after a chord change is not played again
 MARKERS = {**{f"{kind} {i + 1}": f"{kind} {x}" for kind in ("Intro", "Ending") for i, x in enumerate("ABC")},
            **{f"Main {x}": f"Main {x}" for x in "ABCD"}, **{f"Fill {x}": f"Fill In {x}{x}" for x in "ABCD"}, "Break": "Fill In BA"}
@@ -78,11 +79,11 @@ def _up(root, high: int = HIGH_KEY):
     return root - 12 * (root > high)
 
 
-def _high_key(notes: np.ndarray, held: list[tuple[int, bool]], meter: int, then: float | None = None) -> tuple[int, float]:
+def _high_key(notes: np.ndarray, held: list[tuple[int, bool]], meter: int, then: float | None = None, near=()) -> tuple[int, float]:
     """(the "High Key" of an instrument in a section, the pitch in the middle of its first bar over the chord C). The notes of the song come back with
     each value, but over one chord a bar in F can sound an octave under the bar in G before it. This is the value with the smallest steps from bar to
-    bar, and into what comes next (then; else the section itself, again). The keyboard also plays other chords near the usual pitch of the
-    instrument."""
+    bar, into what comes next (then; else the section itself, again), and from the other Mains (near: where this instrument starts in them). The
+    keyboard also plays other chords near the usual pitch of the instrument."""
     at = (notes[:, 0] + 1e-6).astype(int)
     root, bar = np.array([r for r, _ in held])[np.minimum(at, len(held) - 1)], at // meter
     every, usual, best = np.arange(12), np.median(notes[:, 2]), (np.inf, 0, HIGH_KEY, 0.0)
@@ -91,6 +92,7 @@ def _high_key(notes: np.ndarray, held: list[tuple[int, bool]], meter: int, then:
         line = [float(np.median(over[bar == b])) for b in np.unique(bar)]
         steps = np.abs(np.diff([*line, line[0] if then is None else then])).mean()
         cost = float(steps + AWAY * np.abs(np.median(over) + _up(every, high) - usual).mean())
+        cost += BESIDE * float(np.mean([abs(line[0] - x) for x in near])) if near else 0.0
         best = min(best, (round(cost, 6), abs(high - HIGH_KEY), high, line[0]))
     return best[2:]
 
@@ -180,7 +182,8 @@ def style(raw: dict, choice: dict) -> bytes:
                 versions = [(to, x - [0, 0, _up(root), 0])]
             elif part in second:                                 # a Main is before its fill in ORDER
                 key = s["name"][-1], part
-                high[part], start = _high_key(x, held, meter, opens.get(key))
+                near = [at_ for (_, p), at_ in opens.items() if p == part] if s["name"].startswith("Main") else ()
+                high[part], start = _high_key(x, held, meter, opens.get(key), near)
                 opens.setdefault(key, start)
                 versions = [(to, _over_c(x, held, False, high[part])), (second[part], _over_c(x, held, True, high[part]))]
             for channel, notes in versions:

@@ -72,6 +72,7 @@ FILL_OVER = 3.0                # dB: how much louder than in the Mains the drums
 KIT_ACCENTS = 1.0              # ... in a drum kit, where the velocities are the balance between its sounds
 VELOCITY = (45, 118)
 EVEN, EVEN_MOST = 0.75, 6.0    # dB: the bars of a Main are this much louder or softer than its middle at most; a bar changes no more than this
+BESIDE, BESIDE_MOST = 2.0, 4.0 # dB: a break, and the last bar of an intro, are so near to the Main beside them; they change so much at most
 GATE = 10.0                    # dB: a beat this much under the mean of a part is a pause
 
 
@@ -273,24 +274,42 @@ def level(sections: list[dict], kinds: dict[str, str], beat_s: float) -> dict[st
     return out
 
 
+def bars(section: dict, volume: dict[str, int], kinds: dict[str, str], meter: int, beat_s: float) -> np.ndarray:
+    """How loud each bar of a section is (dB), after `level`. volume: its result."""
+    edges = np.arange(int(section["beats"] // meter) + 1) * meter
+    out = np.zeros(len(edges) - 1)
+    for p, x in section["notes"].items():
+        if len(x):
+            gain = 40 * np.log10(volume[p] / 100 * section["expression"][p] / 127)
+            power = 10 ** ((energy(kinds[p], x[:, 2], (x[:, 1] - x[:, 0]) * beat_s, x[:, 3]) + gain) / 10)
+            inside = np.clip(np.minimum(x[:, 1:2], edges[1:]) - np.maximum(x[:, :1], edges[:-1]), 0, None)
+            out += (power[:, None] * inside / np.maximum(x[:, 1:2] - x[:, :1], 1e-6)).sum(0)
+    return _db(out)
+
+
+def _louder(section: dict, more: np.ndarray, meter: int):
+    """All instruments of a bar get so many dB more: they stay in balance. more: for each bar"""
+    for x in section["notes"].values():
+        bar = np.clip(((x[:, 0] + 0.05) // meter).astype(int), 0, len(more) - 1)
+        x[:, 3] = np.clip(x[:, 3] * 10 ** (more[bar] / 40), *VELOCITY)
+
+
+def beside(section: dict, volume: dict[str, int], kinds: dict[str, str], meter: int, beat_s: float, bar: int, main: float):
+    """A bar that goes to a Main, or comes from it, is not much softer or louder than this Main (main: dB): no jump in the volume. After `level`."""
+    away = bars(section, volume, kinds, meter, beat_s) - main
+    more = np.zeros(len(away))
+    more[bar] = np.clip(np.clip(away[bar], -BESIDE, BESIDE) - away[bar], -BESIDE_MOST, BESIDE_MOST)
+    _louder(section, more, meter)
+
+
 def even(section: dict, volume: dict[str, int], kinds: dict[str, str], meter: int, beat_s: float):
     """The bars of a Main are equally loud: it plays again and again, and a bar that is softer or louder would come back in each round (owner,
     2026-12-28: "can one part be quiet in the beginning then gets more busy at the end and gets quieter again when it loops"). The velocities of
     all instruments in a bar change together, so they stay in balance. section: after `level`; volume: its result. Changes the velocities."""
-    edges = np.arange(int(section["beats"] // meter) + 1) * meter
     for _ in range(3):                                           # a long note sounds in two bars
-        bars = np.zeros(len(edges) - 1)
-        for p, x in section["notes"].items():
-            if len(x):
-                gain = 40 * np.log10(volume[p] / 100 * section["expression"][p] / 127)
-                power = 10 ** ((energy(kinds[p], x[:, 2], (x[:, 1] - x[:, 0]) * beat_s, x[:, 3]) + gain) / 10)
-                inside = np.clip(np.minimum(x[:, 1:2], edges[1:]) - np.maximum(x[:, :1], edges[:-1]), 0, None)
-                bars += (power[:, None] * inside / np.maximum(x[:, 1:2] - x[:, :1], 1e-6)).sum(0)
-        loud = _db(bars)
+        loud = bars(section, volume, kinds, meter, beat_s)
         away = loud - np.median(loud)
         more = np.clip(np.clip(away, -EVEN, EVEN) - away, -EVEN_MOST, EVEN_MOST)
         if not more.any():
             return
-        for x in section["notes"].values():
-            bar = np.clip(np.searchsorted(edges, x[:, 0] + 0.05, "right") - 1, 0, len(more) - 1)
-            x[:, 3] = np.clip(x[:, 3] * 10 ** (more[bar] / 40), *VELOCITY)
+        _louder(section, more, meter)

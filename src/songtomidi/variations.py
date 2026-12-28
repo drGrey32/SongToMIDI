@@ -9,7 +9,7 @@ song", not like clips that are put together). So:
 3. `groups` puts the parts together that have the same name and the same band: a verse without drums and a verse with drums are two.
 4. `pick` takes up to four groups that differ the most, first a verse and a chorus. Each gets a whole phrase of 8 or 4 bars (`window`) in which
    the band stays the same, best one after which the song starts the same phrase again. `cover` moves them so that each instrument of the song is
-   in one of them when that is possible.
+   in one of them when that is possible. steps.py then chooses the four again, so that they are one band that grows in small steps.
 5. A fill is the bar before the phrase of its Main (`fill`), so the song goes from the fill into the Main. It has all instruments of this bar.
    Only when the note writer has a hole in it (`hole`), the Main goes on with a short fill on the last beat (`fill_in`).
 6. An intro goes to the bar where a verse or a chorus starts (`intros`): I is the intro of the song, II its last bars, III a longer one or
@@ -315,9 +315,10 @@ def windows(band: Band, spans, bad: np.ndarray, odd: np.ndarray, like: np.ndarra
     return out
 
 
-def pick(band: Band, parts: list[tuple[int, int, str]], bad, odd, like, opens) -> list[dict]:
-    """The grooves for Main A to D: [{"role", "bars", "spans"}]. Together they are the band of as much of the song as possible: a verse and a chorus
-    first, then what the song has the most of and no other Main has. So a rare moment (a stop, one instrument alone) is no Main."""
+def pick(band: Band, parts: list[tuple[int, int, str]], bad, odd, like, opens) -> tuple[list[dict], list[dict]]:
+    """The grooves for Main A to D: [{"role", "bars", "good"}]. Together they are the band of as much of the song as possible: a verse and a chorus
+    first, then what the song has the most of and no other Main has. So a rare moment (a stop, one instrument alone) is no Main. Then the best bars
+    of each other part of the song: they can be a step between two Mains (steps.ladder)."""
     found = []
     for a, b, role in parts:                                    # "best": the bars that are nearly the best ones of their part
         some = windows(band, [(a, b)], bad, odd, like, opens)
@@ -348,17 +349,24 @@ def pick(band: Band, parts: list[tuple[int, int, str]], bad, odd, like, opens) -
             out.append(max(rest, key=value))
             have, heard = np.maximum(have, out[-1]["like"]), np.maximum(heard, out[-1]["band"])
     out = out or [max(found, key=value)]
+    every = [max((g for g in found if a <= g["bars"][0] < b), key=lambda g: g["good"], default=None) for a, b, _ in parts]
+    more = [g for g in every if g and not any(np.intersect1d(g["bars"], h["bars"]).size for h in out)]
+    return out, sorted(more, key=lambda g: -g["good"])
+
+
+def in_song(band: Band, parts, out: list[dict]):
+    """Sets "spans" of the Mains: which parts of the song each one is. A verse that always leads to a chorus is a "lift"."""
     for g in out:
         g["spans"] = []
     for a, b, role in parts:                                    # each part of the song belongs to the Main that is most like it
         same = [g for g in out if g["role"] == role] or out
-        min(same, key=lambda g: band.apart(slice(a, b), g["bars"]))["spans"].append((a, b))
+        min(same, key=lambda g: (band.apart(slice(a, b), g["bars"]), len(g.get("rest", ())), -g.get("kit", 0)))["spans"].append((a, b))
+    for g in [g for g in out if not g["spans"]]:                 # the same bars as a fuller Main, or nearly
+        g["spans"] = min((h for h in out if h["spans"]), key=lambda h: band.apart(h["bars"], g["bars"]), default=g)["spans"]
     lift = [g for g in out if g["role"] == "verse" and g["spans"] and _is_lift(g, parts)]
     if 0 < len(lift) < sum(g["role"] == "verse" for g in out):
         for g in lift:
             g["role"] = "lift"
-    full = lambda g: float(band.look[g["bars"]].mean(0).sum())
-    return sorted(out, key=lambda g: full(g) + FULLER.get(g["role"], 0.0))
 
 
 def _is_lift(g: dict, parts) -> bool:
@@ -371,7 +379,7 @@ def _is_lift(g: dict, parts) -> bool:
 def looks(band: Band, chosen: list[dict]) -> dict[str, str]:
     """A word for each of two Mains with the same name: {"Main A": "without drums"}."""
     out, least = {}, float(np.percentile(band.energy, 85)) - SILENT
-    plays = lambda g: "drums" not in band.level or band.level["drums"][g["bars"]].mean() > least
+    plays = lambda g: g.get("kit", 1) > 0 and ("drums" not in band.level or band.level["drums"][g["bars"]].mean() > least)
     for role in dict.fromkeys(g["role"] for g in chosen):
         same = [i for i, g in enumerate(chosen) if g["role"] == role]
         if len(same) < 2:
@@ -715,10 +723,12 @@ def joined(parts: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
     return out
 
 
-def choose(raw: dict, silent=()) -> dict:
+def choose(raw: dict, silent=(), mains: list[dict] | None = None) -> dict:
     """-> {"sections": [{"name", "bar", "bars"}], "phrases": [[first bar, bar after the last, the letter of its Main (or "intro" or "ending"), role,
     its best bars: the first and how many, the bar of its fill]], "roles": {Main: role}, "looks": {Main: a word}, "final": `final`, "stop": the bar of
-    a break that the song does not have (else -1)}. silent: bars that no button can use (`Band`)."""
+    a break that the song does not have (else -1), "pieces": the bars that can be a Main [{"role", "bar", "bars", "good", "usual"}]}. silent: bars
+    that no button can use (`Band`). mains: these Mains and no others, from the quietest to the fullest: [{"role", "bar", "bars", "rest", "kit"}]
+    (steps.ladder)."""
     band = Band(raw, silent)
     cut = [(int(p[0]), min(int(p[1]), band.n), p[3]) for p in raw["phrases"] if p[0] < band.n]
     parts = [(a, b, role) for x, y, role in cut for a, b in ([(x, y)] if role in ("intro", "ending") else split(band, x, y))]
@@ -727,7 +737,13 @@ def choose(raw: dict, silent=()) -> dict:
     body = [(a, b, role if role in ORDER else "verse") for a, b, role in body]
     odd, opens = oddness(band, parts), phrase_starts(cut, band.n)
     sure, like = fills(band, odd, parts), alike(band)
-    chosen = pick(band, body, sure, odd, like, opens)
+    if mains:
+        chosen, others = [{**g, "bars": np.arange(g["bar"], g["bar"] + g["bars"])} for g in mains], []
+        in_song(band, body, chosen)
+    else:
+        chosen, others = pick(band, body, sure, odd, like, opens)
+        in_song(band, body, chosen)
+        chosen.sort(key=lambda g: float(band.look[g["bars"]].mean(0).sum()) + FULLER.get(g["role"], 0.0))
     out, taken = [], set()
     repeats = {int(b) for g in chosen for b in g["bars"]}
     for name, g in zip(MAINS, chosen):
@@ -754,10 +770,15 @@ def choose(raw: dict, silent=()) -> dict:
             tag = role
         else:                                                  # the Main with this name whose band is most alike
             same = [i for i, g in enumerate(chosen) if g["role"] == role or {g["role"], role} == {"verse", "lift"}] or range(len(chosen))
-            tag = MAINS[min(same, key=lambda i: band.apart(slice(a, b), chosen[i]["bars"]))][-1]
+            tag = MAINS[min(same, key=lambda i: (band.apart(slice(a, b), chosen[i]["bars"]), -i))][-1]
         phrases.append([a, b, tag, role, int(at), int(size), fill(band, {"bars": np.arange(at, at + size), "spans": [(a, b)]}, sure, opens)])
     known = len({p[3] for p in raw["phrases"]} - {"intro", "ending", "verse"}) > 0
-    return {"sections": [dict(zip(("name", "bar", "bars"), x)) for x in sorted(out, key=lambda x: NAMES.index(x[0]))], "phrases": phrases,
+    sections = [dict(zip(("name", "bar", "bars"), x)) for x in sorted(out, key=lambda x: NAMES.index(x[0]))]
+    for name, g in zip(MAINS, chosen):
+        next(s for s in sections if s["name"] == name).update({k: g[k] for k in ("rest", "kit") if k in g})
+    pieces = [{"role": g["role"], "bar": int(g["bars"][0]), "bars": len(g["bars"]), "good": float(g["good"]), "usual": n < len(chosen)}
+              for n, g in enumerate((*chosen, *others))] if not mains else []
+    return {"sections": sections, "pieces": pieces, "phrases": phrases,
             "roles": {name: g["role"] for name, g in zip(MAINS, chosen)} if known else {}, "looks": looks(band, chosen) if known else {},
             "final": list(last) if last else None, "stop": stops}
 

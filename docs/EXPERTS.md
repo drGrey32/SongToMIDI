@@ -345,6 +345,27 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the instruments of the intro stop there (in the songs: 8 to 16 %), because Main A is the smallest band. In 51 styles of Yamaha keyboards, 3 % (Intro A, often drums only), 16 % (B) and 22 % (C) of the instruments stop at Main A. In half of the songs, the part after the intro
   sounds like Main B, C or D: there the player can choose that one. **Tested and not used** (0.45): Main A is always the band after the intro (31 to 26 %, but then A has more instruments than B in 10 of 41 songs, not in 3). A break is 2 dB softer than its Main in the middle: that is what a break is.
 
+  **The steps between the parts** (0.47, `steps.py`; owner, 2026-12-28, about changes from an easy quiet part to a busy loud part). The table above was the wrong question: it never compared one Main with another Main, and its averages hid the faults. In 51 styles
+  of Yamaha keyboards, a band **grows** from Main A to Main D: one step is 1 dB, 1.6 drum hits and 0.8 other notes in each beat, half an instrument comes in and nobody goes away. Up to 0.46, each Main was the best piece of its own part of the song, so the band
+  was **another** one at each button: in Desperado, Main A, B and C were a soft piano and Main D the full band; in Tadhana, Main D was the softest. Now `ladder` chooses the four Mains together, and between two pieces that are far apart it puts the fuller one with
+  fewer instruments (`rest`) or lighter drums (`lighter`): true notes of the song, nothing made up. `fit` does the same for the intros, the break and the endings next to their Mains, `balance.beside` brings the break and the end of an intro near to the Main in volume, and
+  `yamaha._goes_on` fills the last bar of an intro that nearly stops. Main D has all of its piece. Measured on 81 songs of RWC and 59 of Lakh that were not used for the limits:
+
+  | | Yamaha | RWC: 0.46, 0.47 | Lakh: 0.46, 0.47 |
+  |---|---|---|---|
+  | One Main up: softer or less busy (the wrong way) | 7 % | 13 %, 0 % | 15 %, 0 % |
+  | One Main up: an instrument goes away for another one, or another groove | 11 % | 28 %, 3 % | 34 %, 2 % |
+  | One Main up: a jump from quiet to busy and loud | 1 % | 3 %, 0 % | 1 %, 0 % |
+  | Main A to Main D at once: the same | 24 % | 15 %, 9 % | 7 %, 0 % |
+  | Break to a Main: the same | 11 % | 11 %, 0 % | 4 %, 0 % |
+  | A Main to the break: a jump down | 12 % | 11 %, 0 % | 2 %, 0 % |
+
+  "A jump": two of these three: more than 2.5 dB louder; 3.5 more drum hits in a beat, or the full drums start; 2.5 more other notes in a beat. Or 4.5 dB alone. As sound (20 real recordings, `yamaha.piece`): no change between the Mains, the fills, the break and Intro I is
+  more than 4 dB louder (0.46: up to 6 %). In these recordings, nothing rests in Main D, in 60 % of the Main C, in half of the Main B and in 25 % of the Main A; the Mains come from 3.4 different places of the song.
+
+  **The same instrument an octave away.** On the keyboard over one chord, the bass was 7 semitones or more away in 19 to 23 % of the changes from a Main to another one (an octave in 12 to 14 %), the other instruments in 33 %: each Main had its own "High Key", and nothing compared them.
+  Now 4 to 6 % and 8 to 16 % (Yamaha: 6 and 11 %), and the steps from bar to bar inside a Main are as before (`stylefile.BESIDE`).
+
   **Are the buttons at the right place, and are their notes the notes of the song?** (0.45) Each button of 163 songs of RWC next to the beats and bar lines that people marked:
 
   | | 0.44 | 0.45 |

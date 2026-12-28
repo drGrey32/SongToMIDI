@@ -426,7 +426,8 @@ window.SongToMIDIYamaha = (function () {
       if (!MAINS.includes(s.name)) return "";
       const f = sections.find((q) => one(q) && inside(q, s)), me = s.name;
       if (f && !asFound(s)) return me + " includes " + f.name + ". " + me + " repeats, so you hear it each time. Click Shorter, or choose another part.";
-      const twin = sections.find((q) => q !== s && MAINS.includes(q.name) && Math.min(q.bar + q.bars, s.bar + s.bars) - Math.max(q.bar, s.bar) >= Math.min(q.bars, s.bars) / 2);
+      // SongToMIDI itself can put two Mains on the same bars: one of them with fewer instruments, or lighter drums (steps.py)
+      const twin = sections.find((q) => q !== s && MAINS.includes(q.name) && !(asFound(q) && asFound(s)) && Math.min(q.bar + q.bars, s.bar + s.bars) - Math.max(q.bar, s.bar) >= Math.min(q.bars, s.bars) / 2);
       return twin ? me + " and " + twin.name + " have the same bars, so they sound the same." : "";
     }
     /* The fill of a letter goes with it to another part of the song, when the user did not move the fill */

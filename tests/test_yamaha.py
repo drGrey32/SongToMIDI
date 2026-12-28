@@ -741,7 +741,7 @@ def test_the_first_beat_can_move():
     raw, _, _ = raw_of()
     assert Y.lines_of(raw, 1)[0] == raw["lines"][0] + 1
     _, marks, tracks = read(Y.midi(raw, {"beat": 1}))
-    main = dict(marks)["Main A"]
+    main = dict(marks)["Main D"]
     assert (main, 38) in {(on, p) for on, _, p in tracks["Rhy2"][1]}                          # now the snare is on beat 1
 
 
@@ -973,12 +973,13 @@ def test_a_fill_lands_on_the_main_with_a_crash():
     assert Y._landing({}, {}, 4, 8.0, 16.0) is None
     raw, _, _ = raw_of()
     sections = {s["name"]: s for s in Y._levelled(raw, Y.check(raw, {}))[0]}
-    fill, main = sections["Fill A"], sections["Main A"]
+    assert not np.isin(sections["Fill A"]["notes"]["Rhy2"][:, 2], Y.CRASHES).any()           # the drums of Main A are light: no crash
+    fill, main = sections["Fill D"], sections["Main D"]
     last = fill["notes"]["Rhy2"][-1]
     assert last[0] == pytest.approx(fill["beats"] - Y.LAST) and last[1] < fill["beats"] and last[2] == 49 and Y.CRASH[0] <= last[3] <= Y.CRASH[1]
     assert not any(x[0] < 0.1 and x[2] == 49 for x in main["notes"]["Rhy2"])
     k = Keyboard(F.style(raw, {}))                                          # it also ends before the Main starts
-    assert any(p == 49 and end - a < 60 for (_, a, _, p, _), end in ((n, k.sections["Fill In AA"]["end"]) for n in k.sections["Fill In AA"]["notes"]))
+    assert any(p == 49 and end - a < 60 for (_, a, _, p, _), end in ((n, k.sections["Fill In DD"]["end"]) for n in k.sections["Fill In DD"]["notes"]))
 
 
 def test_a_piece_rings_out_after_its_end():
@@ -993,7 +994,7 @@ def test_a_piece_rings_out_after_its_end():
     assert len(ring) == pytest.approx(Y.RING_S * rate, abs=2)
     at = int(round(2 * bar))
     assert abs(ring[0] - whole[at - 1]) < 0.05 and np.abs(ring[: rate // 20]).max() > 0.01 and np.abs(ring[rate // 2:]).max() < 1e-3
-    drums = play("Fill A", "Rhy2")
+    drums = play("Fill D", "Rhy2")
     end = int(round(bar))
     assert np.abs(drums[end: end + rate // 10]).max() > 0.01 and np.abs(drums[end + rate: end + rate + 3200]).max() > 1e-4         # the crash
 
