@@ -93,6 +93,8 @@ class Band:
         self.n, self.places = len(self.lines) - 1, raw["meter"] * SLOTS
         self.beats = np.asarray(raw["beats"], np.float64)
         self.whole = np.diff(self.lines) == self.meter                                # not a 2/4 bar in a 4/4 song
+        # and not beside one: the short bar can be the next one or the one before
+        self.apart_from_short = self.whole & np.append(self.whole[1:], True) & np.append(True, self.whole[:-1])
         self.tracks = [(t, self._at(t)) for t in raw["tracks"] if t["stem"] != "vocals" and t["notes"]]
         self.drums = self._drums()
         # the hits of the snare and the toms in the second half of each bar
@@ -398,7 +400,7 @@ def fill(band: Band, g: dict, sure: np.ndarray, opens: np.ndarray, taken=frozens
     another clear fill of the song. The first half of the fill is the groove of the Main (yamaha._arrange joins the two)."""
     at, last = int(g["bars"][0]), int(g["bars"][-1])
     late = band.late if band.drums is not None else np.zeros(band.n)
-    clear = (sure >= CLEAR) & (late >= late[last] + FILL_HITS) & band.whole
+    clear = (sure >= CLEAR) & (late >= late[last] + FILL_HITS) & band.apart_from_short
     starts = {a for a, _ in g["spans"]}
     own = {at - 1} | {x - 1 for a, b in g["spans"] for x in range(a, b) if opens[x]}
 

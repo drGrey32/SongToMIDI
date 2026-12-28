@@ -1135,9 +1135,9 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
     heard = planned
     if grid is not None:
         planned = _on_the_beat(planned, grid)
+    planned = _bends(heard, planned, files)
     pm = build_midi(planned)
     balance.song(pm)
-    _bends(pm, heard, planned, files)
     curve = D.expression(fade)
     if curve:
         import pretty_midi
@@ -1177,22 +1177,20 @@ def _voice(state: RunState, paths: dict[tuple[str, str], str], stem: str, group:
         return None
 
 
-def _bends(pm, heard, planned, files: dict[tuple[str, str], str]):
-    """The pitch bends of the guitars in the MIDI file (bends.py). heard: the parts at the times of the recording; planned: on the beat"""
-    import pretty_midi
-
-    rows = [(stem, p, q) for (stem, p, line), (_, q, _) in zip(heard, planned) if line.kept]
-    ears = {}
-    for ins, (stem, p, q) in zip(pm.instruments, rows):
+def _bends(heard, planned, files: dict[tuple[str, str], str]):
+    """The parts with the pitch bends of the guitars (bends.py). heard: the parts at the times of the recording; planned: on the beat"""
+    out, ears = [], {}
+    for (stem, p, line), (_, q, _) in zip(heard, planned):
         path = files.get((stem, p.group)) or files.get((stem, ""))
-        if stem != "guitar" or not path or not len(p.notes):
-            continue
-        try:
-            if path not in ears:
-                ears[path] = bends.Ear(path)
-            ins.pitch_bends = [pretty_midi.PitchBend(value, t) for t, value in bends.curve(p.notes, q.notes, ears[path])]
-        except Exception:
-            log.exception("could not measure the bends of %s; its notes stay plain", ins.name)
+        if stem == "guitar" and line.kept and path and len(p.notes):
+            try:
+                if path not in ears:
+                    ears[path] = bends.Ear(path)
+                q = replace(q, bends=tuple(bends.curve(p.notes, q.notes, ears[path])))
+            except Exception:
+                log.exception("could not measure the bends of %s; its notes stay plain", line.name)
+        out.append((stem, q, line))
+    return out
 
 
 def _dynamics(state: RunState, planned, fade, levels, files: dict[tuple[str, str], str]):

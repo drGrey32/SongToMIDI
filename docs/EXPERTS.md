@@ -66,7 +66,11 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   In 16 solos of real records (RWC Popular), 61 notes get a bend. The true notes of that set do not have each slide into a note, so they cannot say how many are right. There, the
   solo and the chords are often in one part, and then most bends cannot be written. The notes themselves in GuitarSet: 94 % of the plain notes have the right key and start, 89 % of the hammer-ons, pull-offs and
   slides (1 to 3 semitones, same string), 83 % of the bent or shaken ones. **Tested and not used:** to join two notes that are one bent string (the pitch moves smoothly, and no new stroke):
-  it also took 13 to 19 % of the real strokes and hammer-ons of GuitarSet away. The style and the score sheet have no bends.
+  it also took 13 to 19 % of the real strokes and hammer-ons of GuitarSet away. The score sheet has no bends.
+  **In the style** (0.45): 44 of 58 styles of Yamaha keyboards have pitch bends too, in Mains, fills, intros and endings. The bends of each note that a button has go with it (`yamaha._bends_in`) into the
+  style file (both versions of the part, 2 semitones, and each section starts with a string that is not bent), into the file for Yamaha's app, and into the sound of the page (`library.render`). Only a note that sounds alone in its part of the style gets one.
+  **Tested and not used** (0.45): bends of notes that play together with chords. In 16 solos of real records, 127 notes have a confirmed bend and 61 of them sound alone. With the others, the time in which the pitch is right goes down (50.1 to 47.8 % for steady notes, 13.4 to
+  13.2 % for moving ones). And "a piano that bends is a guitar": 0 of 47 real pianos have a bend in the Piano track of Medium, but only 1 of 95 real guitars has 3 of them there, so the rule would nearly never help.
 - **Fade-out:** the level of the instrument tracks without the Vocals track (or of the song, when it is not
   separated) is measured in 50 ms pieces (median over 1 s): a singer who stops before the end is not a fade. A fade
   starts where the level was last within 3 dB of the song's own level (the median from 40 s to 8 s before the end of the sound) and falls by 12 dB or
@@ -168,6 +172,12 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   the bass drum decide with it, and a short bar costs more. Measured on 202 complete songs with marked beats (RWC Popular and RWC Genre, only for this test) and their true notes with made-up errors: in 161 songs with a band, bars F1 0.933 to 0.938
   on the half that made the rule and 0.949 to 0.955 on the other half; 7 songs got better and none got worse. Of the 100 pop songs, 97 have the correct beat, 1 has exactly half of it, and 93 have correct bar lines. Without a band (classical, solo songs, Indian and Japanese traditional
   music), 10 of 42 have the correct beat: the style is not made for these.
+  **The snare, and there and back** (0.45; owner, 2026-12-28: "Make sure style parts follow the beat, time signature and everything else about the original song very accurately"). Two rules in this second look. A snare counts against beat 1 where it
+  plays on some of the 8 beats before and after and not on others: a count that is one beat late has the back beat on 1 and 3 (`_news`). And a count that moves by half a bar and later moves back, with no other short bar in the song, needs clear bar lines between (`_there_and_back`): in two
+  sets of songs (163 with a band of RWC, 61 of Harmonix), the bar lines between two real short bars are 6.8 to 12 surer for each bar (11 pairs, one has 3.7), and between two wrong ones 4.5 to 6.4 (3 songs). Of the 100 pop songs, 95 have correct bar lines now (0.44: 93), of the 60 other songs with a band 44 (42), and no song that was right got wrong.
+  The time signature: 60 of 61 complete songs of Harmonix are right, with all in 3/4 and 6/8.
+  **Tested and not used** (0.45): the bar lines that All-In-One hears in the separated tracks (its networks have them too). In 20 songs, most of them with wrong bar lines or beats, it corrects 2 to 3 pop and house songs and makes 2 to 3 of samba, reggae and fusion wrong. A decoder for
+  songs that slow down before their last chord (24 of 163 songs; it lets each beat be longer than the one before, up to 3 times): in the last 12 beats, 11 of these songs are right, not 8, but 2 to 6 of the steady ones get wrong; when the last chord must be on beat 1: 8 and 8.
   **5/4 and 7/4** (0.40): the count also tries 5 and 7 beats in a bar, but only when the usual count has bars that end early or bar lines that nobody hears, and it takes them only when 80 % of their bar
   lines are heard and the path is 5 % better. The 202 songs give the same result as before; made-up songs in 5/4 and 7/4 at 120 to 190 beats a minute now have all their bar lines.
   **Short bars** (0.40): the MIDI file gets a new time signature where the bars change (2/4 between bars of 4/4). Up to 0.39 it had one, and after a short bar only half of the bar lines of a
@@ -309,7 +319,25 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | Longest Intro I, Intro III, Ending III | 34 s, 52 s, 37 s | 20 s, 27 s, 28 s |
 
   `balance.even` changes the velocities of all instruments of a bar together, so they stay in balance. From an intro into Main A, 9 to 12 % of the changes are more than 4 dB (RWC and Lakh), as in the songs themselves at the same place (10 to 12 %). But 24 to 31 % of
-  the instruments of the intro stop there (in the songs: 8 to 16 %), because Main A is the smallest band. A break is 2 dB softer than its Main in the middle: that is what a break is.
+  the instruments of the intro stop there (in the songs: 8 to 16 %), because Main A is the smallest band. In 51 styles of Yamaha keyboards, 3 % (Intro A, often drums only), 16 % (B) and 22 % (C) of the instruments stop at Main A. In half of the songs, the part after the intro
+  sounds like Main B, C or D: there the player can choose that one. **Tested and not used** (0.45): Main A is always the band after the intro (31 to 26 %, but then A has more instruments than B in 10 of 41 songs, not in 3). A break is 2 dB softer than its Main in the middle: that is what a break is.
+
+  **Are the buttons at the right place, and are their notes the notes of the song?** (0.45) Each button of 163 songs of RWC next to the beats and bar lines that people marked:
+
+  | | 0.44 | 0.45 |
+  |---|---|---|
+  | Buttons that start on a bar line of the song, 100 pop songs | 97.4 % | 98.3 % |
+  | The same, all 163 songs with a band | 95.1 % | 95.8 % |
+  | Fills on a bar line | 96.3 % | 97.2 % |
+  | Bars as long as in the song | 98.3 % | 98.4 % |
+  | Tempo of the style next to the song at the place of the button, in the middle | 0.05 % | 0.05 % |
+
+  A fill never comes from a bar beside a short bar any more: which of the two is the short one is not always sure. The tempo of the style is the one of its Mains (0.44: of the whole song): a band can play the intro slower.
+  With the true notes of 40 of these songs in place of the written ones, the rules alone change nearly nothing: the Mains have 94 % of the drum hits, 96 % of the bass and 91 % of the other notes that the song has in the same bars. 5, 4 and 9 % belong to instruments with no part (a style has 8), and
+  about 1 % are lost (an instrument that plays in one bar only, a crash, a drum fill). 0.7 % of the notes of the Mains are not in the song there. The notes are 1 ms from the players in the middle, and 18 ms or less for 90 %. So what is still wrong in a style comes from the note writer, not from the buttons.
+
+  **An ending that gets slower** (0.45). 11 of 58 styles of Yamaha keyboards have a new tempo for each beat of an ending. When the song itself slows down before its last chord (the last beat is 8 % longer or more than the beats before), Ending I to III do the same, on the keyboard and on the page
+  (`yamaha._paced`), and the tempo comes back with this chord. 7 of the 163 songs of RWC get this. The marks of people say that 24 slow down: the count does not follow the others yet (see The snare, and there and back), and then the ending keeps the tempo.
 
   **The beat at a change.** All buttons are whole bars and have one tempo. A chain of 18 buttons (Intro I, all Mains and fills, two breaks, Ending I) as sound, and the network for the beats listened to it (`beatthis`): in 20 songs it hears beat 1 at 100 % of
   the 340 changes, at most 32 ms from its exact place in 95 % of the beats, the same as in the middle of a button (29 ms). In 41 songs of RWC (0.42): 93 to 100 % at the changes, 96 % in the middle.
@@ -689,7 +717,8 @@ In 0.41 the voice and the bass got their notes with the pitch meter (`singer.py`
 (0.36 had 0.77 for the guitars, piano and strings of Best: measured with these three tracks alone, without the clean-up against the voice and the bass.) Two complete songs (RWC Popular 8 and 90) with Medium and Quick gave the same picture in 0.34: bass 0.87 and 0.89 with Medium, 0.97 and 0.95 with Quick; guitars, piano and others 0.75 and 0.59, 0.75 and 0.58. With Quick,
 the note writer itself gives the notes of the guitar, the piano and the strings to different tracks; only their sound is one file. The published
 numbers of the separation (SDR in dB, more is cleaner; the sets of songs are not the same): Medium has 8.5 for drums, 10.1 for bass and 9.6 for the voice, Quick 9.4, 11.6 and 9.9 (the list in audio-separator), and the newest version of
-the model of Best 14.3, 14.9 and 12.5 ([MVSEP](https://mvsep.com/en/algorithms)). The fills are weaker than the Mains: toms are often missing (8 to 33 % found).
+the model of Best 14.3, 14.9 and 12.5 ([MVSEP](https://mvsep.com/en/algorithms)). The fills are weaker than the Mains: toms are often missing (8 to 33 % found). In 46 other pieces (0.45), 36 % of 184 toms are found, but in 2 of
+the 29 songs with toms they only double the bass drum and the snare; without these two songs it is half, and where a tom is missing, a drum hit with another name is there in most cases. **Tested and not used:** a judge that sees the toms, the snare and the bass drum around a doubtful tom (F1 0.48 to 0.51).
 
 **Guitar, piano and strings** (0.36; owner, 2026-12-27: "make the guitar, piano and strings more accurate"). Where the wrong notes with Best came from, in the same three pieces: 1,227 written, 885 correct. 35 % of the
 wrong ones have the right name in another octave. Most of these are guitar, and the recording has the low note: its odd harmonics are as strong as in the correct notes (4.7 and 4.0 dB). So a part of these "wrong" notes

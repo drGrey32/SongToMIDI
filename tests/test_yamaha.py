@@ -220,13 +220,47 @@ def test_the_chords_say_where_a_bar_starts():
     grid = B.Grid(np.arange(128) * beat, np.concatenate([np.arange(48) % 4, np.arange(2), np.arange(46) % 4, np.arange(32) % 4]), 4)
     heard = np.full((int(128 * beat * B.FPS) + 20, 2), -6.0)
     for k, n in enumerate(grid.numbers):
-        heard[int(round(k * beat * B.FPS))] = 4.0, 1.0 if n == 0 else -4.0
+        heard[int(round(k * beat * B.FPS))] = 4.0, 3.0 if n == 0 else -4.0
     roots = [(0, 5, 7, 9)[b % 4] for b in range(32)]
     chord = np.array([[b * 4 * beat, (b * 4 + 3.9) * beat, 48 + roots[b] + t, 80] for b in range(32) for t in (0, 4, 7)], float)
     bass = np.array([[b * 4 * beat, (b * 4 + 3.9) * beat, 36 + roots[b], 80] for b in range(32)], float)
     parts = [PartIn("Piano", "piano", False, chord, 0), PartIn("Bass", "bass", False, bass, 33)]
     assert np.array_equal(B.first_beats(grid, heard, parts).numbers, np.arange(128) % 4)
     assert np.array_equal(B.first_beats(grid, heard, []).numbers, grid.numbers)                # without notes, the network decides
+
+
+def bars_heard(numbers, sure) -> tuple[B.Grid, np.ndarray]:
+    """A count, and a network that hears its bar lines: sure, how likely (log odds) each beat is a bar line"""
+    grid = B.Grid(np.arange(len(numbers)) * 0.5, np.asarray(numbers), 4)
+    heard = np.full((int(len(numbers) * 0.5 * B.FPS) + 20, 2), -6.0)
+    heard[np.round(grid.times * B.FPS).astype(int)] = np.column_stack([np.full(len(numbers), 4.0), sure])
+    return grid, heard
+
+
+def test_the_snare_is_not_on_beat_1():
+    """The network hears the bar lines of a pop song one beat late, and the snare then plays on beat 1 and 3 (RWC Popular 37)."""
+    beat = np.arange(128)
+    grid, heard = bars_heard((beat - 1) % 4, np.where(beat % 4 == 1, 1.0, np.where(beat % 4 == 0, 0.0, -4.0)))
+    drums = np.array([[b * 0.5, b * 0.5 + 0.1, 38 if b % 2 else 36, 90] for b in beat], float)
+    first = lambda parts: np.flatnonzero(B.first_beats(grid, heard, parts).numbers == 0)
+    assert np.array_equal(first([]), np.arange(1, 128, 4))
+    assert np.array_equal(first([PartIn("Drums", "drums", True, drums)]), np.arange(0, 128, 4))
+    drums[:, 2] = 38                                               # a snare on each beat says nothing
+    assert np.array_equal(first([PartIn("Drums", "drums", True, drums)]), np.arange(1, 128, 4))
+
+
+def test_a_count_does_not_move_there_and_back():
+    """In 12 bars, the network is a little surer of beat 3. A song with one bar of 2/4 before them and one after them is not likely."""
+    beat = np.arange(160)
+    inside = (beat >= 48) & (beat < 96)
+    for first, third, moves in ((0.0, 3.0, False), (-4.0, 3.0, True)):
+        sure = np.where(beat % 4 == 0, np.where(inside, first, 3.0), np.where((beat % 4 == 2) & inside, third, -4.0))
+        grid, heard = bars_heard(beat % 4, sure)
+        assert np.array_equal(B.first_beats(grid, heard, []).numbers, beat % 4) != moves, first
+    # one bar of 2/4 stays: the bar lines do not come back
+    late = np.concatenate([np.arange(82) % 4, np.arange(78) % 4])
+    grid, heard = bars_heard(late, np.where(late == 0, 3.0, -4.0))
+    assert np.array_equal(B.first_beats(grid, heard, []).numbers, late)
 
 
 def test_no_button_is_silent_when_the_song_has_more_instruments_than_the_style():
@@ -982,7 +1016,7 @@ def test_the_loudness_of_each_instrument_for_the_page():
     """The server gives the original song at the level of one instrument (minus.part), and the page adds what the instruments of the section have
     together."""
     raw, _, _ = raw_of()
-    loud = Y.loud(raw, {})
+    loud = Y.levels(raw, {})["loud"]
     assert set(loud) == {s["name"] for s in raw["sections"]}
     assert all(-12 < x < 4 for name, row in loud.items() if name not in ("Intro 2", "Break", "Ending 2") for x in row.values())
 
@@ -1445,7 +1479,7 @@ def test_a_slider_at_its_end_still_makes_the_part_louder():
     end = 40 * np.log10(127 / auto)
     middle = lambda x: float(np.median(np.concatenate([s["notes"]["Bass"][:, 3] for s in x[0] if "Bass" in s["notes"]])))
     assert at(end)[3]["Bass"] == at(end + 3)[3]["Bass"] == 127 and middle(at(end + 3)) == pytest.approx(middle(at(end)) * 10 ** (3 / 40), rel=0.02)
-    assert Y.loud(raw, {"levels": {str(bass["id"]): end + 3}}) == Y.loud(raw, {})                   # the page adds what the user moved
+    assert Y.levels(raw, {"levels": {str(bass["id"]): end + 3}}) == Y.levels(raw, {})               # the page adds what the user moved
 
 
 def test_no_note_starts_at_the_end_of_a_section(monkeypatch):
@@ -1459,3 +1493,64 @@ def test_no_note_starts_at_the_end_of_a_section(monkeypatch):
     raw = dict(raw, tracks=[dict(x, notes=[*x["notes"], *more]) if x["part"] == "Bass" else x for x in raw["tracks"]])
     main = Keyboard(F.style(raw, {})).sections["Main A"]                       # it checks that no note goes on into the next section
     assert any(a == main["end"] - 2 for _, a, *_ in main["notes"])
+
+
+def test_the_style_bends_the_strings_as_the_song_does():
+    raw, _, _ = raw_of()
+    bass, beats = next(t for t in raw["tracks"] if t["stem"] == "bass"), np.array(raw["beats"])
+    main = next(s for s in raw["sections"] if s["name"] == "Main A")
+    a, b = beats[raw["lines"][main["bar"]] + 1: raw["lines"][main["bar"]] + 3]                  # beat 2 of the Main
+    bass["bends"] = [[a + (b - a) / 2, 4096], [b - 0.05, 0]]
+    section = next(s for s in Y._arrange(raw, Y.check(raw, {}))[0] if s["name"] == "Main A")
+    assert list(section["bends"]) == ["Bass"] and section["bends"]["Bass"][0] == (1.0, 0)
+    (half, up), *_, (end, back) = section["bends"]["Bass"][1:]
+    assert half == pytest.approx(1.5, abs=0.02) and 1.8 < end < 2.0 and (up, back) == (4096, 0)
+    # the file: both versions of the part, and each section starts with a string that is not bent
+    keyboard = Keyboard(F.style(raw, {}))
+    start, ppq = keyboard.sections["Main A"]["start"], keyboard.song.ticks_per_beat
+    moves = [(m.channel, round((t - start) / ppq, 1), m.pitch) for t, m in keyboard.events if m.type == "pitchwheel" and start <= t < start + 4 * ppq]
+    channels = {c for c, _, _ in moves}
+    assert len(channels) == 2 and all([(x, p) for c, x, p in moves if c == ch][:3] == [(0.0, 0), (1.0, 0), (1.5, 4096)] for ch in channels)
+    assert all([p for c, _, p in moves if c == ch][-1] == 0 and keyboard.setup[ch][6] == 2 for ch in channels)
+    assert {t for t, m in keyboard.events if m.type == "pitchwheel" and m.pitch == 0} >= {
+        s["start"] for name, s in keyboard.sections.items() if any(c in channels for c, *_ in s["notes"])}
+    # the page plays it: one semitone higher after the middle of beat 2
+    bent = sf.read(io.BytesIO(Y.piece(raw, {}, "Main A", "Bass")))[0]
+    del bass["bends"]
+    plain, rate = sf.read(io.BytesIO(Y.piece(dict(raw), {}, "Main A", "Bass")))
+    beat = int(Y._beat_s(raw) * rate)
+    here = slice(int(1.55 * beat), int(1.8 * beat))
+    pitch = lambda x: np.argmax(np.abs(np.fft.rfft(x[here] * np.hanning(here.stop - here.start), 1 << 18)))
+    assert 12 * np.log2(pitch(bent) / pitch(plain)) == pytest.approx(1.0, abs=0.1)
+    assert np.allclose(bent[: int(0.9 * beat)], plain[: int(0.9 * beat)], atol=1e-3)
+
+
+def test_an_ending_gets_slower_where_the_song_does():
+    raw, _, _ = raw_of()
+    last = len(raw["lines"]) - 1
+    raw = {**raw, "final": [last - 1, last], "sections": [{"name": "Ending 1", "bar": last - 3, "bars": 3},
+                                                            {"name": "Ending 2", "bar": last - 2, "bars": 2}]}
+    first = raw["sections"]
+    assert Y.levels(raw, {})["slows"] == {}                                                      # a steady song
+    old, home = np.array(raw["beats"]), raw["lines"][raw["final"][0]]
+    each = np.diff(old)
+    each[home - 3: home] *= [1.1, 1.3, 1.6]
+    new = np.concatenate([[old[0]], old[0] + np.cumsum(each)])
+    for t in raw["tracks"]:
+        t["notes"] = [[float(np.interp(x, old, new)), float(np.interp(y, old, new)), p, v] for x, y, p, v in t["notes"]]
+    raw["beats"] = new.tolist()
+    slows, bar_s, length = Y.levels(raw, {})["slows"], 4 * Y._beat_s(raw), {s["name"]: s["bars"] for s in first}
+    assert set(slows) == set(length)
+    for name, times in slows.items():
+        ring = raw["final"][1] - raw["final"][0]
+        assert len(times) == length[name] + 1 and times[-1] == pytest.approx(length[name] * bar_s + bar_s / 4 * 1.0, abs=0.02)
+        assert times[-1] - times[-1 - ring] == pytest.approx(ring * bar_s, abs=0.01)                                # the last chord rings as before
+    keyboard = Keyboard(F.style(raw, {}))
+    tempos = [(t, 60e6 / m.tempo) for t, m in keyboard.events if m.type == "set_tempo"]
+    start = min(s["start"] for name, s in keyboard.sections.items() if name.startswith("Ending"))
+    assert [t for t, _ in tempos if t < start] == [0] and len(tempos) == 1 + 4 * len(slows)
+    for name in ("Ending A", "Ending B"):
+        here = [v / raw["tempo"] for t, v in tempos if keyboard.sections[name]["start"] <= t < keyboard.sections[name]["end"]]
+        assert here == pytest.approx([1 / 1.1, 1 / 1.3, 1 / 1.6, 1], abs=0.01)
+    x, rate = sf.read(io.BytesIO(Y.piece(raw, {}, "Ending 1", "Bass")))
+    assert len(x) / rate == pytest.approx(slows["Ending 1"][-1] + Y.RING_S, abs=0.02)

@@ -666,6 +666,7 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-28 | The bar lines also listen to the snare, and a count that moves half a bar and later moves back needs clear bar lines. The style has the tempo of its Mains, its endings get slower where the song does, and its guitars bend. No new control | Owner: "Make sure style parts follow the beat, time signature and everything else about the original song very accurately". In 160 marked songs, the bar lines were wrong in 25 (now 21), and 11 of 58 styles of Yamaha slow down in an ending, 44 have bends |
 | 2026-12-28 | All tracks of the MIDI file are equally loud too, and the loudness table of the style is measured again: pianos were 6 dB too loud. No new control | Owner: "I thought I told you to auto-level the instruments so they have the same relative volumes" |
 | 2026-12-28 | A bent, slid or shaken guitar string is a pitch bend in the MIDI file, in addition to its notes. No note is joined or removed. No new control | Owner: "how does the app handle guitar pitch bends/hammers/slides … without compromising anything" |
 | 2026-12-28 | The singer sings one note at a time: a pitch meter chooses the notes of the voice (`singer.py`). The recording itself says the chords too, not only the notes (`chordnet`). Medium: "A few more wrong notes. The sound of guitar and piano is less clean." | Owner: "Solve the rest. Find more issues that hinder accuracy". Only 42 % of the written time of the voice was the note of the singer, and each wrong chord moves all notes of a bar of the style |

@@ -82,7 +82,7 @@ change the window. These values override your own taste.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).
-- `bends.py`: the pitch meter puts bends, slides and vibrato of a guitar into the MIDI file, in addition to the notes: never join or remove a note for a bend, and the recording must confirm each one. `balance.song`: all
+- `bends.py`: the pitch meter puts bends, slides and vibrato of a guitar into the MIDI file, in addition to the notes: never join or remove a note for a bend, and the recording must confirm each one. The style has them too (`yamaha._bends_in`). `balance.song`: all
   tracks of the MIDI file are equally loud (owner, 2026-12-28). The loudness table of `balance.py` comes from FluidSynth (`tools/sound_levels.py`): another player gave pianos that were 6 dB too loud.
 - `instruments.py`: each part is confirmed with the recording (owner, 2026-12-28: "so i'm going to have to tell you to fix pretty much every song it does?"). First the separated track that has its sound (`settle`): it knows better
   than the name of the note writer who plays. Then a table (`heard.npz`, made by `tools/instrument_table.py`): a new name only when strings, brass, a saxophone or a synthesizer are clear, and an instrument that it does not hear gets no part of
@@ -97,7 +97,7 @@ change the window. These values override your own taste.
 - On the beat (owner, 2026-12-27: "why is everything not playing on beat"): `beats._one_speed` keeps one speed through a song (Desperado was counted at 60 and at 120), `beats.tighten` puts the notes of the MIDI file
   on the beat and `beats.placed` those of the style, and `library.speaks` lets slow sounds (strings) start on the beat. Measure a change on songs with marked beats and on live songs, not only on songs with a machine beat (EXPERTS).
 - `beats.py`: the beats and bar lines from the recording (`beatthis/`: the network and its weights, MIT, no download), moved
-  onto the notes; `score.build(..., grid)` and `sections.py` use them. `sections.hear` listens to
+  onto the notes; `first_beats` looks again with the chords, the bass, the bass drum and the snare (measure a change on the 202 marked songs of RWC, EXPERTS); `score.build(..., grid)` and `sections.py` use them. `sections.hear` listens to
   the separated instruments with `allin1/` (All-In-One, weights MIT, no download, made by `tools/section_weights.py`): the parts of the
   song. `variations.py` makes the buttons from them (owner, 2026-12-26: "consistent parts of the song in different variations that i can play along with"):
   Main A to D are grooves: 4 bars (2 in a slow song) in which the same band plays from the first beat to the last, the four that together sound like the most of the song, from the smallest band to the fullest. Never a
@@ -106,7 +106,7 @@ change the window. These values override your own taste.
   made-up notes where the song has its own; only a hole of the note writer, a song with no drum fill, with no break and a song that fades out get some. Each song fills all buttons (owner, 2026-12-26). It needs only the data of the history: when its rules
   change, add 1 to `yamaha.PLAN`, and the songs of older versions get the new buttons.
   `yamaha._buttons` checks its own result and chooses again until no button is silent (owner, 2026-12-27: "the app is supposed to do that, not you"). The bars of a Main are equally loud (`balance.even`), and no change between two buttons loses
-  the beat (`variations.lead_in`, `HOLE`): measure each change with the changes of the song itself (EXPERTS, The changes between the buttons).
+  the beat (`variations.lead_in`, `HOLE`). The style has the tempo of its Mains, and an ending gets slower where the song does (`yamaha._paced`; owner, 2026-12-28: "Make sure style parts follow the beat, time signature and everything else"): measure each change with the changes of the song itself (EXPERTS, The changes between the buttons).
   Measure a change on hundreds of songs of many styles and languages (English, Filipino, Ilocano, Spanish), not on one song or on 22, before you keep it (EXPERTS, 1,339 songs). `chords.py` adds what the notes say and what five small networks hear in the recording (`chordnet/`, MIT, no download, made by `tools/chord_weights.py`): both together are better than each of them. `chords.py`, `sections.py`, `variations.py` and `yamaha.py` make
   `RunState.yamaha`; the window process writes the file, so it needs no PyTorch: `stylefile.style` makes the style file (the band follows the
   chords of the player; no automatic chords: owner, 2026-12-25), and `yamaha.midi` the file for Yamaha's app. The texts and channels in

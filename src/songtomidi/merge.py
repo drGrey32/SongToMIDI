@@ -74,6 +74,7 @@ class Part:
     pan: int = 64       # its place between left (0) and right (127), sounds.py
     near: tuple[str, ...] = ()      # the kinds of sound (library.py), the nearest to the recording first
     sure: bool = True   # False: the recording does not confirm this rare instrument (instruments.py)
+    bends: tuple[tuple[float, int], ...] = ()       # (time s, -8191 to 8191): the pitch bends of a guitar (bends.py)
 
 
 LOW_NOTES = {*range(8), *range(16, 32)}     # pianos, organs and guitars play low notes too: the note writer calls them a bass
@@ -807,6 +808,7 @@ def build_midi(planned: list[tuple[str, Part, MergeLine]]):
                 off = on + 0.03
             ins.notes.append(pretty_midi.Note(velocity=int(max(1, min(127, vel))), pitch=int(max(0, min(127, pitch))),
                                               start=float(on), end=float(off)))
+        ins.pitch_bends = [pretty_midi.PitchBend(value, t) for t, value in p.bends]
         pm.instruments.append(ins)
     return pm
 

@@ -362,7 +362,7 @@
     for (const x of ["A", "B", "C", "D"]) sections.push({ name: "Main " + x, bar: at(x)[4], bars: at(x)[5] }, { name: "Fill " + x, bar: at(x)[6], bars: 1 });
     sections.push({ name: "Break", bar: at("C")[4], bars: 1 }, { name: "Ending 1", bar: count - 5, bars: 5 }, { name: "Ending 2", bar: count - 2, bars: 2 }, { name: "Ending 3", bar: count - 9, bars: 9 });
     return Object.assign({}, base, { tempo: 96, compound: false, roles: { "Main A": "verse", "Main B": "verse", "Main C": "chorus", "Main D": "solo" }, looks: { "Main A": "without drums", "Main B": "with drums" }, final: [count - 1, count], stop: at("C")[4], seconds: secs, beats, lines, chords, phrases, sections, keyboard, soundNames: names, choice: kept || {},
-      loud: loudOf((kept && kept.sections) || sections, Object.fromEntries(base.tracks.map((t) => [t.id, kept && kept.parts && t.id in kept.parts ? kept.parts[t.id] : t.part]))),
+      slows: {}, loud: loudOf((kept && kept.sections) || sections, Object.fromEntries(base.tracks.map((t) => [t.id, kept && kept.parts && t.id in kept.parts ? kept.parts[t.id] : t.part]))),
       audio: ["vocals", "drums", "bass", "guitar", "piano", "other"].filter((k) => base.tracks.some((t) => t.stem === k)) });
   }
 
@@ -520,7 +520,7 @@
     },
     async yamahaKeep(choice) { kept = JSON.parse(JSON.stringify(choice)); const p = pasts.find((x) => x.run === run); if (p) p.choice = kept; return { ok: true }; },
     async yamahaApp() { window.open("https://usa.yamaha.com/support/updates/midi-song-win.html", "_blank", "noopener"); return { ok: true }; },
-    async yamahaLoud(choice) { await wait(30); return { loud: loudOf(choice.sections, choice.parts) }; },
+    async yamahaLoud(choice) { await wait(30); return { loud: loudOf(choice.sections, choice.parts), slows: {} }; },
     /* end: no new notes after it. slow: it gets slower from here to its end (yamaha.slower). tone: the sound of the keyboard, 0 to 1. home: where
        the last chord of an ending starts */
     async yamahaOriginal(parts) { await wait(30); return { ready: parts.length, of: parts.length, getting: null, waits: false, failed: false }; },

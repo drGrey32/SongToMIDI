@@ -82,8 +82,8 @@ When a song has two parts of one instrument, SongToMIDI makes a track for each p
 - All instruments are equally loud: each track has its own volume (MIDI controller 7). You do not have to set the mixer. The sounds of your
   music program are other recordings, so an instrument can still be a little louder or softer.
 - The note velocities follow the real level of each instrument: a quiet verse is quieter than a loud chorus.
-- When a guitar player bends a string, slides on it or shakes it, the note in the file bends too (pitch bend). The keyboard style and the
-  score sheet have plain notes only.
+- When a guitar player bends a string, slides on it or shakes it, the note in the file bends too (pitch bend), and in the
+  keyboard style. The score sheet has plain notes only.
 - When the song fades out at the end, the MIDI file fades out too: each instrument track gets an expression curve
   (MIDI controller 11) that turns it down like the song, also the notes that are held. Most music programs play this
   curve. The last chord of a song rings on as long as it rings in the song.
@@ -159,7 +159,7 @@ A new page opens: step 4, **Keyboard style**.
      without drums".
    - **Fill** is one bar that leads to its letter. When you go from A to C, you hear the fill of C first.
    - **Break** is one bar in which the song stops. If the song has no such bar, the band stops and the drums go on. Then the button that played before goes on.
-   - **Ending** plays one time, then the style stops. **I** is the end of the song with its last chord. **II** is short: one bar and the last chord. **III** is longer.
+   - **Ending** plays one time, then the style stops. **I** is the end of the song with its last chord. **II** is short: one bar and the last chord. **III** is longer. When the song gets slower there, the ending does too.
 
    You hear **The style**: the notes of the style, with the sounds and volumes that the file gets. Choose **The original song** to
    compare: this is the recording itself without the voice, as a karaoke track. After a conversion with **Best quality**, it is ready at once. For

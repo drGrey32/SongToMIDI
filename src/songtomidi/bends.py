@@ -7,8 +7,8 @@ as strong at the bent pitch as at the key.
 
 The bends come in addition to the notes: no note goes away, moves or gets another key, because each rule that joined two notes into one bent
 note also took hammer-ons and strokes away (EXPERTS, Bends). A hammer-on, a pull-off and a slide to another fret stay two notes, and the bend
-leads from one to the other. A pitch bend moves all notes of its track, so only a note that sounds alone gets one. The style and the score
-sheet have no bends.
+leads from one to the other. A pitch bend moves all notes of its track, so only a note that sounds alone gets one. The style has them too
+(yamaha.py), the score sheet has none.
 """
 from __future__ import annotations
 
@@ -89,6 +89,13 @@ def _path(note: np.ndarray, ear: Ear, tuning: float) -> tuple[int, np.ndarray] |
     return first, np.clip(away, -RANGE, RANGE)
 
 
+def alone(notes: np.ndarray, k: int, edge: float) -> bool:
+    """Note k sounds with no other note, or only at its start and its end (edge). notes: rows (start, end, ...)"""
+    a, b = notes[k, :2]
+    both = np.clip(np.minimum(notes[:, 1], b - edge) - np.maximum(notes[:, 0], a + edge), 0, None)
+    return both.sum() - both[k] <= SHARE * (b - a)
+
+
 def curve(heard: np.ndarray, written: np.ndarray, ear: Ear) -> list[tuple[float, int]]:
     """The pitch bends of one part of a guitar: [(time in s, -8191 to 8191)]. heard: its notes (onset s, offset s, pitch, velocity) at the times
     of the recording; written: the same notes in the MIDI file, where they are on the beat."""
@@ -96,9 +103,8 @@ def curve(heard: np.ndarray, written: np.ndarray, ear: Ear) -> list[tuple[float,
     voice = ear.voice
     tuning, out = _tuning(heard, voice), []
     for k, note in enumerate(written):
-        both = np.clip(np.minimum(written[:, 1], note[1] - EDGE) - np.maximum(written[:, 0], note[0] + EDGE), 0, None)
         same = heard[heard[:, 2] == note[2]]
-        if both.sum() - both[k] > SHARE * (note[1] - note[0]) or not len(same):
+        if not alone(written, k, EDGE) or not len(same):
             continue
         source = same[np.argmin(np.abs(same[:, 0] - note[0]))]
         path = _path(source, ear, tuning)

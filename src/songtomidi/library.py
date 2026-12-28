@@ -62,12 +62,13 @@ def speaks(kind: str) -> tuple[int, ...]:
     return tuple(out)
 
 
-def play(kind: str, notes, seconds: float, which: int = 0, live: bool = False) -> np.ndarray:
+def play(kind: str, notes, seconds: float, which: int = 0, live: bool = False, bends=()) -> np.ndarray:
     """The notes (start s, end s, pitch, velocity) with a sound of the library, mono at RATE. live: for the user, each sound is there on the beat
-    (`speaks`), and a kit has its cymbals as loud as the other kits (CYMBALS). The comparison with a recording (sounds.rank) was made without this."""
+    (`speaks`), and a kit has its cymbals as loud as the other kits (CYMBALS). The comparison with a recording (sounds.rank) was made without this.
+    bends: `render`"""
     row = index()[kind]
     if not row.get("kit"):
-        return render(notes_of(kind, which), row["pitches"], notes, seconds, skip=speaks(kind) if live else ())
+        return render(notes_of(kind, which), row["pitches"], notes, seconds, skip=speaks(kind) if live else (), bends=bends)
     louder = CYMBALS.get(kind, {}) if live else {}
     return render(notes_of(kind, which), None, notes, seconds, louder=louder) + render(notes_of("percussion"), None, notes, seconds, PERCUSSION)
 
@@ -90,8 +91,9 @@ def _ring(x: np.ndarray) -> np.ndarray:
     return out[:n]
 
 
-def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS, louder=None, skip=()) -> np.ndarray:
-    """The same with recorded notes (note, samples at RATE) of these pitches. pitches None: the hits of a drum kit. skip: `speaks`."""
+def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS, louder=None, skip=(), bends=()) -> np.ndarray:
+    """The same with recorded notes (note, samples at RATE) of these pitches. pitches None: the hits of a drum kit. skip: `speaks`. bends: rows (s,
+    semitones), the pitch bends of all notes from this moment on."""
     out = np.zeros(int((seconds + 2) * RATE), np.float32)
     rows = np.asarray(notes, np.float64).reshape(-1, 4)
     if pitches is None:
@@ -110,10 +112,16 @@ def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS, louder=
     ramp = np.linspace(1, 0, fade, dtype=np.float32)
     rows = rows[(rows[:, 0] >= 0) & (rows[:, 0] < seconds)]
     sizes = np.maximum((np.minimum(rows[:, 1] - rows[:, 0], seconds - rows[:, 0] + 1.5) * RATE).astype(int), 1)
-    for p in np.unique(rows[:, 2]):                              # the longest note of a pitch; the shorter ones are its start
-        mine = np.flatnonzero(rows[:, 2] == p)
+    away = np.zeros(len(out) + 1)                                # how far the string is from its key at each moment (semitones)
+    for t, value in bends:
+        away[max(0, int(t * RATE)):] = value
+
+    def tone(p: float, size: int, bent=0.0) -> np.ndarray:
+        """The first samples of a note, as loud as it was recorded. bent: how far it is from its key at each sample"""
         j = int(np.argmin(np.abs(pitches - p)))
-        x, at = sound[j], np.arange(int(sizes[mine].max()) + fade) * 2 ** ((p - pitches[j]) / 12) + (skip[j] if skip else 0)
+        x, step = sound[j], np.broadcast_to(2 ** ((p + bent - pitches[j]) / 12), size)
+        at = np.arange(size) * step[0] if np.isscalar(bent) else np.cumsum(step) - step[0]
+        at = at + (skip[j] if skip else 0)
         where = np.where(at < turn, at, keep + (at - turn) % (turn - keep))
         k = where.astype(np.int64)
         y = x[k] + (x[np.minimum(k + 1, len(x) - 1)] - x[k]) * (where - k)
@@ -124,8 +132,15 @@ def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS, louder=
         if skip and skip[j]:
             soft = min(len(y), int(SOFT_START * RATE))
             y[:soft] *= np.linspace(0, 1, soft, dtype=np.float32)
+        return y
+
+    for p in np.unique(rows[:, 2]):                              # the longest note of a pitch; the shorter ones are its start
+        mine = np.flatnonzero(rows[:, 2] == p)
+        plain = tone(p, int(sizes[mine].max()) + fade)
         for (a, _, _, v), n in zip(rows[mine], sizes[mine]):
             i, gain = int(a * RATE), np.float32((v / 100) ** 1.5)
+            bent = np.append(away[i: i + n], np.full(max(0, n + fade - len(away[i: i + n])), away[min(i + n, len(away)) - 1]))
+            y = tone(p, n + fade, bent) if bent.any() else plain
             for start, note in ((i, y[:n] * gain), (i + n, y[n: n + fade] * ramp * gain)):
                 note = note[: max(0, len(out) - start)]
                 out[start: start + len(note)] += note

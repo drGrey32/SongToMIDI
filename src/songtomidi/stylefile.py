@@ -19,8 +19,9 @@ import struct
 
 import numpy as np
 
+from .bends import RANGE
 from .variations import FADE, NAMES, tonic
-from .yamaha import DRUM_PARTS, PARTS, _ascii, _levelled, _track, check, fading, held_chords, one_by_one, place_of
+from .yamaha import DRUM_PARTS, PARTS, _ascii, _beat_s, _levelled, _track, check, fading, held_chords, one_by_one, place_of
 
 PPQ = 1920
 SET_UP = 4 * PPQ               # the bar "SInt" with the sounds: four quarter notes in each real file, also in 3/4
@@ -37,6 +38,7 @@ ALL, MAJOR, MINOR = bytes.fromhex("03ffffffff"), bytes.fromhex("03fff800ff"), by
 DRUMS = bytes.fromhex("07ffffffff")
 TRANSPOSE, FIXED = 0, 1        # "Root Trans" and "Root Fixed"
 MAJ, MIN, MAJ7 = 0, 8, 2       # the number of a chord type in the file
+BEND_RANGE = ((101, 0), (100, 0), (6, int(RANGE)))              # controllers: a pitch bend moves a part by up to 2 semitones
 
 
 def file_name(song: str) -> str:
@@ -137,12 +139,13 @@ def style(raw: dict, choice: dict) -> bytes:
               (0, mido.Message("sysex", data=[0x7E, 0x7F, 0x09, 0x01])),                                    # GM System On
               (0, mido.Message("sysex", data=[0x43, 0x10, 0x4C, 0x08, 0x08, 0x07, 0x03])),                  # channels 9 and 10 are drums
               (0, mido.Message("sysex", data=[0x43, 0x10, 0x4C, 0x08, 0x09, 0x07, 0x02]))]
-    pan = place_of(raw, c)
+    pan, bent = place_of(raw, c), {part for s in sections for part in s["bends"]}
     for part, _, to in parts:
         msb, lsb, program = sounds[part]
         for channel in (to, *([second[part]] if part in second else [])):
             events += [(0, mido.Message("control_change", channel=channel, control=control, value=value)) for control, value in (
-                (7, volume.get(part, 100)), (10, pan.get(part, 64)), (91, REVERB.get(part, 40)), (0, msb), (32, lsb))]
+                (7, volume.get(part, 100)), (10, pan.get(part, 64)), (91, REVERB.get(part, 40)), (0, msb), (32, lsb),
+                *(BEND_RANGE if part in bent else ()))]
             events.append((0, mido.Message("program_change", channel=channel, program=program)))
     at, blocks, opens = SET_UP, [], {}                           # opens: where each instrument starts in Main A to D
     for s in sections:
@@ -154,6 +157,14 @@ def style(raw: dict, choice: dict) -> bytes:
         events += [(at + bar, mido.Message("control_change", channel=channel, control=11, value=s["expression"].get(part, 127)))
                    for bar in range(0, end - at, meter * beat_ticks) for part, _, to in parts
                    for channel in (to, *([second[part]] if part in second and not fixed else []))]
+        usual, now = 60e6 / raw["tempo"], 0.0
+        for k, longer in enumerate(np.diff(s["times"]) / _beat_s(raw) - 1):              # an ending that gets slower
+            if abs(longer - now) > 1e-6:
+                events.append((at + k * beat_ticks, mido.MetaMessage("set_tempo", tempo=int(round(usual * (1 + longer))))))
+                now = longer
+        for part, _, to in (p for p in band if p[0] in bent):    # each section starts with a string that is not bent
+            events += [(at + int(round(x * beat_ticks)), mido.Message("pitchwheel", channel=channel, pitch=value))
+                       for x, value in [(0.0, 0), *s["bends"].get(part, ())] for channel in (to, *([] if fixed else [second[part]]))]
         if s["home"] is not None:                                # the last chord of an ending dies away: the keyboard stops after it
             first, last = (at + int(x * beat_ticks) for x in fading(s))
             steps = np.linspace(127, FADE, 24)

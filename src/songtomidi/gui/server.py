@@ -1335,11 +1335,11 @@ class Backend:
         return {**(choice if isinstance(choice, dict) else {}), "keyboard": self._model()}
 
     def yamaha_loud(self, body) -> dict:
-        """How loud each part is in each section for this choice."""
-        from ..yamaha import loud
+        """How loud each part is in each section for this choice, and the endings that get slower."""
+        from ..yamaha import levels
 
         try:
-            return {"loud": loud(self._yamaha(), self._yamaha_choice(body))}
+            return levels(self._yamaha(), self._yamaha_choice(body))
         except (TypeError, ValueError, KeyError, AttributeError) as e:
             raise ApiError("The request is not valid.") from e
 

@@ -27,8 +27,10 @@ CHANGES = 1.25                 # beats that are so much longer than others in th
 TWICE = 1.7                    # and so much: two times as long, one of the two counts is wrong
 SHORT_AGAIN = 25.0             # the same in the second look (`first_beats`)
 SHORT_BAR = -9.0               # the cost of a bar that ends early
+MOVES = 6.5                    # for each bar: so much surer must the bar lines be when the count moves and comes back (_there_and_back)
 CLIP = 4.0                     # one very sure frame counts no more than this
 KICKS = (35, 36)
+SNARES = (37, 38, 39, 40)
 KICK_SNARE = (*KICKS, 38, 40)
 NEAR = 0.07                    # s: an onset this close to a beat belongs to it
 NOTES = 0.5                    # how much the notes count in the choice between 3 and 4 beats in a bar
@@ -41,6 +43,8 @@ NO_RHYTHM = 0.75               # a track whose notes are nearly as far from the 
 LATE_COST = 0.25               # a track that is late as a whole must fit so much better
 EARLY, EARLY_S = 0.15, 0.1     # beats, s: a note that is not farther before a bar line than this belongs to beat 1 (on_the_line)
 AROUND = 8                     # beats on each side that say how far the notes are from the grid
+BACK_BEAT = 10.0               # how much a snare counts against beat 1, where it plays on some of the beats around and not on others ...
+SOME = (0.15, 0.85)            # ... on this part of them
 
 
 @dataclass
@@ -325,14 +329,29 @@ def first_beats(grid: Grid, heard: np.ndarray, parts) -> Grid:
     numbers = [int(np.argmax(score[-1]))]
     for i in range(n - 1, 0, -1):
         numbers.append(int(came[i, numbers[-1]]))
-    return replace(grid, numbers=np.array(numbers[::-1]))
+    return replace(grid, numbers=_there_and_back(np.array(numbers[::-1]), value, m))
+
+
+def _there_and_back(numbers: np.ndarray, value: np.ndarray, m: int) -> np.ndarray:
+    """The same count, but not when it moves by some beats one time and later moves back, for a part of the song in which its bar lines are only a
+    little surer: nobody plays a bar of 2/4 there, and one more to be right again. value: how likely each beat starts a bar"""
+    lines = np.flatnonzero(numbers == 0)
+    short = np.flatnonzero(np.diff(lines) != m)
+    if len(short) != 2 or np.diff(lines)[short].sum() % m:
+        return numbers
+    a, b = lines[short[0]], lines[short[1] + 1]
+    straight = numbers.copy()
+    straight[a:b] = np.arange(b - a) % m
+    surer = value[a:b][numbers[a:b] == 0].sum() - value[a:b][straight[a:b] == 0].sum()
+    return straight if surer < MOVES * (short[1] - short[0]) else numbers
 
 
 def _news(times: np.ndarray, parts) -> np.ndarray:
     """How much changes in the music on each beat (0: as usual): a bass drum, another bass note, another chord (next to the beat before, and next to
-    the two beats before), many notes that start together. All of this is most likely on the first beat of a bar."""
+    the two beats before), many notes that start together. All of this is most likely on the first beat of a bar, and a snare is most likely on the
+    others: a count that is one beat late has the back beat of the drummer on beat 1 and 3."""
     n = len(times)
-    kick, starts, low, chord = np.zeros(n), np.zeros(n), np.zeros((n, 12)), np.zeros((n, 12))
+    kick, snare, starts, low, chord = np.zeros(n), np.zeros(n), np.zeros(n), np.zeros((n, 12)), np.zeros((n, 12))
     ends = np.append(times[1:], 2 * times[-1] - times[-2])
     for p in parts:
         notes = np.asarray(p.notes, np.float64)
@@ -342,6 +361,7 @@ def _news(times: np.ndarray, parts) -> np.ndarray:
         on, pitch = np.abs(notes[:, 0] - times[k]) < 0.1, notes[:, 2].astype(int)
         if p.is_drum:
             np.add.at(kick, k[on & np.isin(pitch, KICKS)], 1.0)
+            snare[k[on & np.isin(pitch, SNARES)]] = 1.0
             continue
         if p.stem != "bass":
             np.add.at(starts, k[on], 1.0)
@@ -356,8 +376,10 @@ def _news(times: np.ndarray, parts) -> np.ndarray:
         return np.where(size > 0, 1 - (before * after).sum(1) / np.maximum(size, 1e-9), 0.0)
 
     usual = lambda x: (x - x.mean()) / (x.std() + 1e-6)
+    near = np.convolve(np.pad(snare, AROUND, mode="edge"), np.full(2 * AROUND + 1, 1 / (2 * AROUND + 1)), "valid")
+    back = np.where((near > SOME[0]) & (near < SOME[1]), snare - near, 0.0)
     return (0.5 * usual(np.minimum(kick, 1)) + 0.5 * usual(change(low, 1)) + 0.75 * usual(change(chord, 1)) + 0.6 * usual(change(chord, 2))
-            + 0.3 * usual(np.sqrt(starts)))
+            + 0.3 * usual(np.sqrt(starts)) - BACK_BEAT * back)
 
 
 def cover(grid: Grid, start: float, end: float) -> Grid:

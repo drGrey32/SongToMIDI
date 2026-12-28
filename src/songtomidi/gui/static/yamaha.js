@@ -759,11 +759,11 @@ window.SongToMIDIYamaha = (function () {
     /* A piece that is ready to start. Its buffers can be longer than the piece: the rest is what rings out after its end. */
     function piece(name, buffers, what = hear(), slow = null) {
       const s = find(name), l = lines(), from = timeOf(s.bar), to = timeOf(s.bar + s.bars), song = what === "song";
-      // In the style each bar is a whole bar: a short bar of the song plays its beats again
-      const seconds = whole(song ? (buffers.length ? buffers[0][1].duration - LEAD : to - from) : s.bars * v.meter * beatS());
+      // In the style each bar is a whole bar: a short bar of the song plays its beats again. slows: the bar lines of an ending that gets slower (s)
+      const slows = !song && v.slows[name], seconds = whole(song ? (buffers.length ? buffers[0][1].duration - LEAD : to - from) : slows ? slows[s.bars] : s.bars * v.meter * beatS());
       const p = { name, song, buffers, seconds, loop: repeats(name), from, scale: (to - from) / seconds, out: [], bars: [], rings: new Map(), inSong: (at) => at,
         again: () => fetchPiece(name, what, null, slow) };
-      for (let b = s.bar; b <= s.bar + s.bars; b++) p.bars.push(b === s.bar + s.bars ? seconds : whole(song ? v.beats[l[b]] - from : ((b - s.bar) / s.bars) * seconds));
+      for (let b = s.bar; b <= s.bar + s.bars; b++) p.bars.push(b === s.bar + s.bars ? seconds : whole(song ? v.beats[l[b]] - from : slows ? slows[b - s.bar] : ((b - s.bar) / s.bars) * seconds));
       return p;
     }
     const SOFT = 0.02;               // s: from one sound to another in the middle of a bar
@@ -1346,7 +1346,7 @@ window.SongToMIDIYamaha = (function () {
     async function getLoud() {
       const style = v;
       if (!style) return;                            // the window shows another song now
-      try { style.loud = (await api.yamahaLoud(choice())).loud; }
+      try { Object.assign(style, await api.yamahaLoud(choice())); }
       catch (e) { setProblem($("yam-note"), words(e)); }
       if (v !== style) return;
       paintSliders();

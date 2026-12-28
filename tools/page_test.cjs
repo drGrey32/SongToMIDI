@@ -540,6 +540,18 @@ tests["an ending gets slower when its button is pressed again, then the Main is 
   assert.equal(await p.getAttribute("#yam-sync", "aria-pressed"), "true");
 };
 
+tests["an ending has the times that the song has there"] = async (p) => {
+  await patch(p, "yamaha", "async (...a) => { const v = await old(...a), n = v.sections.find((s) => s.name === 'Ending 1').bars; "
+    + "v.slows = { 'Ending 1': Array.from({ length: n + 1 }, (_, i) => i * 0.2) }; return v; }");
+  await openStyle(p);
+  await p.click('[data-piece="Ending 1"]');
+  await p.click("#yam-play");
+  const start = Date.now();
+  await plays(p, "Ending 1");
+  await p.waitForSelector(".key[data-plays]", { state: "detached" });
+  assert.ok(Date.now() - start < 6000, "9 bars at the tempo of the style take much longer");
+};
+
 tests["a fill belongs to its Main"] = async (p) => {
   await openStyle(p);
   await p.click('[data-piece="Main B"]');
