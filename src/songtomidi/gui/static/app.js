@@ -1195,9 +1195,10 @@
     if (now - lastEtaPaint > 1000 && !(step && step.status === "waiting")) {
       lastEtaPaint = now;
       // the note writer cannot stop in the middle of a track: say so, so a long wait does not look like a fault
-      setText($("now-title"), snap.status === "stopping" ? (step && step.key === "notes" ? "Stopping when this track is done…" : "Stopping…")
-        : snap.remaining !== null && snap.remaining !== undefined ? etaText(snap.remaining) : step ? step.doing : "Starting…");
-      setText($("now-ready"), snap.status === "running" ? readyText(snap.remaining) : "");
+      const heading = (title, ready) => { setText($("now-title"), title); setText($("now-ready"), ready); };
+      if (snap.status === "stopping") heading(step && step.key === "notes" ? "Stopping when this track is done…" : "Stopping…", "");
+      else if (snap.remaining !== null && snap.remaining !== undefined) heading(etaText(snap.remaining), readyText(snap.remaining));
+      else if (!$("now-ready").textContent) heading(step ? step.doing : "Starting…", "");       // no time yet; later, the last one stays
     }
     const note = $("now-note");
     const noteText = snap.status !== "running" ? "" : snap.silent
@@ -1217,10 +1218,10 @@
     return sec < 60 ? "Less than 1\u00a0min left" : left.charAt(0).toUpperCase() + left.slice(1) + " left";
   }
 
-  /* The time of day when the file is ready: with a long wait, the user can plan with it. */
+  /* The time of day when the file is ready. It stays until the end, also in the last minute: a time that goes away looks like a fault
+     (owner, 2026-12-28). */
   let readyAt = 0;
   function readyText(sec) {
-    if (sec === null || sec === undefined || sec < 120) { readyAt = 0; return ""; }
     const round = sec > 900 ? 300000 : 60000, at = Date.now() + sec * 1000;
     if (Math.abs(at - readyAt) > round * 0.8) readyAt = Math.ceil(at / round) * round;       // no jumps to and fro
     return "Ready at about " + new Date(readyAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });

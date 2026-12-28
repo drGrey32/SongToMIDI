@@ -72,7 +72,14 @@ tests["a song goes from the search to the saved file"] = async (p) => {
   await p.clock.runFor(1000);
   await p.waitForSelector(VIEW("making"));
   assert.match(await text(p, "#run-title"), /^Dreams/);
-  for (let i = 0; i < 60 && !(await p.locator(VIEW("done")).count()); i++) await p.clock.runFor(1000);
+  const steps = new Set();
+  for (let i = 0; i < 60 && !(await p.locator(VIEW("done")).count()); i++) {
+    await p.clock.runFor(1000);
+    if (!(await p.locator(VIEW("making")).count())) continue;
+    steps.add(await text(p, "#now-phase"));
+    assert.match(await text(p, "#now-ready"), /^Ready at about \d/, "the time of day went away");
+  }
+  assert.ok(steps.size > 5, "the test did not see the steps");
   await p.clock.runFor(1000);
   assert.match(await text(p, "#done-h"), /^Dreams/);
   assert.equal(await calls(p, "save"), 0, "nothing is saved by itself");

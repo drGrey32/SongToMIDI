@@ -488,8 +488,8 @@ the work itself: each result shows at the moment that it exists. There is no ani
   come. No text says what a step is for or repeats what the bar shows (owner, 2026-12-25).
 - **Only true words**: each `Step.now` key is one piece of work that runs at that moment. When the work changes (a model
   loads, the tracks go to the disk, the beats are looked for), the key changes. Do not name work whose result is dropped.
-- **How far**: the time left, the time of day when the file is ready (from 2 minutes), and the count of the
-  step (MB, or the place in the song). A step that takes longer than its estimate still has a time: half of the time that it is late (owner, 2026-12-26: the time must not go away). The times come from the measured speed of this run when there is one.
+- **How far**: the time left, the time of day when the file is ready, and the count of the
+  step (MB, or the place in the song). Both times stay until the end, also in the last minutes (owner, 2026-12-28). A step that takes longer than its estimate still has a time: half of the time that it is late (owner, 2026-12-26: the time must not go away). The times come from the measured speed of this run when there is one.
 - **Motion**: the line moves to the place that the work reached, in about the time that the last piece took, and never past
   it (STATE-06). A new bar or note grows in 420 ms and is darker for 1.1 s, like wet ink. When no result comes, nothing
   moves, and no picture is drawn. The one sign that turns is the icon of the running step (2.4 s for one turn, STATE-41).
@@ -710,6 +710,7 @@ See `CLAUDE.md`.
 | 2026-12-26 | The style page: the song on top, the panel under it with real-looking buttons, then a mixer with a switch, a sound and a level slider for each instrument. Withdrawn: "Sounds, volumes and key" behind a click, the typed volume that stayed for a sound in each song, the names of the parts under A to D (4.16) | Owner: "waveform up top, buttons below", "as realistic as possible", "layout like daw without being complicated", "Level sliders, instrument selections and toggles" |
 | 2026-12-26 | All instruments of a style are equally loud while they play. Withdrawn: the balance of the recording | Owner: "Auto adjust levels to be relatively the same (no loud or quiet instruments)" |
 | 2026-12-26 | Lyrics with chords: in the result, on paper, as a text file, and on the display of the keyboard. The words come from LRCLIB, only when the user wants them (4.15) | Owner: "option to show chords with lyrics like ultimate guitar", "Import to keyboard the lyrics with chords" |
+| 2026-12-28 | "Ready at about …" stays until the end. Withdrawn: only when 2 minutes or more are left. On a quick computer that hid it at the end of the separation | Owner: 'it looses the "Ready at about... " message again after the separation process' |
 | 2026-12-26 | The time left never goes away. Withdrawn: the name of the step in its place when a step is late | Owner: "Eta goes away after separation process" |
 | 2026-12-26 | The style page has the panel STYLE CONTROL of the keyboard, with its names, places and lamps. Withdrawn: the own row of buttons with a picture of the sound, "Repeats while you play", and a button for each fill (4.16) | Owner: "Make the keyboard style page reminiscent to the actual keyboard with correct buttons, placements, namings", and the questions "Breaks vs fills? prechorus vs chorus vs mains?" |
 | 2026-12-26 | A fill ends with the crash that lands on the Main, the band goes on in a fill, and nothing is cut at a change (4.16) | Owner: "Fill transition to mains are not very smooth, it's jarring". 45 of 66 fills in 22 real style files do this |

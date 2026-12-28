@@ -37,7 +37,7 @@ change the window. These values override your own taste.
   a real tune over the chords (`merge.tune_mask`): a picked chord is no melody. Measure a change with true notes (EXPERTS).
 - Waiting: `live.py` sends each partial result once (`RunState.bits`): the sound of each instrument from the separation
   model (`separate._hear`) and the first draft of the notes (`notes.NoteWriter._watch`). `Step.now` says what runs. The
-  window draws only results that arrived (DESIGN.md 5); no loop and no decoration to fill the time. The time left never goes away (`Step.remaining`).
+  window draws only results that arrived (DESIGN.md 5); no loop and no decoration to fill the time. The time left and "Ready at about" never go away before the end (`Step.remaining`, `readyText`; owner, 2026-12-28).
 - Saving (`saving.py`, `Backend.save`, DESIGN.md 4.18): SongToMIDI saves nothing by itself. The result has "Save as": 7 kinds of file, each with one line that
   says what it is for (owner, 2026-12-25). A result that is not saved stays in the history.
 - Keyboard style: the style file (`.sty`) is one of these files, and it is checked before the first save when the keyboard is known. The page
