@@ -146,6 +146,7 @@ POPULAR = 0.6              # rank: this much for each factor of 10 in the number
 PLAYS_UNKNOWN = 1e5        # a song whose source does not say how many times it was played ranks like this
 KNOWN = 10_000_000         # a song with fewer plays is not shown beside one with 100 times more, unless it matches better
 SHOWN = 10                 # songs in the list
+MAX_OTHER_COPIES = 3       # after a failed download: how many other copies of the same song to try
 _EXTRA_TITLE = re.compile(
     r"\s*[\(\[][^\)\]]*\b(remaster(ed)?|official|video|audio|lyrics?|hd|4k|visuali[sz]er|explicit|clean|mono|stereo)"
     r"\b[^\)\]]*[\)\]]|\s+-\s+(\d{4}\s+)?remaster(ed)?(\s+\d{4})?(\s+version)?\s*$", re.I)
@@ -722,6 +723,15 @@ class Searcher:
             scored.append((score - len(_takes(song.title) ^ takes), song))
         scored.sort(key=lambda x: -x[0])
         return [s for _, s in scored]
+
+
+def other_copies(song: Song, seconds: float | None = None) -> list[Song]:
+    """The same song (title, artist and length) from other places, the best first, for a recording that does not download."""
+    try:
+        return Searcher().match(song.title, song.artist, song.seconds or seconds, exclude={song.url}, wide=True)[:MAX_OTHER_COPIES]
+    except Exception as e:  # noqa: BLE001
+        log.info("no other copy: %s", e)
+        return []
 
 
 def _artist_in(top, qw: list[str]) -> str:

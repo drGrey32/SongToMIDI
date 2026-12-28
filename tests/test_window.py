@@ -351,8 +351,8 @@ def test_split_instruments_into_parts(window):
 
 def test_the_quick_list_and_listening_to_a_result(window, tmp_path):
     """The quick list has no lengths; a song chosen from it gets the length of the same recording in the full list.
-    Listen: the window gets an id, then the sound in parts (Range), from a file or passed on from a stream."""
-    from songtomidi.preview import Previewer, Source
+    Listen: the window gets an id, then the sound in parts (Range)."""
+    from songtomidi.preview import Previewer
 
     call, backend, base, _ = window
     assert call("/api/search?quick=1&q=hotel")[1]["songs"] == []      # this searcher has no quick list
@@ -370,11 +370,11 @@ def test_the_quick_list_and_listening_to_a_result(window, tmp_path):
     sound.write_bytes(bytes(range(256)) * 40)
     made = []
 
-    def extract(url, folder, pid):
-        made.append(url)
-        return Source(path=str(sound), ctype="audio/mp4")
+    def fetch(song, folder, name, go_on):
+        made.append(song.url)
+        return str(sound)
 
-    backend.previewer = Previewer(tmp_path / "preview", extract=extract)
+    backend.previewer = Previewer(tmp_path / "preview", fetch=fetch)
     status, body, _ = call("/api/preview?song=" + qid)
     assert status == 200 and made == ["https://music.youtube.com/watch?v=x"]
     pid = body["id"]

@@ -1605,7 +1605,7 @@ class Backend:
             return self.previewer
 
     def preview(self, sid: str, warm: bool = False) -> dict:
-        """Find the audio stream of a search result (2 to 5 s): the window then plays /api/preview-audio?id=... warm: only start this work. The answer
+        """Get the sound of a search result (some seconds): the window then plays /api/preview-audio?id=... warm: only start this work. The answer
         comes at once, because the web view has 6 connections for all requests."""
         if warm:
             def start():
@@ -1620,7 +1620,7 @@ class Backend:
         if song.path or not song.url:
             raise ApiError("This song is a file on this computer.", status=400)
         try:
-            return {"id": self._get_previewer().prepare(song.url)}
+            return {"id": self._get_previewer().prepare(song)}
         except Exception as e:
             log.warning("no preview for %s: %s", song.url, e)
             from ..download import problem
@@ -1883,7 +1883,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
             raise ApiError("Unknown request.", status=404)
 
         def _preview_audio(self, pid: str):
-            """The sound of a search result, passed on part by part as the window's audio player asks for it."""
+            """The sound of a search result, part by part as the window's audio player asks for it."""
             if backend.previewer is None:
                 return self._send(404, b"", "text/plain")
             try:
@@ -1899,9 +1899,6 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                     self.send_header(k, v)
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
-                if "Content-Length" not in headers:
-                    self.send_header("Connection", "close")
-                    self.close_connection = True
                 self.end_headers()
                 if self.command != "HEAD":
                     for b in chunks:

@@ -630,11 +630,11 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   (`music/get_search_suggestions`, about 0.1 s).
 - **The full search** follows after a 180 ms pause in the typing. It looks in the catalogue for the completed words ("yell" → "yellow coldplay") and adds the songs that the list
   does not have, in the same order. A song that hardly anybody played does not show beside a well-known one, unless it matches better.
-- **Listen:** yt-dlp finds the audio stream of the result (M4A/AAC first, which every window engine plays; 2 to 5 s,
-  started already when the pointer stays 300 ms on **Listen**). The window's own server passes the stream on part by
-  part (HTTP Range), so the page loads sound only from its own server. A source with no single stream (SoundCloud HLS)
-  is downloaded to `<cache>/preview` first; these files are deleted when the window closes. An expired stream address
-  is found again once.
+- **Listen** (`preview.py`): the same download as a conversion, with the same second try and the same other copies of the song (`search.other_copies`), to `<cache>/preview` (M4A/AAC first,
+  which every window engine plays; about 4 MB; started already when the pointer stays 300 ms on **Listen**). The window's own server gives the file to the player part by part (HTTP Range), so the
+  page loads sound only from its own server. These files are deleted when the window closes. Up to 0.46.0, the server passed the stream of YouTube on to the player, and **Listen** never worked: a player asks for the
+  whole sound at once (`Range: bytes=0-`), and YouTube answers 403 to that. It gives parts of a limited size only, and yt-dlp asks for 10 MB at a time. Tested in Chromium with a stand-in that refuses the same request (0.46.0: "SongToMIDI
+  cannot play this song"), and with a real song from SoundCloud (0.46.1: it plays 3.3 s after the click). Not tested with YouTube itself: it refuses the computers in the cloud. Never give the player an address of YouTube.
 - **Search:** one search asks three YouTube Music lists at the same time (songs, the unfiltered list for the "top
   result", and videos), about 0.4 s in all, with a 5 s connect and 10 s read time-out and one retry. The results are
   ranked by how well they match the words (typing errors and unfinished words count), with official recordings first

@@ -571,7 +571,7 @@
         b.dataset.key = previewKey(s);
         b.addEventListener("click", (e) => { e.stopPropagation(); togglePreview(found[i]); });
         b.addEventListener("pointerdown", (e) => e.stopPropagation());
-        // The pointer on the button: find the sound now (2 to 5 s), so it starts sooner after the click
+        // The pointer on the button: get the sound now (some seconds), so it starts sooner after the click
         // (after 300 ms on it: a pointer that only moves over the list must not ask YouTube for every song)
         let rest = 0;
         b.addEventListener("pointerenter", () => { rest = setTimeout(() => warmPreview(found[i]), 300); });
@@ -649,7 +649,7 @@
   // ---- Listen to a result before the choice ------------------------------------------------------------------------
   const player = new Audio();
   player.preload = "auto";
-  const preview = { key: null, state: "", seq: 0, song: null, retried: false };
+  const preview = { key: null, state: "", seq: 0 };
   // The same song has a new id in each answer: its words and its picture tell that it is the same one
   const previewKey = (s) => [s.title, s.artist, s.thumb].join("\n");
   const NO_PREVIEW = "SongToMIDI cannot play this song. Select the song to convert it.";
@@ -666,10 +666,9 @@
     }
   }
 
-  async function startPreview(s, again) {
+  async function startPreview(s) {
     const seq = ++preview.seq;
     preview.key = previewKey(s);
-    preview.song = s;
     preview.state = "loading";
     paintPreview();
     try {
@@ -678,7 +677,6 @@
       player.src = api.previewSrc(r.id);
       await player.play();
       if (seq !== preview.seq) return;
-      preview.retried = again;
       preview.state = "playing";
       paintPreview();
     } catch (e) {
@@ -696,12 +694,11 @@
   function togglePreview(s) {
     const on = preview.key === previewKey(s);
     stopPreview();
-    if (!on) startPreview(s, false);
+    if (!on) startPreview(s);
   }
   function stopPreview() {
     preview.seq++;
     preview.key = null;
-    preview.song = null;
     preview.state = "";
     if (player.getAttribute("src")) { player.pause(); player.removeAttribute("src"); player.load(); }
     paintPreview();
@@ -709,11 +706,7 @@
   player.addEventListener("ended", stopPreview);
   player.addEventListener("timeupdate", paintTime);
   player.addEventListener("error", () => {
-    if (preview.state !== "playing" || !preview.song) return;
-    // The stream address of YouTube expires after some hours: find a new one once
-    const s = preview.song;
-    if (preview.retried) { stopPreview(); message("error", NO_PREVIEW); return; }
-    startPreview(s, true);
+    if (preview.state === "playing") { stopPreview(); message("error", NO_PREVIEW); }
   });
 
   // The quick search first (YouTube Music, about half a second). When nothing matches the words well, the wide search

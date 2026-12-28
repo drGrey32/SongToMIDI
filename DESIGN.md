@@ -527,7 +527,7 @@ Added for the search:
   search starts after a 180 ms pause. It has the same order, so it only puts in songs that the list does not have. A new search cancels the request of the one before.
 - **A pasted link** opens at once, with no Enter: also with no "https://", or with words around it.
 - **Listen** (result row, last column; also next to each sound in 4.16): a quiet button, 120 × 48 px, play icon and "Listen"; "Loading" with the busy
-  icon while yt-dlp finds the stream; "Stop" with the stop icon in `--accent-text` while it plays, and the length
+  icon while yt-dlp downloads the sound; "Stop" with the stop icon in `--accent-text` while it plays, and the length
   column shows "0:12 / 6:31". One song plays at a time. The sound stops at the end, on **Stop**, on a choice, when
   the song leaves the list and when the Song view closes. A file on this computer has no Listen button.
 - **Source tag** (result row, before the artist): "Video" or "SoundCloud", 1 px `--line-strong` border,
@@ -716,6 +716,7 @@ See `CLAUDE.md`.
 | 2026-12-28 | "Ready at about …" stays until the end. Withdrawn: only when 2 minutes or more are left. On a quick computer that hid it at the end of the separation | Owner: 'it looses the "Ready at about... " message again after the separation process' |
 | 2026-12-28 | The song corrects its own notes and bar lines: a note that the note writer is not sure of, and that is missing each other time that its instrument plays this bar, goes away; the same music has the same count. Withdrawn: the check of second strikes in the sound (2026-12-24), which removed right notes too | Owner: "fix the weak stuff". Measured on 10 complete songs: 19 % fewer wrong notes, F1 better in all 10. Bar lines: 51 of 102 songs of other genres are right, not 47; pop 95 of 100 as before |
 | 2026-12-28 | The Mains come from the bars in which the note writer is the surest | Owner: "fix the weak stuff". In one song, 87 % of the notes of some bars are right and 25 % in others. In the Mains of 11 songs, 62 % are right now, not 55 % |
+| 2026-12-28 | **Listen** uses the download of a conversion. Withdrawn: the stream of YouTube passed on to the player | Owner report: listening to a suggestion never works. YouTube refuses a request for the whole sound at once, and each player asks so |
 | 2026-12-26 | The time left never goes away. Withdrawn: the name of the step in its place when a step is late | Owner: "Eta goes away after separation process" |
 | 2026-12-26 | The style page has the panel STYLE CONTROL of the keyboard, with its names, places and lamps. Withdrawn: the own row of buttons with a picture of the sound, "Repeats while you play", and a button for each fill (4.16) | Owner: "Make the keyboard style page reminiscent to the actual keyboard with correct buttons, placements, namings", and the questions "Breaks vs fills? prechorus vs chorus vs mains?" |
 | 2026-12-26 | A fill ends with the crash that lands on the Main, the band goes on in a fill, and nothing is cut at a change (4.16) | Owner: "Fill transition to mains are not very smooth, it's jarring". 45 of 66 fills in 22 real style files do this |

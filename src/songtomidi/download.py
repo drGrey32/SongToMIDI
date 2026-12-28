@@ -120,10 +120,10 @@ def js_runtimes() -> dict:
     return runtimes
 
 
-def options(folder: str, name: str, hook, cookies: str | None = None) -> dict:
+def options(folder: str, name: str, hook, cookies: str | None = None, form: str = FORMAT) -> dict:
     opts = {
         **safe_options(),
-        "format": FORMAT,
+        "format": form,
         "format_sort": FORMAT_SORT,
         # "%" in a folder name is not a yt-dlp field
         "outtmpl": {"default": f"{folder.replace('%', '%%')}/{name.replace('%', '%%')}.%(ext)s"},
@@ -146,8 +146,8 @@ def options(folder: str, name: str, hook, cookies: str | None = None) -> dict:
 
 
 def download(url: str, folder: str, on_progress: Callable[[int, int | None, float | None], None],
-             name: str = "original") -> Downloaded:
-    """Best audio stream -> folder/<name>.<ext>. on_progress(done bytes, total bytes or None, bytes per second or None)."""
+             name: str = "original", form: str = FORMAT) -> Downloaded:
+    """The best audio stream of this form -> folder/<name>.<ext>. on_progress(done bytes, total bytes or None, bytes per second or None)."""
     from yt_dlp import YoutubeDL
 
     from .audio import ffmpeg_exe
@@ -160,7 +160,7 @@ def download(url: str, folder: str, on_progress: Callable[[int, int | None, floa
             on_progress(done, d.get("total_bytes") or d.get("total_bytes_estimate"), d.get("speed"))
 
     try:
-        with private_cookies(folder) as cookies, YoutubeDL(dict(options(folder, name, hook, cookies),
+        with private_cookies(folder) as cookies, YoutubeDL(dict(options(folder, name, hook, cookies, form),
                                                                 ffmpeg_location=ffmpeg_exe())) as ydl:
             info = ydl.extract_info(url, download=True)
             if info.get("_type") == "playlist" and info.get("entries"):

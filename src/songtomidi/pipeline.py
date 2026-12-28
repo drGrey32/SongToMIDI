@@ -43,7 +43,6 @@ SPREAD_MIN = 0.5           # the two channels of the Guitar track this different
 SIDE_RATIO = 0.5           # a note is on both sides when the softer one has at least this part of the louder one (6 dB)
 HARMONY = ("guitar", "piano", "other")
 SILENT_RMS = 1e-4          # quieter than about -80 dB over the whole recording: silence (or nearly)
-MAX_OTHER_COPIES = 3       # after a failed download: how many other copies of the same song to try
 
 
 def length_problem(seconds: float) -> tuple[str, str] | None:
@@ -372,16 +371,10 @@ def _download_some_copy(state: RunState, s: Song, work: Path, progress, wav: str
             break
     step.phase, step.detail, step.progress = "Looking for another copy of the song", "", None
     step.now = {}
-    try:
-        from .search import Searcher
+    from .search import other_copies
 
-        others = Searcher().match(s.title, s.artist, s.seconds or state.song_seconds or None,
-                                  exclude={s.url}, wide=True)[:MAX_OTHER_COPIES]
-    except Exception as e:  # noqa: BLE001
-        log.info("no other copy: %s", e)
-        others = []
     kinds = [first]
-    for n, other in enumerate(others, 1):
+    for n, other in enumerate(other_copies(s, state.song_seconds or None), 1):
         state.check_stop()
         where = other.source or "the internet"
         step.phase = f"Downloading another copy of the song from {where}"

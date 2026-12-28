@@ -639,81 +639,55 @@ def test_keep_all_saves_the_audio_of_each_part(tmp_path):
         "Vocals - backing.wav", "Vocals - lead.wav", "Vocals.wav"]
 
 
-def test_a_preview_passes_the_stream_on_part_by_part(tmp_path):
-    """The window's player asks for parts (Range); the answer of the stream goes on with its length and range. An
-    expired address (403) makes the next prepare() find a new one."""
-    from songtomidi.preview import KEEP_S, Previewer, PreviewError, Source, parse_range
+def test_listen_gets_the_sound_as_a_conversion_does(tmp_path, monkeypatch):
+    """Up to 0.46, the window's player asked YouTube for the whole sound at once, and YouTube refused it each time. The download of a conversion
+    works, so Listen uses it: with a second try, and with the other copies of the song."""
+    from songtomidi import preview
+    from songtomidi.download import Downloaded
 
-    class Answer:
-        def __init__(self, status, headers, body=b""):
-            self.status_code, self.headers, self.body, self.closed = status, headers, body, False
-            self.is_redirect = status in (301, 302, 303, 307, 308)
+    song = Song("Yellow", "Coldplay", url="https://music.youtube.com/watch?v=x")
+    other = Song("Yellow", "Coldplay", url="https://soundcloud.com/a/yellow")
+    asked, problems = [], []
 
-        def iter_content(self, n):
-            yield self.body
+    def download(url, folder, on_progress, name, form):
+        asked.append(url)
+        on_progress(1, 2, None)
+        assert form.startswith("bestaudio[format_id!*=drc][ext=m4a]")             # each window engine plays it
+        if problems:
+            raise OSError(problems.pop(0))
+        path = Path(folder) / f"{name}.m4a"
+        path.write_bytes(bytes(range(10)))
+        return Downloaded(str(path), "mp4a", 128, 10, 266)
 
-        def close(self):
-            self.closed = True
-
-    class Session:
-        def __init__(self):
-            self.asked, self.status = [], 206
-
-        def get(self, url, headers, stream, timeout, allow_redirects=True):
-            assert not allow_redirects                      # each redirect is checked by the previewer
-            self.asked.append((url, headers.get("Range"), headers.get("User-Agent")))
-            if url == "https://hop.example/a":
-                return Answer(302, {"Location": "https://local.example/a"}, b"")
-            return Answer(self.status, {"Content-Length": "4", "Content-Range": "bytes 0-3/100"}, b"abcd")
-
-    found = []
-
-    def extract(url, folder, pid):
-        found.append(url)
-        return Source(url="https://stream.example/a", headers={"User-Agent": "yt-dlp chose this"}, ctype="audio/mp4")
-
-    session = Session()
-    addresses = {"stream.example": "142.250.1.1", "hop.example": "142.250.1.2", "local.example": "192.168.1.1"}
-    resolve = lambda host, port, type=0: [(2, 1, 6, "", (addresses[host], port))]
-    p = Previewer(tmp_path, extract=extract, session=session, resolve=resolve)
-    pid = p.prepare("https://music.youtube.com/watch?v=x")
-    status, headers, chunks, close = p.open(pid, "bytes=0-3")
-    assert status == 206 and b"".join(chunks) == b"abcd"
-    assert headers == {"Content-Type": "audio/mp4", "Accept-Ranges": "bytes", "Content-Length": "4",
-                       "Content-Range": "bytes 0-3/100"}
-    assert session.asked == [("https://stream.example/a", "bytes=0-3", "yt-dlp chose this")]
-    assert p.prepare("https://music.youtube.com/watch?v=x") == pid and len(found) == 1
-    session.status = 403
-    with pytest.raises(PreviewError):
+    monkeypatch.setattr(preview, "download", download)
+    monkeypatch.setattr(preview, "other_copies", lambda s: [other] if s is song else [])
+    p = preview.Previewer(tmp_path / "preview")
+    pid = p.prepare(song)
+    status, headers, chunks, close = p.open(pid, "bytes=0-")                      # what the player of the window asks first
+    assert (status, b"".join(chunks)) == (206, bytes(range(10)))
+    close()
+    assert headers == {"Content-Type": "audio/mp4", "Accept-Ranges": "bytes", "Content-Length": "10", "Content-Range": "bytes 0-9/10"}
+    assert p.prepare(song) == pid and asked == [song.url]                         # one download for each song
+    (tmp_path / "preview" / f"{pid}.m4a").unlink()                                # the user emptied the cache
+    with pytest.raises(preview.PreviewError):
         p.open(pid)
-    assert p.source(pid).made == -KEEP_S
-    assert p.prepare("https://music.youtube.com/watch?v=x") != pid and len(found) == 2
-    with pytest.raises(PreviewError):
-        p.prepare("file:///etc/passwd")
-    # A stream (or a redirect) to the local network is never opened
-    pid = p.prepare("https://music.youtube.com/watch?v=x")
-    p._sources[pid].url = "https://hop.example/a"
-    with pytest.raises(ValueError, match="local network"):
-        p.open(pid)
+    problems[:] = ["HTTP Error 403: Forbidden", "HTTP Error 403: Forbidden"]
+    asked.clear()
+    assert p.prepare(song) != pid and asked == [song.url, song.url, other.url]
+    p.clear()
+    assert not (tmp_path / "preview").exists()                                    # the window closed: nothing stays on the disk
+    with pytest.raises(preview.PreviewError):
+        p.prepare(other)                                                          # and no download goes on
+    with pytest.raises(preview.PreviewError):
+        p.prepare(Song("A file", url="file:///etc/passwd"))
+
+
+def test_the_parts_that_a_player_asks_for():
+    from songtomidi.preview import parse_range
+
     assert parse_range("bytes=5-", 10) == (5, 9) and parse_range("bytes=-3", 10) == (7, 9)
     assert parse_range("bytes=20-", 10) is None and parse_range("items=1-2", 10) is None
     assert parse_range("bytes=2-100", 10) == (2, 9)
-
-
-def test_preview_files_are_deleted_when_the_window_closes(tmp_path):
-    from songtomidi.preview import Previewer, Source
-
-    def extract(url, folder, pid):
-        folder.mkdir(parents=True, exist_ok=True)
-        f = folder / f"{pid}.opus"
-        f.write_bytes(b"x")
-        return Source(path=str(f), ctype="audio/ogg")
-
-    p = Previewer(tmp_path / "preview", extract=extract)
-    pid = p.prepare("https://soundcloud.com/a/b")
-    assert (tmp_path / "preview" / f"{pid}.opus").exists()
-    p.clear()
-    assert not (tmp_path / "preview").exists()
 
 
 def test_the_combine_step_gives_real_velocities_and_lets_the_last_chord_ring(tmp_path):
