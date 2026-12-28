@@ -27,6 +27,7 @@ import numpy as np
 from . import balance, keyboards, library, variations
 from . import chords as C
 from .audio import read_part
+from .balance import family
 from .beats import on_the_line, placed, song_rhythm
 from .merge import chord_mask, same_notes
 from .variations import CRASHES, FADE, FILL_HITS, KICKS, NAMES, ONE_BAR, SNARES, TOMS, tonic
@@ -65,17 +66,7 @@ Telephone Ring|Helicopter|Applause|Gunshot""".replace("\n", "").split("|")
 # the drum kits of a keyboard whose list SongToMIDI does not know (XG): (name, number, kind)
 _XG_KITS = [("Standard Kit", 1, "kit"), ("Room Kit", 9, "roomkit"), ("Rock Kit", 17, "rockkit"), ("Electro Kit", 25, "electrokit"),
             ("Analog Kit", 26, "808kit"), ("Dance Kit", 28, "dancekit"), ("Jazz Kit", 33, "jazzkit"), ("Brush Kit", 41, "brushkit")]
-_FAMILY = [("piano", range(4)), ("epiano", (4, 5)), ("clavi", (6, 7)), ("bells", range(8, 16)), ("organ", range(16, 21)),
-           ("accordion", (21, 22, 23)), ("nylon", (24,)), ("steel", (25,)), ("clean", (26, 27, 28, 31)), ("drive", (29, 30)),
-           ("bass", range(32, 38)), ("synthbass", (38, 39)), ("strings", range(40, 52)), ("voice", range(52, 55)),
-           ("brass", range(55, 64)), ("sax", range(64, 68)), ("wind", range(68, 80)), ("lead", range(80, 88)),
-           ("pad", range(88, 104)), ("clean", (104, 105, 106, 107)), ("bells", (108, *range(112, 120))), ("wind", (109, 111)),      # bagpipe, shanai
-           ("strings", (110,)), ("pad", range(120, 128))]                                                                            # fiddle
 _BASIC = "Basic sounds"
-
-
-def family(program: int) -> str:
-    return next(name for name, programs in _FAMILY if program in programs)
 
 
 def groups(keyboard: str, drums: bool) -> list[tuple[str, list[dict]]]:

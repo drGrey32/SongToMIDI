@@ -169,7 +169,7 @@ def test_how_loud_the_tracks_are_in_each_bar(tmp_path):
 
 
 def test_the_table_has_each_kind_of_sound():
-    assert set(BA.SOUNDS) == {name for name, _ in Y._FAMILY} and BA.KIT_FROM + len(BA.KIT) == 88
+    assert set(BA.SOUNDS) == {name for name, _ in BA.FAMILIES} and BA.KIT_FROM + len(BA.KIT) == 88
     for level, length in BA.SOUNDS.values():
         assert len(level) == len(BA.PITCHES) and len(length) == len(BA.LENGTHS) and length[2] == 0
     assert BA.energy("kit", [0, 127], [1, 1], [100, 100]).shape == (2,)           # a drum note that is not in the table
@@ -240,3 +240,50 @@ def test_the_groove_goes_on_in_a_fill_and_only_the_roll_gets_softer():
     assert loud(1) <= loud(0) + BA.FILL_OVER + 0.1
     hit = lambda i, x: 40 * np.log10(x[0, 3] * rows[i]["expression"]["Rhy2"] / 127)
     assert hit(2, intro) <= hit(0, main[main[:, 2] == 42]) + BA.FILL_OVER + 0.5                    # one hit of a hi-hat does not jump out
+
+
+def a_song():
+    """A MIDI file with a loud and a soft instrument, and two drum tracks."""
+    import pretty_midi
+
+    pm = pretty_midi.PrettyMIDI()
+    for name, program, drums, pitch, velocity, held in (
+            ("Lead", 30, False, 64, 110, 0.9), ("Piano", 0, False, 60, 40, 0.2), ("Bass", 33, False, 36, 100, 0.5),
+            ("Drums", 0, True, 38, 90, 0.1), ("Percussion", 0, True, 82, 40, 0.1)):
+        ins = pretty_midi.Instrument(program, drums, name)
+        ins.notes = [pretty_midi.Note(velocity, pitch, i, i + held) for i in range(20)]
+        pm.instruments.append(ins)
+    return pm
+
+
+def loud_tracks(pm):
+    out = []
+    for i in pm.instruments:
+        notes = np.array([[n.start, n.end, n.pitch, n.velocity] for n in i.notes])
+        volume = [c.value for c in i.control_changes if c.number == 7]
+        assert len(volume) == 1
+        out.append(BA.playing("kit" if i.is_drum else BA.family(i.program), [(notes, 20.0)], 1.0) + 40 * np.log10(volume[0] / 100))
+    return out
+
+
+def test_all_tracks_of_the_midi_file_are_equally_loud():
+    pm = a_song()
+    BA.song(pm)
+    assert np.ptp(loud_tracks(pm)) < 0.6
+    drums = [i for i in pm.instruments if i.is_drum]                                   # one channel has one volume
+    assert drums[0].control_changes[0].value == drums[1].control_changes[0].value
+
+
+def test_a_midi_file_of_the_history_gets_its_volumes_one_time():
+    import io
+
+    import pretty_midi
+
+    pm, old = a_song(), io.BytesIO()
+    pm.write(old)
+    new = BA.with_volumes(old.getvalue())
+    again = pretty_midi.PrettyMIDI(io.BytesIO(new))
+    assert np.ptp(loud_tracks(again)) < 0.6 and BA.with_volumes(new) == new
+    notes = lambda pm: [[(n.pitch, round(n.start, 3)) for n in i.notes] for i in pm.instruments]
+    assert notes(again) == notes(pm)
+    assert BA.with_volumes(b"no MIDI file") == b"no MIDI file"

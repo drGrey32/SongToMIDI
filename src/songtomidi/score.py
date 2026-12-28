@@ -785,9 +785,9 @@ def apply_to_midi(pm, score: dict) -> float:
     for nt in notes:
         nt.start = max(0.0, nt.start + shift)
         nt.end = max(nt.start + 0.01, nt.end + shift)
-    for ins in pm.instruments:                  # the expression curve of a fade-out moves with the notes
-        for cc in ins.control_changes:
-            cc.time = max(0.0, cc.time + shift) if cc.time > 0 else 0.0
+    for ins in pm.instruments:                  # the expression curve of a fade-out and the bends move with the notes
+        for event in (*ins.control_changes, *ins.pitch_bends):
+            event.time = max(0.0, event.time + shift) if event.time > 0 else 0.0
     end = max(nt.end for nt in notes)
     if steady is not None:
         scales, last_time = [(0, steady / per_beat)], 0.0

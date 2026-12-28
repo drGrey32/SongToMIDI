@@ -3,8 +3,8 @@ player does not have to correct the mixer of the keyboard.
 
 * How loud a part is comes from its notes: their energy as the ear weights it (ITU-R BS.1770), for the kind of sound, the
   pitch, the length and the velocity. SOUNDS and KIT are the medians of three free General MIDI sound sets (TimGM6mb, FluidR3
-  GM, MuseScore General), measured note by note. The sounds of a keyboard are other recordings: one sound can be some dB
-  louder or softer than its kind. The level sliders of the style page are for that.
+  GM, MuseScore General), measured note by note (tools/sound_levels.py). The sounds of a keyboard are other recordings: one sound can be some
+  dB louder or softer than its kind. The level sliders of the style page are for that.
 * Each part is equally loud (EACH) while it plays, in each section: no instrument is loud or quiet next to the others, also when
   the recording has it so (owner, 2026-12-26, two times). Beats in which a part is silent do not count (`playing`), as the gate of
   ITU-R BS.1770 does it: else an instrument with few notes gets too loud. A part never gets its volume from the other parts: an
@@ -19,39 +19,49 @@ player does not have to correct the mixer of the keyboard.
 from __future__ import annotations
 
 import functools
+import io
+import logging
 from itertools import pairwise
 
 import numpy as np
+
+log = logging.getLogger("songtomidi")
 
 PITCHES = (24, 36, 48, 60, 72, 84, 96)
 LENGTHS = (0.12, 0.25, 0.5, 1.0, 2.0)
 # kind of sound: (the energy in dB of a note of 0.5 s at each pitch of PITCHES, how it changes with each length of LENGTHS).
 # Velocity 100 and volume 100; 0 dB is the middle of the guitars, strings, brass, saxophones and flutes.
 SOUNDS = {
-    "piano": ((-11.9, -11.7, -10.9, -9.6, -9.0, -9.6, -10.5), (-2.2, -0.9, 0, 0.5, 0.8)),
-    "epiano": ((-9.4, -7.8, -6.4, -5.2, -3.7, -3.2, -3.9), (-4.8, -2.3, 0, 1.8, 3.1)),
-    "clavi": ((-8.9, -8.3, -7.2, -5.5, -4.4, -4.2, -4.3), (-3.7, -1.4, 0, 1.3, 1.7)),
-    "bells": ((-4.7, -4.1, -3.9, -3.9, -4.4, -4.9, -4.8), (-0.8, -0.3, 0, 0.1, 0.1)),
-    "organ": ((-5.2, -3.3, -1.6, -0.9, -0.1, 1.2, 2.1), (-6.0, -2.9, 0, 3.0, 6.0)),
-    "accordion": ((-11.5, -8.4, -6.1, -5.2, -4.2, -2.8, -2.2), (-6.2, -2.8, 0, 2.6, 5.3)),
-    "nylon": ((-0.6, 0.3, 0.5, -0.2, -1.2, -3.2, -5.2), (-2.6, -1.1, 0, 0.4, 0.5)),
-    "steel": ((-5.4, -4.6, -4.2, -4.5, -4.1, -4.1, -5.1), (-2.4, -0.9, 0, 0.5, 0.6)),
-    "clean": ((0.2, 0.8, 0.9, 0.7, 0.8, -0.2, -2.6), (-3.8, -1.8, 0, 1.1, 1.5)),
-    "drive": ((-7.2, -6.2, -4.3, -2.4, -1.3, -1.4, -2.1), (-6.6, -3.0, 0, 2.6, 5.1)),
-    "bass": ((1.8, 2.7, 3.3, 3.0, 2.2, 1.4, 0.6), (-3.5, -1.5, 0, 1.1, 2.1)),
-    "synthbass": ((1.1, 2.3, 2.3, 1.0, -0.6, -2.4, -3.2), (-2.5, -1.1, 0, 0.7, 1.1)),
-    "strings": ((-5.6, -4.1, -2.4, -1.7, -2.0, -1.5, -0.1), (-6.9, -3.1, 0, 2.9, 5.7)),
-    "voice": ((-10.2, -6.5, -3.3, -2.1, -1.7, -0.4, 1.4), (-5.8, -2.9, 0, 2.7, 5.6)),
-    "brass": ((-1.5, -0.4, 0.6, 1.8, 3.0, 3.6, 3.9), (-5.9, -2.8, 0, 2.8, 5.8)),
-    "sax": ((-0.4, 0.2, 0.4, 1.1, 2.9, 4.5, 4.7), (-5.6, -2.7, 0, 2.8, 5.6)),
-    "wind": ((-9.6, -5.3, -1.6, 0.2, 1.6, 3.3, 5.2), (-7.8, -3.6, 0, 3.2, 6.3)),
-    "lead": ((-2.2, -0.6, 1.3, 2.1, 2.4, 3.3, 4.4), (-5.0, -2.4, 0, 2.3, 5.0)),
-    "pad": ((-5.0, -3.0, -0.6, 0.2, -0.2, -0.3, -0.2), (-3.9, -2.0, 0, 2.1, 4.3)),
+    "piano": ((-4.9, -4.4, -3.9, -3.5, -4.0, -5.1, -5.8), (-2.7, -1.1, 0, 0.6, 0.8)),
+    "epiano": ((-5.0, -3.6, -2.5, -1.8, -1.3, -1.4, -1.8), (-4.7, -2.2, 0, 1.8, 2.9)),
+    "clavi": ((-5.6, -4.9, -3.6, -2.2, -1.7, -1.9, -2.3), (-3.4, -1.4, 0, 1.0, 1.4)),
+    "bells": ((-4.1, -3.8, -3.2, -2.9, -3.0, -3.4, -3.8), (-0.7, -0.2, 0, 0.1, 0.1)),
+    "organ": ((-3.7, -2.6, -1.3, -0.4, 0.5, 1.9, 2.9), (-6.1, -2.9, 0, 2.9, 6.0)),
+    "accordion": ((-7.2, -4.5, -2.4, -1.4, -0.5, 0.8, 1.5), (-6.2, -2.9, 0, 2.7, 5.4)),
+    "nylon": ((0.0, 0.8, 0.4, -1.5, -4.2, -7.2, -9.6), (-2.6, -1.1, 0, 0.4, 0.5)),
+    "steel": ((-1.8, -1.6, -2.4, -3.4, -4.3, -6.4, -8.5), (-2.4, -1.0, 0, 0.5, 0.6)),
+    "clean": ((-1.2, -0.7, -0.4, 0.0, 0.7, -0.4, -2.9), (-3.9, -1.7, 0, 0.9, 1.2)),
+    "drive": ((-2.0, -1.4, -0.1, 1.7, 2.4, 1.9, 1.3), (-6.7, -3.0, 0, 2.6, 5.0)),
+    "bass": ((-1.5, -0.6, 0.0, -0.2, -1.0, -2.0, -2.4), (-3.5, -1.4, 0, 1.1, 2.1)),
+    "synthbass": ((-2.3, -1.0, -0.5, -1.3, -1.8, -2.0, -2.3), (-2.8, -1.0, 0, 0.5, 0.6)),
+    "strings": ((-3.9, -2.6, -1.5, -0.8, -0.1, 1.1, 2.4), (-7.1, -3.2, 0, 3.0, 5.9)),
+    "voice": ((-7.3, -4.1, -1.5, -0.5, 0.3, 2.0, 3.9), (-6.1, -2.9, 0, 2.8, 5.7)),
+    "brass": ((-3.5, -1.9, -0.4, 0.6, 1.4, 2.1, 2.7), (-6.0, -2.8, 0, 2.8, 5.8)),
+    "sax": ((-1.6, -1.2, -1.0, -0.2, 1.5, 2.8, 3.0), (-5.8, -2.9, 0, 2.8, 5.6)),
+    "wind": ((-6.7, -3.5, -0.5, 1.3, 2.5, 3.8, 5.1), (-7.9, -3.6, 0, 3.2, 6.2)),
+    "lead": ((-3.0, -1.5, 0.2, 1.3, 2.1, 3.2, 4.3), (-4.9, -2.4, 0, 2.3, 5.1)),
+    "pad": ((-4.7, -3.4, -1.9, -0.7, -0.4, -0.4, -0.1), (-3.9, -2.1, 0, 2.1, 4.5)),
 }
+# the General MIDI sounds of each kind
+FAMILIES = [("piano", range(4)), ("epiano", (4, 5)), ("clavi", (6, 7)), ("bells", range(8, 16)), ("organ", range(16, 21)),
+            ("accordion", (21, 22, 23)), ("nylon", (24,)), ("steel", (25,)), ("clean", (26, 27, 28, 31)), ("drive", (29, 30)),
+            ("bass", range(32, 38)), ("synthbass", (38, 39)), ("strings", range(40, 52)), ("voice", range(52, 55)),
+            ("brass", range(55, 64)), ("sax", range(64, 68)), ("wind", range(68, 80)), ("lead", range(80, 88)),
+            ("pad", range(88, 104)), ("clean", (104, 105, 106, 107)), ("bells", (108, *range(112, 120))), ("wind", (109, 111)),      # bagpipe, shanai
+            ("strings", (110,)), ("pad", range(120, 128))]                                                                            # fiddle
 KIT_FROM = 27                  # the drum sounds from this note on: the energy of one hit in dB
-KIT = (-17, -5, -16, -15, -8, -24, -16, -6, -4, -4, -11, -1, -2, -3, -1, -17, 0, -18, -2, -13, -1, -1, -7, -3, -19, -11, -19, 0,
-       -11, -9, -11, 3, -19, -11, -9, -13, -8, -6, -2, -4, -12, -14, -2, -5, -3, -1, -8, -8, -3, -5, -5, -3, 0, -5, -1, -5, 0, 9,
-       -11, -5, 0)
+KIT = (-11, -3, -12, -11, -12, -18, -19, -2, -6, -6, -10, -6, -6, -8, -4, -15, -4, -14, -7, -13, -6, -7, -2, -8, -12, -6, -11, -5, -8, -10,
+       -4, -1, -13, -10, -9, -13, -7, -5, -5, -4, -10, -10, -8, -10, -3, -1, -8, -9, -6, -9, -8, -2, 2, -10, -6, -10, -4, 4, -14, -6, -1)
 
 LEAD = 0.0                     # a melody of the right hand at volume 100: the middle of the sounds above, C4 to C6, velocity 90
 UNDER_LEAD = 1.0               # dB: six parts together are this much softer
@@ -74,6 +84,11 @@ def _sum_db(values) -> float:
 
 
 # ---- how loud notes are ------------------------------------------------------------------------------------------------
+
+def family(program: int) -> str:
+    """The kind of a General MIDI sound: a name in SOUNDS."""
+    return next(name for name, programs in FAMILIES if program in programs)
+
 
 def energy(kind: str, pitch, seconds, velocity) -> np.ndarray:
     """The energy of each note in dB at volume 100. kind: a name in SOUNDS, or "kit"."""
@@ -156,6 +171,47 @@ def heard(paths: dict[str, str], times) -> dict[str, list[float]]:
 
     with ThreadPoolExecutor(3) as pool:
         return dict(zip(paths, pool.map(measured, paths.values())))
+
+
+# ---- the volumes of the MIDI file -------------------------------------------------------------------------------------------
+
+def song(pm):
+    """The volume (controller 7) of each track of the MIDI file (pretty_midi): each instrument is as loud as the others while it plays (owner,
+    2026-12-26 and 2026-12-28), as in the style. The velocities stay, so a quiet verse stays quieter than the chorus. They change only when the
+    volume is at its end, and for the second drum track: all drums of a MIDI file are on one channel, and a channel has one volume. Up to 0.43
+    the file had no volumes: in the middle of 20 songs, the loudest track was 14 dB over the softest one."""
+    import pretty_midi
+
+    drums = None
+    for track in pm.instruments:
+        notes = np.array([(n.start, n.end, n.pitch, n.velocity) for n in track.notes], np.float64).reshape(-1, 4)
+        if not len(notes):
+            continue
+        kind = "kit" if track.is_drum else family(track.program)
+        need = 100 * 10 ** ((EACH - playing(kind, [(notes, float(notes[:, 1].max()))], 1.0)) / 40)
+        volume = drums if track.is_drum and drums else int(np.clip(round(need), 1, 127))
+        drums = volume if track.is_drum else drums
+        track.control_changes = [c for c in track.control_changes if c.number != 7]
+        track.control_changes.insert(0, pretty_midi.ControlChange(7, volume, 0.0))
+        for n in track.notes if need > 127 or (track.is_drum and abs(need - volume) > 1) else ():
+            n.velocity = int(np.clip(round(n.velocity * need / volume), 1, 127))
+
+
+def with_volumes(data: bytes) -> bytes:
+    """A MIDI file of the history. One of a version before 0.44 has no volumes and gets them; the others stay as they are."""
+    import pretty_midi
+
+    try:
+        pm = pretty_midi.PrettyMIDI(io.BytesIO(data))
+        if any(c.number == 7 for track in pm.instruments for c in track.control_changes):
+            return data
+        song(pm)
+        out = io.BytesIO()
+        pm.write(out)
+        return out.getvalue()
+    except Exception:
+        log.exception("could not set the volumes in the MIDI file; it stays as it is")
+        return data
 
 
 # ---- the volumes and velocities of a style --------------------------------------------------------------------------------

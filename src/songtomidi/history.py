@@ -25,6 +25,7 @@ import uuid
 from dataclasses import asdict
 from pathlib import Path
 
+from . import balance
 from .system import write_whole
 
 log = logging.getLogger("songtomidi")
@@ -146,7 +147,7 @@ class History:
         return removed if removed.is_dir() and not here.is_dir() else here
 
     def midi(self, sid: str) -> bytes:
-        return (self._here(sid) / "song.mid").read_bytes()
+        return balance.with_volumes((self._here(sid) / "song.mid").read_bytes())
 
     # -- writing
     def add(self, run, song, job: dict) -> str:

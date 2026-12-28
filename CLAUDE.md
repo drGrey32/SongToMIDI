@@ -82,6 +82,8 @@ change the window. These values override your own taste.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).
+- `bends.py`: the pitch meter puts bends, slides and vibrato of a guitar into the MIDI file, in addition to the notes: never join or remove a note for a bend, and the recording must confirm each one. `balance.song`: all
+  tracks of the MIDI file are equally loud (owner, 2026-12-28). The loudness table of `balance.py` comes from FluidSynth (`tools/sound_levels.py`): another player gave pianos that were 6 dB too loud.
 - `instruments.py`: each part is confirmed with the recording (owner, 2026-12-28: "so i'm going to have to tell you to fix pretty much every song it does?"). First the separated track that has its sound (`settle`): it knows better
   than the name of the note writer who plays. Then a table (`heard.npz`, made by `tools/instrument_table.py`): a new name only when strings, brass, a saxophone or a synthesizer are clear, and an instrument that it does not hear gets no part of
   the style: a wrong instrument is worse than none (owner, 2026-12-27). `Stem.heard_in` is the band together (Medium): the check opens the separate tracks itself. Measure before you let it do more: a free choice made the names worse (EXPERTS).

@@ -79,7 +79,11 @@ When a song has two parts of one instrument, SongToMIDI makes a track for each p
 - The track names in the MIDI file are short and have only letters, digits and spaces ("Guitar acoustic",
   "Vocals lead"), because some programs change other characters (BandLab shows each space as "_"). The window shows
   the long names ("Guitar, acoustic guitar").
+- All instruments are equally loud: each track has its own volume (MIDI controller 7). You do not have to set the mixer. The sounds of your
+  music program are other recordings, so an instrument can still be a little louder or softer.
 - The note velocities follow the real level of each instrument: a quiet verse is quieter than a loud chorus.
+- When a guitar player bends a string, slides on it or shakes it, the note in the file bends too (pitch bend). The keyboard style and the
+  score sheet have plain notes only.
 - When the song fades out at the end, the MIDI file fades out too: each instrument track gets an expression curve
   (MIDI controller 11) that turns it down like the song, also the notes that are held. Most music programs play this
   curve. The last chord of a song rings on as long as it rings in the song.

@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from . import audio as A
-from . import card, instruments, names, singer, sounds
+from . import balance, bends, card, instruments, names, singer, sounds
 from . import dynamics as D
 from .live import LiveNotes, LiveSound
 from .merge import FAMILIES, Part, build_midi, density, one_key_at_a_time, plan, stem_title
@@ -1132,9 +1132,12 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
                           for stem, p, line in planned if line.kept]
     step.phase, step.now = "Finding the tempo and the beats", {"key": "beats"}
     grid, spec = _beats(planned, beside)
+    heard = planned
     if grid is not None:
         planned = _on_the_beat(planned, grid)
     pm = build_midi(planned)
+    balance.song(pm)
+    _bends(pm, heard, planned, files)
     curve = D.expression(fade)
     if curve:
         import pretty_midi
@@ -1172,6 +1175,24 @@ def _voice(state: RunState, paths: dict[tuple[str, str], str], stem: str, group:
     except Exception:
         log.exception("could not measure the pitch of the %s; the note writer decides alone", stem)
         return None
+
+
+def _bends(pm, heard, planned, files: dict[tuple[str, str], str]):
+    """The pitch bends of the guitars in the MIDI file (bends.py). heard: the parts at the times of the recording; planned: on the beat"""
+    import pretty_midi
+
+    rows = [(stem, p, q) for (stem, p, line), (_, q, _) in zip(heard, planned) if line.kept]
+    ears = {}
+    for ins, (stem, p, q) in zip(pm.instruments, rows):
+        path = files.get((stem, p.group)) or files.get((stem, ""))
+        if stem != "guitar" or not path or not len(p.notes):
+            continue
+        try:
+            if path not in ears:
+                ears[path] = bends.Ear(path)
+            ins.pitch_bends = [pretty_midi.PitchBend(value, t) for t, value in bends.curve(p.notes, q.notes, ears[path])]
+        except Exception:
+            log.exception("could not measure the bends of %s; its notes stay plain", ins.name)
 
 
 def _dynamics(state: RunState, planned, fade, levels, files: dict[tuple[str, str], str]):
@@ -1287,7 +1308,6 @@ def _sections(state: RunState, opts: Options, planned, grid, spec, found_chords:
 
 def _loud(state: RunState, grid, stems: dict[str, str]) -> dict:
     """How loud each instrument track is in each bar, for the balance of the style. {}: the usual balance."""
-    from . import balance
     try:
         paths = {k: p for k, p in stems.items() if k not in ("vocals", "song") and not state.stems[k].skipped_reason}
         return balance.heard(paths, grid.times[grid.bars].tolist())

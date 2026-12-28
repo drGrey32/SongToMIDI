@@ -46,6 +46,27 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   gets the level of its track (RMS in 50 ms pieces, the loudest piece in the first 120 ms of the note) next to the
   95th percentile of the track: velocity = 100 × 10^(dB / 40), from 1 to 127. Drum hits keep the drum writer's
   velocity.
+- **Volumes of the MIDI file** (`balance.song`, 0.44; owner, 2026-12-28: "I thought I told you to auto-level the instruments so they have the same relative volumes").
+  Up to 0.43 only the style had automatic volumes. Now each track of the MIDI file has one too (controller 7 at the start): with it, the track is as loud as each other
+  track while it plays (`EACH`, as in the style). The velocities stay, so a quiet verse is still quieter than the chorus. All drums of a MIDI file share channel 10, so the
+  second drum track gets the volume of the first one, and its velocities do the rest. A MIDI file of the history gets its volumes when it is saved again
+  (`balance.with_volumes`). Measured with FluidSynth and the sound set FluidR3, each track of 20 real songs alone: from the softest to the loudest track 14.1 dB before and
+  5.6 dB now (the middle of the songs), and 48 % and 15 % of the tracks are more than 3 dB from the middle one. A music program that ignores controller 7 plays as before.
+- **Bends** (`bends.py`, 0.44; owner: "how does the app handle guitar pitch bends/hammers/slides"). The note writer knows only keys. Up to 0.43 a bent string was one or two
+  plain notes. Now the pitch meter (`swiftf0/`) hears the Guitar track, and the path of the string goes into the MIDI file as pitch bends (2 semitones up or down at most, the
+  usual range). A hammer-on, a pull-off and a slide to another fret stay two notes, and the bend leads into the second one. Rules: the note sounds alone in its track (a pitch
+  bend moves all notes of a track), the meter hears the string near the key in 60 % of the note, the first 48 ms do not count (the meter still hears the note before),
+  and the first 8 overtones are 6 dB stronger at the bent pitch than at the key. Measured, the time in which the pitch of the file is within 0.3 semitones of the string:
+
+  | | Steady notes, 0.43 | Steady notes, 0.44 | While the string moves, 0.43 | While the string moves, 0.44 |
+  |---|---|---|---|---|
+  | 17 solos on real guitars (GuitarSet) | 92.5 % | 93.8 % | 45 % | 61 % |
+  | 16 solos of known songs, played by FluidSynth over a soft band | 88.7 % | 88.9 % | 41 % | 53 % |
+
+  In 16 solos of real records (RWC Popular), 61 notes get a bend. The true notes of that set do not have each slide into a note, so they cannot say how many are right. There, the
+  solo and the chords are often in one part, and then most bends cannot be written. The notes themselves in GuitarSet: 94 % of the plain notes have the right key and start, 89 % of the hammer-ons, pull-offs and
+  slides (1 to 3 semitones, same string), 83 % of the bent or shaken ones. **Tested and not used:** to join two notes that are one bent string (the pitch moves smoothly, and no new stroke):
+  it also took 13 to 19 % of the real strokes and hammer-ons of GuitarSet away. The style and the score sheet have no bends.
 - **Fade-out:** the level of the instrument tracks without the Vocals track (or of the song, when it is not
   separated) is measured in 50 ms pieces (median over 1 s): a singer who stops before the end is not a fade. A fade
   starts where the level was last within 3 dB of the song's own level (the median from 40 s to 8 s before the end of the sound) and falls by 12 dB or
@@ -473,7 +494,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   downloaded, and the sound of each instrument and part as Ogg Vorbis). The WAV files of **Instrument sounds** are made from these Ogg files;
   the MP3 file is made from the recording. Both move by the same time as the notes. A file that the user opened is not copied.
 - **Levels of the style** (`balance.py`): each instrument has the same loudness (`EACH`) while it plays, in each section. The loudness of a part is the
-  energy of its notes, weighted as in ITU-R BS.1770, from a table for each kind of sound (the median of three free General MIDI sound sets). `playing` spreads it over the
+  energy of its notes, weighted as in ITU-R BS.1770, from a table for each kind of sound (the median of three free General MIDI sound sets, `tools/sound_levels.py`). `playing` spreads it over the
   beats and leaves out the pauses (more than 10 dB under the mean, as the gate of BS.1770), so an instrument with few notes is not louder. Controller 7 has the volume that
   the part needs in its softest section, one time at the start; controller 11 turns it down in the other sections; the velocities stay near 90 and go up only when controller 7
   is at 127. A fill has the volume of its Main. The kind of sound is the one that the user chose. Before 0.29, one volume was for all sections and depended on all
@@ -481,6 +502,11 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   right-hand melody at volume 100, as in records since 1975 (Gerdes and Siedenburg 2023). A sound of the keyboard can be 2 to 5 dB from the table: the level sliders of the
   style page are for that. A level is in dB next to the automatic one, so it stays correct with another sound.
   `tools/keyboard_volumes.py` makes a test song for a keyboard and measures a recording of it.
+  **The table was wrong up to 0.43**: it was measured with TinySoundFont, which reads the attenuation in a sound set in another way than FluidSynth and the sound cards for
+  which the sets were made. So the pianos looked 6 dB softer than they are, and the style played them 6 dB too loud (electric piano 5 dB, distorted guitar 3 dB; bass 2 dB too soft). The new
+  table comes from FluidSynth. Two checks: a table from two of the sets fits the third one, which it has not seen (2.5 dB from the middle, before: 3.4 dB); and in 57 style files of Yamaha, where people
+  set the volumes by ear, the pianos are 0.9 dB under the other parts (with the old table: 5.3 dB). Measured on the Mains of 98 songs with the three sets: from the softest to the loudest
+  instrument 9.0 dB before and 4.5 dB now, and 37 % and 13 % of the instruments are more than 3 dB from the middle one.
 - **The original song on the style page** (`minus.py`) is the recording without the voice, as loud as the style in this section (`yamaha.loud`; a fill and a break have the gain of their Main). The owner refused four versions: the instruments that are
   on (0.28, each with the little room of the style: "reverb-y, echoey"), the recording with its voice (0.29), the recording minus the voice (0.30) and a new mix with gates, less echo and equal levels (0.31 to 0.34). The cause for 0.30 was the source: for a song of the
   history, the voice came from an Ogg file. An independent model (UVR-MDX-NET Voc FT) looked for the voice in three places of The Boxer, next to the voice in the song:
