@@ -1,6 +1,7 @@
 from itertools import pairwise
 
 import numpy as np
+import pytest
 import soundfile as sf
 
 from songtomidi import dynamics as D
@@ -125,3 +126,13 @@ def test_a_last_chord_that_rings_out_is_no_fade_out():
     band = np.array([[298.0, 308.0, 60, 80], [299.9, 308.0, 64, 80]])
     assert D.played(fade, [band, np.zeros((0, 4))]) is None and D.played(None, [band]) is None
     assert D.played(fade, [np.concatenate([band, [[304.0, 305.0, 62, 80]]])]) is fade
+
+
+def test_a_guitar_is_not_cut_off_before_a_rest():
+    """Owner, 2026-12-28: "why do guitars cut off randomly". The strings go on while the recording holds them, and stop where the
+    player damps them."""
+    notes = np.array([[0, 0.5, 60, 90], [0, 0.5, 64, 90], [2.0, 2.5, 60, 90], [4.0, 4.5, 62, 90], [4.55, 5.0, 64, 90], [6.0, 6.5, 60, 90]], float)
+    rings = lambda t, p: 1.0 if t < 1.35 and p == 60 else 0.6 if t < 0.95 else 1.0 if 2.0 <= t < 2.45 or 4.0 <= t < 5.0 or t >= 6.0 else 0.01
+    out, n = D.strings_ring(notes, rings)
+    assert out[0, 1] == pytest.approx(1.4, abs=0.11) and out[1, 1] == pytest.approx(1.0, abs=0.11) and n == 2
+    assert np.array_equal(out[2:], notes[2:])                    # damped, or the next note comes at once, or the end of the part

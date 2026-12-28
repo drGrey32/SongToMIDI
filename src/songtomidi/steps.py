@@ -38,6 +38,7 @@ AGAIN = 6.0                    # what it costs that two Mains have the same bars
 TWINS, OTHER = 5.0, 0.60       # ... and that they have the same music at another place of the song (`twins`: more than this counts)
 NOTHING_NEW = 4.0              # ... and that such a Main comes after the other one with the same band, just as loud and as busy
 ONE_PART = 0.6                 # ... and that they come from the same part of the song (a verse, a chorus)
+STRANGE = 0.25                 # what it costs that a player goes from the last chord of a Main to another Main with a step that the song never makes
 MISSING = 3.0                  # ... and that the song has a verse or a chorus, and no Main is one
 DRUMS_STOP, DRUMS_START = 1.0, 0.4                 # the bass drum and the snare go away on the way up; the full drums come in at once
 RESTS = 0.35                   # what it costs that an instrument of the song rests in Main A to C, and in Main D
@@ -189,6 +190,8 @@ class Piece:
     """Some bars of the song that can be a Main. notes: what a Main of these bars plays (yamaha._arrange)."""
     role: str
     part: int                                                     # which part of the song
+    bar: int                                                      # its first bar
+    leads: list[int]                                              # the first bars of the pieces to which its last chord goes as in the song
     good: float
     usual: bool                                                   # variations.pick chose it: it sounds like much of the song
     notes: dict[str, np.ndarray]
@@ -286,6 +289,8 @@ def _way(pieces: list[Piece], which: np.ndarray, alone: list[np.ndarray], pair: 
     enough = sum(len(x) > 0 for x in rows) >= count
     part = np.array([piece.part for piece in pieces])
     again = TWINS * twin + ONE_PART * (part[:, None] == part[None, :])
+    strange = np.array([[b.bar not in a.leads for b in pieces] for a in pieces])
+    again += STRANGE * (strange.astype(float) + strange.T)
     again[np.diag_indices(len(pieces))] = AGAIN
     # (the pieces so far, the last one at the end) -> (what it costs to be on each of its rungs, which rung was before)
     ways = {(n,): (alone[0][rows[n]], None, None) for n in range(len(pieces)) if len(rows[n])}

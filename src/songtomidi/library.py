@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 RATE = 32000
+FADE_S, STRING_FADE_S = 0.1, 0.3                        # s: a note dies away after its end; the strings of a guitar are never silent at once
 HOLD, GAP = 1.2, 0.3                                    # s: each note is held so long, and then ends
 KIT_S = 0.7                                             # s: each hit of a drum kit
 HITS = (36, 38, 37, 39, 42, 46, 49, 51, 41, 45, 48)
@@ -68,7 +69,8 @@ def play(kind: str, notes, seconds: float, which: int = 0, live: bool = False, b
     bends: `render`"""
     row = index()[kind]
     if not row.get("kit"):
-        return render(notes_of(kind, which), row["pitches"], notes, seconds, skip=speaks(kind) if live else (), bends=bends)
+        return render(notes_of(kind, which), row["pitches"], notes, seconds, skip=speaks(kind) if live else (), bends=bends,
+                      fade_s=STRING_FADE_S if live and 24 <= row["program"] < 29 else FADE_S)
     louder = CYMBALS.get(kind, {}) if live else {}
     return render(notes_of(kind, which), None, notes, seconds, louder=louder) + render(notes_of("percussion"), None, notes, seconds, PERCUSSION)
 
@@ -91,9 +93,9 @@ def _ring(x: np.ndarray) -> np.ndarray:
     return out[:n]
 
 
-def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS, louder=None, skip=(), bends=()) -> np.ndarray:
+def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS, louder=None, skip=(), bends=(), fade_s=FADE_S) -> np.ndarray:
     """The same with recorded notes (note, samples at RATE) of these pitches. pitches None: the hits of a drum kit. skip: `speaks`. bends: rows (s,
-    semitones), the pitch bends of all notes from this moment on."""
+    semitones), the pitch bends of all notes from this moment on. fade_s: how fast a note dies away after its end."""
     out = np.zeros(int((seconds + 2) * RATE), np.float32)
     rows = np.asarray(notes, np.float64).reshape(-1, 4)
     if pitches is None:
@@ -107,7 +109,7 @@ def render(sound: np.ndarray, pitches, notes, seconds: float, hits=HITS, louder=
                 x = (crash if p == 49 else sound[hits.index(p)] * end)[: len(out) - i]
                 out[i: i + len(x)] += x * (v / 100) ** 1.5 * (louder or {}).get(p, 1.0)
         return out[: int(seconds * RATE)]
-    pitches, fade = np.asarray(pitches), int(0.1 * RATE)
+    pitches, fade = np.asarray(pitches), int(fade_s * RATE)
     keep, turn = int(0.45 * RATE), int((HOLD - 0.05) * RATE)     # a longer note repeats the last part of the recorded one ...
     ramp = np.linspace(1, 0, fade, dtype=np.float32)
     rows = rows[(rows[:, 0] >= 0) & (rows[:, 0] < seconds)]

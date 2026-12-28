@@ -14,7 +14,7 @@ and the last notes of a part that ring on after the note writer stopped them.
   a loud chorus are heard in the MIDI file. In a fade, the level before the fade counts (the expression curve makes
   the fade), so that the fade is not made twice.
 * `ring_out` lets the last notes of a part sound as long as the track still holds their pitch (a last chord that
-  rings for a few seconds).
+  rings for a few seconds). `strings_ring` does it for a guitar before each rest.
 """
 from __future__ import annotations
 
@@ -48,6 +48,9 @@ RING_LAST_S = 0.3       # the last notes of a part: they end this close to the p
 RING_STEP_S = 0.1       # the pitch is measured in this step after the note's end...
 RING_DROP_DB = 30.0     # ... while it is less than this much below its level at the start of the note
 RING_MAX_S = 10.0       # a note rings on by this much at most
+REST_S = 0.12           # a guitar that has no note for so long rests: its strings can still ring (strings_ring) ...
+DAMPED_DB = 12.0        # ... until they are so much softer than at the written end of the note ...
+REST_MAX_S = 1.5        # ... and for so long at most: another instrument can play the same pitch
 
 
 @functools.lru_cache(16)                       # the fade-out and the velocities need the same files
@@ -261,24 +264,42 @@ def ring_out(notes: np.ndarray, level, until: float) -> tuple[np.ndarray, int]:
     notes = np.asarray(notes, np.float64).reshape(-1, 4).copy()
     if not len(notes):
         return notes, 0
-    last_end = notes[:, 1].max()
     longer = 0
-    for i in np.flatnonzero(notes[:, 1] >= last_end - RING_LAST_S):
+    for i in np.flatnonzero(notes[:, 1] >= notes[:, 1].max() - RING_LAST_S):
         on, off, pitch = notes[i, 0], notes[i, 1], int(notes[i, 2])
         start = level(on, pitch)
-        if not start:
-            continue
-        floor = start * 10 ** (-RING_DROP_DB / 20)
         later = notes[(notes[:, 2] == pitch) & (notes[:, 0] > on), 0]
-        stop = min(until, off + RING_MAX_S, later.min() if len(later) else np.inf)
-        t, end = off, off
-        while t + RING_STEP_S <= stop:
-            now = level(t, pitch)
-            if now is None or now < floor:
-                break
-            t += RING_STEP_S
-            end = t
-        if end > off + 1e-6:
-            notes[i, 1] = end
-            longer += 1
+        end = _holds(level, off, pitch, start * 10 ** (-RING_DROP_DB / 20), min(until, off + RING_MAX_S, *later)) if start else off
+        longer += end > off
+        notes[i, 1] = end
+    return notes, longer
+
+
+def _holds(level, off: float, pitch: int, floor: float, stop: float) -> float:
+    """Until when a track holds a pitch after `off`: it is louder than `floor`, and `stop` is not there yet"""
+    t = off
+    while t + RING_STEP_S <= stop:
+        now = level(t, pitch)
+        if now is None or now < floor:
+            break
+        t += RING_STEP_S
+    return t
+
+
+def strings_ring(notes: np.ndarray, level) -> tuple[np.ndarray, int]:
+    """The strings of a guitar before a rest: they go on while the recording holds their pitch, until the guitar plays again. The note writer
+    often stops them too soon, and the guitar was cut off in the middle of its sound (owner, 2026-12-28: "why do guitars cut off randomly"). A
+    player who damps the strings has a real rest: the pitch falls at once there. level: as in ring_out. -> (notes, how many are longer now)"""
+    notes = np.asarray(notes, np.float64).reshape(-1, 4).copy()
+    starts, ends = np.sort(notes[:, 0]), notes[:, 1].copy()
+    longer = 0
+    for i, (on, off, pitch, _) in enumerate(notes):
+        after = starts[np.searchsorted(starts, off - RING_STEP_S / 2):]
+        rest = (after[0] if len(after) else off) - off
+        if rest < REST_S or ((notes[:, 0] < off) & (ends > off + REST_S)).any():      # it plays on by itself
+            continue
+        now = level(max(on, off - RING_STEP_S), int(pitch))
+        end = _holds(level, off, int(pitch), now * 10 ** (-DAMPED_DB / 20), min(after[0], off + REST_MAX_S)) if now else off
+        longer += end > off
+        notes[i, 1] = end
     return notes, longer

@@ -72,6 +72,9 @@ FILL_OVER = 3.0                # dB: how much louder than in the Mains the drums
 KIT_ACCENTS = 1.0              # ... in a drum kit, where the velocities are the balance between its sounds
 VELOCITY = (45, 118)
 EVEN, EVEN_MOST = 0.75, 6.0    # dB: the bars of a Main are this much louder or softer than its middle at most; a bar changes no more than this
+FIRST_HIT, SOFTEST = 2.0, 30    # dB: an instrument is so much louder at the start of an intro at most; no velocity gets less than this
+LESS_THAN_BAND = 3.0           # dB: the first bars of an intro are so much softer than its last one at most
+DIES = frozenset(("piano", "epiano", "clavi", "bells", "nylon", "steel", "clean"))            # sounds that get softer from the moment they are struck
 BESIDE, BESIDE_MOST = 2.0, 4.0 # dB: a break, and the last bar of an intro, are so near to the Main beside them; they change so much at most
 GATE = 10.0                    # dB: a beat this much under the mean of a part is a pause
 
@@ -300,6 +303,31 @@ def beside(section: dict, volume: dict[str, int], kinds: dict[str, str], meter: 
     more = np.zeros(len(away))
     more[bar] = np.clip(np.clip(away[bar], -BESIDE, BESIDE) - away[bar], -BESIDE_MOST, BESIDE_MOST)
     _louder(section, more, meter)
+
+
+def gentle(section: dict, volume: dict[str, int], kinds: dict[str, str], meter: int, beat_s: float):
+    """An intro does not start with a hit: in its first two beats, no instrument, and not all of them together, are much louder than in the rest
+    (owner, 2026-12-28: "no surprise loud instruments at the beginning of intros?"). And no bar is much softer than the last one, where the whole
+    band plays. After `level`."""
+    loud = bars(section, volume, kinds, meter, beat_s)
+    _louder(section, np.clip(loud[-1] - LESS_THAN_BAND - loud, 0, BESIDE_MOST), meter)
+    parts = {p: x for p, x in section["notes"].items() if len(x)}
+    beat = {p: np.clip((x[:, 0] + 0.05).astype(int), 0, int(section["beats"]) - 1) for p, x in parts.items()}
+
+    def struck(p: str) -> np.ndarray:
+        """The energy of the notes that start in each beat"""
+        x, gain = parts[p], 40 * np.log10(volume[p] / 100 * section["expression"][p] / 127)
+        power = 10 ** ((energy(kinds[p], x[:, 2], (x[:, 1] - x[:, 0]) * beat_s, x[:, 3]) + gain) / 10)
+        return np.bincount(beat[p], power, minlength=int(section["beats"]))
+
+    for some in (*([p] for p in parts), list(parts)):
+        beats = np.sum([struck(p) for p in some], axis=0)
+        rest = beats[2:][beats[2:] > 0]
+        for b in (0, 1) if len(rest) else ():
+            more = min(0.0, float(_db(np.median(rest)) + FIRST_HIT - _db(beats[b])))
+            for p in some:
+                now, first = parts[p][:, 3], beat[p] == b
+                now[first] = np.maximum(now[first] * 10 ** (more / 40), np.minimum(now[first], SOFTEST))
 
 
 def even(section: dict, volume: dict[str, int], kinds: dict[str, str], meter: int, beat_s: float):

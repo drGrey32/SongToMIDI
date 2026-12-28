@@ -119,7 +119,7 @@ def test_an_ending_has_the_last_chord_of_the_song():
     found = V.choose(with_last_chord())
     at = by_name(found)
     assert found["final"] == [64, 66]
-    assert at["Ending 1"] == (60, 6) and at["Ending 2"] == (63, 3) and at["Ending 3"] == (56, 10)
+    assert at["Ending 1"] == (62, 4) and at["Ending 2"] == (63, 3) and at["Ending 3"] == (60, 6)
     assert V.choose(song())["final"] is None                                          # all play to the last beat, and no chord rings
     quiet = with_last_chord()
     quiet["loud"] = {k: v[:50] + [x - 3 * k for k, x in enumerate(v[50:])] for k, v in quiet["loud"].items()}
@@ -127,14 +127,13 @@ def test_an_ending_has_the_last_chord_of_the_song():
 
 
 def test_the_ending_goes_to_the_chord_of_the_key():
-    """A song without a last chord: 4 bars that lead to C, here with G before it; then 1 bar for the chord, or 2 bars in a fast song."""
+    """A song without a last chord: bars that lead to C, here with G before it; then 1 bar for the chord, or 2 bars in a fast song. The player waits
+    for the end, so 4 bars lead to it only in a fast song (in the middle, Ending I of Yamaha keyboards takes 3.4 s; owner, 2026-12-28)."""
     raw = song()
-    for bpm, ring in ((120.0, 2), (80.0, 1)):
+    for bpm, lead, ring in ((160.0, 4, 2), (120.0, 2, 2), (80.0, 2, 1), (50.0, 2, 1)):
         a, n = by_name(V.choose({**raw, "tempo": bpm}))["Ending 1"]
         home = a + n - ring
-        assert V.ring_bars(240 / bpm) == ring and n == 4 + ring and home % 4 == 0 and home >= 52 and a + n <= 64
-    slow = by_name(V.choose({**raw, "tempo": 50.0}))["Ending 1"]                      # 4.8 s for a bar: 2 bars lead to the chord
-    assert slow[1] == 3
+        assert V.ring_bars(240 / bpm) == ring and n == lead + ring and home % 4 == 0 and home >= 52 and a + n <= 64
 
 
 def test_a_song_that_fades_out_has_its_ending_before_the_silence():
@@ -142,7 +141,7 @@ def test_a_song_that_fades_out_has_its_ending_before_the_silence():
     for v in raw["loud"].values():
         v[56:] = [x - 5 * k for k, x in enumerate(v[56:])]
     a, n = by_name(V.choose(raw))["Ending 1"]
-    assert a + 4 <= 60
+    assert a + n - V.ring_bars(2.0) <= 60
 
 
 @pytest.mark.parametrize("plan", [SONG[1:2], SONG[1:4], SONG[:1], [SONG[6]] * 3, [("verse", 1, "g", 0, False)], [("verse", 3, "dbg", 0, False)]])
@@ -165,7 +164,7 @@ def test_a_song_that_was_not_separated():
 
 def test_an_intro_from_the_song():
     plan = [("intro", 12, "g", 0, False), *SONG[1:]]
-    assert by_name(V.choose(song(plan)))["Intro 1"] == (4, 8)                          # the last 8 bars before the verse
+    assert by_name(V.choose(song(plan)))["Intro 1"] == (8, 4)                          # the last 4 bars before the verse: 8 s
     late = [("verse", 8, "dbg", 0, True), ("chorus", 8, "dbgs", 4, True), ("solo", 8, "dg", 0, False), ("verse", 8, "dbg", 0, True),
             ("chorus", 8, "dbgs", 4, False)]
     assert sum(by_name(V.choose(song(late)))["Intro 1"]) == 24                         # the solo that leads to the verse
@@ -177,9 +176,9 @@ def test_each_song_fills_all_buttons():
     """In 57 of 62 real styles, no button is empty (owner, 2026-12-26: "I have never seen the app fill in intro II, III, break, ending II, III")."""
     at = by_name(V.choose(song()))
     assert list(at) == list(V.NAMES)
-    assert at["Intro 1"] == (0, 4) and at["Intro 2"] == (2, 2) and at["Intro 3"] == (44, 8)      # the intro, its end, and the solo
+    assert at["Intro 1"] == (0, 4) and at["Intro 2"] == (2, 2) and at["Intro 3"] == (48, 4)      # the intro, its end, and the solo
     (a, n), (last, short), (first, long) = (at[f"Ending {k}"] for k in (1, 2, 3))
-    assert last + short == a + n and short == 3 and n == 6 and long == 10
+    assert last + short == a + n and short == 3 and n == 4 and long == 6
     without = by_name(V.choose(song([(role, n, who.replace("d", ""), louder, False) for role, n, who, louder, _ in SONG])))
     assert set(without) == set(V.NAMES) - ({"Main D", "Fill D"} - set(without))
 
@@ -225,12 +224,12 @@ def test_an_intro_starts_with_music():
     at = by_name(V.choose(song([("intro", 2, "", 0, False), *SONG])))
     assert at["Intro 1"] == (2, 4)
     at = by_name(V.choose(song([("intro", 2, "d", 0, False), *SONG])))
-    assert at["Intro 1"] == (0, 6)
+    assert at["Intro 1"] == (2, 4) and at["Intro 3"] == (0, 6)
 
 
 def test_a_long_intro_is_on_two_buttons():
     at = by_name(V.choose(song([("intro", 12, "g", 0, False), *SONG[1:]])))
-    assert at["Intro 1"] == (4, 8) and at["Intro 2"] == (8, 4) and at["Intro 3"] == (0, 12)
+    assert at["Intro 1"] == (8, 4) and at["Intro 2"] == (10, 2) and at["Intro 3"] == (4, 8)
 
 
 def test_an_intro_and_an_ending_of_a_slow_song_are_not_too_long():
@@ -238,11 +237,11 @@ def test_an_intro_and_an_ending_of_a_slow_song_are_not_too_long():
     plan = [("intro", 16, "g", 0, False), *SONG[1:]]
     slow, fast = song(plan, bpm=60.0), song(plan, bpm=160.0)
     at = by_name(V.choose(slow))
-    assert at["Intro 1"] == (12, 4) and all(n * 4 <= V.LONG_S for name, (_, n) in at.items() if name.startswith(("Intro", "Ending")))
+    assert at["Intro 1"] == (14, 2) and all(n * 4 <= 20 for name, (_, n) in at.items() if name.startswith(("Intro", "Ending")))
     at = by_name(V.choose(fast))
-    assert at["Intro 1"] == (8, 8) and at["Intro 3"] == (0, 16)
+    assert at["Intro 1"] == (12, 4) and at["Intro 3"] == (4, 12)
     every = V.real_endings(V.Band(song(bpm=60.0)), 60, 62, V.phrase_starts(song()["phrases"], 64), 4.0)
-    assert set(every) == {"Ending 1", "Ending 2", "Ending 3"} and all((a + n, n * 4 <= V.LONG_S) == (62, True) for a, n in every.values())
+    assert set(every) == {"Ending 1", "Ending 2", "Ending 3"} and all((a + n, n * 4 <= 20) == (62, True) for a, n in every.values())
 
 
 def test_no_intro_and_no_ending_with_a_silent_bar():

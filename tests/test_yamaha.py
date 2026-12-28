@@ -345,7 +345,7 @@ def test_the_sections_start_where_the_song_changes():
     borders = [a - first for a, *_ in raw["phrases"]]
     assert borders == [0, 4, 12, 20, 28, 36]
     tags = [p[2] for p in raw["phrases"]]
-    assert tags[0] == "intro" and tags[-1] == "ending" and tags[1] == tags[3] != tags[2] == tags[4]
+    assert tags[0] == "intro" and tags[-1] == "ending" and set(tags[1:5]) == set("ABCD")               # each part has the letter of its Main
     by = {s["name"]: s for s in raw["sections"]}
     assert by["Intro 1"]["bar"] - first == 0 and by["Intro 1"]["bars"] == 4
     # each Main starts with a phrase of its part, and no button is empty: one Main for each verse and each chorus
@@ -355,7 +355,7 @@ def test_the_sections_start_where_the_song_changes():
     goes = {x: by[f"Fill {x}"]["bar"] - first for x in "ABCD"}
     assert all((goes[x] == 19) if (m - 4) // 8 % 2 == 0 else (goes[x] in (11, 27)) for x, m in zip("ABCD", mains))
     end = by["Ending 1"]["bar"] - first                       # F, G, then C for two bars: the song is fast
-    assert raw["final"] is None and end + by["Ending 1"]["bars"] - 2 in (26, 38) and by["Ending 1"]["bars"] == 6
+    assert raw["final"] is None and end + by["Ending 1"]["bars"] - 2 in (26, 38) and by["Ending 1"]["bars"] == 4
 
 
 def test_notes_that_leaked_into_the_vocals_are_not_a_singer():
@@ -674,9 +674,9 @@ def test_the_file_for_yamahas_app_has_the_whole_song():
     for name, part in (("Bass", "Bass"), ("Piano", "Chd2")):
         notes = [n for t in raw["tracks"] if t["name"] == name for n in t["notes"]]
         song = {(int(np.searchsorted(lines, on + 0.03) - 1), p) for on, _, p, _ in notes}
-        end = next(s for s in raw["sections"] if s["name"] == "Ending 1")                    # its last two bars are the last chord
         mine = {(on // bar + first, p) for on, _, p in tracks[part][1] if on // bar + first < len(lines) - 1}
-        last = range(end["bar"] + end["bars"] - 2, end["bar"] + end["bars"])
+        last = {s["bar"] + s["bars"] - k for s in in_place if s["name"].startswith("Ending") for k in (1, 2)}        # the last chord of an ending
+        last |= {b for s in in_place if s.get("grows") for b in range(s["bar"], s["bar"] + s["bars"] // 2)}       # one instrument starts alone
         assert {x for x in song if x[0] not in last} == {x for x in mine if x[0] not in last}
 
 
@@ -1106,7 +1106,9 @@ def test_a_break_that_the_song_does_not_have():
     made = {**raw, "stop": at, "sections": [{**s, "bar": at} if s["name"] == "Break" else s for s in raw["sections"]]}
     stops, real = (next(s for s in Y._arrange(r, Y.check(r, {}))[0] if s["name"] == "Break") for r in (made, {**made, "stop": -1}))
     assert stops["short"] and set(stops["notes"]) == {"Rhy2", "Bass", "Chd2"} and stops["notes"]["Rhy2"][:, 0].max() >= 3
-    assert all((x[:, 1] <= 1).all() for part, x in stops["notes"].items() if part != "Rhy2")
+    assert (stops["notes"]["Bass"][:, 1] <= 1).all()
+    piano = stops["notes"]["Chd2"]                                # it is struck on beat 1 only, and its strings ring: no sudden silence
+    assert (piano[:, 0] < 1).all() and piano[:, 1].max() == 4
     assert real["notes"]["Bass"][:, 0].max() >= 3
 
 

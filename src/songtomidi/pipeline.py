@@ -1237,6 +1237,9 @@ def _dynamics(state: RunState, planned, fade, levels, files: dict[tuple[str, str
                 if stem != "song" and secs:
                     notes, n = D.ring_out(notes, functools.partial(levels, stem, p.group), secs)
                     longer += n
+                    if 24 <= p.program < 32:                      # a guitar
+                        notes, n = D.strings_ring(notes, functools.partial(levels, stem, p.group))
+                        longer += n
                 if path:
                     notes[:, 3] = D.velocities(notes, D.piece_levels(path), fade)
         except Exception as e:  # noqa: BLE001
@@ -1244,7 +1247,7 @@ def _dynamics(state: RunState, planned, fade, levels, files: dict[tuple[str, str
             notes = np.asarray(p.notes, np.float64).reshape(-1, 4)
         out.append((stem, replace(p, notes=notes if p.is_drum else one_key_at_a_time(notes)), line))
     if longer:
-        log.info("%d last notes ring on", longer)
+        log.info("%d notes ring on", longer)
     return out
 
 

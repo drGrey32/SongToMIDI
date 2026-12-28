@@ -6,6 +6,7 @@ import pytest
 from keyboard import Keyboard
 from test_variations import song as song_of
 
+from songtomidi import balance as BL
 from songtomidi import steps as ST
 from songtomidi import stylefile as F
 from songtomidi import variations as V
@@ -61,7 +62,7 @@ def test_each_main_is_another_part_of_the_song():
 def piece(notes: list[int], part: int, role: str = "verse", good: float = 1.0, loud: int = 80) -> ST.Piece:
     """Two bars of a guitar: one note on each beat"""
     x = np.array([[k, k + 0.9, p, loud] for k, p in enumerate(notes * (8 // len(notes)))], float)
-    return ST.Piece(role, part, good, True, {"Chd1": x}, 8)
+    return ST.Piece(role, part, 4 * part, [4 * k for k in range(9)], good, True, {"Chd1": x}, 8)
 
 
 def ladder(pieces: list[ST.Piece], count: int = 4) -> list[int]:
@@ -88,7 +89,7 @@ def test_a_song_with_too_few_parts_still_has_four_mains():
     raw = style_of([("verse", 4, "dbgs", 0, False)])
     assert len(mains_of(raw)) >= 1 and all(s["bars"] for s in mains_of(raw))
     x = np.array([[k, k + 0.9, 60, 80] for k in range(8)], float)
-    one = ST.Piece("verse", 0, 1.0, True, {"Chd1": x, "Pad": x, "Phr1": x}, 8)
+    one = ST.Piece("verse", 0, 0, [0], 1.0, True, {"Chd1": x, "Pad": x, "Phr1": x}, 8)
     way = ST.ladder([one], {"Chd1": "steel", "Pad": "strings", "Phr1": "nylon"}, 4, 0.5, [0.0, 0.25, 0.5, 0.75], 3)
     assert [n for n, *_ in way] == [0, 0, 0] and [len(rest) for _, rest, _ in way] == [2, 1, 0]        # at least another band each time
 
@@ -171,3 +172,35 @@ def test_an_instrument_stays_near_its_place_at_a_change():
                 starts.setdefault(name, []).append(pitch)
     middle = [np.median(x) for x in starts.values()]
     assert len(middle) >= 2 and np.ptp(middle) < 7
+
+
+def test_an_intro_sounds_like_an_intro():
+    """Owner, 2026-12-28: "intros sound like intros rather than main?". A song without an intro: one instrument starts alone, then
+    the band comes in."""
+    raw = style_of([(role, 8, "dbgs", louder, True) for role, louder in (("verse", 0), ("chorus", 3)) * 2])
+    row = next(s for s in raw["sections"] if s["name"] == "Intro 1")
+    assert row["grows"] and row["bars"] == 4
+    notes = next(s for s in Y._arrange(raw, Y.check(raw, {}))[0] if s["name"] == "Intro 1")["notes"]
+    first = {p for p, x in notes.items() if (x[:, 0] < 8 - 0.1).any()}
+    assert first == {"Chd1"} and {"Bass", "Pad"} <= set(notes)
+    own = style_of()                                             # the intro of the song stays as it is
+    assert not next(s for s in own["sections"] if s["name"] == "Intro 1").get("grows")
+
+
+def test_an_intro_does_not_start_with_a_hit():
+    """Owner, 2026-12-28: "no surprise loud instruments at the beginning of intros?" """
+    x = np.array([[k, k + 0.9, p, 118 if k == 0 else 70] for k in range(16) for p in ((48, 52, 55, 60, 64, 67) if k == 0 else (60,))], float)
+    s = {"name": "Intro 1", "beats": 16, "notes": {"Chd1": x}, "expression": {"Chd1": 127}}
+    was = BL.energy("steel", x[:, 2], np.full(len(x), 0.45), x[:, 3])
+    BL.gentle(s, {"Chd1": 100}, {"Chd1": "steel"}, 4, 0.5)
+    now = BL.energy("steel", x[:, 2], np.full(len(x), 0.45), x[:, 3])
+    beat = lambda e, k: 10 * np.log10((10 ** (e[x[:, 0] == k] / 10)).sum())
+    assert beat(was, 0) - beat(was, 8) > 8 and beat(now, 0) - beat(now, 8) <= BL.FIRST_HIT + 0.2
+
+
+def test_strings_that_ring_are_not_struck_again():
+    """A chord that still sounds when a section starts was struck again at full strength, together with the new one."""
+    rows = [(2.0, 6.0, 60, 100), (2.0, 6.0, 64, 100), (4.0, 5.0, 67, 80)]
+    assert [(p, v) for _, _, p, v in Y._cut(rows, 4, 8, False, True)] == [(67, 80)]                 # the guitar plays there itself
+    assert [(p, v) for _, _, p, v in Y._cut(rows[:2], 4, 8, False, True)] == [(60, 75), (64, 75)]   # it does not: the chord goes on, softer
+    assert len(Y._cut(rows, 4, 8, False)) == 3                                                      # strings and an organ hold the note

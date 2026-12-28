@@ -379,6 +379,23 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 
   So the steps are a little larger than in 0.47, and as small as in the styles of Yamaha keyboards or smaller. A song that has the same chords and the same riff all the time (La Bamba) has four places that sound nearly the same: that is the song.
 
+  **Intros, lengths, chords and guitars** (0.49; owner, 2026-12-28: "Do the transitions sound like they make sense? no surprise loud instruments at the beginning of intros? intros sound like intros rather than main? i don't have to wait 11years for a part to loop?
+  what about chord changes … why do guitars cut off randomly", shortened). 20 recordings, and 41 songs of RWC that were not used for the limits (0.48 and 0.47, then 0.49):
+
+  | | Yamaha | Recordings | RWC |
+  |---|---|---|---|
+  | Main, in the middle and the longest | 5 to 7 s, 27 s | 9 s, 16 s; now 7 s, 12 s | 8 s, 14 s; now 8 s, 12 s |
+  | Intro I and Ending I, in the middle | 2 s, 3 s | 11 s, 12 s; now 9 s, 8 s | 13 s, 11 s; now 8 s, 8 s |
+  | Intros that start more than 4 dB louder than their usual beat | 17 to 29 % | 25 %; now 0 % | 11 %; now 0 % |
+  | Intro I with at least half of its bars from a Main | | 40 %; now 15 % | 2 %; now 0 % |
+  | A Main goes from its last chord to its first one with a step of the song | | 74 %; now 85 % | 77 %; now 90 % |
+  | Intro to Main A: the same | | 78 %; now 87 % | 79 %; now 82 % |
+
+  The loud starts had one cause: a note that still rang when the section started was struck again at full strength, with all others at the same moment (`yamaha._cut`, `HELD`). **Guitars**: the separated guitars of 9 recordings next to the written notes. In 8 of 12 guitars, 71 to 92 % of
+  the notes before a rest still rang in the recording more than 0.2 s after their written end; in the others 34 to 59 %: a player who damps the strings makes a real rest (Despacito: 13 dB softer after 0.12 s). `dynamics.strings_ring` lets them go on while the recording holds their pitch, 1.5 s at most: 224 silences of more than 0.12 s became 81.
+  The true ends in the MIDI files of RWC are where the finger leaves the string, 0.2 s earlier than the sound, so do not judge this with them. It needs the recording, so a song in the history keeps its old note ends. On the page a guitar note dies away in 0.3 s (before 0.1 s), and in a
+  break that the song does not have, the last chord of the guitars and pianos rings through the bar.
+
   **The same instrument an octave away.** On the keyboard over one chord, the bass was 7 semitones or more away in 19 to 23 % of the changes from a Main to another one (an octave in 12 to 14 %), the other instruments in 33 %: each Main had its own "High Key", and nothing compared them.
   Now 4 to 6 % and 8 to 16 % (Yamaha: 6 and 11 %), and the steps from bar to bar inside a Main are as before (`stylefile.BESIDE`).
 
