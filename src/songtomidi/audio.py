@@ -105,6 +105,11 @@ def shifted(src: str, dst: str, seconds: float):
     _run(["-i", src, *_later(seconds), "-vn", "-map_metadata", "0", *codec, dst])
 
 
+def in_one_piece(src: str, dst: str):
+    """The same sound in a new M4A file with its table of contents at the start: an M4A file of YouTube is a chain of small pieces."""
+    _run(["-i", src, "-vn", "-c", "copy", "-movflags", "+faststart", "-f", "mp4", dst])
+
+
 def to_wav(src: str, dst: str, max_seconds: float):
     """Lossless 44.1 kHz stereo for the separation model (made from the original download, not from the MP3). At most
     max_seconds are written: a very long recording does not fill the disk before its length is known."""

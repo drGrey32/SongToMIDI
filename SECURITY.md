@@ -23,7 +23,7 @@ All connections use HTTPS with a certificate check. No code turns the certificat
 | The user types in the search field | `music.youtube.com` | The words, from the third letter. For one or two letters, the list of songs in the app is enough: they are sent only when it has fewer than 10 songs for them. Text that looks like a file path is never sent. |
 | The window opens | `music.youtube.com` | A search for the letter "a", so that the first search is fast. |
 | A wider search (few good results) | `www.youtube.com`, `api-v2.soundcloud.com` | The words. |
-| **Listen**, or **Convert song** | `www.youtube.com`, `*.googlevideo.com`, SoundCloud hosts | The address of the chosen recording. `cookies.txt` only when the user put one in the settings folder. |
+| The first 3 songs of a search and the song under the pointer (so that **Listen** starts at once), **Listen**, or **Convert song** | `www.youtube.com`, `*.googlevideo.com`, SoundCloud hosts | The address of the chosen recording. `cookies.txt` only when the user put one in the settings folder. |
 | The window shows a result | `i.ytimg.com`, `*.googleusercontent.com`, `*.ggpht.com`, `*.sndcdn.com` | A request for the album art. No other image host is allowed (content security policy). |
 | **Show lyrics**, or the lyrics are saved or sent to the keyboard | `lrclib.net` | The title and the artist, one time for each song. For a file of the user: the title and the artist that are in the file, or else its name without the folder. |
 | The user pastes a Spotify, Apple Music or Deezer link | `open.spotify.com`, `itunes.apple.com`, `api.deezer.com` | The ID of the song from the link. The share code (`?si=`) is not sent. |

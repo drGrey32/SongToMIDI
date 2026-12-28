@@ -36,7 +36,7 @@
       hello: (page) => get("/api/hello?page=" + x(page)),
       search: (q, wide, signal) => get("/api/search?q=" + x(q) + (wide ? "&wide=1" : ""), signal),
       quick: (q, signal) => get("/api/search?quick=1&q=" + x(q), signal),
-      preview: (song, warm) => get("/api/preview?song=" + x(song) + (warm ? "&warm=1" : "")),
+      preview: (song, how) => get("/api/preview?song=" + x(song) + (how ? "&" + how + "=1" : "")),         // how: "warm" or "whole"
       previewSrc: (id) => "/api/preview-audio?id=" + x(id) + "&t=" + x(token),
       resolve: (text) => post("/api/resolve", { text }),
       upload: (file) => sendFile("/api/upload", file),
@@ -479,7 +479,7 @@
 
   // ---- 1. Song ------------------------------------------------------------------------------------------------------
   const q = $("q"), results = $("results"), msg = $("search-message");
-  let found = [], active = -1, stale = false, searchSeq = 0, searchTimer = 0, slowTimer = 0;
+  let found = [], active = -1, stale = false, searchSeq = 0, searchTimer = 0, slowTimer = 0, firstTimer = 0;
 
   // As search.link_in: also a link with no "https://", or with words around it
   const looksLikeLink = (t) => /https?:\/\/\S/i.test(t) || /^spotify:\w+:\w/i.test(t.trim()) || /^([a-z0-9-]+\.)+[a-z]{2,}\/\S+$/i.test(t.trim());
@@ -571,11 +571,11 @@
         b.dataset.key = previewKey(s);
         b.addEventListener("click", (e) => { e.stopPropagation(); togglePreview(found[i]); });
         b.addEventListener("pointerdown", (e) => e.stopPropagation());
-        // The pointer on the button: get the sound now (some seconds), so it starts sooner after the click
-        // (after 300 ms on it: a pointer that only moves over the list must not ask YouTube for every song)
+        // The pointer rests on the row: ask YouTube about the song now, so the sound starts at once after the click
+        // (after 150 ms: a pointer that only moves over the list must not ask YouTube for every song)
         let rest = 0;
-        b.addEventListener("pointerenter", () => { rest = setTimeout(() => warmPreview(found[i]), 300); });
-        b.addEventListener("pointerleave", () => clearTimeout(rest));
+        li.addEventListener("pointerenter", () => { rest = setTimeout(() => warmPreview(found[i]), 150); });
+        li.addEventListener("pointerleave", () => clearTimeout(rest));
         b.addEventListener("focus", () => warmPreview(found[i]));
         const cell = el("div");
         cell.setAttribute("role", "gridcell");
@@ -589,6 +589,9 @@
       results.appendChild(li);
     });
     results.hidden = list.length === 0;
+    // The user stopped typing: the first songs are ready before the pointer comes to them
+    clearTimeout(firstTimer);
+    firstTimer = setTimeout(() => found.slice(0, 3).filter((s) => !s.path).forEach(warmPreview), 700);
     // The song that plays stays in the list, or it stops
     if (preview.key && !list.some((s) => previewKey(s) === preview.key)) stopPreview();
     paintPreview();
@@ -666,16 +669,23 @@
     }
   }
 
+  async function playPreview(s, seq, how) {
+    const r = await api.preview(s.id, how);
+    if (seq !== preview.seq) return;
+    player.src = api.previewSrc(r.id);
+    await player.play();
+  }
   async function startPreview(s) {
     const seq = ++preview.seq;
     preview.key = previewKey(s);
     preview.state = "loading";
     paintPreview();
     try {
-      const r = await api.preview(s.id);
-      if (seq !== preview.seq) return;
-      player.src = api.previewSrc(r.id);
-      await player.play();
+      try { await playPreview(s, seq); }
+      catch (e) {
+        if (e.name !== "NotSupportedError") throw e;
+        await playPreview(s, seq, "whole");                    // this web view cannot play a file that still grows
+      }
       if (seq !== preview.seq) return;
       preview.state = "playing";
       paintPreview();
@@ -687,9 +697,10 @@
   }
   const warmed = new Set();
   function warmPreview(s) {
-    if (warmed.has(s.id) || warmed.size > 40) return;
-    warmed.add(s.id);
-    api.preview(s.id, true).catch(() => warmed.delete(s.id));
+    const key = previewKey(s);
+    if (warmed.has(key) || warmed.size > 40) return;
+    warmed.add(key);
+    api.preview(s.id, "warm").catch(() => warmed.delete(key));
   }
   function togglePreview(s) {
     const on = preview.key === previewKey(s);

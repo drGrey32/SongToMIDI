@@ -117,18 +117,23 @@ def test_half_an_emoji_in_a_title_gives_an_answer(window, monkeypatch):
     assert status == 200 and body["songs"][0]["title"] == "Half ?"
 
 
-def test_a_sound_is_prepared_while_the_window_goes_on(window, monkeypatch):
+def test_a_sound_is_prepared_while_the_window_goes_on(window, tmp_path, monkeypatch):
     """The pointer on Listen: the answer comes at once, the work goes on behind it. The web view has 6 connections only."""
     call, backend, *_ = window
     started, go = threading.Event(), threading.Event()
 
-    class Slow:
-        def prepare(self, url):
-            started.set()
-            go.wait(5)
-            return "ready"
+    def ask(_url):
+        started.set()
+        go.wait(5)
+        return {}
 
-    monkeypatch.setattr(backend, "_get_previewer", Slow)
+    def fetch(_song, known, _folder, sound, _go_on):
+        assert known.result() == {}
+        sound.name = "ready"
+
+    from songtomidi.preview import Previewer
+
+    monkeypatch.setattr(backend, "previewer", Previewer(tmp_path / "preview", fetch=fetch, ask=ask))
     sid = backend._keep_song(Song("Song", "Band", "", 30.0, "https://youtu.be/1"))["id"]
     before = time.monotonic()
     assert call(f"/api/preview?song={sid}&warm=1")[:2] == (200, {"id": ""}) and time.monotonic() - before < 1
@@ -370,11 +375,11 @@ def test_the_quick_list_and_listening_to_a_result(window, tmp_path):
     sound.write_bytes(bytes(range(256)) * 40)
     made = []
 
-    def fetch(song, folder, name, go_on):
+    def fetch(song, _known, _folder, got, _go_on):
         made.append(song.url)
-        return str(sound)
+        got.path, got.size = str(sound), 10240
 
-    backend.previewer = Previewer(tmp_path / "preview", fetch=fetch)
+    backend.previewer = Previewer(tmp_path / "preview", fetch=fetch, ask=lambda _url: {})
     status, body, _ = call("/api/preview?song=" + qid)
     assert status == 200 and made == ["https://music.youtube.com/watch?v=x"]
     pid = body["id"]

@@ -120,10 +120,10 @@ def js_runtimes() -> dict:
     return runtimes
 
 
-def options(folder: str, name: str, hook, cookies: str | None = None, form: str = FORMAT) -> dict:
+def options(folder: str, name: str, hook, cookies: str | None = None) -> dict:
     opts = {
         **safe_options(),
-        "format": form,
+        "format": FORMAT,
         "format_sort": FORMAT_SORT,
         # "%" in a folder name is not a yt-dlp field
         "outtmpl": {"default": f"{folder.replace('%', '%%')}/{name.replace('%', '%%')}.%(ext)s"},
@@ -145,9 +145,27 @@ def options(folder: str, name: str, hook, cookies: str | None = None, form: str 
     return opts
 
 
+def _one(info: dict) -> dict:
+    """The song: a link to a list of songs gives its first one."""
+    return next(e for e in info["entries"] if e) if info.get("_type") == "playlist" and info.get("entries") else info
+
+
+def look_up(url: str, more: dict) -> dict:
+    """What the website says about this sound, with no download: for `download(known=)`."""
+    from yt_dlp import YoutubeDL
+
+    with private_cookies() as cookies, YoutubeDL({**options("", "", lambda _: None, cookies), **more}) as ydl:
+        info = _one(ydl.extract_info(url, download=False))
+    why = refuse_live(info)
+    if why:
+        raise ValueError(why)
+    return info
+
+
 def download(url: str, folder: str, on_progress: Callable[[int, int | None, float | None], None],
-             name: str = "original", form: str = FORMAT) -> Downloaded:
-    """The best audio stream of this form -> folder/<name>.<ext>. on_progress(done bytes, total bytes or None, bytes per second or None)."""
+             name: str = "original", more: dict | None = None, known: dict | None = None) -> Downloaded:
+    """Best audio stream -> folder/<name>.<ext>. on_progress(done bytes, total bytes or None, bytes per second or None). more: other options of
+    yt-dlp. known: the answer of look_up, so that the website is not asked again."""
     from yt_dlp import YoutubeDL
 
     from .audio import ffmpeg_exe
@@ -160,11 +178,9 @@ def download(url: str, folder: str, on_progress: Callable[[int, int | None, floa
             on_progress(done, d.get("total_bytes") or d.get("total_bytes_estimate"), d.get("speed"))
 
     try:
-        with private_cookies(folder) as cookies, YoutubeDL(dict(options(folder, name, hook, cookies, form),
-                                                                ffmpeg_location=ffmpeg_exe())) as ydl:
-            info = ydl.extract_info(url, download=True)
-            if info.get("_type") == "playlist" and info.get("entries"):
-                info = next(e for e in info["entries"] if e)
+        with private_cookies(folder) as cookies, YoutubeDL({**options(folder, name, hook, cookies), "ffmpeg_location": ffmpeg_exe(),
+                                                            **(more or {})}) as ydl:
+            info = _one(ydl.process_ie_result(known, download=True) if known else ydl.extract_info(url, download=True))
             dl = (info.get("requested_downloads") or [info])[0]
             path = dl.get("filepath") or dl.get("_filename") or ydl.prepare_filename(info)
         if not os.path.isfile(path):              # yt-dlp skipped it: a live stream, or larger than MAX_BYTES

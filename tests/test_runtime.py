@@ -1,6 +1,7 @@
 """The conversion when something goes wrong: graphics cards, memory, odd tracks, silence, long names, locked files."""
 import os
 import sys
+import threading
 import time
 import types
 from pathlib import Path
@@ -639,47 +640,108 @@ def test_keep_all_saves_the_audio_of_each_part(tmp_path):
         "Vocals - backing.wav", "Vocals - lead.wav", "Vocals.wav"]
 
 
-def test_listen_gets_the_sound_as_a_conversion_does(tmp_path, monkeypatch):
-    """Up to 0.46, the window's player asked YouTube for the whole sound at once, and YouTube refused it each time. The download of a conversion
-    works, so Listen uses it: with a second try, and with the other copies of the song."""
+def test_a_song_plays_while_it_still_downloads(tmp_path, monkeypatch):
+    """Owner, 2026-12-28: "the loading time when listening on the suggestions are way too slow". The website is asked before the click, and the player
+    gets the first bytes at once. When the quick way fails, the complete way follows, then the other copies of the song."""
     from songtomidi import preview
     from songtomidi.download import Downloaded
 
     song = Song("Yellow", "Coldplay", url="https://music.youtube.com/watch?v=x")
     other = Song("Yellow", "Coldplay", url="https://soundcloud.com/a/yellow")
-    asked, problems = [], []
+    asked, problems, more = [], [], threading.Event()
 
-    def download(url, folder, on_progress, name, form):
-        asked.append(url)
-        on_progress(1, 2, None)
-        assert form.startswith("bestaudio[format_id!*=drc][ext=m4a]")             # each window engine plays it
+    def ask(url, how=None):
+        asked.append((url, "quick" if how is None else "complete"))
+        return {"ext": "m4a", "protocol": "https"}
+
+    def download(url, folder, on_progress, name, how, known):
+        assert known["ext"] == "m4a" and how["nopart"] and how["fixup"] == "never"            # the file keeps its name and its bytes
         if problems:
             raise OSError(problems.pop(0))
         path = Path(folder) / f"{name}.m4a"
-        path.write_bytes(bytes(range(10)))
+        path.write_bytes(b"abcd")
+        on_progress(4, 10, None)
+        assert more.wait(5)
+        with path.open("ab") as f:
+            f.write(b"efghij")
         return Downloaded(str(path), "mp4a", 128, 10, 266)
 
     monkeypatch.setattr(preview, "download", download)
+    monkeypatch.setattr(preview, "look_up", ask)
     monkeypatch.setattr(preview, "other_copies", lambda s: [other] if s is song else [])
-    p = preview.Previewer(tmp_path / "preview")
-    pid = p.prepare(song)
-    status, headers, chunks, close = p.open(pid, "bytes=0-")                      # what the player of the window asks first
-    assert (status, b"".join(chunks)) == (206, bytes(range(10)))
-    close()
+    p = preview.Previewer(tmp_path / "preview", ask=ask)
+    assert p.look(song).result(5)["ext"] == "m4a" and asked == [(song.url, "quick")]          # the pointer is on the song: only a question
+    name = p.prepare(song)
+    status, headers, chunks, close = p.open(name, "bytes=0-")                                 # what the player of the window asks first
+    assert status == 206 and next(chunks) == b"abcd" and not more.is_set()                    # it plays before the download ends
     assert headers == {"Content-Type": "audio/mp4", "Accept-Ranges": "bytes", "Content-Length": "10", "Content-Range": "bytes 0-9/10"}
-    assert p.prepare(song) == pid and asked == [song.url]                         # one download for each song
-    (tmp_path / "preview" / f"{pid}.m4a").unlink()                                # the user emptied the cache
+    more.set()
+    assert b"".join(chunks) == b"efghij"
+    close()
+    assert p.prepare(song) == name and len(asked) == 1                                        # one question and one download for each song
+    (tmp_path / "preview" / f"{name}.m4a").unlink()                                           # the user emptied the cache
     with pytest.raises(preview.PreviewError):
-        p.open(pid)
+        p.open(name)
     problems[:] = ["HTTP Error 403: Forbidden", "HTTP Error 403: Forbidden"]
-    asked.clear()
-    assert p.prepare(song) != pid and asked == [song.url, song.url, other.url]
+    assert p.prepare(song) != name and asked[1:] == [(song.url, "complete"), (other.url, "complete")]
     p.clear()
-    assert not (tmp_path / "preview").exists()                                    # the window closed: nothing stays on the disk
-    with pytest.raises(preview.PreviewError):
-        p.prepare(other)                                                          # and no download goes on
+    assert not (tmp_path / "preview").exists()                                                # the window closed: nothing stays on the disk
     with pytest.raises(preview.PreviewError):
         p.prepare(Song("A file", url="file:///etc/passwd"))
+
+
+def test_a_sound_that_breaks_off_is_no_complete_sound(tmp_path):
+    """The internet stops in the middle of a song: the player must not wait for the rest for ever, and the next click starts again."""
+    from songtomidi.preview import Previewer, PreviewError
+
+    song, times = Song("Yellow", "Coldplay", url="https://music.youtube.com/watch?v=x"), []
+
+    def fetch(_song, _known, folder, sound, _go_on):
+        times.append(1)
+        folder.mkdir(exist_ok=True)
+        path = folder / f"{sound.name}.m4a"
+        path.write_bytes(b"abcd")
+        sound.path, sound.size = str(path), 10
+        sound.ready.set()
+        raise ConnectionError("the internet stopped")
+
+    p = Previewer(tmp_path / "preview", fetch=fetch, ask=lambda _url: {})
+    for n in (1, 2):
+        try:
+            name = p.prepare(song)
+        except ConnectionError:                               # the internet stopped before the answer
+            continue
+        *_, chunks, close = p.open(name)
+        with pytest.raises(PreviewError, match="the internet stopped"):
+            list(chunks)
+        close()
+        assert len(times) == n
+
+
+def test_youtube_is_asked_the_quick_way_first(monkeypatch):
+    """The quick way needs no JavaScript program. yt-dlp itself says which services answer so: when it changes them, this follows."""
+    from yt_dlp.extractor.youtube import YoutubeIE
+
+    from songtomidi import preview
+
+    asked = []
+
+    def look_up(url, how):
+        asked.append(how)
+        if "extractor_args" in how:
+            raise ValueError("Sign in to confirm your age")
+        return {"ext": "m4a"}
+
+    monkeypatch.setattr(preview, "look_up", look_up)
+    monkeypatch.setattr(preview, "cookies_file", lambda: None)
+    assert preview.ask("https://music.youtube.com/watch?v=x") == {"ext": "m4a"}
+    assert asked[0]["extractor_args"]["youtube"]["player_client"] == list(YoutubeIE._DEFAULT_JSLESS_CLIENTS) and asked[0]["js_runtimes"] == {}
+    assert asked[1:] == [preview.HOW]
+    asked.clear()
+    preview.ask("https://soundcloud.com/a/b")
+    monkeypatch.setattr(preview, "cookies_file", lambda: "cookies.txt")                       # the quick services do not know the user
+    preview.ask("https://music.youtube.com/watch?v=x")
+    assert asked == [preview.HOW, preview.HOW]
 
 
 def test_the_parts_that_a_player_asks_for():

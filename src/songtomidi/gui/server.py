@@ -1604,23 +1604,19 @@ class Backend:
                 self.previewer = Previewer(cache_dir() / "preview")
             return self.previewer
 
-    def preview(self, sid: str, warm: bool = False) -> dict:
-        """Get the sound of a search result (some seconds): the window then plays /api/preview-audio?id=... warm: only start this work. The answer
-        comes at once, because the web view has 6 connections for all requests."""
-        if warm:
-            def start():
-                with contextlib.suppress(ApiError):               # the click on Listen tells the user
-                    self.preview(sid)
-
-            threading.Thread(target=start, daemon=True, name="preview").start()
-            return {"id": ""}
+    def preview(self, sid: str, warm: bool = False, whole: bool = False) -> dict:
+        """Get the start of the sound of a search result: the window then plays /api/preview-audio?id=... warm: only ask the website about the
+        song. The answer comes at once, because the web view has 6 connections for all requests. whole: see Previewer.prepare."""
         from ..search import is_network_error
 
         song = self._song(sid)
         if song.path or not song.url:
             raise ApiError("This song is a file on this computer.", status=400)
+        if warm:
+            self._get_previewer().look(song)                      # the click on Listen tells the user about a problem
+            return {"id": ""}
         try:
-            return {"id": self._get_previewer().prepare(song)}
+            return {"id": self._get_previewer().prepare(song, whole)}
         except Exception as e:
             log.warning("no preview for %s: %s", song.url, e)
             from ..download import problem
@@ -1822,7 +1818,7 @@ def make_server(backend: Backend, port: int = 0) -> ThreadingHTTPServer:
                 if name == "options":
                     return backend.options(q("song"))
                 if name == "preview":
-                    return backend.preview(q("song"), q("warm") == "1")
+                    return backend.preview(q("song"), q("warm") == "1", q("whole") == "1")
                 if name == "score":
                     return backend.score()
                 if name == "yamaha":

@@ -69,7 +69,7 @@ change the window. These values override your own taste.
   `tools/popular_songs.py`: run it again one or two times a year) with no request, from the first letter (owner, 2026-12-26); `find()` searches for the completed
   words (`Hint.searches`). Both have one order (`_rank`, `strength`): the number of plays first, times `popular.FIRST` for the language (English and
   Filipino first, then Spanish, no songs from India: owner, 2026-12-26). The wide search adds YouTube and
-  SoundCloud through yt-dlp. `preview.py`: **Listen** on a result: the same download as a conversion, in a file (`/api/preview-audio`, HTTP Range). Never give the player an address of YouTube: it refuses that. `download.py` picks the stream (`FORMAT`, `FORMAT_SORT`) and
+  SoundCloud through yt-dlp. `preview.py`: **Listen** on a result: yt-dlp writes a file, and the player gets it while it still grows (`/api/preview-audio`, HTTP Range). The question to YouTube comes before the click, the quick way first (owner, 2026-12-28: "way too slow"). Never give the player an address of YouTube: it refuses that. `download.py` picks the stream (`FORMAT`, `FORMAT_SORT`) and
   classifies errors (`problem()`); `pipeline._download_some_copy` tries other copies after a failed download.
 - `pipeline._passes`: what the note writer hears in one go, and which track gets each note. A left and a right guitar are one pass (as exact as two, half of the time). With Medium quality,
   guitar, piano and the other instruments are one pass, and the names of the note writer say who plays: that model puts one instrument into two or three tracks. Measure before you change it (EXPERTS, How exact is the result).

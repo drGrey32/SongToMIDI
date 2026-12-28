@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import difflib
 import html
+import importlib
 import json
 import logging
 import math
@@ -374,9 +375,10 @@ class Searcher:
         return getattr(self._client(), method)(*args, **kw)
 
     def warm(self):
-        """At the start of the window: load the search parts and open the connection, so the first search is fast."""
+        """At the start of the window: load the search parts and open the connection, so the first search and the first sound are fast."""
         self._popular("a")
         try:
+            importlib.import_module("yt_dlp.extractor.youtube")
             self._ytm("get_search_suggestions", "a")
         except Exception as e:  # noqa: BLE001
             log.info("search warm-up: %s", e)
