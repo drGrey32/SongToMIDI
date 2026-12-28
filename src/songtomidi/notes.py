@@ -252,8 +252,21 @@ DRUM_LIMIT = 0.5
 STROKES = {(38, 40): 0.35, (37,): 0.35, (39,): 0.35}                                       # snares, side stick, hand claps: one stroke is one of them
 DOUBTFUL = {**STROKES, (41, 43, 45, 47, 48, 50): 0.4, (49, 52, 55, 57): 0.4, (51, 53, 59): 0.4}         # toms, crashes, rides
 DRUM_LIMITS = {key: limit for keys, limit in {**DOUBTFUL, (35, 36): 0.55, (54, 69, 70, 82): 0.6}.items() for key in keys}
+# Congas and bongos: the drum model hears them, but its values are low. A low value counts where some clear hits are near.
+HANDS, HAND_LIMIT, HAND_SURE, HAND_LEAST = (60, 61, 62, 63, 64), 0.12, 0.35, 4
+AROUND_S = 10.0         # near: less than this before or after
 SURE_SHARE = 0.3        # doubtful hits of one of these kinds count when this part of all its hits is over DRUM_LIMIT: the song has this drum
 DRUM_FPS = 50
+
+
+def _hands(p: np.ndarray, lanes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(frame, lane) of the hits of congas and bongos, one at a time. p: how sure the drum model is of each lane in each frame"""
+    best = p[:, lanes].max(1, initial=0.0)
+    before, after = np.pad(best, 1)[:-2], np.pad(best, 1)[2:]
+    at = np.flatnonzero((best >= HAND_LIMIT) & (best > before) & (best >= after))
+    clear, far = at[best[at] >= HAND_SURE], AROUND_S * DRUM_FPS
+    at = at[np.searchsorted(clear, at + far, "right") - np.searchsorted(clear, at - far) >= HAND_LEAST]
+    return at, lanes[p[np.ix_(at, lanes)].argmax(1)] if len(at) else at
 
 
 def drum_hits(kit: np.ndarray, more: np.ndarray, loud: np.ndarray, keys: list[int], peaks) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -273,7 +286,11 @@ def drum_hits(kit: np.ndarray, more: np.ndarray, loud: np.ndarray, keys: list[in
         mine = np.isin(keys[lane], kind)
         if mine.any() and sure[mine].mean() < SURE_SHARE:
             stays[mine & ~sure] = False
-    at, lane = at[stays], lane[stays]
+    stays &= ~np.isin(keys[lane], HANDS)
+    hands = _hands(p, np.flatnonzero(np.isin(keys, HANDS)))
+    at, lane = np.concatenate([at[stays], hands[0]]), np.concatenate([lane[stays], hands[1]])
+    order = np.argsort(at, kind="stable")
+    at, lane = at[order], lane[order]
     before, here, after = p[np.maximum(at - 1, 0), lane], p[at, lane], p[np.minimum(at + 1, n - 1), lane]
     top = 2 * (here - np.minimum(before, after))                          # between two frames of 20 ms: 3 ms from the true time, not 5.5
     move = np.clip((after - before) / np.where(top > 1e-6, top, np.inf), -0.5, 0.5)

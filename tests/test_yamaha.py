@@ -1101,9 +1101,9 @@ def test_a_last_chorus_in_a_higher_key_comes_back_to_the_key_of_the_song():
 
 
 def in_chords(text, up=0):
-    """"C G Am" -> the chords, one bar each."""
-    names = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-    return [C.Chord((names[c[0]] + up) % 12, C.MIN if c.endswith("m") else C.MAJ) for c in text.split() for _ in range(4)]
+    """"C G Am7" -> the chords, one bar each."""
+    names, kinds = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}, [t[0] for t in C.TYPES]
+    return [C.Chord((names[c[0]] + up) % 12, kinds.index(c[1:])) for c in text.split() for _ in range(4)]
 
 
 @pytest.mark.parametrize("up", [1, 2])
@@ -1137,6 +1137,65 @@ def test_a_guitar_with_no_thirds_gets_the_chords_of_the_key():
     beats = np.arange(97) / 2
     found = C.find([PartIn("Guitar", "guitar", False, np.array(rows, float), 30)], beats, np.arange(97) % 4, 4)
     assert [c.name() for c in found[:16:4]] == ["Em", "C", "G", "D"]
+
+
+def heard_chords(names: str, beat: float = 0.5) -> np.ndarray:
+    """What the network says (chords.hear) for one chord in each bar of four beats: 80 % sure"""
+    frames = np.zeros((round(len(names.split()) * 4 * beat * C.HEARD_FPS), sum(C.SPLIT)), np.float32)
+    for bar, c in enumerate(in_chords(names)[::4]):
+        triad, seventh = C.HEARD_AS[C.TYPES[c.kind][0]]
+        a, b = (round((bar + x) * 4 * beat * C.HEARD_FPS) for x in (0, 1))
+        frames[a:b, 1 + 12 * C.TRIADS.index(triad) + c.root] = 0.8
+        frames[a:b, sum(C.SPLIT[:2]) + C.SEVENTHS.index(seventh)] = 0.8
+    return frames
+
+
+def test_the_notes_and_the_network_find_the_chords_together():
+    """The note writer missed the sevenths and one third. The network heard them, but it took one chord for another one."""
+    song_, beats = in_chords("Am7 Fmaj7 C G7 " * 3), np.arange(49) / 2
+    rows = [[2.0 * b, 2.0 * b + 1.9, 48 + c.root + x, 80] for b, c in enumerate(song_[::4]) for x in C.TYPES[c.kind][1][:3] if b != 6 or x == 0]
+    rows += [[2.0 * b, 2.0 * b + 1.9, 36 + c.root, 80] for b, c in enumerate(song_[::4])]
+    part = [PartIn("Piano", "piano", False, np.array(rows, float), 0)]
+    find = lambda answer: [c.name() for c in C.find(part, beats, np.arange(49) % 4, 4, answer)[::4]]
+    assert "Am7" not in find(None) and find(heard_chords("Am7 Fmaj7 C G7 Am7 Fmaj7 C G7 Am7 Em C G7")) == ["Am7", "Fmaj7", "C", "G7"] * 3
+    assert find(heard_chords("Am7 Fmaj7"))[:2] == ["Am7", "Fmaj7"]                 # the recording ends before the beats
+    low = heard_chords("Am7 Fmaj7 C G7")
+    low[round(4 * C.HEARD_FPS):round(6 * C.HEARD_FPS), C.SPLIT[0] + 1 + 4] = 0.9        # an E in the bass of the third bar
+    assert find(low)[:4] == ["Am7", "Fmaj7", "C/E", "G7"]
+    assert set(C.HEARD_AS) == {t[0] for t in C.TYPES if t[2] is not None}
+
+
+def test_a_break_and_the_end_of_the_recording_have_no_new_chord():
+    """Two bars of drums alone: the network hears no chord there, so the chord before goes on. After the end of the recording it says nothing."""
+    beats, song_ = np.arange(49) / 2, in_chords("Am7 Fmaj7 C G7 " * 3)
+    rows = [[2.0 * b, 2.0 * b + 1.9, 48 + c.root + x, 80] for b, c in enumerate(song_[::4]) for x in C.TYPES[c.kind][1] if b not in (6, 7)]
+    answer = heard_chords("Am7 Fmaj7 C G7 Am7 Fmaj7 C G7 Am7 Fmaj7 C G7")
+    at = lambda s: round(s * C.HEARD_FPS)
+    answer[at(12):at(16)] = 0.01
+    answer[at(12):at(16), 0], answer[at(12):at(16), 1 + 12 * 2 + 6] = 0.7, 0.2                    # no chord, or perhaps F#sus4
+    answer = answer[:at(23)]                                                                     # the last bar has one second of sound
+    answer[at(22):, C.SPLIT[0] + 1 + 11] = 0.3                                                   # not sure of the B in the bass of G7
+    found = C.find([PartIn("Piano", "piano", False, np.array(rows, float), 0)], beats, np.arange(49) % 4, 4, answer)
+    names = [c.name() for c in found[::4]]
+    assert names[:6] == ["Am7", "Fmaj7", "C", "G7", "Am7", "Fmaj7"] and names[8:] == ["Am7", "Fmaj7", "C", "G7"]
+    assert set(names[6:8]) <= {"Fmaj7", "Am7"}
+
+
+def test_the_network_hears_a_chord():
+    pytest.importorskip("torch")
+    from songtomidi import chordnet as N
+
+    rate, calls = 44100, []
+    t = np.arange(rate * 30) / rate
+    tones = lambda root: sum(np.sin(2 * np.pi * 440 * 2 ** ((root + x - 69) / 12) * k * t) / k for x in (0, 7, 12, 16, 19) for k in range(1, 6))
+    x = np.where(t < 15, tones(48), tones(53)) * 0.1                                    # C, then F
+    spec = N.spectrogram(x, rate)
+    y = N.listen(spec, "cpu", lambda i, n: calls.append((i, n)))
+    assert y.shape == (len(spec), sum(C.SPLIT)) and abs(len(y) / C.HEARD_FPS - 30) < 0.1 and calls == [(1, 2), (2, 2)]
+    assert np.allclose(y[:, :C.SPLIT[0]].sum(1), 1, atol=1e-3)
+    at = lambda s: int(y[round(s * C.HEARD_FPS), 1:C.SPLIT[0]].argmax())
+    assert [at(s) for s in (5, 25)] == [0, 5]
+    assert N.listen(N.spectrogram(np.zeros(100, np.float32), rate), "cpu", lambda *_: None).shape[1] == sum(C.SPLIT)      # a very short sound
 
 
 def test_the_names_of_the_chords_fit_the_key():

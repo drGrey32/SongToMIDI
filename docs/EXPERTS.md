@@ -15,7 +15,9 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 | Sounds | Hears what each instrument sounds like and gives its track the nearest sound | [CED-tiny](https://huggingface.co/mispeech/ced-tiny) (comes with SongToMIDI), `sounds.py`, `library.py`, `keyboards.py` |
 | Beats | Listens to the whole recording and finds the beats and the bar lines | [Beat This!](https://github.com/CPJKU/beat_this) (the small model comes with SongToMIDI), `beats.py` |
 | Score | Finds the time signature and the key; writes the score sheet and MusicXML | `score.py` |
-| Sections | Finds the chords, the parts of the song and the sections for a Yamaha keyboard | [All-In-One](https://github.com/mir-aidj/all-in-one) (comes with SongToMIDI), `chords.py`, `sections.py`, `variations.py`, `yamaha.py` |
+| Voice and bass | Measures the pitch of the singer and of the bass, and chooses their notes with it | [SwiftF0](https://github.com/lars76/swift-f0) (comes with SongToMIDI), `singer.py` |
+| Chords | Listens to the whole recording and finds the chord of each beat, together with the notes | The network of [Jiang and others 2019](https://pypi.org/project/lv-chordia/) (comes with SongToMIDI), `chords.py` |
+| Sections | Finds the parts of the song and the sections for a Yamaha keyboard | [All-In-One](https://github.com/mir-aidj/all-in-one) (comes with SongToMIDI), `sections.py`, `variations.py`, `yamaha.py` |
 | Finish | Keeps the MIDI file, the recording and the sound of each instrument (Ogg Vorbis) in the cache folder. The window saves only the files that the user chooses, from there; the terminal version writes its files now | `pipeline._keep`, `saving.py` |
 
 | Separation setting | Model | Tracks |
@@ -66,8 +68,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   guitars and the strings that leaked in, and it often gives the bass itself another name ("synth lead"). Up to 0.39 the part with the most notes became the bass when no part
   had the name of a bass: in 5 of the first 24 test songs, this was a leak. Now the loudness of each note in the track decides. In the 28 test songs, the notes that the bass plays are 0
   to 18 dB under the loud notes of the track, and the leaks 25 to 50 dB: a note that is 24 dB softer is not the bass. Then: one note at a time (of two notes that start together, the
-  lower one, except when it is much less sure), no high note over a low one, and the octave of the recording (`audio.PitchLevels.below`): when the tone one octave under the notes is
-  nearly as strong as their strongest tone (-10 dB, the middle of 61 notes), the bass sounds there. In 2 of 28 songs, the whole bass was written one octave too high.
+  lower one, except when it is much less sure), and no high note over a low one.
   Measured on 48 pieces of 20 s from 48 songs (RWC Popular, Medium; starts within 60 ms), the rule was made on the first 28:
 
   | Bass, F1 (part of the written notes that is correct) | 0.39 | 0.40 |
@@ -76,9 +77,29 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | The same, in any octave | 0.78 (72 %) | 0.92 (94 %) |
   | The 20 songs that the rule has not seen | 0.65 (60 %) | 0.77 (79 %) |
   | The same, in any octave | 0.83 (79 %) | 0.93 (94 %) |
+  **The octave of the bass** (`singer.in_octave`, 0.41): the pitch meter of the singer (below) also hears the bass, two times as fast, because it does not know tones under 47 Hz. When it measures a tone one octave higher or lower
+  than the written note, the note goes there. In 2 of the 48 songs, the true notes that people wrote are one octave away from the recording; without them, the exact notes have F1 0.88 (0.40: 0.87, with a rule about the strength of
+  the tone one octave lower, which is withdrawn). On the three songs of the table of the four qualities, the old rule was wrong for one of them: 0.56, 0.73 and 0.70 (Best, Medium, Quick) become 0.91, 0.93 and 0.93. On 15 more songs that no rule had seen, nothing changes (0.86 and 0.86): nearly none of them has this error. In one more song,
+  the recording has the tone one octave under the notes of people (-11 dB; in other songs -24 to -43 dB). **Tested and not used:** the notes 1 to 6 s around a note decide with it (0.87, not 0.88, and 0.87, not 0.86, on the unseen songs).
   A "double bass" in the Other track next to a real bass is the left hand of the piano, or the low strings of a guitar (67 of its 75 notes in a test song): these notes go to that instrument (`merge._second_bass`).
 - **Soft notes in the Vocals track** (`merge._drop_soft`, 0.40): a note that is 24 dB softer than the singer is an instrument that leaked in, above all where nobody sings. On 26 test songs,
   59 % of the written notes are correct now, not 52 %, and 66 % of the sung notes are found, not 67 % (starts within 0.1 s, in any octave).
+- **One singer sings one note at a time** (`singer.py`, 0.41). The note writer hears the Vocals track as an instrument with many voices: it also writes the instruments that leaked in, the overtones and the echo. A very small network for the
+  pitch of one voice, SwiftF0 (14,386 numbers, 135 KB, MIT licence), measures the singer 62 times a second: on the Vocals tracks of Medium it is right in 90 % of the sung time, and it needs 0.4 s for 20 s of sound. Then each moment belongs to
+  the note of the note writer that has this pitch, a note is as long as the voice holds its pitch, and a pitch that the singer holds for 0.18 s and that has no note gets one. The note writer still says when most notes start: from the pitch alone, each
+  glide from note to note would be some short notes. Only for the lead vocals, or for a song in which the voices model looked for backing vocals and found none (`Stem.one_singer`): else a second voice would be lost. Measured with the pitch of the singer that people corrected (RWC Popular, each 10 ms, Medium, pieces of 20 s):
+
+  | Voice, exact octave | 0.40 | 0.41 |
+  |---|---|---|
+  | 27 songs: the part of the written time that is the note of the singer | 42 % | 82 % |
+  | The part of the sung time that has its note | 77 % | 75 % |
+  | 20 more songs, which no rule had seen: the part of the written time that is the note of the singer | 50 % | 84 % |
+  | ... F1 of all 20, and of the worst of them | 0.61, 0.37 | 0.80, 0.73 |
+  | Starts of notes that are correct (0.1 s, in any octave) | 46 % | 70 % |
+  | Starts that are found | 67 % | 62 % |
+
+  The true MIDI notes of the voices in RWC are often one or two octaves too high: in 11 of 14 songs, the octave of SongToMIDI agrees with the measured pitch. The places of the words of the lyrics are as exact as before (4 songs, 850 words: 0.21 s in the
+  middle, 0.40: 0.22 s). **Tested and not used:** the voice of another separation model (Quick), or the mean of both, for the notes of Medium: with the pitch meter there is no difference; the notes from the pitch alone (starts: F1 0.53, not 0.66).
 - **Second strikes:** when an earlier note of the same pitch still sounds and the note writer is not sure of the new one (a
   confidence under 75 % of the median of the part), SongToMIDI measures the pitch in the audio of the track just before and
   just after the start (FFT, harmonics 1, 3 and 5). When it gets less than 3 dB louder, nobody played the note: the earlier
@@ -97,7 +118,12 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | 0.40 | 95 / 89 % | 71 / 85 % | 91 % | 89 / 81 % | 65 / 69 % | 36 / 71 % | 0.834 |
 
   The limits are chosen on these pieces. With limits from other songs (6 groups), the snare has F1 0.774 (0.39: 0.749), the cymbals 0.658 (0.633) and the toms 0.461 (0.395). A first try with 0.25 for the snare was better
-  on 27 songs and worse on the 19 others. A song that is not separated keeps the limits of dettato: there, the lower ones give more wrong hits than correct ones. Congas, bongos and bells are nearly never found (2 %).
+  on 27 songs and worse on the 19 others. A song that is not separated keeps the limits of dettato: there, the lower ones give more wrong hits than correct ones.
+- **Congas and bongos** (`notes._hands`, 0.41). Up to 0.40 nearly none were found. The drum model hears them, but it is only 0.13 sure in the middle, and no fixed limit works. Now a value of 0.12 is enough when 4 clear hits (0.35) are less than
+  10 s away. In 48 pop pieces, 9 have hand drums: 46 % of their hits are found (0.40: 9 %), 94 % of the written ones are correct, and none of the 39 others gets one. In 28 pieces of other genres (RWC Genre), which no rule had seen: 37 % (0.40: 19 %),
+  75 % correct, one wrong song. In 17 more pop songs, the model hears no conga at all in the 2 songs that have them, and one song without congas gets some, as in 0.40. All kinds of drums together, F1 with the exact kind: 0.705 to 0.722, and 0.526 to 0.556 in the other genres.
+  **Tested and not used:** the same rule for cowbells, triangles, wood blocks and toms; a rule against a shaker or a tambourine that is only the hi-hat (`merge._one_key` does it already); a ride cymbal only where it is surer than the hi-hat (0.696 to
+  0.708 on 17 songs, 0.573 to 0.567 on 28 others).
 - **One key for each drum hit** (`merge._one_key`): the drum model writes one snare hit as two kinds of snare (38 and 40), and a hi-hat
   hit also as a cabasa or a tambourine, with a probability just over its limit. SongToMIDI keeps one kind of snare, one kind of hi-hat
   at a time, and removes a shaker or tambourine whose hits are at least 90 % at a hi-hat hit, if it is not clearly louder than the hi-hat.
@@ -157,11 +183,23 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   types gets points for its notes and loses points for all others; the bass speaks for the root. Bars that come again in a phrase of 4 bars
   share what was heard (as in Mauch 2009), so a wrong note in one verse does not change its chord. A Viterbi path pays less for a new
   chord on a bar line than inside a bar. A chord with no third (a guitar that plays root and fifth) gets the third of the key.
-  Measured on 100 pop songs with chords marked by people (RWC Popular, only for this test; the notes had 20 % errors on purpose): the
-  root and the third are correct in 80 % of the time (0.18: 78 %), in 74 % with twice as many errors (0.18: 66 %). Two people
-  agree on about 75 %.
+  **The recording says it too** (`chords.hear`, `chordnet`, 0.41): five small networks (500,000 numbers each, MIT licence, trained by their makers on 1,217 songs) listen to the whole recording in pieces of 23 s. What they say for each chord is added to
+  what the notes say, with the same weight. The two make different errors: together they are better than each of them. The networks also know the bass note of a chord (C/E) and its third, so with them the rule for chords with no third
+  is not necessary. Where the network is 50 % sure that a beat has no chord (drums alone, a break), the chord before it goes on. Each of the 5 networks has learned from 4 of 5 parts of these songs, and the 100 test songs are probably in it. So the numbers below use for each song only the one network that knows it least: probably the one that did not learn from it;
+  SongToMIDI uses all five, which is a little better. Chords marked by people (RWC Popular, only for this test):
+
+  | The part of the time that is correct | The notes alone (0.40) | With the network | The network alone |
+  |---|---|---|---|
+  | Root and third, 22 pieces with the notes of SongToMIDI | 84 % | 89 % | 84 % |
+  | Root, third and seventh, the same pieces | 65 % | 71 % | 67 % |
+  | Root and third, 100 songs, 20 % of the true notes missing | 81 % | 86 % | 85 % |
+  | Root, third and seventh, 100 songs | 57 % | 66 % | 65 % |
+  | The bass note of the correct chords | 94 % | 96 % | |
+
+  It takes about 20 s of one processor core for a song of 4 minutes, next to the other work of Combine. **Tested and not used:** the whole song at once (86 %, in pieces 87 %, on 13 songs), pieces that overlap (the same, two times the work), more or less
+  weight for the network, and its chord changes for the bar lines (93 of 100 songs correct with and without).
 - **Key:** the chords say which of the 12 scales the song uses, the notes decide between major and minor and between scales that fit equally
-  well. On the same 100 songs, the key signature is correct for 87 (from the notes alone: 81). A last chorus that is 1 or 2 semitones higher
+  well. On the same 100 songs, the key signature is correct for 88 (from the notes alone: 81). A last chorus that is 1 or 2 semitones higher
   is found with the same method (98 % of the bars): the style uses it in the key of the song.
 - **Sections** (`sections.py`): the All-In-One network (Kim and Nam 2023; 4 networks of 300,000 numbers, trained by their makers on 912
   songs) hears the separated bass, drums, vocals and other instruments. It says for each hundredth of a second how sure it is that
@@ -571,13 +609,16 @@ which no test had used before) went through the whole program with each quality.
 |---|---|---|---|---|
 | Drums | 0.98 (97 %) | 0.98 (97 %) | 0.98 (97 %) | 0.88 (81 %) |
 | Bass, in any octave | 0.91 (94 %); 0.36: 0.87 (86 %) | 0.93 (97 %); 0.36: 0.82 (74 %) | 0.93 (97 %); 0.36: 0.75 (63 %) | 0.78 (66 %) |
-| Voice, in any octave | 0.92 (93 %); 0.36: 0.89 (87 %) | 0.78 (68 %); 0.36: 0.77 (67 %) | 0.87 (83 %); 0.36: 0.81 (73 %) | 0.79 (72 %) |
+| Bass, in the exact octave (0.41) | 0.91 (94 %); 0.40: 0.56 | 0.93 (96 %); 0.40: 0.73 | 0.93 (96 %); 0.40: 0.70 | |
+| Voice, in any octave (0.41) | 0.88 (92 %); 0.40: 0.91 (93 %) | 0.87 (90 %); 0.40: 0.78 (69 %) | 0.89 (94 %); 0.40: 0.87 (83 %) | 0.79 (72 %) |
+| Pitch of the lead singer over the time, exact octave (0.41) | 0.72; 0.40: 0.68 | 0.74; 0.40: 0.56 | 0.75; 0.40: 0.62 | |
 | Guitars, piano, strings and others together | 0.75 (74 %) | 0.72 (70 %) | 0.74 (72 %); 0.36: 0.70 (71 %) | 0.65 (75 %, but only 57 % of the notes are there) |
 | Correct piano notes that are on the piano track | 74 % | 76 % | 89 % | 88 % |
 | Correct guitar notes that are on the guitar track | 60 % | 61 % | 38 % | 49 % |
 | Correct notes of the other instruments that are on their track | 64 % | 56 % | 65 % | 65 % |
 | All correct notes that are on the track of their instrument | 66 % | 68 % | 63 % | 70 % |
 
+In 0.41 the voice and the bass got their notes with the pitch meter (`singer.py`) from the same tracks; the rest is the run of 0.40. The complete program of 0.41 with Medium gives the same numbers: drums 0.98, bass 0.93, voice 0.87, the others 0.72. With Best, the voice loses some notes of the second voice, which the true notes have too: 1 of 114 notes of the lead singer is lost.
 (0.36 had 0.77 for the guitars, piano and strings of Best: measured with these three tracks alone, without the clean-up against the voice and the bass.) Two complete songs (RWC Popular 8 and 90) with Medium and Quick gave the same picture in 0.34: bass 0.87 and 0.89 with Medium, 0.97 and 0.95 with Quick; guitars, piano and others 0.75 and 0.59, 0.75 and 0.58. With Quick,
 the note writer itself gives the notes of the guitar, the piano and the strings to different tracks; only their sound is one file. The published
 numbers of the separation (SDR in dB, more is cleaner; the sets of songs are not the same): Medium has 8.5 for drums, 10.1 for bass and 9.6 for the voice, Quick 9.4, 11.6 and 9.9 (the list in audio-separator), and the newest version of
@@ -595,6 +636,11 @@ is in the recording, and the true notes that people wrote have another octave th
 
 **What the wrong notes are** (0.40; 28 pieces of 20 s from 28 songs of RWC Popular, Medium, after the clean-up, guitar, piano, strings and others together): of 7,815 written notes, 59 % are the true note. 17 % have the right name in another
 octave (most of them one octave under a true note, and the recording has them: see above), 13 % are a second start of a note that sounds, 4 % belong to the bass or the voice, and 6 % are in no true part.
+
+**The limit of the note writer** (0.41). A trained judge that sees 104 signs of each written note (all numbers of the note writer around it, its loudness in each track, the beat, the bar before and after it, the notes of the bass and the voice) and learns
+from some of the 28 songs what a wrong note is, brings F1 0.576 to 0.590 on the others; with the chords of the recording 0.591. So the information is not in the sound that SongToMIDI has. The wrong notes are musical: 69 % of them are in the chord of the
+song at that moment (the correct ones: 74 %). To hear each piece also one semitone higher and lower: 0.583 to 0.582. Long notes of strings and pianos are often written as two or more (a held note of 1 s or more has 34 % of its length in the middle): half of these
+second starts are real ones of another instrument, and no sign tells them apart (0.71 where 0.5 is chance).
 
 **Tested and not used** (0.40): networks for one instrument (guitar, piano, bass and saxophone, [MIT licence](https://huggingface.co/xavriley/midi-transcription-models)): on separated tracks of songs, the one for the guitar has F1 0.37 where the note writer has 0.57, and the one for the bass 0.70 where SongToMIDI has 0.80 on the same songs; to
 let the note writer hear guitar, piano and strings a second time in the song without the drums (0.556 to 0.561, for a third more time); 12 signs in the sound that a note starts again (0.70 where 0.5 is chance: half of the notes that it removes are

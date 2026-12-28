@@ -73,11 +73,12 @@ change the window. These values override your own taste.
   classifies errors (`problem()`); `pipeline._download_some_copy` tries other copies after a failed download.
 - `pipeline._passes`: what the note writer hears in one go, and which track gets each note. A left and a right guitar are one pass (as exact as two, half of the time). With Medium quality,
   guitar, piano and the other instruments are one pass, and the names of the note writer say who plays: that model puts one instrument into two or three tracks. Measure before you change it (EXPERTS, How exact is the result).
-- `pipeline.Beside`: what needs only the audio files (the beats, the parts of the song, the sound files) runs next to the clean-up of the notes: Combine and Save
+- `pipeline.Beside`: what needs only the audio files (the beats, the chords, the parts of the song, the sound files) runs next to the clean-up of the notes: Combine and Save
   need a third less time. The result must stay the same as one after the other.
 - `names.py`: the names of the tracks, as on the mixer of a studio ("Strummed acoustic guitar", "Low strings"). Two tracks never have the same name.
-- The loudness of a note in its own track says who plays it, not its name and not the number of notes: `merge._one_bass` (the Bass track holds one bass, one note at a time, in the octave of the
-  recording) and `merge._drop_soft` (vocals). `notes.drum_hits` decides about the drum hits of a separated track. Choose a limit on some songs and measure it on songs that it has not seen: a snare limit of 0.25 was better on 27 songs and worse on 19 others (EXPERTS).
+- `singer.py`: the lead vocals and the bass have one note at a time, and a very small network (`swiftf0/`, MIT, no download) measures their pitch. It chooses the notes of the singer (`sing`) and the octave of the bass (`in_octave`). Backing vocals keep all
+  notes. Measure the voice with the pitch of the singer in Hz (RWC melody annotations), not with MIDI notes: people often wrote them one octave too high.
+- The loudness of a note in its own track says who plays it, not its name and not the number of notes: `merge._one_bass` (the Bass track holds one bass, one note at a time) and `merge._drop_soft` (vocals). `notes.drum_hits` decides about the drum hits of a separated track. Choose a limit on some songs and measure it on songs that it has not seen: a snare limit of 0.25 was better on 27 songs and worse on 19 others (EXPERTS). Measure the complete chain: a new rule against doubled shakers did what `merge._one_key` did already.
 - `merge.plan` cleans and splits the parts (leaks, ghosts, lead/backing, left/right, melody/chords). `dynamics.py`:
   the fade-out at the end (turned up for the note writer), velocities from the real level of each track, and the last
   notes that ring on (`pipeline._dynamics`, after `plan`).
@@ -102,7 +103,7 @@ change the window. These values override your own taste.
   made-up notes where the song has its own; only a hole of the note writer, a song with no drum fill, with no break and a song that fades out get some. Each song fills all buttons (owner, 2026-12-26). It needs only the data of the history: when its rules
   change, add 1 to `yamaha.PLAN`, and the songs of older versions get the new buttons.
   `yamaha._buttons` checks its own result and chooses again until no button is silent (owner, 2026-12-27: "the app is supposed to do that, not you").
-  Measure a change on hundreds of songs of many styles and languages (English, Filipino, Ilocano, Spanish), not on one song or on 22, before you keep it (EXPERTS, 1,339 songs). `chords.py`, `sections.py`, `variations.py` and `yamaha.py` make
+  Measure a change on hundreds of songs of many styles and languages (English, Filipino, Ilocano, Spanish), not on one song or on 22, before you keep it (EXPERTS, 1,339 songs). `chords.py` adds what the notes say and what five small networks hear in the recording (`chordnet/`, MIT, no download, made by `tools/chord_weights.py`): both together are better than each of them. `chords.py`, `sections.py`, `variations.py` and `yamaha.py` make
   `RunState.yamaha`; the window process writes the file, so it needs no PyTorch: `stylefile.style` makes the style file (the band follows the
   chords of the player; no automatic chords: owner, 2026-12-25), and `yamaha.midi` the file for Yamaha's app. The texts and channels in
   `yamaha.py` come from Yamaha's manual, page 32: do not change them. `balance.py` sets the volumes and velocities of the

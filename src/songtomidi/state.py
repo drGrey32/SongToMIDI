@@ -97,6 +97,7 @@ class Stem:
     skipped_reason: str = ""             # set when there is too little of it to write notes for
     heard_in: str = ""                   # the file that its notes come from, when the note writer hears it together with other tracks
     subs: list = field(default_factory=list)     # [(part, wav)]: "lead"/"backing" vocals, "left"/"right" guitar
+    one_singer: bool = False             # the voices model listened to the vocals and found no backing vocals
     parts: list = field(default_factory=list)    # a Stem ("vocals/lead", ...) for each of subs: its own lane in the window
     # note writing
     status: Status = Status.WAITING

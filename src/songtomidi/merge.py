@@ -11,7 +11,7 @@ each track holds, so with clean-up on (the default):
   named as something else is added to that track's main part (notes it already has are not added twice);
 * notes of the Vocals track that are much softer than the singer are instruments that leaked in (`_drop_soft`, needs `level`);
 * the Bass track holds one bass, which plays one note at a time: the loud notes of the track, whatever the note writer calls them
-  (`_one_bass`), in the octave that the recording has (needs `level` and `below`);
+  (`_one_bass`), in the octave that the recording has (needs `level` and `voice`);
 * a part with only a handful of notes left is a leak, not a real part;
 * a single note that another track plays at the same pitch and time, where the audio of that other track is at least
   4 times louder at that pitch (12 dB), is that other instrument heard in this track: it is removed (needs `level`);
@@ -46,6 +46,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from .singer import in_octave, sing
 from .state import MergeLine
 
 MIN_NOTES = 8           # a part with fewer notes is no part...
@@ -102,10 +103,8 @@ STRIKE_GAP = 0.15       # s: the earlier note of the same pitch ended this long 
 BASS_SOFT = 24.0        # dB: a note in the Bass track that is so much softer than its loud notes is another instrument (25 to 50 dB softer) ...
 BASS_HIGH, BASS_HIGH_SOFT = 16, 18.0     # ... a little less is enough for one that is so many semitones over the low notes of the bass
 BASS_SURE = 0.6         # of two notes that start together, the lower one is the bass when it is at least this part as sure as the other one
-BASS_LOW_DB = -10.0     # dB next to the strongest tone: the tone one octave under the note is so strong when the note is written one octave too high
-BASS_LOWEST = 23        # the lowest note of a bass with 5 strings
 VOICE_SOFT, VOICE_S = 24.0, 0.4          # dB, s: a note in the Vocals track that is so much softer, in its first moments, is not the singer
-BASS_AROUND = 61        # so many notes together say it
+SUNG = 0.2              # the notes of the singer are this part of the time of all notes in the Vocals track at least, or nobody sings alone
 HIT_S = 0.03            # s: drum hits this close together can be one hit with two keys
 SNARES = (38, 40)
 HATS = (46, 42, 44)     # open, closed, pedal: the first one that is there is the hit
@@ -192,14 +191,14 @@ def one_key_at_a_time(notes: np.ndarray) -> np.ndarray:
 
 
 def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: bool = False,
-         level=None, rise=None, below=None) -> list[tuple[str, Part, MergeLine]]:
+         level=None, rise=None, voice=None) -> list[tuple[str, Part, MergeLine]]:
     """Decide what goes into the file. -> [(stem, part, line)]: every part found, with line.kept telling whether it
     became a track (with any folded-in notes added to it) and line.reason / line.into saying why not. Single notes
     taken out of a kept part come as extra lines (kept False) after it. split: make melody and chords parts
     (lead/backing and left/right parts come in already split). level(stem, group, onset, pitch) -> how loud that pitch
     is in that track's audio just after onset (None: not known); without it, there is no leak check between tracks.
     rise(stem, group, onset, pitch) -> how much louder (dB) that pitch gets at onset; without it, no check of the strikes.
-    below(stem, group, onset, pitch) -> how strong (dB) the tone one octave lower is; without it, no check of the octave of the bass."""
+    voice(stem, group) -> the measured pitch (singer.Voice) of the vocals, the lead vocals or the bass; without it, the note writer decides alone."""
     has_drum_stem = "drums" in parts_by_stem
     length = max((float(np.max(np.asarray(p.notes)[:, 1])) for parts in parts_by_stem.values() for p in parts if len(p.notes)), default=0.0)
     least = max(3, round(MIN_NOTES * min(1.0, length / MIN_NOTES_S)))
@@ -219,12 +218,14 @@ def plan(parts_by_stem: dict[str, list[Part]], clean_up: bool = True, split: boo
                 elif not p.is_drum and stem == "drums":
                     line.kept, line.reason = False, "The sound of drums, heard as notes"
             if stem == "bass":
-                rows = _one_bass(stem, rows, level, below, removed)
+                rows = _one_bass(stem, rows, level, voice, removed)
             elif stem in FAMILIES:
                 rows = [r for g in _groups(rows) for r in _fold_strangers(stem, g)]
             rows = _join_sides(stem, rows, level)
             if stem == "vocals":
                 rows = _join_voices(stem, _drop_soft(stem, rows, level, removed) if clean_up else rows, level, removed)
+                if clean_up and voice is not None:
+                    rows = _one_singer(stem, rows, voice, removed)
             if clean_up and rise is not None and stem not in ("vocals", "drums", "song"):
                 rows = _drop_strikes(stem, rows, rise, removed)
             if clean_up and stem == "drums":
@@ -627,7 +628,7 @@ def _split_chords(stem: str, rows):
     return rows[:i] + [(melody, line), (chords, extra)] + rows[i + 1:]
 
 
-def _one_bass(stem: str, rows, level, below, removed):
+def _one_bass(stem: str, rows, level, voice, removed):
     """The Bass track holds one bass: one part, one note at a time. The note writer hears each track at the same loudness, so there it also writes
     the voice, the guitars and the strings that leaked in, 25 to 50 dB softer, and it often gives the bass itself another name ("synth lead").
     Up to 0.39 the part with the most notes became the bass: in 5 of 24 songs, this was a leak (EXPERTS). Now the loudness says what is the bass."""
@@ -655,8 +656,8 @@ def _one_bass(stem: str, rows, level, below, removed):
                 break
     host = max(range(len(pitched)), key=lambda i: (pitched[i][0].program in FAMILIES[stem][0], int(keep[who == i].sum())))
     notes = x[keep]
-    if below is not None:
-        notes[:, 2] -= 12 * _octave_too_high(stem, group, notes, below)
+    if voice is not None and (heard := voice(stem, group)) is not None:
+        notes[:, 2] = in_octave(notes, heard)
     notes[:-1, 1] = np.maximum(np.minimum(notes[:-1, 1], notes[1:, 0]), notes[:-1, 0] + 0.03)
     out = []
     for p, line in rows:
@@ -692,6 +693,31 @@ def _drop_soft(stem: str, rows, level, removed):
     return out
 
 
+def _one_singer(stem: str, rows, voice, removed):
+    """The lead vocals with the notes of one singer (singer.sing), in one part. Backing vocals are many voices: they keep their notes."""
+    out = []
+    for group in _groups(rows):
+        parts = [r for r in group if r[1].kept and not r[0].is_drum and len(r[0].notes)]
+        heard = voice(stem, group[0][0].group) if parts and group[0][0].group != "backing" else None
+        x, sung = (_all(parts), None) if parts else (None, None)
+        if heard is not None:
+            sung = sing(x, heard)
+            if (sung[:, 1] - sung[:, 0]).sum() < SUNG * (x[:, 1] - x[:, 0]).sum():       # a choir, or an instrument
+                sung = None
+        host = max(parts, key=lambda r: len(r[0].notes))[1] if sung is not None else None
+        for p, line in group:
+            if line is host:
+                lost = ~same_notes(x, sung)
+                if lost.any():
+                    removed.append((line, x[lost], "Notes that the singer does not sing"))
+                p = replace(p, notes=sung)
+            elif host is not None and any(line is r[1] for r in parts):                  # "synth voice" next to "voice": the same singer
+                line.kept, line.into, line.name = False, stem_title(stem), track_name(stem, p)
+                line.reason = "The same singer"
+            out.append((p, line))
+    return out
+
+
 def _second_bass(by_stem: dict[str, list]):
     """A "double bass" in the Other track of a song that has its bass in the Bass track: the low notes of the piano or the guitar (67 of 75 in a test
     song). They go to the instrument of that track that plays at the same time. Changes the rows."""
@@ -710,17 +736,6 @@ def _second_bass(by_stem: dict[str, list]):
         line.kept, line.into, line.name = False, track_name("other", rows[j][0]), track_name("other", p)
         line.reason = f"{added:,} notes added"
         rows[j] = (replace(rows[j][0], notes=notes), rows[j][1])
-
-
-def _octave_too_high(stem: str, group: str, notes: np.ndarray, below) -> np.ndarray:
-    """True for the notes of a bass that sound one octave lower than they are written: the recording has the low tone. The notes around a note decide
-    with it, because one drum hit has low tones too."""
-    low = np.array([below(stem, group, on, int(pitch)) if pitch >= BASS_LOWEST + 12 else None for on, _, pitch, _ in notes], np.float64)
-    if np.isnan(low).all():
-        return np.zeros(len(notes), bool)
-    half = BASS_AROUND // 2
-    around = [low[max(0, k - half): k + half + 1] for k in range(len(low))]
-    return np.array([not np.isnan(v) and np.nanmedian(a) >= BASS_LOW_DB for v, a in zip(low, around)])
 
 
 def _fold_strangers(stem: str, rows: list[tuple[Part, MergeLine]]) -> list[tuple[Part, MergeLine]]:

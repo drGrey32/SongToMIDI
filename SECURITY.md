@@ -92,9 +92,11 @@ uninstaller removes the program, and asks before it removes the models and the s
   changed file, or a release that the key did not sign, stops the update. See section 7.
 - **Note writer (dettato).** `notes.PINS`: one revision of each Hugging Face repo and the SHA-256 of each file. A file
   that does not agree is downloaded again one time, then refused. dettato cannot download a file that is not pinned.
-- **Beat model and section model.** They are parts of SongToMIDI (`src/songtomidi/beatthis/small0.safetensors`,
-  `src/songtomidi/allin1/harmonix.safetensors`), so nothing is downloaded, and the signature of the update covers them. A
-  safetensors file holds numbers only and cannot run code.
+- **Beat model, section model, chord model and pitch meter.** They are parts of SongToMIDI (`src/songtomidi/beatthis/small0.safetensors`,
+  `src/songtomidi/allin1/harmonix.safetensors`, `src/songtomidi/chordnet/chords.safetensors`, `src/songtomidi/swiftf0/swift-f0.onnx`), so nothing is
+  downloaded, and the signature of the update covers them. A safetensors file holds numbers only and cannot run code; an ONNX file holds
+  numbers and the names of the calculations of onnxruntime. The makers of the chord model published it in the old format of PyTorch, which can run
+  code: `tools/chord_weights.py` reads only its numbers, with a reader that refuses everything else.
 - **Sound model and sound library.** Also parts of SongToMIDI (`src/songtomidi/ced/ced-tiny.safetensors`, the tables `sounds.npz`,
   `near.npz` and `heard.npz`, `library/sounds.ogg`, `keyboards.json.gz`): no download, covered by the signature, and only numbers, names and
   sounds. The comparison runs on your computer; no sound leaves it.

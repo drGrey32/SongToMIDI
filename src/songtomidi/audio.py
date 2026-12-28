@@ -298,26 +298,6 @@ class PitchLevels:
         except Exception:  # noqa: BLE001  (a file that cannot be read: no check for this note)
             return None
 
-    BELOW_S, BELOW_AFTER_S = 0.37, 0.03
-
-    def below(self, stem: str, group: str, onset: float, pitch: int) -> float | None:
-        """How strong the tone one octave under a note is, next to the strongest of its first 6 harmonics (dB): near 0 when the note sounds one octave
-        lower than it is written. None: not known."""
-        f = self._file(stem, group)
-        if f is None:
-            return None
-        try:
-            rate, n = f.samplerate, int(self.BELOW_S * f.samplerate)
-            f.seek(min(max(0, int((onset + self.BELOW_AFTER_S) * rate)), f.frames))
-            x = f.read(n, dtype="float32", always_2d=True).mean(1)
-            if len(x) < n // 4:
-                return None
-            mag, f0 = np.abs(np.fft.rfft(x * np.hanning(len(x)), n)), 440.0 * 2 ** ((pitch - 12 - 69) / 12)
-            tones = [float(mag[int(h * f0 * 0.975 * n / rate): int(np.ceil(h * f0 * 1.025 * n / rate)) + 1].max()) for h in range(1, 7)]
-            return 20 * float(np.log10((tones[0] + 1e-6) / (max(tones) + 1e-6)))
-        except Exception:  # noqa: BLE001  (a file that cannot be read: no check for this note)
-            return None
-
     def _wave(self, pitch: int, rate: int, n: int) -> tuple[np.ndarray, list[tuple[int, int]]]:
         """(the waves of the frequencies near the odd harmonics of a pitch, which rows belong to each harmonic): the few values of an FFT of
         4 * n points that `rise` needs, 4 times as fast as the whole FFT."""

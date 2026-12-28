@@ -666,6 +666,7 @@ See `CLAUDE.md`.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-28 | The singer sings one note at a time: a pitch meter chooses the notes of the voice (`singer.py`). The recording itself says the chords too, not only the notes (`chordnet`). Medium: "A few more wrong notes. The sound of guitar and piano is less clean." | Owner: "Solve the rest. Find more issues that hinder accuracy". Only 42 % of the written time of the voice was the note of the singer, and each wrong chord moves all notes of a bar of the style |
 | 2026-12-27 | A double click is one click: the second press, at the same place and less than 0.5 s after the first, does nothing when the first one changed the screen (`app.js`, `press`) | On the next page, the second press silently chose another quality, or it closed the drawer that the first one opened. Users of 40 to 60 years double-click |
 | 2026-12-27 | A song without lyrics in LRCLIB has no row for them any more, and "Save file" becomes "Show in folder" when the other files are saved (4.18). A song of the history whose own file is gone is converted again from the copy in the history (4.17) | Independent review: two dead ends |
 | 2026-12-27 | The bass of a song is what is loud in the Bass track, one note at a time (`merge._one_bass`), and more drum hits count in the Drums track (`notes.drum_hits`) | Owner: "This app should be of astonishingly high standards and very high accuracy". In 5 of 24 test songs, a soft leak of the voice or the strings was the bass |

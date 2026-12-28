@@ -1,9 +1,11 @@
-"""The chord of each beat, from the notes of the song (not the vocals), for the Yamaha sections and the chord sheet.
+"""The chord of each beat, from the notes of the song (not the vocals) and from the recording, for the Yamaha sections and the chord sheet.
 
 1. `activity`: how surely each of the 12 notes sounds in each beat, in the harmony and in the bass.
 2. `fit`: how well each chord explains them. A note that is not in the chord speaks against it; the bass speaks for its root.
-3. `share`: bars that come again share what was heard, so that one wrong note in one verse does not change its chord.
-4. The best path through the song pays for each change of the chord, more in the middle of a bar than on a bar line."""
+3. `hear` listens to the recording with a network that knows chords (chordnet), and `agree` says how well each chord fits what it heard. The
+   notes and the network make different errors: both together are better than each of them (EXPERTS).
+4. `share`: bars that come again share what was heard, so that one wrong note in one verse does not change its chord.
+5. The best path through the song pays for each change of the chord, more in the middle of a bar than on a bar line."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -20,6 +22,17 @@ TYPES = [
     ("m7b5", (0, 3, 6, 10), -2.1, 11), ("5", (0, 7), None, 31), ("7sus4", (0, 5, 7, 10), -1.9, 20),
     ("sus2", (0, 2, 7), -2.0, 33), ("m6", (0, 3, 7, 9), -1.5, 9), ("dim7", (0, 3, 6, 9), -2.5, 18),
 ]
+# The answer of the network (chordnet) for each moment, how likely: no chord, then for each kind of three notes the 12 roots (C first); the
+# bass (none, then C first); the seventh
+TRIADS = ("maj", "min", "sus4", "sus2", "dim", "aug")
+SEVENTHS = ("", "maj7", "7", "dim7")
+SPLIT = (1 + 12 * len(TRIADS), 1 + 12, len(SEVENTHS))
+HEARD_FPS = 22050 / 512
+# How it says each of TYPES. It does not know a 6: that is less usual
+HEARD_AS = {"": ("maj", ""), "m": ("min", ""), "7": ("maj", "7"), "maj7": ("maj", "maj7"), "m7": ("min", "7"), "sus4": ("sus4", ""), "6": ("maj", ""),
+            "dim": ("dim", ""), "aug": ("aug", ""), "m7b5": ("dim", "7"), "7sus4": ("sus4", "7"), "sus2": ("sus2", ""), "m6": ("min", ""),
+            "dim7": ("dim", "dim7")}
+NOT_SAID = {"6": 1.0, "m6": 1.0}
 MAJ, MIN, BARE = 0, 1, 10      # BARE: a chord with no third (None: the path does not look for it); the key then gives the third
 NO_THIRD = 0.1                 # both thirds together sound less than this in a beat, also in the bars that are the same: the chord has none
 NOTES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")     # the names of the roots in C major; other keys: yamaha.spelling
@@ -33,6 +46,9 @@ CHANGE = (0.7, 1.5, 3.0)       # the cost of a new chord on a bar line, in the m
 QUIET = 0.1                    # a beat with less sound than this part of a normal beat keeps the chord before it
 PHRASE = 4                     # bars that must be alike together
 SAME_AS = 0.5                  # how much a bar that comes again counts
+NO_CHORD = 0.5                 # the network is this sure that a beat has no chord
+BASS_PART = 0.6                # C/E: this part of the bass notes is an E ...
+BASS_SURE = 0.5                # ... or the network is this sure of it
 OWN = 0.6                      # ... and the bar itself must be this much as alike as its phrase: a new chord in a phrase stays
 
 
@@ -105,6 +121,35 @@ def fit(heard: np.ndarray) -> tuple[np.ndarray, list[tuple[int, int]]]:
     return np.maximum(score - np.log(np.exp(score).sum(1, keepdims=True)), LEAST), names
 
 
+def hear(path: str, device: str, on_piece) -> np.ndarray:
+    """What the network hears in the recording: (frames, sum of SPLIT), HEARD_FPS frames for each second."""
+    from . import chordnet
+    from .audio import read_mono
+    from .hardware import on_device
+
+    x, rate = read_mono(path)
+    spec = chordnet.spectrogram(x, rate)
+    return on_device(lambda d: chordnet.listen(spec, d, on_piece), device, "the chords")
+
+
+def _in_beats(answer: np.ndarray, beats: np.ndarray) -> np.ndarray:
+    """(beats - 1, sum of SPLIT): the mean of what the network heard (`hear`) in each beat, as a logarithm."""
+    total = np.vstack([np.zeros((1, answer.shape[1])), np.cumsum(np.log(np.maximum(answer, 1e-4), dtype=np.float64), 0)])
+    at = np.clip(np.round(np.asarray(beats) * HEARD_FPS).astype(int), 0, len(answer))
+    return (total[at[1:]] - total[at[:-1]]) / np.maximum(np.diff(at), 1)[:, None]
+
+
+def agree(answer: np.ndarray, names: list[tuple[int, int]]) -> np.ndarray:
+    """(beats - 1, chords): how well each chord fits what the network heard in each beat (`_in_beats`), as a logarithm."""
+    out = np.zeros((len(answer), len(names)))
+    for i, (root, kind) in enumerate(names):
+        name = TYPES[kind][0]
+        triad, seventh = HEARD_AS[name]
+        out[:, i] = answer[:, 1 + 12 * TRIADS.index(triad) + root] + answer[:, sum(SPLIT[:2]) + SEVENTHS.index(seventh)] - NOT_SAID.get(name, 0.0)
+    out[answer[:, 0] > np.log(NO_CHORD)] = 0.0                # drums alone, or a break: the chord before it goes on
+    return np.maximum(out - out.max(1, keepdims=True), LEAST)
+
+
 def share(score: np.ndarray, heard: np.ndarray, lines: np.ndarray, meter: int) -> np.ndarray:
     """score (some numbers for each beat): each bar gets the mean of itself and of the bars that sound like it, in a phrase of PHRASE
     bars that comes again, and counts more with each of them. lines: the beats where a bar starts."""
@@ -129,8 +174,8 @@ def share(score: np.ndarray, heard: np.ndarray, lines: np.ndarray, meter: int) -
     return out
 
 
-def find(parts, beats: np.ndarray, numbers: np.ndarray, meter: int) -> list[Chord | None]:
-    """The chord of each beat (None: nothing sounds yet)."""
+def find(parts, beats: np.ndarray, numbers: np.ndarray, meter: int, answer: np.ndarray | None = None) -> list[Chord | None]:
+    """The chord of each beat (None: nothing sounds yet). answer: what the network heard (`hear`); None: the notes alone say it."""
     n = len(beats) - 1
     if n < 1:
         return []
@@ -142,6 +187,9 @@ def find(parts, beats: np.ndarray, numbers: np.ndarray, meter: int) -> list[Chor
     quiet = amount < QUIET * float(np.median(amount[amount > 0]))
     score, names = fit(heard)
     score[quiet] = 0.0
+    if answer is not None:
+        answer = _in_beats(answer, beats)
+        score = score + agree(answer, names)
     lines = np.flatnonzero(numbers == 0)
     score, repeats = share(score, heard, lines, meter), share(heard, heard, lines, meter)
     half = meter // 2 if meter % 2 == 0 else -1
@@ -158,11 +206,17 @@ def find(parts, beats: np.ndarray, numbers: np.ndarray, meter: int) -> list[Chor
     out: list[Chord | None] = []
     for a, b in pairwise([0, *(np.flatnonzero(np.diff(path)) + 1), n]):
         root, kind = names[path[a]]
-        under = heard[a:b, 12:].sum(0)                       # another note of the chord in the bass for most of the time: C/E
-        pc = int(np.argmax(under))
-        slash = pc != root and pc in {(root + x) % 12 for x in TYPES[kind][1]} and under[pc] > 0.6 * under.sum()
-        third = repeats[a:b][:, [(root + x) % 12 + y for x in (3, 4) for y in (0, 12)]].sum(1).mean()
-        out += [Chord(root, BARE if kind in (MAJ, MIN) and third < NO_THIRD else kind, pc if slash else -1)] * int(b - a)
+        if answer is None:
+            under = heard[a:b, 12:].sum(0)
+            in_bass, least = under / max(under.sum(), 1e-9), BASS_PART
+        else:
+            here = answer[a:b][answer[a:b].any(1)]            # the beats after the end of the recording say nothing
+            in_bass, least = np.exp(here[:, SPLIT[0] + 1: sum(SPLIT[:2])].mean(0)) if len(here) else np.zeros(12), BASS_SURE
+        pc = int(np.argmax(in_bass))                          # another note of the chord in the bass for most of the time: C/E
+        slash = pc != root and pc in {(root + x) % 12 for x in TYPES[kind][1]} and in_bass[pc] > least
+        if answer is None and kind in (MAJ, MIN) and repeats[a:b][:, [(root + x) % 12 + y for x in (3, 4) for y in (0, 12)]].sum(1).mean() < NO_THIRD:
+            kind = BARE                                       # the network hears the third in the sound of the chord
+        out += [Chord(root, kind, pc if slash else -1)] * int(b - a)
     first = int(np.argmax(~quiet))
     return _thirds([None] * first + out[first:], numbers)
 

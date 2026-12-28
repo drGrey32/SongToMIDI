@@ -403,11 +403,11 @@ def test_the_vocals_split_into_lead_and_backing_only_when_there_are_backing_voca
     assert done == ["lead and backing vocals"] and [g for g, _ in state.stems["vocals"].subs] == ["lead", "backing"]
     lead, backing = state.stems["vocals"].parts                  # each part has a lane with its own sound
     assert [lead.key, backing.key] == ["vocals/lead", "vocals/backing"] and lead.envelope.max() > backing.envelope.max() > 0
-    assert state.step("split").progress > 0.5
+    assert state.step("split").progress > 0.5 and not state.stems["vocals"].one_singer
     loud["backing"] = 0.02                         # the model's noise, not backing vocals: the Vocals track stays one
     state = _split_state(tmp_path, ["vocals"])
     assert pipeline._split_parts(state, sep.model("fast"), tmp_path, settings, "cpu", 0.5) == []
-    assert state.stems["vocals"].subs == []
+    assert state.stems["vocals"].subs == [] and state.stems["vocals"].one_singer      # one singer: one note at a time (singer.py)
 
     def broken(*a, **k):
         raise RuntimeError("a model error")
@@ -415,6 +415,7 @@ def test_the_vocals_split_into_lead_and_backing_only_when_there_are_backing_voca
     state = _split_state(tmp_path, ["vocals"])
     assert pipeline._split_parts(state, sep.model("fast"), tmp_path, settings, "cpu", 0.5) == []
     assert "so they are one part" in state.save_note       # one part, and the run goes on
+    assert not state.stems["vocals"].one_singer            # it can have a second voice
 
 
 def test_the_voices_bar_and_time_left_follow_the_real_work(tmp_path, monkeypatch):

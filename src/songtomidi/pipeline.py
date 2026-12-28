@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from . import audio as A
-from . import card, instruments, names, sounds
+from . import card, instruments, names, singer, sounds
 from . import dynamics as D
 from .live import LiveNotes, LiveSound
 from .merge import FAMILIES, Part, build_midi, density, one_key_at_a_time, plan, stem_title
@@ -726,13 +726,15 @@ def _split_parts(state: RunState, choice, work: Path, settings: Settings, device
                 slow["slow"] = True
                 found = split_voices(vocals.path, str(work / "voices"), choice, models_dir, progress, "cpu", VOICES_MIN)
                 state.add_note("The graphics card was full or did not answer, so SongToMIDI split the vocals on the processor.")
+            share = 0.0
             if found:
                 whole = vocals.presence * state.song_rms if vocals.presence and state.song_rms else A.rms(A.read_mono(vocals.path)[0])
                 share = A.rms(A.read_mono(found[1])[0]) / max(1e-9, whole)
                 log.info("backing vocals: %.2f of the Vocals track", share)
-                if share >= VOICES_MIN:
-                    _open_parts(state, vocals, list(zip(("lead", "backing"), found)))
-                    done.append("lead and backing vocals")
+            if share >= VOICES_MIN:
+                _open_parts(state, vocals, list(zip(("lead", "backing"), found)))
+                done.append("lead and backing vocals")
+            vocals.one_singer = share < VOICES_MIN
         except Stopped:
             raise
         except Exception as e:
@@ -1018,7 +1020,7 @@ class Beside:
         self.state, self.opts, self.stems, self.wav, self.folder = state, opts, stems, wav, work / "result"
         # a long recording needs much memory: then one after the other
         self.pool = ThreadPoolExecutor(3 if (state.song_seconds or 0) <= LISTEN_MAX else 1)
-        self.beats = self.parts = self.sounds = self.minus = None
+        self.beats = self.chords = self.parts = self.sounds = self.minus = None
         self.over = False
 
     def __enter__(self):
@@ -1031,8 +1033,9 @@ class Beside:
     def start(self):
         from . import beats
 
-        device, share = _small_model_device(self.opts), 0.35 if self.opts.style else 0.9
-        self.beats = self.pool.submit(beats.listen, self.wav, device, self._pieces(0.0, share))
+        device, (heard, named) = _small_model_device(self.opts), (0.25, 0.55) if self.opts.style else (0.4, 0.9)
+        self.beats = self.pool.submit(beats.listen, self.wav, device, self._pieces(0.0, heard))
+        self.chords = self.pool.submit(self._chords, device, self._pieces(heard, named))
         if self.opts.out_dir is None and (self.state.song_seconds or 0) <= LISTEN_MAX:
             self.folder.mkdir(exist_ok=True)
             self.sounds = self.pool.submit(_sounds, self.folder, _heard_files(self.state, self.stems, self.wav))
@@ -1041,14 +1044,29 @@ class Beside:
 
                 self.minus = self.pool.submit(keep, self.folder, self.wav, self.stems, self.state.song_seconds)
         if self.opts.style:
-            self.parts = self.pool.submit(self._parts, device, self._pieces(share, 0.95))
+            self.parts = self.pool.submit(self._parts, device, self._pieces(named, 0.95))
+
+    def _chords(self, device: str, on_piece):
+        """What the network hears of the chords in the recording (chords.hear). None: the notes alone say them."""
+        from . import chords
+
+        self.beats.exception()                                 # one network at a time
+        if (self.state.song_seconds or 0) > LISTEN_MAX:
+            return None
+        try:
+            return chords.hear(self.wav, device, on_piece)
+        except Stopped:
+            raise
+        except Exception:
+            log.exception("could not listen for the chords; the notes give them")
+            return None
 
     def _parts(self, device: str, on_piece) -> dict | None:
         """The parts of the song (intro, verse, chorus ...) that the network hears in the separated instruments (sections.hear). None: the
         song is not separated; then they come from the phrases that sound alike."""
         from . import sections
 
-        self.beats.exception()                                 # one network at a time
+        self.chords.exception()
         try:
             vocals = self.state.stems.get("vocals")
             return sections.hear(self.stems, device, on_piece, sings=not (vocals and vocals.skipped_reason))
@@ -1094,7 +1112,8 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
             """As before the fade-out of the song: the last notes of an instrument are soft, but no leaks"""
             x = levels(stem, group, on, pitch)
             return x if x is None or fade is None else x * 10 ** (float(fade.fall_at(on)) / 20)
-        planned = plan(parts, opts.clean_up, opts.split, level=loud if len(paths) > 1 else None, rise=levels.rise, below=levels.below)
+        planned = plan(parts, opts.clean_up, opts.split, level=loud if len(paths) > 1 else None, rise=levels.rise,
+                       voice=functools.partial(_voice, state, paths))
         if not any(line.kept for _, _, line in planned):       # a short clip: each part has only a few notes, so keep them
             planned = plan(parts, False, opts.split)
         planned = _dynamics(state, planned, fade, levels, files)
@@ -1123,7 +1142,7 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
         for ins in pm.instruments:
             if not ins.is_drum:
                 ins.control_changes += [pretty_midi.ControlChange(11, v, t) for t, v in curve]
-    song_chords = _chords(planned, grid)
+    song_chords = _chords(planned, grid, beside)
     state.score = _score(opts, planned, grid, song_chords)
     if grid is not None and state.score and opts.style:
         step.now = {"key": "sections"}
@@ -1139,6 +1158,20 @@ def _combine(state: RunState, opts: Options, parts: dict[str, list[Part]], setti
     state.finish("combine", msg)
     settings.learn_rate(COMBINE_RATE, time.monotonic() - started, state.song_seconds or 0)
     return pm
+
+
+def _voice(state: RunState, paths: dict[tuple[str, str], str], stem: str, group: str):
+    """The pitch in the Vocals track, in its lead vocals or in the Bass track (singer.hear). None: not known, or nobody looked for backing vocals
+    (the split is off, or it did not work): then some of the notes can be theirs, and all of them stay."""
+    vocals = state.stems.get("vocals")
+    if stem == "vocals" and not (vocals and (vocals.one_singer or vocals.subs)):
+        return None
+    path = paths.get((stem, group)) or paths.get((stem, ""))
+    try:
+        return singer.hear(path, deep=stem == "bass") if path else None
+    except Exception:
+        log.exception("could not measure the pitch of the %s; the note writer decides alone", stem)
+        return None
 
 
 def _dynamics(state: RunState, planned, fade, levels, files: dict[tuple[str, str], str]):
@@ -1219,12 +1252,14 @@ def _on_the_beat(planned, grid):
         return planned
 
 
-def _chords(planned, grid) -> list:
+def _chords(planned, grid, beside: Beside) -> list:
     """The chord of each beat. []: there is no beat, or an error (the score sheet and the style need them, the MIDI file does not)."""
     from . import chords
 
     try:
-        return chords.find(_note_parts(planned), grid.times, grid.numbers, grid.meter) if grid is not None else []
+        return chords.find(_note_parts(planned), grid.times, grid.numbers, grid.meter, beside.chords.result()) if grid is not None else []
+    except Stopped:
+        raise
     except Exception:
         log.exception("could not find the chords")
         return []

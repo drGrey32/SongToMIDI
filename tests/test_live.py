@@ -425,3 +425,20 @@ def test_the_hits_of_a_drums_track():
     kit[90, 5] = 0.8
     assert [int(k) for k in N.drum_hits(kit, kit, kit, keys, local_tops)[1]].count(45) == 2
     assert [len(x) for x in N.drum_hits(kit[:0], kit[:0], kit[:0], keys, local_tops)] == [0, 0, 0]
+
+
+def test_the_congas():
+    """Up to 0.40, 2 % of the hits of congas and bongos were found: the drum model hears them, but it was only 0.1 to 0.4 sure of most of them."""
+    from songtomidi import notes as N
+
+    keys, found = [36, 38, 42, 62, 63], lambda kit: [int(k) for k in N.drum_hits(kit, kit, kit, keys, local_tops)[1]]
+    kit = np.zeros((3000, len(keys)))                                    # a minute
+    kit[::20, 2] = 0.9                                                   # a hi-hat each 0.4 s
+    hands = kit.copy()
+    hands[5:1005:20, 3], hands[5:1005:60, 4] = 0.15, 0.2                 # soft hits: nobody knows
+    assert not {62, 63} & set(found(hands))
+    hands[25:225:60, 4] = 0.5                                            # four clear hits at the start
+    got = found(hands)
+    assert got.count(63) > 4 and got.count(62) > 10 and got.count(42) == 150
+    late = N.drum_hits(hands, hands, hands, keys, local_tops)
+    assert max(t for t, k in zip(late[0], late[1]) if k in (62, 63)) < 15    # 10 s around the clear ones, not in the rest of the song

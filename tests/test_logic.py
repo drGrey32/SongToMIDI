@@ -6,6 +6,7 @@ from songtomidi.merge import Part, build_midi, chord_mask, density, plan, track_
 from songtomidi.search import clean_input, clock, looks_like_url
 from songtomidi.separate import model, stem_key
 from songtomidi.settings import Settings
+from songtomidi.singer import Voice
 
 
 def notes(n, start=0.0, pitch=60):
@@ -326,11 +327,10 @@ def test_the_bass_track_holds_one_bass_whatever_the_note_writer_calls_it():
     parts = {"bass": [Part("violin", 40, voice), Part("synth lead", 80, bass)], "vocals": [Part("voice", 52, voice)]}
     kept = {line.name: p for _, p, line in plan(parts, level=loud) if line.kept}
     assert set(kept) == {"Vocals", "Bass"} and kept["Bass"].program == 33 and set(kept["Bass"].notes[:, 2]) == {43} and len(kept["Bass"].notes) == 60
-    # the recording has the tone one octave lower: the bass is there. A single drum hit under some notes does not move them
-    low = plan(parts, level=loud, below=lambda stem, group, on, pitch: -5.0)
-    assert set(next(p for _, p, line in low if line.name == "Bass").notes[:, 2]) == {31}
-    some = plan(parts, level=loud, below=lambda stem, group, on, pitch: -5.0 if int(on) % 4 == 0 else -30.0)
-    assert set(next(p for _, p, line in some if line.name == "Bass").notes[:, 2]) == {43}
+    # the recording has the tone one octave lower: the bass is there. Another pitch, or none, does not move it
+    heard = lambda key, sings=True: lambda stem, group: Voice(np.full(1000, key), np.full(1000, sings), 0.032) if stem == "bass" else None
+    for voice_, key in ((heard(31.2), 31), (heard(55.0), 55), (heard(38.0), 43), (heard(31.2, False), 43)):
+        assert set(next(p for _, p, line in plan(parts, level=loud, voice=voice_) if line.name == "Bass").notes[:, 2]) == {key}
     # two notes together: the lower one, but not a doubtful one. A bass plays one note at a time
     two = np.array([[0, 1.5, 40, 100], [0, 1, 52, 100], [1, 2, 28, 20], [1, 2, 45, 100], [2, 3, 47, 90], [3, 4, 40, 90]], float)
     line = next(p for _, p, m in plan({"bass": [Part("electric bass", 33, two)]}) if m.kept).notes
