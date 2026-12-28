@@ -426,7 +426,7 @@ window.SongToMIDIYamaha = (function () {
       if (!MAINS.includes(s.name)) return "";
       const f = sections.find((q) => one(q) && inside(q, s)), me = s.name;
       if (f && !asFound(s)) return me + " includes " + f.name + ". " + me + " repeats, so you hear it each time. Click Shorter, or choose another part.";
-      // SongToMIDI itself can put two Mains on the same bars: one of them with fewer instruments, or lighter drums (steps.py)
+      // a very short song can have two Mains on the same bars: one of them with fewer instruments, or lighter drums (steps.py)
       const twin = sections.find((q) => q !== s && MAINS.includes(q.name) && !(asFound(q) && asFound(s)) && Math.min(q.bar + q.bars, s.bar + s.bars) - Math.max(q.bar, s.bar) >= Math.min(q.bars, s.bars) / 2);
       return twin ? me + " and " + twin.name + " have the same bars, so they sound the same." : "";
     }

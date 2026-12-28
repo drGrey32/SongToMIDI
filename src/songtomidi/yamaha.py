@@ -45,7 +45,7 @@ NO_KEYBOARD = "none"
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 88))
 LEVEL_MAX = 84.2               # dB: the user can move a level slider from one end to the other (volume 1 to 127)
 LONGEST = 32                   # bars: a style has no longer sections (Style Creator, Pattern Length)
-PLAN = 12                      # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
+PLAN = 13                      # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
 ROUNDS = 6                     # times that the buttons and the instruments are chosen at most, until the result is good (_buttons)
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
@@ -329,7 +329,7 @@ def _buttons(raw: dict) -> dict:
     return out
 
 
-PIECES = 9                     # so many pieces of the song at most can be a Main
+PIECES = 12                    # so many pieces of the song at most can be a Main
 
 
 def _stepped(raw: dict, silent) -> dict:
@@ -344,7 +344,7 @@ def _stepped(raw: dict, silent) -> dict:
     given, _, kinds = _arrange(raw, {**c, "sections": [*rows, *begin]})
     hear = lambda s, first, end: steps.hear(s["notes"], kinds, steps.gains(s["notes"], kinds, s["beats"], beat_s), first, end, meter, beat_s)
     intro = hear(given[-1], given[-1]["beats"] - meter, given[-1]["beats"]) if begin and given[-1]["notes"] else None
-    sounds = [steps.Piece(p["role"], p["good"], p["usual"], s["notes"], s["beats"]) for p, s in zip(pieces, given)]
+    sounds = [steps.Piece(p["role"], p["part"], p["good"], p["usual"], s["notes"], s["beats"]) for p, s in zip(pieces, given)]
     count = sum(s["name"].startswith("Main") for s in raw["sections"])
     ladder = steps.ladder([s for s in sounds if s.notes], kinds, meter, beat_s, places, count, intro)
     known = [p for p, s in zip(pieces, sounds) if s.notes]
@@ -736,8 +736,10 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
             here = {p: np.array(one_by_one(np.concatenate([before.get(p, none), x])), np.float64) for p, x in last.items() if len(x)}
         beats_ = s["bars"] * meter
         short = s["name"] == "Break" or home == 0
-        loud_kit = min(s["kit"], then["kit"] if then else steps.FULL_KIT) > 1                 # a soft Main does not start with a crash
-        crash = loud_kit and not s["name"].startswith(("Main", "Ending"))
+        # a soft Main does not start with a crash: one with a lighter kit, or with a hi-hat or a shaker only
+        soft = min(s["kit"], then["kit"] if then else steps.FULL_KIT) <= 1
+        soft |= bool(then) and not variations.is_kit(np.concatenate([none, *(x for p, x in main_notes(then).items() if p in DRUM_PARTS)]))
+        crash = not soft and not s["name"].startswith(("Main", "Ending"))
         lands = _landing(in_order, here, beats_, own[-1], then and lines[then["bar"]]) if crash else None
         times = _paced(raw, own, beats_, None if made else home)
         sections.append({"name": s["name"], "bars": (s["bar"], s["bar"] + s["bars"]), "lines": own, "beats": beats_, "times": times,

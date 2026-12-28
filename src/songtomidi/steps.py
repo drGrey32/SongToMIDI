@@ -1,11 +1,13 @@
-"""How the parts of a style follow each other: small steps up and down, and never a jump from a quiet part to a busy one (owner, 2026-12-28).
+"""How the parts of a style follow each other: each Main is another part of the song, the steps between them are small, and there is never a jump from
+a quiet part to a busy one (owner, 2026-12-28).
 
 Each button is a piece of the song. But the pieces that are the best ones by themselves can be far apart: in Desperado, three Mains were a soft piano
 and the fourth one the full band. 51 styles of Yamaha keyboards show how a band grows from Main A to Main D (EXPERTS, The steps between the parts):
 the same groove goes on, instruments only come in, and a step is 1 dB, 1.6 drum hits and 0.8 other notes in each beat. So:
 
-1. `ladder` chooses the four Mains together. Between two pieces of the song that are far apart it puts the fuller one with fewer instruments
-   (`rest`) or with a lighter drum kit (`lighter`). All notes stay notes of the song at their places: something can rest, nothing is made up.
+1. `ladder` chooses the four Mains together: four different places of the song, with a verse and a chorus, and not the same music two times (`twins`).
+   When two of them are far apart, the fuller one plays with fewer instruments (`rest`) or with a lighter drum kit (`lighter`). All notes stay notes
+   of the song at their places: something can rest, nothing is made up.
 2. `fit` does the same for an intro, the break and an ending next to the Mains that play before and after them.
 
 It measures what the player hears: the notes of the style with its own volumes (`Heard`), not the recording.
@@ -31,12 +33,19 @@ GOES, COMES = 0.9, 0.5         # what it costs when an instrument goes away on t
 GROOVE, NEW_GROOVE = 0.7, 4.0  # the bass drum and the snare are at the same places in two Mains, 0 to 1: less costs more
 SAME = 0.35                    # a step smaller than this is none (usual steps: `size`) ...
 NO_STEP = 0.3                  # ... and costs this
-AGAIN = 0.25                   # two Mains of the same bars of the song
+# Each Main is another part of the song (owner, 2026-12-28: "why are all Mains the exact same part of the song"):
+AGAIN = 6.0                    # what it costs that two Mains have the same bars: only a song with too few parts has that
+TWINS, OTHER = 5.0, 0.60       # ... and that they have the same music at another place of the song (`twins`: more than this counts)
+NOTHING_NEW = 4.0              # ... and that such a Main comes after the other one with the same band, just as loud and as busy
+ONE_PART = 0.6                 # ... and that they come from the same part of the song (a verse, a chorus)
+MISSING = 3.0                  # ... and that the song has a verse or a chorus, and no Main is one
 DRUMS_STOP, DRUMS_START = 1.0, 0.4                 # the bass drum and the snare go away on the way up; the full drums come in at once
 RESTS = 0.35                   # what it costs that an instrument of the song rests in Main A to C, and in Main D
 RESTS_LAST = 2.0
+LESS = 1.0                     # what it costs that Main D does not have all of its piece
 LIGHT = {3: 0.0, 2: 0.10, 1: 0.25, 0: 0.40}        # the same for a lighter kit
-BETTER = 0.5                   # how much it counts that the bars are good ones (variations.windows)
+BETTER = 1.5                   # how much it counts that the bars are good ones (variations.windows) ...
+RARE = 0.3                     # ... and what it costs that they are none of the four that sound like the most of the song (variations.pick)
 ENDS = (0.7, 1.5)              # Main A is as quiet, and Main D as full, as the quietest and the fullest usual part of the song
 # where a part of the song belongs, Main A to D
 PLACE = {"verse": (0.0, 0.0, 0.15, 0.5), "lift": (0.2, 0.0, 0.05, 0.3), "chorus": (0.4, 0.15, 0.0, 0.0), "bridge": (0.3, 0.15, 0.05, 0.15),
@@ -137,6 +146,32 @@ def alike(a: np.ndarray, b: np.ndarray) -> float:
     return float((a * b).sum() / np.sqrt((a * a).sum() * (b * b).sum()))
 
 
+def twins(pieces: list[Piece], meter: int) -> np.ndarray:
+    """(pieces, pieces): how much two pieces are the same music, 0 to 1: the notes of the bass, and those of all other instruments together, at the
+    same places of their bars. The drums do not count: a style has one groove."""
+    def picture(piece: Piece, bass: bool) -> np.ndarray:
+        bars = int(np.ceil(piece.beats / meter))
+        roll = np.zeros((bars, meter * SLOTS, 12), np.float32)
+        for x in (x for p, x in piece.notes.items() if not p.startswith("Rhy") and (p == "Bass") == bass):
+            at = np.clip(np.round(x[:, 0] * SLOTS).astype(int), 0, bars * meter * SLOTS - 1)
+            roll[at // (meter * SLOTS), at % (meter * SLOTS), x[:, 2].astype(int) % 12] = 1.0
+        return roll
+
+    def found(a: np.ndarray, b: np.ndarray) -> float:
+        """The part of the notes of a that b has in one of its bars. One place earlier or later is the same."""
+        near = np.maximum(b, np.maximum(np.roll(b, 1, 1), np.roll(b, -1, 1))).reshape(len(b), -1)
+        return float((a.reshape(len(a), -1) @ near.T).max(1).sum() / max(1.0, a.sum()))
+
+    out = np.zeros((2, len(pieces), len(pieces)))
+    for k, bass in enumerate((True, False)):
+        rolls = [picture(piece, bass) for piece in pieces]
+        for i, a in enumerate(rolls):
+            for j, b in enumerate(rolls):
+                out[k, i, j] = found(a, b) if a.any() and b.any() else float(not a.any() and not b.any())
+    out = np.minimum(out, out.transpose(0, 2, 1))
+    return out[0] / 3 + 2 * out[1] / 3
+
+
 def _over(x, limits: tuple[float, float, float]):
     """What a step costs that is too large, or that goes the wrong way"""
     most, least, unit = limits
@@ -153,6 +188,7 @@ def size(loud, hits, notes):
 class Piece:
     """Some bars of the song that can be a Main. notes: what a Main of these bars plays (yamaha._arrange)."""
     role: str
+    part: int                                                     # which part of the song
     good: float
     usual: bool                                                   # variations.pick chose it: it sounds like much of the song
     notes: dict[str, np.ndarray]
@@ -225,10 +261,10 @@ def ladder(pieces: list[Piece], kinds: dict[str, str], meter: int, beat_s: float
     start = ~drums[:, None] & drums[None, :] & (col("kit") > 1)[None, :]
     pair = (far + GOES * goes + COMES * np.maximum(0, comes - 1) + DRUMS_STOP * (drums[:, None] & ~drums[None, :]) + DRUMS_START * start
             + NEW_GROOVE * np.maximum(0, GROOVE - same) + NO_STEP * np.maximum(0, 1 - away / SAME))
-    twice = which[:, None] == which[None, :]
-    pair[twice & (np.abs(away) < 1e-6)] = np.inf                  # the same again
+    twin = np.clip((twins(pieces, meter) - OTHER) / (1 - OTHER), 0, 1)                         # 0: other music, 1: the same
+    pair += NOTHING_NEW * twin[np.ix_(which, which)] * np.maximum(0, 1 - away / SAME)
     best = max(p.good for p in pieces)
-    own = np.array([BETTER * (best - pieces[n].good) for n in which])
+    own = np.array([BETTER * (best - pieces[n].good) + RARE * (not pieces[n].usual) for n in which])
     level = size(loud, hits, notes)
     usual = full & np.array([pieces[n].usual for n in which])
     ends = (level[usual].min(), level[usual].max()) if usual.any() else (level.min(), level.max())
@@ -238,24 +274,53 @@ def ladder(pieces: list[Piece], kinds: dict[str, str], meter: int, beat_s: float
     if intro:
         for x, now, most in zip((loud, hits, notes), (intro.loud, intro.count(True), intro.count(False)), SUDDEN):
             alone[0] = alone[0] + AFTER_INTRO * np.maximum(0, np.abs(x - now) - most) / (0.5 * most)
-    alone[-1] = alone[-1] + ENDS[1] * np.abs(level - ends[1])
-    total, back = alone[0], []
+    alone[-1] = alone[-1] + ENDS[1] * np.abs(level - ends[1]) + LESS * ~full
+    return [(rungs[i]["piece"], rungs[i]["rest"], rungs[i]["kit"]) for i in _way(pieces, which, alone, pair, twin)]
+
+
+def _way(pieces: list[Piece], which: np.ndarray, alone: list[np.ndarray], pair: np.ndarray, twin: np.ndarray) -> list[int]:
+    """The cheapest way through the rungs, one for each Main. It knows which pieces it had already, so each Main can be another part of the song.
+    which: the piece of each rung; alone: what each rung costs as Main A, B ...; pair: what a step costs; twin: how much two pieces are the same
+    music."""
+    count, rows = len(alone), [np.flatnonzero(which == n) for n in range(len(pieces))]
+    enough = sum(len(x) > 0 for x in rows) >= count
+    part = np.array([piece.part for piece in pieces])
+    again = TWINS * twin + ONE_PART * (part[:, None] == part[None, :])
+    again[np.diag_indices(len(pieces))] = AGAIN
+    # (the pieces so far, the last one at the end) -> (what it costs to be on each of its rungs, which rung was before)
+    ways = {(n,): (alone[0][rows[n]], None, None) for n in range(len(pieces)) if len(rows[n])}
+    every = [ways]
     for k in range(1, count):
-        cost = total[:, None] + pair + AGAIN * twice
-        before = cost.argmin(0)
-        back.append(before)
-        total = cost[before, np.arange(len(rungs))] + alone[k]
-    if not np.isfinite(total).any():
+        found: dict = {}
+        for had, (cost, *_) in ways.items():
+            for n in range(len(pieces)):
+                if not len(rows[n]) or (n in had and enough):
+                    continue
+                way = cost[:, None] + pair[np.ix_(rows[had[-1]], rows[n])]
+                before = way.argmin(0)
+                total = way[before, np.arange(len(rows[n]))] + alone[k][rows[n]] + sum(again[h, n] for h in had)
+                key = (*sorted(had), n)                             # the order of the ones before the last one does not count from here on
+                least, hads, was = found.get(key, (np.full(len(total), np.inf), [had] * len(total), before))
+                better = total < least
+                found[key] = np.where(better, total, least), [had if x else h for x, h in zip(better, hads)], np.where(better, before, was)
+        ways = found
+        every.append(ways)
+    have = {piece.role for piece in pieces} & {"verse", "chorus"}
+    best, end = np.inf, None
+    for had, (cost, *_) in ways.items():
+        total = cost + MISSING * len(have - {pieces[n].role for n in had})
+        if total.min() < best:
+            best, end = float(total.min()), (had, int(total.argmin()))
+    if end is None:
         return []
-    path = [int(total.argmin())]
-    for before in reversed(back):
-        path.insert(0, int(before[path[0]]))
-    for _ in range(3):                                            # the way above does not see Main A and C, or B and D, of the same bars
-        for k in range(count):
-            cost = alone[k] + AGAIN * sum((twice[i] for j, i in enumerate(path) if j != k), np.zeros(len(rungs)))
-            cost = cost + (pair[path[k - 1]] if k else 0) + (pair[:, path[k + 1]] if k < count - 1 else 0)
-            path[k] = int(cost.argmin())
-    return [(rungs[i]["piece"], rungs[i]["rest"], rungs[i]["kit"]) for i in path]
+    had, at = end
+    path = []
+    for ways in reversed(every):
+        path.insert(0, int(rows[had[-1]][at]))
+        _, hads, before = ways[had]
+        if hads is not None:
+            had, at = hads[at], int(before[at])
+    return path
 
 
 def sudden(a: Heard, b: Heard, grows: float = 1.0, falls: float = 1.0) -> float:

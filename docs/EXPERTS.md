@@ -349,7 +349,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   of Yamaha keyboards, a band **grows** from Main A to Main D: one step is 1 dB, 1.6 drum hits and 0.8 other notes in each beat, half an instrument comes in and nobody goes away. Up to 0.46, each Main was the best piece of its own part of the song, so the band
   was **another** one at each button: in Desperado, Main A, B and C were a soft piano and Main D the full band; in Tadhana, Main D was the softest. Now `ladder` chooses the four Mains together, and between two pieces that are far apart it puts the fuller one with
   fewer instruments (`rest`) or lighter drums (`lighter`): true notes of the song, nothing made up. `fit` does the same for the intros, the break and the endings next to their Mains, `balance.beside` brings the break and the end of an intro near to the Main in volume, and
-  `yamaha._goes_on` fills the last bar of an intro that nearly stops. Main D has all of its piece. Measured on 81 songs of RWC and 59 of Lakh that were not used for the limits:
+  `yamaha._goes_on` fills the last bar of an intro that nearly stops. Main D has all of its piece in 9 of 10 songs. Measured on 81 songs of RWC and 59 of Lakh that were not used for the limits:
 
   | | Yamaha | RWC: 0.46, 0.47 | Lakh: 0.46, 0.47 |
   |---|---|---|---|
@@ -361,7 +361,23 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | A Main to the break: a jump down | 12 % | 11 %, 0 % | 2 %, 0 % |
 
   "A jump": two of these three: more than 2.5 dB louder; 3.5 more drum hits in a beat, or the full drums start; 2.5 more other notes in a beat. Or 4.5 dB alone. As sound (20 real recordings, `yamaha.piece`): no change between the Mains, the fills, the break and Intro I is
-  more than 4 dB louder (0.46: up to 6 %). In these recordings, nothing rests in Main D, in 60 % of the Main C, in half of the Main B and in 25 % of the Main A; the Mains come from 3.4 different places of the song.
+  more than 4 dB louder (0.46: up to 6 %).
+
+  **Four different parts of the song** (0.48, `steps.twins`, `steps._way`; owner, 2026-12-28, about Mains that are all the same part of the song). 0.47 had the small steps, and lost the parts: the easiest way to a small step is the same bars again with fewer
+  instruments, and that cost nearly nothing. Now the choice knows which pieces it has already. Two Mains never have the same bars (only a song with fewer than four places has that), a verse and a chorus are always in them, and two places with the same music (the notes
+  of the bass and of the other instruments, more than 0.6 the same) cost more than a step that is a little larger. The best two places of each part of the song can be a Main, 12 at most. 20 real recordings, and 41 songs of RWC and 30 of Lakh that were not used for the limits:
+
+  | | Yamaha | Recordings: 0.46, 0.47, 0.48 | RWC | Lakh |
+  |---|---|---|---|---|
+  | Songs with two Mains of the same bars | | 0 %, 45 %, 0 % | 0 %, 34 %, 0 % | 0 %, 23 %, 0 % |
+  | Songs with two Mains of the same music (more than 0.8 the same) | | 45 %, 65 %, 10 % | 42 %, 66 %, 10 % | 47 %, 77 %, 13 % |
+  | Songs with a chorus that is in no Main | | 0 %, 10 %, 0 % | | |
+  | One Main up: a jump from quiet to busy and loud | 1 % | 2 %, 0 %, 0 % | 0 %, 0 %, 0 % | 1 %, 0 %, 0 % |
+  | One Main up: softer or less busy (the wrong way) | 7 % | 18 %, 0 %, 0 % | 14 %, 0 %, 0 % | 13 %, 0 %, 0 % |
+  | One Main up: an instrument goes away for another one, or another groove | 11 % | 25 %, 3 %, 10 % | 28 %, 7 %, 11 % | 30 %, 0 %, 4 % |
+  | Main A to Main D at once: a jump | 24 % | 5 %, 0 %, 5 % | 0 %, 2 %, 7 % | 13 %, 0 %, 7 % |
+
+  So the steps are a little larger than in 0.47, and as small as in the styles of Yamaha keyboards or smaller. A song that has the same chords and the same riff all the time (La Bamba) has four places that sound nearly the same: that is the song.
 
   **The same instrument an octave away.** On the keyboard over one chord, the bass was 7 semitones or more away in 19 to 23 % of the changes from a Main to another one (an octave in 12 to 14 %), the other instruments in 33 %: each Main had its own "High Key", and nothing compared them.
   Now 4 to 6 % and 8 to 16 % (Yamaha: 6 and 11 %), and the steps from bar to bar inside a Main are as before (`stylefile.BESIDE`).

@@ -45,10 +45,72 @@ def test_the_mains_grow_in_small_steps():
     assert all(now["Fill " + n[-1]].band == now[n].band for n in V.MAINS)
 
 
+def mains_of(raw: dict) -> list[dict]:
+    return [s for s in raw["sections"] if s["name"].startswith("Main")]
+
+
+def test_each_main_is_another_part_of_the_song():
+    """Owner, 2026-12-28: "why are all Main variations the exact same part of the song". In 0.47, two or three Mains of 9 songs of
+    20 had the same bars, with fewer instruments or lighter drums: small steps, but one part of the song."""
+    raw = style_of()
+    bars = [set(range(s["bar"], s["bar"] + s["bars"])) for s in mains_of(raw)]
+    assert len(bars) == 4 and sum(len(b) for b in bars) == len(set().union(*bars))
+    assert {"verse", "chorus"} <= set(raw["roles"].values())
+
+
+def piece(notes: list[int], part: int, role: str = "verse", good: float = 1.0, loud: int = 80) -> ST.Piece:
+    """Two bars of a guitar: one note on each beat"""
+    x = np.array([[k, k + 0.9, p, loud] for k, p in enumerate(notes * (8 // len(notes)))], float)
+    return ST.Piece(role, part, good, True, {"Chd1": x}, 8)
+
+
+def ladder(pieces: list[ST.Piece], count: int = 4) -> list[int]:
+    return [n for n, _, _ in ST.ladder(pieces, {"Chd1": "steel"}, 4, 0.5, [0.0, 0.25, 0.5, 0.75], count)]
+
+
+def test_the_same_music_at_another_place_is_not_another_part():
+    """Verse 1 and verse 2 have the same notes. A third part of the song is a better Main, also when its bars are a little less even."""
+    tune, other, third, last = [60, 64, 67, 64], [57, 60, 65, 60], [62, 65, 69, 65], [55, 59, 62, 59]
+    pieces = [piece(tune, 0), piece(tune, 1), piece(other, 2), piece(third, 3, good=0.6), piece(last, 4, "chorus", 0.8)]
+    same = ST.twins(pieces, 4)
+    assert same[0, 1] == pytest.approx(1) and same[0, 2] < ST.OTHER and np.allclose(same, same.T)
+    found = ladder(pieces)
+    assert len({0, 1} & set(found)) == 1 and {2, 3, 4} <= set(found)
+
+
+def test_a_verse_and_a_chorus_are_in_the_mains():
+    """In 2 of 20 songs, 0.47 had no chorus: other verses fitted better beside each other."""
+    pieces = [*(piece([60 + 2 * k, 64 + k, 67, 64], k) for k in range(5)), piece([55, 59, 62, 59], 5, "chorus", 0.6, loud=95)]
+    assert 5 in ladder(pieces)
+
+
+def test_a_song_with_too_few_parts_still_has_four_mains():
+    raw = style_of([("verse", 4, "dbgs", 0, False)])
+    assert len(mains_of(raw)) >= 1 and all(s["bars"] for s in mains_of(raw))
+    x = np.array([[k, k + 0.9, 60, 80] for k in range(8)], float)
+    one = ST.Piece("verse", 0, 1.0, True, {"Chd1": x, "Pad": x, "Phr1": x}, 8)
+    way = ST.ladder([one], {"Chd1": "steel", "Pad": "strings", "Phr1": "nylon"}, 4, 0.5, [0.0, 0.25, 0.5, 0.75], 3)
+    assert [n for n, *_ in way] == [0, 0, 0] and [len(rest) for _, rest, _ in way] == [2, 1, 0]        # at least another band each time
+
+
+def test_a_fill_has_no_crash_before_a_main_with_only_a_hi_hat():
+    """The demo song: Main A has a soft hi-hat, and its fill ended with a crash."""
+    raw = style_of([("intro", 4, "dg", 0, False), ("verse", 8, "dg", 0, True), ("chorus", 8, "dbgs", 3, True), ("verse", 8, "dg", 0, True),
+                    ("chorus", 8, "dbgs", 3, True), ("ending", 4, "dg", 0, False)])
+    lands = lambda r: {s["name"]: s["lands"] for s in Y._arrange(r, Y.check(r, {}))[0]}
+    assert lands(raw)["Fill D"]
+    first = next(s for s in mains_of(raw) if s["name"] == "Main A")
+    inside = range(raw["lines"][first["bar"]], raw["lines"][first["bar"] + first["bars"]])
+    soft = {**raw, "tracks": [{**t, "notes": [n for n in t["notes"] if n[2] in (42, 49) or not first["bar"] <= int(
+        np.searchsorted(raw["lines"], np.interp(n[0], raw["beats"], range(len(raw["beats"]))) + 0.06, "right")) - 1 < first["bar"] + first["bars"]]}
+        if t["drums"] else t for t in raw["tracks"]]}
+    assert len(inside) and not lands(soft)["Fill A"] and lands(soft)["Fill D"]
+
+
 def test_nothing_rests_when_the_song_itself_grows_in_small_steps():
     raw = style_of([("intro", 4, "g", 0, False), ("verse", 8, "gb", 0, False), ("chorus", 8, "gbs", 2, False), ("verse", 8, "gb", 0, False),
                     ("chorus", 8, "gbs", 2, False), ("ending", 4, "gbs", 0, False)])
-    mains = [s for s in raw["sections"] if s["name"].startswith("Main")]
+    mains = mains_of(raw)
     assert mains[-1]["rest"] == [] and len({s["bar"] for s in mains}) == 4                      # four places in the song
     assert heard(raw)["Main D"].band == {"Bass", "Chd1", "Pad"}
 

@@ -348,10 +348,12 @@ def test_the_sections_start_where_the_song_changes():
     assert tags[0] == "intro" and tags[-1] == "ending" and tags[1] == tags[3] != tags[2] == tags[4]
     by = {s["name"]: s for s in raw["sections"]}
     assert by["Intro 1"]["bar"] - first == 0 and by["Intro 1"]["bars"] == 4
-    # each Main starts with a phrase of its part, and no button is empty: the two verses, and the two choruses
-    assert {by[f"Main {x}"]["bar"] - first for x in "AB"} == {4, 20} and {by[f"Main {x}"]["bar"] - first for x in "CD"} == {12, 28}
-    assert all(by[f"Fill {x}"]["bar"] - first == 19 for x in "AB")                                    # the bars with the toms that lead to them
-    assert {by[f"Fill {x}"]["bar"] - first for x in "CD"} == {11, 27}
+    # each Main starts with a phrase of its part, and no button is empty: one Main for each verse and each chorus
+    mains = [by[f"Main {x}"]["bar"] - first for x in "ABCD"]
+    assert not any((m - 4) % 4 for m in mains) and {(m - 4) // 8 for m in mains} == {0, 1, 2, 3}
+    # the bars with the toms that lead to them: 19 goes to a verse, 11 and 27 go to a chorus
+    goes = {x: by[f"Fill {x}"]["bar"] - first for x in "ABCD"}
+    assert all((goes[x] == 19) if (m - 4) // 8 % 2 == 0 else (goes[x] in (11, 27)) for x, m in zip("ABCD", mains))
     end = by["Ending 1"]["bar"] - first                       # F, G, then C for two bars: the song is fast
     assert raw["final"] is None and end + by["Ending 1"]["bars"] - 2 in (26, 38) and by["Ending 1"]["bars"] == 6
 
