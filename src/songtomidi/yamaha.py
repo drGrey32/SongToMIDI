@@ -45,7 +45,7 @@ NO_KEYBOARD = "none"
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 88))
 LEVEL_MAX = 84.2               # dB: the user can move a level slider from one end to the other (volume 1 to 127)
 LONGEST = 32                   # bars: a style has no longer sections (Style Creator, Pattern Length)
-PLAN = 15                      # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
+PLAN = 16                      # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
 ROUNDS = 6                     # times that the buttons and the instruments are chosen at most, until the result is good (_buttons)
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
@@ -336,7 +336,7 @@ def _stepped(raw: dict, silent) -> dict:
     """The song with parts that follow each other in small steps (steps.py): the Mains, and then the intros, the break and the endings next to them.
     A section gets "rest", the tracks that do not play in it, and "kit", how full its drums are (steps.lighter)."""
     meter, beat_s, places, c = raw["meter"], _beat_s(raw), raw["places"], check(raw, {})
-    whole = {"rest": frozenset(), "kit": steps.FULL_KIT, "grows": False}
+    whole = {"rest": frozenset(), "kit": steps.FULL_KIT, "grows": 0.0}
     pieces = [p for p in raw["pieces"] if p["usual"]]
     pieces += [p for p in raw["pieces"] if not p["usual"]][: max(0, PIECES - len(pieces))]
     rows = [{"name": f"Main {n}", "bar": p["bar"], "bars": p["bars"], **whole} for n, p in enumerate(pieces)]
@@ -361,6 +361,12 @@ def _stepped(raw: dict, silent) -> dict:
     rows = check(out, {})["sections"]
     all_ = heard(rows, out["stop"])
     near = [all_[n] for n in variations.MAINS if n in all_]
+    # the music of a Main, and not the start of the song itself: it is an intro because the band comes in slowly
+    later = [s for s in rows if s["name"].startswith("Intro") and (s["grows"] or s["name"] == "Intro 3")
+             and any(_same_music(all_[s["name"]], main, meter) for main in near)]
+    for s in later:
+        s["grows"] = next(o for o in out["sections"] if o["name"] == s["name"])["grows"] = SLOWLY
+    all_ |= heard(rows, out["stop"]) if later else {}
     near = [hear(s, 0, s["beats"]) for s in near]
     half = max(1, len(near) // 2)
     # after an intro comes Main A. A break comes after each Main; Ending I fits best to the quiet ones, and Ending III to the full ones
@@ -392,8 +398,14 @@ def _stepped(raw: dict, silent) -> dict:
     return out
 
 
+SAME_MUSIC, SLOWLY = 0.6, 0.75                 # an intro that is so much the same as a Main: the whole band is there after this part of it
 BREAK_OF_SONG = 0.3            # how much better a break of the song itself is than a stop of a Main
 BREAK_RESTS = 0.4              # in a break, it is natural that an instrument rests
+
+
+def _same_music(a: dict, b: dict, meter: int) -> bool:
+    """Two sections of _arrange have the same music, or nearly (steps.twins)."""
+    return steps.twins([(s["notes"], s["beats"]) for s in (a, b)], meter)[0, 1] > SAME_MUSIC
 
 
 def _never(raw: dict) -> set[int]:
@@ -540,7 +552,7 @@ def check(raw: dict, choice: dict) -> dict:
             rest = own.get("rest", ())
             plays = {part for k, part in parts.items() if k not in rest}
             sections[name] = {"name": name, "bar": bar, "bars": n, "rest": frozenset({parts[k] for k in rest if k in parts} - plays),
-                              "kit": int(own.get("kit", steps.FULL_KIT)), "grows": bool(own.get("grows")), "plays": int(own.get("plays", -1))}
+                              "kit": int(own.get("kit", steps.FULL_KIT)), "grows": float(own.get("grows", 0.0)), "plays": int(own.get("plays", -1))}
     return {"sections": [sections[n] for n in NAMES if n in sections], "parts": parts, "voices": sounds, "levels": levels,
             "shift": max(-5, min(6, shift)), "beat": int(choice.get("beat") or 0) % raw["meter"],
             "keyboard": str(choice.get("keyboard") or "")}
@@ -716,7 +728,7 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
                 here = variations.lead_in(here, light(drummer(around), s), meter, meter, _beat_s(raw))
         elif s["name"].startswith("Intro") and then:
             here = _goes_on(here, s["bars"], meter, held_chords(raw, own, up, c["shift"]))
-            here = _comes_in(here, s["bars"], meter) if s["grows"] else here
+            here = _comes_in(here, s["bars"], meter, s["grows"]) if s["grows"] else here
             here = variations.lead_in(here, fill_of(then), s["bars"] * meter, meter, _beat_s(raw))
         if main:                                                 # a bar of the Main, the last one if it fits, with the drum fill of the song
             k = s["plays"] - main["bar"] if main["bar"] <= s["plays"] < main["bar"] + main["bars"] else main["bars"] - 1
@@ -899,16 +911,19 @@ def _goes_on(notes: dict[str, np.ndarray], bars: int, meter: int, held: list[tup
     return {p: _other_bars(x, p in DRUM_PARTS, [bars - 1] if stops(starts[p]) else [], full[p], bars, meter, held) for p, x in notes.items()}
 
 
-def _comes_in(notes: dict[str, np.ndarray], bars: int, meter: int) -> dict[str, np.ndarray]:
+def _comes_in(notes: dict[str, np.ndarray], bars: int, meter: int, grows: float) -> dict[str, np.ndarray]:
     """An intro from bars that are no intro in the song: one instrument starts alone, and in the second half the whole band is there (owner,
-    2026-12-28: "intros sound like intros rather than main?"). In the longer intros of Yamaha keyboards too, instruments and drums come in later."""
+    2026-12-28: "intros sound like intros rather than main?"). In the longer intros of Yamaha keyboards too, instruments and drums come in later.
+    grows: the part of the intro after which the whole band is there. When it is later than the second half, a second instrument comes in first."""
     half, chords = bars // 2 * meter, [p for p in notes if p not in DRUM_PARTS and p != "Bass"]
+    whole = max(half, int(bars * grows) * meter)
     alone = {p: _sounding(notes[p], bars, meter)[: bars // 2] for p in chords}
     able = [p for p in chords if len(alone[p]) and (alone[p] >= meter / 2).all()]
     if not able or len(notes) < 2:
         return notes
     first = max(able, key=lambda p: (p.startswith("Chd"), p == "Pad", float(alone[p].sum())))
-    out = {p: x if p == first else x[x[:, 0] >= half - 0.05] for p, x in notes.items()}
+    second = next((p for p in (*sorted(chords), "Bass") if p != first and p in notes), None)
+    out = {p: x if p == first else x[x[:, 0] >= (half if p == second else whole) - 0.05] for p, x in notes.items()}
     return {p: x for p, x in out.items() if len(x)}
 
 

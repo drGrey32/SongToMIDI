@@ -66,6 +66,7 @@ INSIDE = 0.3                   # what a drum fill inside a Main costs: it would 
 STRANGE = 0.3                  # what it costs that a round goes from its last chord to its first one with a step that the song never makes
 LEADS = 1.2                    # how much it counts that a fill, a break or an ending comes after the Mains with a chord step of the song
 AS_MAIN = 8.0                  # what it costs that an intro which the song does not have is the music of a Main (as_main) ...
+GROWS = 0.5                    # in an intro that the song does not have, the whole band is there after this part of it
 COMMON = 0.5                   # ... and so much is the same in two bars of a song that are not the same music
 SHORTER = 0.4                  # what each bar costs that an ending is not as long as it should be, for this
 LAST = 0.5                     # how much better the last bar of a Main is for its fill than another one
@@ -844,7 +845,7 @@ def choose(raw: dict, silent=(), mains: list[dict] | None = None) -> dict:
     first = {b for a, z, role in parts if role == "intro" for b in range(a, z)}
     for s in sections:                                          # these bars are no intro in the song: the band comes in one after the other
         if s["name"].startswith("Intro") and np.mean([b in first for b in range(s["bar"], s["bar"] + s["bars"])]) < 0.5:
-            s["grows"] = True
+            s["grows"] = GROWS
     for name, b in plays.items():
         next(s for s in sections if s["name"] == name)["plays"] = int(b)
     for name, g in zip(MAINS, chosen):

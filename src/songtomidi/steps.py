@@ -148,13 +148,13 @@ def alike(a: np.ndarray, b: np.ndarray) -> float:
     return float((a * b).sum() / np.sqrt((a * a).sum() * (b * b).sum()))
 
 
-def twins(pieces: list[Piece], meter: int) -> np.ndarray:
-    """(pieces, pieces): how much two pieces are the same music, 0 to 1: the notes of the bass, and those of all other instruments together, at the
-    same places of their bars. The drums do not count: a style has one groove."""
-    def picture(piece: Piece, bass: bool) -> np.ndarray:
-        bars = int(np.ceil(piece.beats / meter))
+def twins(pieces: list[tuple[dict[str, np.ndarray], int]], meter: int) -> np.ndarray:
+    """(pieces, pieces): how much two pieces are the same music, 0 to 1. pieces: [(notes, beats)]. The notes of the bass count, and those of
+    all other instruments together, at the same places of their bars. The drums do not count: a style has one groove."""
+    def picture(notes: dict[str, np.ndarray], beats: int, bass: bool) -> np.ndarray:
+        bars = int(np.ceil(beats / meter))
         roll = np.zeros((bars, meter * SLOTS, 12), np.float32)
-        for x in (x for p, x in piece.notes.items() if not p.startswith("Rhy") and (p == "Bass") == bass):
+        for x in (x for p, x in notes.items() if not p.startswith("Rhy") and (p == "Bass") == bass):
             at = np.clip(np.round(x[:, 0] * SLOTS).astype(int), 0, bars * meter * SLOTS - 1)
             roll[at // (meter * SLOTS), at % (meter * SLOTS), x[:, 2].astype(int) % 12] = 1.0
         return roll
@@ -166,7 +166,7 @@ def twins(pieces: list[Piece], meter: int) -> np.ndarray:
 
     out = np.zeros((2, len(pieces), len(pieces)))
     for k, bass in enumerate((True, False)):
-        rolls = [picture(piece, bass) for piece in pieces]
+        rolls = [picture(*piece, bass) for piece in pieces]
         for i, a in enumerate(rolls):
             for j, b in enumerate(rolls):
                 out[k, i, j] = found(a, b) if a.any() and b.any() else float(not a.any() and not b.any())
@@ -266,7 +266,7 @@ def ladder(pieces: list[Piece], kinds: dict[str, str], meter: int, beat_s: float
     start = ~drums[:, None] & drums[None, :] & (col("kit") > 1)[None, :]
     pair = (far + GOES * goes + COMES * np.maximum(0, comes - 1) + DRUMS_STOP * (drums[:, None] & ~drums[None, :]) + DRUMS_START * start
             + NEW_GROOVE * np.maximum(0, GROOVE - same) + NO_STEP * np.maximum(0, 1 - away / SAME))
-    twin = np.clip((twins(pieces, meter) - OTHER) / (1 - OTHER), 0, 1)                         # 0: other music, 1: the same
+    twin = np.clip((twins([(p.notes, p.beats) for p in pieces], meter) - OTHER) / (1 - OTHER), 0, 1)     # 0: other music, 1: the same
     pair += NOTHING_NEW * twin[np.ix_(which, which)] * np.maximum(0, 1 - away / SAME)
     best = max(p.good for p in pieces)
     own = np.array([BETTER * (best - pieces[n].good) + RARE * (not pieces[n].usual) for n in which])

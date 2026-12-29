@@ -73,7 +73,7 @@ def test_the_same_music_at_another_place_is_not_another_part():
     """Verse 1 and verse 2 have the same notes. A third part of the song is a better Main, also when its bars are a little less even."""
     tune, other, third, last = [60, 64, 67, 64], [57, 60, 65, 60], [62, 65, 69, 65], [55, 59, 62, 59]
     pieces = [piece(tune, 0), piece(tune, 1), piece(other, 2), piece(third, 3, good=0.6), piece(last, 4, "chorus", 0.8)]
-    same = ST.twins(pieces, 4)
+    same = ST.twins([(p.notes, p.beats) for p in pieces], 4)
     assert same[0, 1] == pytest.approx(1) and same[0, 2] < ST.OTHER and np.allclose(same, same.T)
     found = ladder(pieces)
     assert len({0, 1} & set(found)) == 1 and {2, 3, 4} <= set(found)
@@ -185,6 +185,18 @@ def test_an_intro_sounds_like_an_intro():
     assert first == {"Chd1"} and {"Bass", "Pad"} <= set(notes)
     own = style_of()                                             # the intro of the song stays as it is
     assert not next(s for s in own["sections"] if s["name"] == "Intro 1").get("grows")
+
+
+def test_an_intro_with_the_music_of_a_main_comes_in_slowly():
+    """Owner, 2026-12-29: "JUST … SOLVE THEM". The bars before a part can be the riff of the song. Then the whole band is there in the last quarter
+    only: one instrument, a second one, all."""
+    x = np.array([[k, k + 0.9, p, 80] for k in range(16) for p in (60, 64)], float)
+    band = {"Chd1": x, "Pad": x, "Bass": x - [0, 0, 24, 0], "Rhy2": x}
+    first = lambda grows: {p: float(y[0, 0]) for p, y in Y._comes_in(band, 4, 4, grows).items()}
+    assert first(V.GROWS) == {"Chd1": 0, "Pad": 8, "Bass": 8, "Rhy2": 8}
+    assert first(Y.SLOWLY) == {"Chd1": 0, "Pad": 8, "Bass": 12, "Rhy2": 12}
+    raw = style_of([("verse", 8, "dbgs", 0, True)] * 6)         # one riff all the time
+    assert all(s["grows"] == Y.SLOWLY for s in raw["sections"] if s["name"] in ("Intro 1", "Intro 3"))
 
 
 def test_an_intro_does_not_start_with_a_hit():
