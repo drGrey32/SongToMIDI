@@ -396,6 +396,34 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   The true ends in the MIDI files of RWC are where the finger leaves the string, 0.2 s earlier than the sound, so do not judge this with them. On the page a guitar note dies away in 0.3 s (before 0.1 s), and in a
   break that the song does not have, the last chord of the guitars and pianos rings through the bar.
 
+  **The joins: do the parts sound as one?** (0.52, `drummer.py`, `yamaha._cut`; owner, 2026-12-29: "make the transitions between intros, mains, breaks and endings sound as one … why are there still jarring transitions even on loops … the stitching sounds so bad"). Before 0.52, the changes were
+  measured with chords and loudness only. Now each join is made as sound (as `yamaha.piece` plays it) and compared with the bar lines of the song itself, played by the same instruments without a cut, and with 51 styles of Yamaha keyboards. Two questions: what does a listener hear at the join (what stops suddenly,
+  a hole, a step in loudness, other notes), and does the band go on with the same playing?
+
+  The part of the joins that are worse than 97.5 % of the bar lines of the 20 recordings in one of: something stops, a hole, a step in loudness, other notes:
+
+  | | The songs themselves | Yamaha | 0.51 | 0.52 | 0.52, 14 songs of RWC (the songs themselves: 14 %) |
+  |---|---|---|---|---|---|
+  | A Main starts again | 8 % | 9 % | 11 % | 12 % | 5 % |
+  | A Main to another one, and to a fill | | 12, 11 % | 13, 15 % | 15, 15 % | 14, 13 % |
+  | A break to a Main | | 62 % | 55 % | 10 % | 7 % |
+  | An intro to Main A | | 54 % | 33 % | 18 % | 19 % |
+  | The drums start or stop at the change to another Main, or to an ending | | 0, 0 % | 11, 17 % | 2, 1 % | 0, 2 % |
+
+  So the sound of a loop was no worse than in a real style, and this was not the fault. The playing was. How many of the hits of one bar are at the same places in the next bar (bass drum, snare, cymbals):
+
+  | | The songs themselves | Yamaha | 0.51 | 0.52 |
+  |---|---|---|---|---|
+  | A Main starts again: recordings | 59, 55, 77 % | 84, 81, 94 % | 74, 73, 80 % | 99, 98, 99 % |
+  | The same, 37 songs that were not used for the limits (RWC, Lakh) | 40 to 56, 46 to 57, 57 to 59 % | | 49 to 72, 55 to 73, 62 to 65 % | 95 to 98, 96, 95 to 96 % |
+  | A Main to another one: recordings | | 61, 53, 79 % | 49, 48, 65 % | 79, 60, 78 % |
+  | The same 37 songs | | | 37 to 51, 44 to 45, 43 to 51 % | 65 to 75, 58 to 73, 55 to 58 % |
+
+  A drummer changes a little in each bar, and the note writer misses hits and hears others. In the song nobody hears it; in a loop it sounds as if another drummer sits down at each join. So a Main has its most typical bar (or two bars) again and again (`drummer.one_groove`), a Main with a very different bass drum gets the one of the song
+  (`usual_bar`), and where the song has no drums the drummer plays the light groove softly, as in all 51 styles. The bass (57 to 62 % the same, Yamaha 78 %) stays as the bass player of the song plays it, and the other instruments are as steady as in the real styles (60 to 62 %, 53 %).
+  Three more faults: a band strikes the next chord up to half a beat before 8 % of the bar lines, so a loop ended with the strike for another bar, cut off, and its own beat 1 was missing or soft (`_early`); the band came out of a break, and out of 3 intros, from silence, 13 to 36 dB louder (`_comes_back`); and in 55 to 62 % of the loops the song itself
+  went on with other music than the first bar, now in 36 to 41 % (`variations.LOOPS`). Every hit and note is still one of the song.
+
   **Chord steps between the parts, the third intro, and how wrong the wrong notes are** (0.50; owner, 2026-12-29: "why the … do you keep leaving unresolved problems"). A chord step is strange when the song itself never goes from the one chord to the other. The measure of a real song: at the
   changes between its own parts, 86 to 94 % of the steps are also at another place of it (242 songs). Each number is the part of the changes with a step of the song, 0.49 and then 0.50. The limits come from the 20 recordings and 11 other songs of RWC:
 

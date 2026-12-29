@@ -1021,7 +1021,8 @@ def test_the_loudness_of_each_instrument_for_the_page():
     raw, _, _ = raw_of()
     loud = Y.levels(raw, {})["loud"]
     assert set(loud) == {s["name"] for s in raw["sections"]}
-    assert all(-12 < x < 4 for name, row in loud.items() if name not in ("Intro 2", "Break", "Ending 2") for x in row.values())
+    assert all(-12 < x < 4 for name, row in loud.items() if name not in ("Intro 2", "Break", "Ending 2") for part, x in row.items()
+               if not (name.startswith("Intro") and part == "Rhy2"))                  # the drummer has one beat there
 
 
 def test_an_instrument_that_stops_for_a_bar_plays_its_own_bar_there():
@@ -1106,9 +1107,10 @@ def test_a_break_that_the_song_does_not_have():
     made = {**raw, "stop": at, "sections": [{**s, "bar": at} if s["name"] == "Break" else s for s in raw["sections"]]}
     stops, real = (next(s for s in Y._arrange(r, Y.check(r, {}))[0] if s["name"] == "Break") for r in (made, {**made, "stop": -1}))
     assert stops["short"] and set(stops["notes"]) == {"Rhy2", "Bass", "Chd2"} and stops["notes"]["Rhy2"][:, 0].max() >= 3
-    assert (stops["notes"]["Bass"][:, 1] <= 1).all()
+    bass = stops["notes"]["Bass"]
+    assert (bass[bass[:, 0] < 2.9, 1] <= 1).all() and (bass[:, 0] >= 2.9).any()         # and the band leads back into the Main on the last beat
     piano = stops["notes"]["Chd2"]                                # it is struck on beat 1 only, and its strings ring: no sudden silence
-    assert (piano[:, 0] < 1).all() and piano[:, 1].max() == 4
+    assert set(piano[:, 0]) == {0, 3} and piano[piano[:, 0] < 1, 1].max() > 2.9
     assert real["notes"]["Bass"][:, 0].max() >= 3
 
 
@@ -1128,7 +1130,7 @@ def test_a_break_never_loses_the_beat():
     stops = song(lambda t: t < 0.5 * beat)
     here = next(s for s in Y._arrange(stops, Y.check(stops, {}))[0] if s["name"] == "Break")["notes"]
     assert here["Rhy2"][:, 0].max() >= 3.4 and not ((here["Rhy2"][:, 0] > 0.5) & (here["Rhy2"][:, 0] < 2.9)).any() and bar not in Y._silent(stops)
-    assert bar in Y._silent(song(lambda t: t > 2.5 * beat)) and bar in Y._silent(song(lambda t: t < 0.5 * beat, drums=False))
+    assert bar in Y._silent(song(lambda t: t > 2.5 * beat)) and bar not in Y._silent(song(lambda t: t < 0.5 * beat, drums=False))
     assert bar not in Y._silent({**song(lambda t: t > 2.5 * beat), "stop": bar})              # a break that SongToMIDI makes is never silent
 
 

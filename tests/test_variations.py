@@ -54,7 +54,7 @@ def test_a_verse_without_drums_and_a_verse_with_drums_are_two_buttons():
     """The Boxer (owner, 2026-12-26)."""
     found = V.choose(song())
     at = by_name(found)
-    assert at["Main A"][0] in (4, 8) and at["Main B"][0] in (12, 28) and at["Main C"][0] == 44 and at["Main D"][0] in (20, 36, 52)
+    assert at["Main A"][0] in (4, 8) and at["Main B"][0] in (12, 28) and at["Main C"][0] == 44 and at["Main D"][0] in (20, 36, 52, 56)
     assert found["roles"] == {"Main A": "verse", "Main B": "verse", "Main C": "solo", "Main D": "chorus"}              # D: the full band
     assert found["looks"] == {"Main A": "without drums", "Main B": "with drums"}
     assert [p[2] for p in found["phrases"]] == ["intro", "A", "B", "D", "B", "D", "C", "D", "ending"]
@@ -167,7 +167,7 @@ def test_an_intro_from_the_song():
     assert by_name(V.choose(song(plan)))["Intro 1"] == (8, 4)                          # the last 4 bars before the verse: 8 s
     late = [("verse", 8, "dbg", 0, True), ("chorus", 8, "dbgs", 4, True), ("solo", 8, "dg", 0, False), ("verse", 8, "dbg", 0, True),
             ("chorus", 8, "dbgs", 4, False)]
-    assert sum(by_name(V.choose(song(late)))["Intro 1"]) == 24                         # the solo that leads to the verse
+    assert sum(by_name(V.choose(song(late)))["Intro 1"]) in (24, 32)                   # the solo that leads to the verse, if it is no Main
     a, n = by_name(V.choose(song([p for p in late if p[0] != "solo"])))["Intro 1"]
     assert (a + n) in (8, 16, 24) and n == 4                             # no bars without a voice: the end of a part that leads to the next one
 
@@ -190,7 +190,17 @@ def test_each_button_goes_on_as_in_the_song():
     phrases = set(range(4, 60, 4))
     assert all(at[name][0] in phrases for name in V.MAINS)
     assert all(at["Fill " + x][0] + 1 in phrases for x in "ABCD")
-    assert all(at["Fill " + x][0] + 1 == at["Main " + x][0] for x in "CD")
+    assert at["Fill C"][0] + 1 == at["Main C"][0]
+
+
+def test_the_song_itself_goes_on_after_a_main_as_it_starts():
+    """Owner, 2026-12-29: "the stitching sounds so bad … even on loops". In 6 of 10 Mains, the song went on with other music than the first bar."""
+    raw = song()
+    band = V.Band(raw)
+    joins = V.alike(band, True)
+    assert joins[4, 8] == pytest.approx(1) and joins[4, 5] < 0.9            # C again after four bars; not Am
+    for bar, bars in (x for n, x in by_name(V.choose(raw)).items() if n in V.MAINS):
+        assert joins[bar + bars, bar] > 0.6
 
 
 def test_short_parts_go_together():

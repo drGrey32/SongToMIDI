@@ -35,7 +35,8 @@ def test_the_mains_grow_in_small_steps():
     raw = style_of()
     now = heard(raw)
     mains = [now[n] for n in V.MAINS]
-    assert mains[0].band == {"Chd1"} and mains[0].count(True) == 0                             # the verse of the song
+    # the verse of the song, and the drummer plays softly with it: in real styles the drums never start suddenly between two parts
+    assert mains[0].band == {"Chd1"} and 0 < mains[0].count(True) <= 3
     assert mains[-1].band == {"Bass", "Chd1", "Pad"} and mains[-1].count(True) >= 3            # the chorus of the song, with nothing left out
     last = next(s for s in raw["sections"] if s["name"] == "Main D")
     assert last["rest"] == [] and last["kit"] == ST.FULL_KIT
@@ -124,7 +125,9 @@ def test_a_break_and_an_intro_fit_to_the_mains():
     assert now["Break"].count(True) < full + 0.5 and now["Break"].loud < now["Main D"].loud + 0.5
     intro = now["Intro 1"]
     assert ST.sudden(intro, now["Main A"]) == pytest.approx(0, abs=0.3)
-    assert not any(p.startswith("Rhy") for p in intro.power)
+    drums = [x[:, 0].min() for p, x in next(s for s in Y._arrange(raw, Y.check(raw, {}))[0] if s["name"] == "Intro 1")["notes"].items()
+             if p.startswith("Rhy")]
+    assert len(drums) == 1 and drums[0] >= 14.9                  # no drums in it, only the beat before the Main: the drummer leads in
 
 
 def test_an_intro_does_not_stop_before_the_main():

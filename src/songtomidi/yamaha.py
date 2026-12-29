@@ -24,7 +24,7 @@ from itertools import pairwise
 
 import numpy as np
 
-from . import balance, bends, keyboards, library, steps, variations
+from . import balance, bends, drummer, keyboards, library, steps, variations
 from . import chords as C
 from .audio import read_part
 from .balance import family
@@ -45,7 +45,7 @@ NO_KEYBOARD = "none"
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 88))
 LEVEL_MAX = 84.2               # dB: the user can move a level slider from one end to the other (volume 1 to 127)
 LONGEST = 32                   # bars: a style has no longer sections (Style Creator, Pattern Length)
-PLAN = 16                      # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
+PLAN = 17                      # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
 ROUNDS = 6                     # times that the buttons and the instruments are chosen at most, until the result is good (_buttons)
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
@@ -663,12 +663,20 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
         return {p: x for p, x in here.items() if len(x)}
 
     @functools.cache
+    def usual_groove() -> np.ndarray | None:
+        """One bar of the song with the groove that its drummer plays the most. None: the song has (nearly) no drums."""
+        at = drummer.usual_bar(np.array(in_order[drummer.KIT]) if in_order.get(drummer.KIT) else None, lines, meter)
+        return None if at is None else _no_crash(bars(at, 1, [drummer.KIT])[2].get(drummer.KIT, none), meter)
+
+    @functools.cache
     def loop(bar: int, count: int) -> dict[str, np.ndarray]:
-        """What a Main plays: the instruments that belong to it, without the crash that opens this part of the song, the same band in each bar."""
+        """What a Main plays: the instruments that belong to it, without the crash that opens this part of the song, the same band in each bar, and
+        one drummer with one groove (drummer.py)."""
         own, up, here = bars(bar, count, in_order)
         here = {p: _no_crash(x, meter) if p in DRUM_PARTS else x for p, x in _steady(here, count, meter, usual).items()}
         here = _even(here, count, meter, held_chords(raw, own, up, c["shift"]), _rolls(here, count, meter))
-        return {p: x for p, x in here.items() if len(x)}
+        drums = drummer.one_groove({p: x for p, x in here.items() if p in DRUM_PARTS and len(x)}, usual_groove(), count, meter, places)
+        return {p: x for p, x in here.items() if len(x) and p not in DRUM_PARTS} | {p: np.array(one_by_one(x), np.float64) for p, x in drums.items()}
 
     def main_notes(main: dict) -> dict[str, np.ndarray]:
         return light(loop(main["bar"], main["bars"]), main)
@@ -705,7 +713,7 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
             return out
         return fill_of(main)
 
-    def drummer(main: dict | None) -> dict[str, np.ndarray]:
+    def leads_in(main: dict | None) -> dict[str, np.ndarray]:
         """The short fill of this Main, or of the first one with a drum kit"""
         kits = (fill_of(x) for x in (main, *(at.get(n) for n in variations.MAINS)) if x)
         return next((x for x in kits if variations.is_kit(np.concatenate([*x.values(), none]))), {})
@@ -725,11 +733,16 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
                 here = variations.stop({p: x for p, x in here.items() if p not in DRUM_PARTS}, drums, meter, _beat_s(raw), rings)
                 here = {p: np.array(one_by_one(x), np.float64) for p, x in here.items()}
             else:
-                here = variations.lead_in(here, light(drummer(around), s), meter, meter, _beat_s(raw))
+                here = variations.lead_in(here, light(leads_in(around), s), meter, meter, _beat_s(raw))
+            if around:
+                here = light(_comes_back(here, main_bars(around, around["bars"] - 1), 1, meter), s)
         elif s["name"].startswith("Intro") and then:
             here = _goes_on(here, s["bars"], meter, held_chords(raw, own, up, c["shift"]))
             here = _comes_in(here, s["bars"], meter, s["grows"]) if s["grows"] else here
             here = variations.lead_in(here, fill_of(then), s["bars"] * meter, meter, _beat_s(raw))
+            here = _comes_back(here, main_bars(then, then["bars"] - 1), s["bars"], meter)
+            if not any((x[:, 0] >= (s["bars"] - 1) * meter - 0.02).any() for p, x in here.items() if p in DRUM_PARTS):
+                here = _drummer_leads(here, fill_of(then), s["bars"], meter)
         if main:                                                 # a bar of the Main, the last one if it fits, with the drum fill of the song
             k = s["plays"] - main["bar"] if main["bar"] <= s["plays"] < main["bar"] + main["bars"] else main["bars"] - 1
             chords_, up, _ = bars(main["bar"] + k, 1, ())
@@ -749,6 +762,9 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
             before = {p: np.minimum(x[x[:, 0] < home - 1e-6], [np.inf, home, np.inf, np.inf]) for p, x in here.items()}
             # an instrument that stops before the end does not play
             here = {p: np.array(one_by_one(np.concatenate([before.get(p, none), x])), np.float64) for p, x in last.items() if len(x)}
+        if s["name"].startswith("Ending") and home and usual_groove() is not None and not any(p in here for p in DRUM_PARTS):
+            # the drummer does not stop before the last chord
+            here[drummer.KIT] = np.array(one_by_one(drummer.light(usual_groove(), home // meter, meter, places)), np.float64)
         beats_ = s["bars"] * meter
         short = s["name"] == "Break" or home == 0
         # a soft Main does not start with a crash: one with a lighter kit, or with a hi-hat or a shaker only
@@ -925,6 +941,28 @@ def _comes_in(notes: dict[str, np.ndarray], bars: int, meter: int, grows: float)
     second = next((p for p in (*sorted(chords), "Bass") if p != first and p in notes), None)
     out = {p: x if p == first else x[x[:, 0] >= (half if p == second else whole) - 0.05] for p, x in notes.items()}
     return {p: x for p, x in out.items() if len(x)}
+
+
+def _drummer_leads(notes: dict[str, np.ndarray], fill: dict[str, np.ndarray], bars: int, meter: int) -> dict[str, np.ndarray]:
+    """An intro whose last bar has no drums: the drummer comes in with the last beat of a short fill (variations.fill_in), not suddenly with the
+    Main."""
+    late = {p: x[x[:, 0] >= meter - 1.05] + [(bars - 1) * meter, (bars - 1) * meter, 0, 0] for p, x in fill.items()}
+    return notes | {p: np.array(one_by_one(np.concatenate([notes.get(p, np.zeros((0, 4))), x])), np.float64) for p, x in late.items() if len(x)}
+
+
+def _comes_back(notes: dict[str, np.ndarray], last: dict[str, np.ndarray], bars: int, meter: int) -> dict[str, np.ndarray]:
+    """A break or an intro in which the band is silent on its last beat: the band leads into the Main with the last beat of this Main (last: that
+    bar). Before, it came in out of the silence, 14 dB louder (owner, 2026-12-29: "make the transitions sound as one")."""
+    end = bars * meter
+    if any((x[:, 1] > end - 0.5).any() and (x[:, 0] > end - meter + 1).any() for p, x in notes.items() if p not in DRUM_PARTS):
+        return notes
+    out = dict(notes)
+    for p in (p for p in last if p not in DRUM_PARTS):
+        x = last[p][last[p][:, 0] >= meter - 1.02] + [end - meter, end - meter, 0, 0]
+        if len(x):
+            mine = np.minimum(notes.get(p, np.zeros((0, 4))), [np.inf, x[:, 0].min() - 0.02, np.inf, np.inf])
+            out[p] = np.array(one_by_one(np.concatenate([mine[mine[:, 0] < mine[:, 1]], x])), np.float64)
+    return out
 
 
 def _other_bars(x: np.ndarray, drums: bool, empty: list[int], full: list[int], bars: int, meter: int, held: list[tuple[int, bool]]) -> np.ndarray:
@@ -1134,15 +1172,37 @@ def _cut(rows, a: int, b: int, drums: bool, dies: bool = False) -> list[tuple[fl
     struck before is softer by then, and all of them struck again would be a loud chord that the song does not have (owner, 2026-12-28: "surprise
     loud instruments at the beginning of intros"). So they do not sound again when the instrument itself plays there."""
     out: list = []
-    plays = dies and any(a - 1e-6 <= x < a + 0.3 for x, *_ in rows)
+    first, last = (None, None) if drums else (_early(rows, a), _early(rows, b))
+    plays = dies and (first is not None or any(a - 1e-6 <= x < a + 0.3 for x, *_ in rows))
+    late = 0.0 if drums else min((x - a for x, *_ in rows if x >= a - 1e-6), default=0.0)
+    late = late if late <= LATE_START else 0.0
+    until = lambda y: (b if last is not None and y >= last - 0.15 else y) - a          # the chord before a strike that goes away rings on
     for x, y, p, v in rows:
         if x >= b - 1e-6:
             break
         if x >= a - 1e-6:
-            out.append((x - a, y - a, p, v))
+            # what is struck for the next bar belongs to beat 1 of what comes next
+            if (last is None or x < last - 1e-6) and (drums or x < b - LATELY or y < b + LONG):
+                out.append((x - a - (late if x - a < 2 * LATE_START else 0.0), until(y), p, v))
+        elif first is not None and x >= first - 1e-6 and y > a + HOLDS:
+            out.append((0.0, until(y), p, v))
         elif not drums and not plays and y >= a + 0.5:
             out.append((0.0, y - a, p, max(1, int(v * HELD)) if dies else v))
     return one_by_one(out)
+
+
+LATELY, LONG = 0.6, 0.9        # beats: a note that starts so late in a section and goes on so long after it is one of the next bar
+BEFORE, HOLDS = 0.8, 0.2       # beats: a band often strikes the next chord so long before a bar line at most, and it goes on so long after it
+LATE_START = 0.15              # beats: a section starts on its beat 1, not so much later
+
+
+def _early(rows, line: float) -> float | None:
+    """Where an instrument strikes for the bar that starts at this line: before the line, and not again on it. None: it does not. A section starts
+    and ends on a bar line. Before, the strike for its own first bar was missing or soft, and its last moment had the strike for another bar of the
+    song, cut off (owner, 2026-12-29: "the stitching sounds so bad")."""
+    if any(line - 0.12 <= x < line + 0.3 for x, *_ in rows):
+        return None
+    return min((x for x, y, *_ in rows if line - BEFORE <= x < line - 0.12 and y > line + HOLDS), default=None)
 
 
 def one_by_one(rows) -> list[tuple[float, float, int, int]]:

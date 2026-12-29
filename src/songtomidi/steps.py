@@ -55,7 +55,8 @@ PLACE = {"verse": (0.0, 0.0, 0.15, 0.5), "lift": (0.2, 0.0, 0.05, 0.3), "chorus"
 SUDDEN = (2.5, 2.6, 2.6)       # dB, drum hits, other notes in a beat: next to an intro, the break or an ending, more than this is sudden
 LEAVES, TUNE_LEAVES = 0.4, 1.0        # what it costs that an instrument of an intro, the break or an ending rests; one that plays a tune
 AFTER_INTRO = 0.6              # how much it counts for Main A that it is no jump from Intro I
-OTHER_BAND = 0.5               # what each instrument costs there, after the first one, that comes in or goes away
+OTHER_BAND = 0.5               # what each instrument costs there, after the first one, that comes in ...
+STOPS = 0.8                    # ... and each one that is there and stops at the join: a listener hears that it is cut off
 
 
 def lighter(kit: np.ndarray, level: int, meter: int, places) -> np.ndarray:
@@ -207,7 +208,7 @@ def _rungs(pieces: list[Piece], kinds: dict[str, str], parts: list[str], meter: 
         gain = gains(piece.notes, kinds, piece.beats, beat_s)
         kit = piece.notes.get("Rhy2")
         kits, before = [], None
-        for level in range(FULL_KIT, -1, -1) if kit is not None else (0,):
+        for level in range(FULL_KIT, 0, -1) if kit is not None else (0,):       # the drums never stop between two Mains
             x = lighter(kit, level, meter, places) if kit is not None else None
             if x is not None and len(x) == before:                # nothing less than the fuller kit
                 continue
@@ -336,7 +337,7 @@ def sudden(a: Heard, b: Heard, grows: float = 1.0, falls: float = 1.0) -> float:
     out = 0.0
     for x, most in zip((b.loud - a.loud, b.count(True) - a.count(True), b.count(False) - a.count(False)), SUDDEN):
         out += float(np.maximum(0, abs(x) - most) / (0.5 * most)) * (grows if x > 0 else falls)
-    return out + OTHER_BAND * (falls * max(0, len(a.band - b.band) - 1) + grows * max(0, len(b.band - a.band) - 1))
+    return out + falls * STOPS * len(a.band - b.band) + grows * OTHER_BAND * max(0, len(b.band - a.band) - 1)
 
 
 def fit(notes: dict[str, np.ndarray], kinds: dict[str, str], beats: int, span: tuple[float, float], near: list[Heard], cost_of, meter: int,

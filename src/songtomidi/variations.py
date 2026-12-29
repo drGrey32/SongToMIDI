@@ -70,7 +70,7 @@ GROWS = 0.5                    # in an intro that the song does not have, the wh
 COMMON = 0.5                   # ... and so much is the same in two bars of a song that are not the same music
 SHORTER = 0.4                  # what each bar costs that an ending is not as long as it should be, for this
 LAST = 0.5                     # how much better the last bar of a Main is for its fill than another one
-LOOPS = 0.2                    # how much better bars are that the song itself starts again after them
+LOOPS = 1.0                    # how much better bars are after which the song goes on with the music of their first bar: then nobody hears the join
 LIKE = 1.0                     # how much it counts what these bars play of their part of the song (alike)
 SURER = 6.0                    # how much it counts that the note writer is surer of the notes of these bars than in most bars (repeats.surer)
 LATER = 0.03                   # what each later place of the same part costs
@@ -285,17 +285,18 @@ def fills(band: Band, odd: np.ndarray, parts) -> np.ndarray:
     return np.clip((odd - 1.0) / 1.2, 0, 1) * np.clip(more / 3, 0, 1)
 
 
-def alike(band: Band) -> np.ndarray:
+def alike(band: Band, exact: bool = False) -> np.ndarray:
     """(bars, bars): how much of a bar comes back when the keyboard plays another bar of the song over the chords of this one, 0 to 1. Each note
     counts from the root of its chord, because the keyboard moves it with the chord that the player holds (stylefile._over_c). The bass counts one
-    third, the drums one third, and all other instruments one third."""
+    third, the drums one third, and all other instruments one third. exact: the notes as they are, for two bars that must follow each other."""
     values = []
     for kind in ("bass", "rest", "drums"):
         roll = np.zeros((band.n, band.places, 128), np.float32)
         for t, (bar, place, ok) in band.tracks:
             if kind == ("drums" if t["drums"] else "bass" if t["stem"] == "bass" else "rest"):
                 key = np.asarray(t["notes"], np.float64)[ok, 2].astype(int)
-                roll[bar, place, key if t["drums"] else band.over[bar, place // SLOTS, key % 12]] = 1.0
+                note = key if t["drums"] else (key - band.lift[bar]) % 12 if exact else band.over[bar, place // SLOTS, key % 12]
+                roll[bar, place, note] = 1.0
         if not roll.any():
             continue
         flat = roll.reshape(band.n, -1)
@@ -328,8 +329,10 @@ def even(band: Band, w: np.ndarray) -> float:
     return cost + STEADY * float(np.abs(band.look[w] - band.look[w].mean(0)).sum(1).mean())
 
 
-def windows(band: Band, spans, bad: np.ndarray, odd: np.ndarray, like: np.ndarray, opens: np.ndarray) -> list[tuple[float, int, int]]:
-    """The bars that can repeat in some parts of the song: [(how good they are, the first bar, how many)]. opens: `phrase_starts`. like: `alike`."""
+def windows(band: Band, spans, bad: np.ndarray, odd: np.ndarray, like: np.ndarray, joins: np.ndarray,
+            opens: np.ndarray) -> list[tuple[float, int, int]]:
+    """The bars that can repeat in some parts of the song: [(how good they are, the first bar, how many)]. opens: `phrase_starts`. like: `alike`,
+    joins: the same with the exact notes."""
     out = []
     own = np.concatenate([np.arange(a, b) for a, b in spans])
     for later, (a, b) in enumerate(spans):
@@ -344,19 +347,19 @@ def windows(band: Band, spans, bad: np.ndarray, odd: np.ndarray, like: np.ndarra
                 v = extra - TOO_SHORT * (size * band.bar_s < SHORTEST_S) - EVEN * even(band, w)
                 v -= INSIDE * float(min(2.0, bad[w].sum())) + 0.05 * float(np.clip(odd[w[-1]], 1, 4) - 1)
                 v -= 0.2 * (np.ptp(band.lift[w]) > 0) + 0.05 * (opens[at] == 0) + LATER * later + STRANGE * (not band.leads(w[-1], w[0]))
-                if then < band.n and band.starts_with(then) == band.starts_with(at):          # the song goes from its last bar to its first chord
-                    v += LOOPS * (1 - min(1.0, band.apart([then], [at])))
+                # the song goes on with the same music as in the first bar, and what comes before them is as their last bar: nobody hears the join
+                v += LOOPS * ((float(joins[then, at]) if then < band.n else 0.0) + (float(joins[at - 1, w[-1]]) if at else 0.0))
                 out.append((v + LIKE * float(like[np.ix_(own, w)].max(1).mean()) + SURER * float(band.surer[w].mean()), at, size))
     return out
 
 
-def pick(band: Band, parts: list[tuple[int, int, str]], bad, odd, like, opens) -> tuple[list[dict], list[dict]]:
+def pick(band: Band, parts: list[tuple[int, int, str]], bad, odd, like, joins, opens) -> tuple[list[dict], list[dict]]:
     """The grooves for Main A to D: [{"role", "bars", "good"}]. Together they are the band of as much of the song as possible: a verse and a chorus
     first, then what the song has the most of and no other Main has. So a rare moment (a stop, one instrument alone) is no Main. Then the best bars
     of each other part of the song: they can be a step between two Mains (steps.ladder)."""
     found = []
     for n, (a, b, role) in enumerate(parts):                    # "best": the bars that are nearly the best ones of their part
-        some = windows(band, [(a, b)], bad, odd, like, opens)
+        some = windows(band, [(a, b)], bad, odd, like, joins, opens)
         found += [{"role": role, "part": n, "bars": np.arange(at, at + size), "good": v, "best": v >= max(some)[0] - NEARLY}
                   for v, at, size in some]
     if not found:                                               # a very short song, or only drums
@@ -801,12 +804,12 @@ def choose(raw: dict, silent=(), mains: list[dict] | None = None) -> dict:
     body = [p for p in inside if p[1] - p[0] >= SHORTEST] or inside or [max(parts, key=lambda p: p[1] - p[0])]
     body = [(a, b, role if role in ORDER else "verse") for a, b, role in body]
     odd, opens = oddness(band, parts), phrase_starts(cut, band.n)
-    sure, like = fills(band, odd, parts), alike(band)
+    sure, like, joins = fills(band, odd, parts), alike(band), alike(band, True)
     if mains:
         chosen, others = [{**g, "bars": np.arange(g["bar"], g["bar"] + g["bars"])} for g in mains], []
         in_song(band, body, chosen)
     else:
-        chosen, others = pick(band, body, sure, odd, like, opens)
+        chosen, others = pick(band, body, sure, odd, like, joins, opens)
         in_song(band, body, chosen)
         chosen.sort(key=lambda g: float(band.look[g["bars"]].mean(0).sum()) + FULLER.get(g["role"], 0.0))
     out, taken, plays = [], set(), {}
@@ -832,7 +835,7 @@ def choose(raw: dict, silent=(), mains: list[dict] | None = None) -> dict:
     out += [(name, *x) for name, x in ends.items()]
     phrases = []
     for a, b, role in parts:
-        _, at, size = max(windows(band, [(a, b)], sure, odd, like, opens), default=(0.0, a, min(b - a, 4)))
+        _, at, size = max(windows(band, [(a, b)], sure, odd, like, joins, opens), default=(0.0, a, min(b - a, 4)))
         if role in ("intro", "ending"):
             tag = role
         else:                                                  # the Main that comes from here, else the one with this name whose band is most alike
