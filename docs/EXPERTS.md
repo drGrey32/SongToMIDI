@@ -415,7 +415,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | A Main to an ending | 11, 5 % | 14, 9 % | 21, 15 % | 13 % |
   | All joins | 12, 6 % | 13, 7 % | 19, 12 % | 11 % |
 
-  So each kind of join is now better than the bar lines of the songs themselves, in all three sets. (51 styles of Yamaha keyboards: a loop 9 %, one Main to another 12 %, a break to a Main 62 %, an intro to Main A 54 %.) The app chooses with the same measure, so this says that it does what it must, not how much a listener likes it. About one third
+  So each kind of join is now as good as the bar lines of the songs themselves, or better, in all three sets. (51 styles of Yamaha keyboards: a loop 9 %, one Main to another 12 %, a break to a Main 62 %, an intro to Main A 54 %.) The app chooses with the same measure, so this says that it does what it must, not how much a listener likes it. About one third
   of the intros and two thirds of the breaks end with beats of the Main; then 88 % of the bass notes and 94 % of the others in the intros are in the song at that place (0.51: 99 and 97 %). In the Mains: 95 to 98 % of all notes. The chord steps are as good as in 0.52 or better, except a Main to the break (85 to 82 %).
   The complete run found one song that stopped the program (a groove with no hit that can be soft). It is corrected and has a test.
 
