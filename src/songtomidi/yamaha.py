@@ -20,7 +20,7 @@ import io
 import re
 import threading
 from collections import defaultdict
-from itertools import pairwise
+from itertools import combinations, pairwise
 
 import numpy as np
 
@@ -45,8 +45,8 @@ NO_KEYBOARD = "none"
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 88))
 LEVEL_MAX = 84.2               # dB: the user can move a level slider from one end to the other (volume 1 to 127)
 LONGEST = 32                   # bars: a style has no longer sections (Style Creator, Pattern Length)
-PLAN = 18                      # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
-ROUNDS = 6                     # times that the buttons and the instruments are chosen at most, until the result is good (_buttons)
+PLAN = 19                      # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
+ROUNDS = 8                     # times that the buttons and the instruments are chosen at most, until the result is good (_buttons)
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
 GM = """Grand Piano|Bright Piano|Electric Grand|Honky-tonk|E.Piano 1|E.Piano 2|Harpsichord|Clavi|Celesta|Glockenspiel|
@@ -192,18 +192,40 @@ def _copies(tracks: list[dict], loud: dict) -> set[int]:
     return out
 
 
-def _leaks(tracks: list[dict], loud: dict) -> set[int]:
-    """The tracks of an instrument that is not in the song: its separated track has only what leaked from the others, much softer than they are. In
-    the style it would be as loud as the others (balance.py)."""
-    top = {k: float(np.percentile(np.asarray(v, np.float64), 85)) for k, v in loud.items() if k != "vocals" and len(v)}
-    return {t["id"] for t in tracks if t["stem"] in top and top[t["stem"]] < max(top.values()) - LEAK_DB}
+def _leaks(tracks: list[dict], loud: dict, starts) -> set[int]:
+    """The tracks of an instrument that is not in the song: its separated track has only what leaked from the others, much softer than they are, in
+    their loud bars and also in the bars in which it plays. In the style it would be as loud as the others (balance.py). The brass of an interlude is
+    no leak, also when the guitar alone plays the rest of the song (owner, 2026-12-29). starts: s, the bar lines"""
+    level = {k: np.asarray(v, np.float64) for k, v in loud.items() if k not in ("vocals", "song") and len(v)}
+    n, top = min((len(v) for v in level.values()), default=0), {k: float(np.percentile(v, 85)) for k, v in level.items()}
+    out = set()
+    for t in tracks:
+        others = [v[:n] for k, v in level.items() if k != t["stem"]]
+        if t["stem"] not in level or not others or not len(t["notes"]) or top[t["stem"]] >= max(top.values()) - LEAK_DB:
+            continue
+        bars = np.unique(np.clip(np.searchsorted(starts, np.asarray(t["notes"])[:, 0] + 0.06, "right") - 1, 0, n - 1))
+        if np.median((level[t["stem"]][:n] - np.max(others, 0))[bars]) < -LEAK_DB:
+            out.add(t["id"])
+    return out
 
 
-LEAK_DB = 20.0                 # dB: so much softer than the loudest instrument, in their loud bars
+def _no_part(raw: dict) -> dict[int, str]:
+    """{track: why it gets no part of the style}: what the player sings or plays, and what is no instrument of the song."""
+    tracks = [{**t, "notes": np.asarray(t["notes"], np.float64).reshape(-1, 4)} for t in raw["tracks"]]
+    loud = raw.get("loud") or {}
+    copies, leaks = _copies(tracks, loud), _leaks(tracks, loud, np.asarray(raw["beats"], np.float64)[np.asarray(raw["lines"], int)])
+    voice = lambda t: not t["drums"] and family(t["program"]) == "voice"
+    why = lambda t: ("You sing or play this part" if t["stem"] == "vocals" else "Sounds like a voice" if voice(t)
+                     else "Has the notes of another instrument" if t["id"] in copies
+                     else "Not in the song: the sound of the other instruments" if t["id"] in leaks
+                     else "" if t.get("sure", True) else "The recording does not confirm this instrument")
+    return {t["id"]: text for t in tracks if (text := why(t))}
+
+
+LEAK_DB = 20.0                 # dB: so much softer than the loudest other instrument
 COPY, COPY_DB = 0.45, 3.0      # a soft copy: this part of its notes are also in the guitar or the piano, and those are so much louder (dB)
 CONTRABASS = 43
 BASS_FIRST = 1.5               # the bass guitar of the Bass track is the bass, also when a synthesizer bass plays a little more
-SHARED = 0.15                  # two tracks can share a part when they sound together in no more than this part of the softer one
 GAPS = 0.10                    # a second bass goes into the Bass part when it fills this part of the style where the first one is silent
 
 
@@ -223,8 +245,8 @@ def assign(tracks: list[dict], beat_s: float, sounds: dict[int, np.ndarray] | No
         return False
 
     for t in tracks:
-        if t["drums"] and (not sounds or weight[t["id"]] > 0):
-            give(t, "Rhy1") if t["name"] == "Percussion" else give(t, "Rhy2", "Rhy1")
+        if t["drums"] and (not sounds or weight[t["id"]] > 0) and not give(t, *("Rhy1",) if t["name"] == "Percussion" else ("Rhy2", "Rhy1")):
+            use[t["id"]] = "Rhy1"                                  # two drummers and percussion: one part has both
     rest = [t for t in tracks if not t["drums"] and t["stem"] != "vocals" and family(t["program"]) != "voice" and weight[t["id"]] > 0]
     basses = [t for t in rest if t["stem"] == "bass" or 32 <= t["program"] <= 39 or t["program"] == CONTRABASS]
     basses.sort(key=lambda t: -weight[t["id"]])
@@ -251,15 +273,34 @@ def assign(tracks: list[dict], beat_s: float, sounds: dict[int, np.ndarray] | No
             done = give(t, "Phr1", "Phr2") or give(t, "Chd1", "Chd2", "Pad")
         if not done:
             left.append(t)
-    for t in left if sounds else ():                              # no free part: with a track of the same family that is silent when this one plays
-        mine = sounds[t["id"]] > 0
-        for part in dict.fromkeys(use[q["id"]] for q in rest if use[q["id"]]):
-            others = [q for q in rest if use[q["id"]] == part]
-            busy = np.max([sounds[q["id"]] for q in others], 0) > 0
-            if all(family(q["program"]) == family(t["program"]) for q in others) and (mine & busy).sum() <= SHARED * mine.sum():
-                use[t["id"]] = part
-                break
+    for t in left if sounds else ():                              # no free part
+        _share(t, [q for q in rest if use[q["id"]]], use, sounds)
     return use
+
+
+KIN = {"nylon": "guitar", "steel": "guitar", "clean": "guitar", "drive": "guitar", "epiano": "piano", "lead": "synth", "pad": "synth"}
+
+
+def _share(t: dict, others: list[dict], use: dict[int, str], sounds: dict[int, np.ndarray]):
+    """A part for an instrument when none is free: with instruments of its family, best the ones that are silent when it plays. A trumpet and a horn
+    are the brass section then. When nobody has its family, two others with one family go together, and it gets the part of the softer one. Then the
+    same with instruments that are nearly one family (KIN): two kinds of guitar."""
+    def together(a: list[dict], b: list[dict]) -> float:
+        """How much two parts sound at the same time, 0 to 1, or 1 to 2 when they are only nearly one family; inf: they are not"""
+        x, y = (np.max([sounds[q["id"]] for q in some], 0) > 0 for some in (a, b))
+        same = {family(q["program"]) for q in (*a, *b)}
+        far = 0 if len(same) == 1 else 1 if len({KIN.get(name, name) for name in same}) == 1 else np.inf
+        return far + float((x & y).sum() / max(1, min(x.sum(), y.sum())))
+
+    parts = {part: [q for q in others if use[q["id"]] == part] for part in dict.fromkeys(use[q["id"]] for q in others)}
+    ways = [(together([t], some), part, None) for part, some in parts.items()]
+    if min((x[0] for x in ways), default=np.inf) > 1:
+        ways += [(together(parts[a], parts[b]), a, b) for a, b in combinations(parts, 2)]        # the ones that play more come first
+    cost, part, gone = min(ways, key=lambda x: x[0], default=(np.inf, "", None))
+    if cost < np.inf:
+        for q in parts.get(gone, ()):
+            use[q["id"]] = part
+        use[t["id"]] = gone or part
 
 
 def _weight(t: dict, sounds: dict[int, np.ndarray] | None) -> float:
@@ -305,11 +346,12 @@ def _buttons(raw: dict) -> dict:
     raw = {**raw, "tempo": _tempo(raw, [(0, len(raw["lines"]))])}
     every = [{**t, "notes": np.asarray(t["notes"], np.float64).reshape(-1, 4)} for t in raw["tracks"]]
     same = {t["id"]: t for t in raw["tracks"]}
-    use, silent, out = {t["id"]: "?" for t in every}, set(), raw
+    never = _no_part(raw)
+    use, silent, hidden, out = {t["id"]: "" if t["id"] in never else "?" for t in every}, set(), set(), raw
     for _ in range(ROUNDS):
         before = {k for k, part in use.items() if part}
         band = [t for t in every if t["id"] in before or t["stem"] == "vocals"]
-        found = variations.choose({**raw, "tracks": [same[t["id"]] for t in band]}, silent)
+        found = variations.choose({**raw, "tracks": [same[t["id"]] for t in band]}, silent, hidden=hidden)
         part = _parts(band, np.asarray(raw["beats"], np.float64), raw["lines"], found["sections"], raw["loud"])
         use = {t["id"]: part.get(t["id"], "") for t in every}
         first = [t["id"] for t in band]                                      # _parts can change the order of the tracks
@@ -318,8 +360,11 @@ def _buttons(raw: dict) -> dict:
         out = {**raw, **found, "plan": PLAN, "tempo": tempo, "tracks": [{**same[k], "part": use[k]} for k in order]}
         if before != {k for k, x in use.items() if x}:
             continue
-        out = _stepped(out, silent)
+        out = _stepped(out, silent, hidden)
         lost = _never(out)
+        if lost - hidden:                                                    # it has a few notes only in these bars: an intro where it plays (guests)
+            hidden |= lost
+            continue
         if lost:                                                             # an instrument that is on and never plays would be a riddle for the user
             use = {k: "" if k in lost else x for k, x in use.items()}
             continue
@@ -333,7 +378,7 @@ def _buttons(raw: dict) -> dict:
 PIECES = 12                    # so many pieces of the song at most can be a Main
 
 
-def _stepped(raw: dict, silent) -> dict:
+def _stepped(raw: dict, silent, hidden) -> dict:
     """The song with parts that follow each other in small steps (steps.py): the Mains, and then the intros, the break and the endings next to them.
     A section gets "rest", the tracks that do not play in it, and "kit", how full its drums are (steps.lighter). The Mains are chosen with the sound
     of each join between them (joins.py)."""
@@ -357,7 +402,7 @@ def _stepped(raw: dict, silent) -> dict:
     tracks = lambda parts: sorted(t["id"] for t in raw["tracks"] if t["part"] in parts)
     mains = [{**{k: known[n][k] for k in ("role", "bar", "bars")}, "rest": tracks(rest), "kit": kit} for n, rest, kit in ladder]
     band = {**raw, "tracks": [t for t in raw["tracks"] if t["part"] or t["stem"] == "vocals"]}
-    out = {**raw, **variations.choose(band, silent, mains or None)}
+    out = {**raw, **variations.choose(band, silent, mains or None, hidden)}
     out.pop("pieces")
 
     def heard(sections: list[dict], stop: int) -> dict[str, dict]:
@@ -367,7 +412,8 @@ def _stepped(raw: dict, silent) -> dict:
     all_ = heard(rows, out["stop"])
     near = [all_[n] for n in variations.MAINS if n in all_]
     # the music of a Main, and not the start of the song itself: it is an intro because the band comes in slowly
-    later = [s for s in rows if s["name"].startswith("Intro") and (s["grows"] or s["name"] == "Intro 3")
+    guests = {s["name"] for s in out["sections"] if s.get("guest")}
+    later = [s for s in rows if s["name"].startswith("Intro") and s["name"] not in guests and (s["grows"] or s["name"] == "Intro 3")
              and any(_same_music(all_[s["name"]], main, meter) for main in near)]
     for s in later:
         s["grows"] = next(o for o in out["sections"] if o["name"] == s["name"])["grows"] = SLOWLY
@@ -403,6 +449,14 @@ def _stepped(raw: dict, silent) -> dict:
             next(o for o in out["sections"] if o["name"] == s["name"]).update({k: best[1][k] for k in ("bar", "rest", "kit")})
             if s["name"] == "Break":
                 out["stop"] = best[2]
+    # each instrument that is on plays somewhere: it does not rest in the intro or the ending that has it
+    for k in _never(out):
+        part = next(t["part"] for t in out["tracks"] if t["id"] == k)
+        for s in reversed(out["sections"]):
+            if s["name"].startswith(("Intro", "Ending")) and len(all_[s["name"]]["notes"].get(part, ())):
+                s["rest"] = [q for q in s.get("rest", ()) if q != k]
+                s["kit"] = steps.FULL_KIT if part == drummer.KIT else s.get("kit", steps.FULL_KIT)
+                break
     return out
 
 
@@ -544,8 +598,6 @@ def _silent(raw: dict) -> set[int]:
 def _parts(tracks: list[dict], beats: np.ndarray, lines, sections: list[dict], loud: dict | None) -> dict[int, str]:
     """The part of the style for each track (assign), from what plays in the bars of the sections."""
     heard = presence(tracks, _half_beats(beats, lines, sections), loud)
-    for k in _copies(tracks, loud or {}) | _leaks(tracks, loud or {}) | {t["id"] for t in tracks if not t.get("sure", True)}:
-        heard[k] = 0 * heard[k]
     plays = {t["id"]: _plays(t["notes"], beats, lines, sections) for t in tracks}
     for k in (k for k, on in plays.items() if not on and any(plays.values())):
         heard[k] = 0 * heard[k]
@@ -591,15 +643,9 @@ def _half_beats(beats: np.ndarray, lines, sections: list[dict]) -> list[tuple[np
 
 
 def _plays(notes: np.ndarray, beats: np.ndarray, lines, sections: list[dict]) -> bool:
-    """The style really has notes of this track: in enough bars of a Main (as _steady), or in an intro. An instrument that is on and never plays would
-    be a riddle for the user."""
-    at, end = (np.interp(notes[:, i], beats, np.arange(len(beats))) for i in (0, 1))
-    for s in sections:
-        need = STEADY * s["bars"] if s["name"].startswith("Main") else 1 if s["name"].startswith("Intro") and s["bars"] > 1 else np.inf
-        bars = pairwise(lines[s["bar"]: s["bar"] + s["bars"] + 1])
-        if sum(bool(np.any((at < b - 0.1) & (end > a + 0.1))) for a, b in bars) >= need:
-            return True
-    return False
+    """The style really has notes of this track (variations.has). An instrument that is on and never plays would be a riddle for the user."""
+    on = variations.in_bars(notes, beats, lines)
+    return any(variations.has(on, s) for s in sections)
 
 
 def _main_first(tracks: list[dict], use: dict[int, str], sounds: dict[int, np.ndarray]):
@@ -1404,18 +1450,10 @@ def view(raw: dict, choice: dict) -> dict:
 
 def _why(raw: dict) -> dict[int, str]:
     """{track: why it is off at the start}: the user sees each track of the song, and must not think that SongToMIDI missed one."""
-    tracks = [{**t, "notes": np.asarray(t["notes"], np.float64).reshape(-1, 4)} for t in raw["tracks"]]
-    off = [t for t in tracks if not t["part"]]
-    copies, leaks = (find(tracks, raw.get("loud") or {}) if off else set() for find in (_copies, _leaks))
-    out = {}
-    for t in off:
-        out[t["id"]] = ("You sing or play this part" if t["stem"] == "vocals" else "Sounds like a voice" if family(t["program"]) == "voice"
-                        else "Has the notes of another instrument" if t["id"] in copies
-                        else "Too soft: the sound of the other instruments" if t["id"] in leaks
-                        else "The recording does not confirm this instrument" if not t.get("sure", True)
-                        else "The style has no free part for it" if _plays(t["notes"], np.asarray(raw["beats"]), raw["lines"], raw["sections"])
-                        else "Plays only in other bars of the song")
-    return out
+    off = [t for t in raw["tracks"] if not t["part"]]
+    never, notes = _no_part(raw) if off else {}, lambda t: np.asarray(t["notes"], np.float64).reshape(-1, 4)
+    plays = lambda t: _plays(notes(t), np.asarray(raw["beats"]), raw["lines"], raw["sections"])
+    return {t["id"]: never.get(t["id"]) or ("The style has no free part for it" if plays(t) else "Plays only in other bars of the song") for t in off}
 
 
 def _labels(tracks: list[dict]) -> list[str]:

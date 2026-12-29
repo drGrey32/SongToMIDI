@@ -570,7 +570,11 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   part (the harmonics of its notes cut out of the track). In 0.42: each part played with 40 sounds of all instruments and compared with the recording (`Ear.differences`): the nearest one is right for 45 % of the parts, the name of the note writer for
   74 %; a judge from both, the place and the table: 72 % (place alone: 69 %, name alone: 67 %, all parts), for 6 s more for each part.
 - **Leaks** (`yamaha._leaks`): the style makes each instrument as loud as the others. So a track that has only what leaked from the others would be a loud, wrong instrument: in "We Belong Together" (Los Lobos) the bass is 33 dB softer than the
-  guitar. A track that is 20 dB softer than the loudest one, in their loud bars, gets no part.
+  guitar. A track that is 20 dB softer than the loudest one, in their loud bars and also in the bars in which it plays, gets no part. Until 0.53 only the loud bars counted, and in Leader of the Band (Dan Fogelberg: a guitar alone, brass in the interludes, a march at the end)
+  the brass, the horn, the trumpet and the drums were off.
+- **Each instrument of the song is on** (0.54; owner, 2026-12-29). An instrument that only plays in an ending is on too; one that no button has gets Intro III or Intro II (`variations.guests`: 4 bars in which it plays at least half of the time); with no free part, two instruments of one family share one
+  (`yamaha._share`). Off are only the voices and what the recording does not have. Instruments without the voices that are on, before and after: 20 complete recordings 101 → 103 of 109 (the 6 others: 2 leaks, 4 that the recording does not confirm),
+  21 songs of RWC 139 → 203 of 208, 30 songs of Lakh 207 → 284 of 290 (the 11 others: more families of instruments than the 5 parts of a style, or a few notes). The joins stayed the same: 7.4 → 7.3 % over a limit in 90 songs.
 - **The sound of each track** (`sounds.py`, `library.py`): the note writer names the instrument (73 kinds), but not its sound. So
   SongToMIDI has a library with 179 kinds of sound, 6 MB, from two free sound sets (FluidR3 GM and MuseScore General, some with
   effects). It takes two windows of 10 s where the instrument plays alone, plays the notes of each window with every kind that

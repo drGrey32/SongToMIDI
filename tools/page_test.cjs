@@ -1122,6 +1122,28 @@ tests["the level sliders"] = async (p) => {
   assert.equal(await level.count(), rows - 1);
 };
 
+tests["the live levels move in each motion mode, for the style and for the original song"] = async (p) => {
+  await p.emulateMedia({ reducedMotion: "reduce" });              // "Animation effects" is off in Windows
+  await openStyle(p);
+  const most = () => p.evaluate(async () => {                     // the longest bar of each instrument in a second
+    const out = [], bars = [...document.querySelectorAll("#yam-strips .level-now")];
+    for (let i = 0; i < 20; i++) {
+      bars.forEach((x, k) => { out[k] = Math.max(out[k] || 0, new DOMMatrix(getComputedStyle(x).transform).a); });
+      await new Promise((r) => { setTimeout(r, 50); });
+    }
+    return out;
+  });
+  await p.click('[data-piece="Main B"]');
+  await p.click("#yam-play");
+  await p.waitForTimeout(700);
+  assert.ok((await most()).filter((x) => x > 0.2).length >= 3, "the style");
+  await p.locator("#yam-hear-song").check({ force: true });
+  await p.waitForTimeout(1200);
+  assert.ok((await most()).filter((x) => x > 0.2).length >= 3, "the original song");
+  await p.click("#yam-play");
+  assert.deepEqual([...new Set(await most())], [0]);
+};
+
 tests["the mouse over a part of the song does not cover its waveform"] = async (p) => {
   await openStyle(p);
   await p.waitForTimeout(300);

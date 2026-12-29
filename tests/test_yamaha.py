@@ -914,9 +914,9 @@ def test_the_instruments_of_the_chosen_bars_get_the_parts():
     pitched = [use[i] for i in (1, 2, 5, 8, 7, 6)]
     assert all(pitched) and len(set(pitched[:5])) == 5
     assert use[9] == use[6]                                              # two horns that do not play together share a part
-    third = track(10, "other", 58, line(14, 16))                         # but not a third one that plays with the second
+    third = track(10, "other", 58, line(14, 16))                         # and a third one, before a horn would be silent
     again = Y.assign([*tracks, third], 0.5, Y.presence([*tracks, third], spans))
-    assert again[10] == "" and again[9] == again[6]
+    assert again[10] == again[9] == again[6]
     Y._main_first(tracks, use, sounds)
     assert [t["id"] for t in tracks][:4] == [0, 1, 2, 3]
     soft = Y.presence(tracks, spans, {"bass": [-20.0] * 40, "other": [-40.0] * 40, "guitar": [-20.0] * 40})
@@ -1048,7 +1048,48 @@ def test_a_track_that_only_leaked_gets_no_part():
     assert next(t for t in raw["tracks"] if t["stem"] == "bass")["part"] == "Bass"
     soft = Y._buttons({**raw, "loud": {**raw["loud"], "guitar": [-20.0] * len(raw["lines"]), "bass": [-45.0] * len(raw["lines"])}})
     bass = next(t for t in soft["tracks"] if t["stem"] == "bass")
-    assert bass["part"] == "" and Y._why(soft)[bass["id"]].startswith("Too soft")
+    assert bass["part"] == "" and Y._why(soft)[bass["id"]].startswith("Not in the song")
+
+
+def leader_of_the_band():
+    """A guitar from the first bar to the last one, brass in a short interlude, and a march with drums and brass at the end"""
+    raw, _, _ = raw_of()
+    at, bars = np.array(raw["beats"])[raw["lines"]], len(raw["lines"]) - 1
+    keys, other = next(t for t in raw["tracks"] if t["stem"] == "piano"), max(t["id"] for t in raw["tracks"]) + 1
+    row = lambda b, k, n, p: [float(at[b] + k * (at[b + 1] - at[b]) / 4), float(at[b] + (k + n) * (at[b + 1] - at[b]) / 4) - 0.02, p, 90]
+    guitar = {**keys, "name": "Picked acoustic guitar", "stem": "guitar", "program": 25,
+              "notes": [row(b, k / 2, 0.5, 60 + (0, 4, 7, 12)[k % 4]) for b in range(bars) for k in range(8)]}
+    wind = lambda k, name, program, pitch, where: {**keys, "id": other + k, "name": name, "stem": "other", "program": program, "near": [],
+                                                   "notes": [row(b, k, 1, pitch + k) for b in where for k in range(4)]}
+    march = range(bars - 4, bars)
+    drums = {**next(t for t in raw["tracks"] if t["drums"]), "notes": [row(b, k, 0.2, p) for b in march for k, p in enumerate((36, 38, 36, 38))]}
+    winds = wind(0, "Trumpet", 56, 72, (9, 10)), wind(1, "French horn", 60, 55, (9, 10, *march)), wind(2, "Brass section", 61, 62, march)
+    there = lambda where, loud: [loud if b in where else -80.0 for b in range(bars)]
+    loud = {"guitar": there(range(bars), -14.0), "other": there((9, 10, *march), -20.0), "drums": there(march, -20.0)}
+    return {**raw, "tracks": [{**t, "part": ""} for t in (guitar, *winds, drums)], "loud": loud}
+
+
+def test_each_instrument_of_the_song_is_on_and_a_button_plays_it():
+    """Owner, 2026-12-29, Leader of the Band: "detected instruments turned off by default". The brass and the drums were "too soft", because the
+    guitar alone plays most of the song."""
+    raw = Y._buttons(leader_of_the_band())
+    assert Y._why(raw) == {} and all(t["part"] for t in raw["tracks"]) and not Y._never(raw)
+    plays = {s["name"]: s["notes"] for s in Y._arrange(raw, Y.check(raw, {}))[0]}
+    assert all("Rhy2" not in x for name, x in plays.items() if name.startswith("Main"))                      # no drums where the song has none
+
+
+def test_more_instruments_than_parts():
+    """The style has 5 parts for them, next to the bass and the drums: those of one family go together, best the ones that do not play at the
+    same time."""
+    notes = np.array([[i * 0.5, i * 0.5 + 0.4, 60, 90] for i in range(40)])
+    of = lambda *programs: [{"id": i, "name": str(i), "stem": "other", "drums": False, "program": p, "notes": notes} for i, p in enumerate(programs)]
+    every = lambda n: {i: np.ones(8) for i in range(n)}
+    use = Y.assign(of(0, 24, 48, 16, 56, 60), 0.5, every(6))                          # the horn goes to the trumpet
+    assert all(use.values()) and use[4] == use[5] and len(set(use.values())) == 5
+    use = Y.assign(of(24, 25, 0, 48, 16, 56), 0.5, every(6))                          # two guitars make room for the trumpet
+    assert all(use.values()) and use[0] == use[1] and len(set(use.values())) == 5
+    kits = [{**t, "name": name, "stem": "drums", "drums": True} for t, name in zip(of(0, 0, 0), ("Drums", "Percussion", "Percussion"))]
+    assert list(Y.assign(kits, 0.5, every(3)).values()) == ["Rhy2", "Rhy1", "Rhy1"]
 
 
 def test_an_instrument_that_the_recording_does_not_confirm_gets_no_part():
@@ -1071,11 +1112,11 @@ def test_an_instrument_with_few_notes_is_in_the_style():
 
 
 def test_an_instrument_that_never_plays_is_off():
-    """Two bars in the ending, or one bar of a Main with 8: the instrument would be on, and the user would never hear it."""
+    """One bar of a Main with 8: the instrument would be on, and the user would never hear it."""
     beats, lines = np.arange(65) * 0.5, list(range(0, 65, 4))
     sections = [{"name": "Intro 1", "bar": 0, "bars": 2}, {"name": "Main A", "bar": 2, "bars": 8}, {"name": "Ending 1", "bar": 12, "bars": 4}]
     notes = lambda *bars: np.array([[b * 2.0, b * 2.0 + 1.5, 60, 90] for b in bars])
-    assert [Y._plays(notes(*x), beats, lines, sections) for x in ((13, 14), (4, 5), (4, 5, 6, 7), (0,), (10,))] == [False, False, True, True, False]
+    assert [Y._plays(notes(*x), beats, lines, sections) for x in ((13, 14), (4, 5), (4, 5, 6, 7), (0,), (10,))] == [True, False, True, True, False]
 
 
 def test_a_fill_is_its_main_with_the_drum_fill_of_the_song():

@@ -596,7 +596,7 @@ window.SongToMIDIYamaha = (function () {
     /* now: the piece that sounds. next: the piece that starts at an exact moment (a bar line, or the end of `now`).
        queued: the button that the user pressed, until its piece starts. sounding: all that sounds or will sound, also what rings out.
        changes: how many times the user changed the sound of the style. */
-    const player = { audio: null, out: null, stems: new Map(), now: null, next: null, queued: "", loading: "", loaded: new Map(), sounding: new Set(), left: 0, asked: 0, changes: 0, tick: 0, ahead: 0, clock: 0, rest: 0, songToo: false };
+    const player = { audio: null, out: null, stems: new Map(), shown: new Map(), shownAt: 0, now: null, next: null, queued: "", loading: "", loaded: new Map(), sounding: new Set(), left: 0, asked: 0, changes: 0, tick: 0, ahead: 0, clock: 0, rest: 0, songToo: false };
     /* What plays: "style", the notes of the style with the chosen sounds, or "song", the recording */
     const hear = () => ($("yam-hear-song").checked && v.audio.length ? "song" : "style");
     const hasSound = () => v.tracks.some((t) => t.notes);
@@ -865,6 +865,7 @@ window.SongToMIDIYamaha = (function () {
     /* Another sound, or an instrument on or off: the piece that plays goes on with it at once, and so does the one that comes next */
     async function renew() {
       const mine = ++player.changes, done = new Set();
+      if (player.now && player.now.song) listenTo(player.now);
       try {
         for (let p; (p = [player.now, player.next].find((x) => x && !x.song && !done.has(x)));) {
           const buffers = await p.again();
@@ -938,6 +939,7 @@ window.SongToMIDIYamaha = (function () {
       if (isMain(p.name)) player.lastMain = p.name;
       if (p.name === player.queued) player.queued = "";
       if (!p.loop) chain(p);
+      if (p.song) listenTo(p);
       if (active !== p.name) { active = p.name; renderPlace(); }
       cancelAnimationFrame(player.tick);
       if (!player.clock) player.clock = setInterval(conduct, 250);
@@ -989,6 +991,7 @@ window.SongToMIDIYamaha = (function () {
       cancelAnimationFrame(player.tick);
       restLater();
       $("yam-line").hidden = $("yam-plot-line").hidden = true;
+      player.shown.clear();
       for (const m of $("yam-strips").querySelectorAll(".level-now")) m.style.transform = "scaleX(0)";
       if (v) paintPlay();
     }
@@ -1031,20 +1034,38 @@ window.SongToMIDIYamaha = (function () {
         inside.hidden = here < t0 || here > t1;
         inside.style.left = ((here - t0) / (t1 - t0)) * 100 + "%";
       }
-      if (document.documentElement.dataset.motionEffective === "full") {
-        const box = new Float32Array(512);
-        for (const [key, s] of player.stems) {                      // the original song is one recording: its instruments have no level of their own
-          s.meter.getFloatTimeDomainData(box);
-          let sum = 0;
-          for (const x of box) sum += x * x;
-          const db = 10 * Math.log10(sum / 512 + 1e-9), level = Math.max(0, Math.min(1, (db + 50) / 42));
-          for (const q of playersOf(key)) {
-            const m = $("yam-strips").querySelector('[data-track="' + q.id + '"] .level-now');
-            if (m) m.style.transform = "scaleX(" + level.toFixed(3) + ")";
+      showLevels(p, t);
+      player.tick = requestAnimationFrame(follow);
+    }
+    /* The live level of each instrument on its slider: up at once, and down as a meter on a mixer. It is information, so it moves in each motion mode,
+       as the place in the song does (owner, 2026-12-29). The original song is one recording: there, each instrument shows what it plays at this place. */
+    const FALLS = 1.6;               // of the whole meter in a second
+    function showLevels(p, t) {
+      const box = new Float32Array(512), wall = performance.now() / 1000, fall = FALLS * Math.min(0.1, wall - (player.shownAt || wall));
+      player.shownAt = wall;
+      for (const key of new Set(v.tracks.map((x) => parts[x.id]).filter(Boolean))) {
+        let sound = box, gain = 1;
+        if (!p.song) { if (player.stems.has(key)) player.stems.get(key).meter.getFloatTimeDomainData(box); } else {
+          const own = p.plays && p.plays.buffers.find((x) => x[0] === key), here = placeIn(p, t);
+          if (own) {
+            const [a, b] = p.plays.bars.slice(here.bar), i = Math.floor((a + here.share * (b - a)) * RATE);
+            sound = own[1].getChannelData(0).subarray(i, i + 512);
+            gain = loudness(key);
           }
         }
+        let sum = 0;
+        for (const x of sound) sum += x * x;
+        const db = 10 * Math.log10((gain * gain * sum) / 512 + 1e-9), now = Math.max(0, Math.min(1, (db + 50) / 42), (player.shown.get(key) || 0) - fall);
+        player.shown.set(key, now);
+        for (const q of playersOf(key)) {
+          const m = $("yam-strips").querySelector('[data-track="' + q.id + '"] .level-now');
+          if (m) m.style.transform = "scaleX(" + now.toFixed(3) + ")";
+        }
       }
-      player.tick = requestAnimationFrame(follow);
+    }
+    /* What the instruments play in this piece of the original song, for their levels */
+    function listenTo(p) {
+      fetchPiece(p.name, "style").then((buffers) => { if (find(p.name)) p.plays = piece(p.name, buffers, "style"); }, () => {});
     }
 
     /* The lamps (owner's manual, page 61): orange is the section that is chosen or plays, orange and flashing the one that comes next, or a Main

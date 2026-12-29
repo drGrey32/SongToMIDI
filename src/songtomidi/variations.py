@@ -93,6 +93,7 @@ RING_S = 2.2                   # s: the last chord of an ending rings at least t
 LEAD_S = 7.0                   # s: 4 bars lead to it in Ending I, or 2 when 4 take longer than this
 LATE_START = 0.12              # a bar with less than this part of the usual notes is empty: an intro does not start with it, and a Main has none
 SPARSE = 0.08                  # a bar with less than this part of the usual notes has no chord of the band
+GUEST = 0.5                    # in a guest intro, an instrument that no other button has plays in this part of the bars (guests)
 RINGS = 0.4                    # this part of the instruments still sounds in the last chord
 FADED = 10.0                   # dB: a last chord that is so much softer than the song is the end of a fade-out
 
@@ -135,12 +136,6 @@ class Band:
         ok = np.flatnonzero((u >= 0) & (bar >= 0) & (bar < self.n))
         place = np.clip(np.round((u[ok] - self.lines[bar[ok]]) * SLOTS).astype(int), 0, self.places - 1)
         return bar[ok], place, ok
-
-    def sounds(self, t: dict) -> np.ndarray:
-        """In which bars a track has a note that starts there or goes on"""
-        x = np.asarray(t["notes"], np.float64)
-        at, end = (np.interp(x[:, i], self.beats, np.arange(len(self.beats))) for i in (0, 1))
-        return np.array([np.any((at < b - 0.1) & (end > a + 0.1)) for a, b in pairwise(self.lines)])
 
     def _over(self) -> np.ndarray:
         """(bars, beats, 12): each of the 12 notes counted from the root of the chord on this beat. The third and the seventh of a minor chord count
@@ -535,6 +530,44 @@ def intros(band: Band, parts, home: tuple[int, bool], sure: np.ndarray, known: n
     return out
 
 
+def in_bars(notes: np.ndarray, beats: np.ndarray, lines) -> np.ndarray:
+    """In which bars of the song a track has a note that starts there or goes on"""
+    at, end = (np.interp(notes[:, i], beats, np.arange(len(beats))) for i in (0, 1))
+    return np.array([np.any((at < b - 0.1) & (end > a + 0.1)) for a, b in pairwise(lines)])
+
+
+def has(on: np.ndarray, s: dict) -> bool:
+    """A section really has notes of a track: enough bars of a Main (as yamaha._steady), or an intro or an ending with it. on: `in_bars`"""
+    part = on[s["bar"]: s["bar"] + s["bars"]]
+    if s["name"].startswith("Main"):
+        return bool(part.mean() >= 0.5)
+    return s["name"].startswith(("Intro", "Ending")) and s["bars"] > 1 and bool(part.any())
+
+
+def guests(band: Band, parts, sections: list[dict], opens: np.ndarray, main: int, hidden):
+    """Changes Intro III and then Intro II: when the song has an instrument that no button plays, such as the brass of its interlude, they are the
+    bars in which it plays (owner, 2026-12-29: "detected instruments turned off by default"). The player hears each instrument of the song. main: the
+    first bar of Main A. hidden: tracks that play too little in the other buttons (yamaha._never)"""
+    on = {t["id"]: in_bars(np.asarray(t["notes"], np.float64), band.beats, band.lines) for t, _ in band.tracks}
+    size = 4 if 4 * band.bar_s <= LONGEST_S else 2
+    first = {a for a, _, role in parts if role != "ending"}
+    for name in ("Intro 3", "Intro 2"):
+        lost = [(on[t["id"]], w) for (t, _), w in zip(band.tracks, band.weight)
+                if not any(has(on[t["id"]], s) for s in sections if s.get("guest") or t["id"] not in {*hidden, *s.get("rest", ())})]
+        best = (0.0, None)
+        for at in range(band.n - size + 1) if lost else ():
+            w = np.arange(at, at + size)
+            if not band.whole[w].all() or band.empty[w[0]] or band.starts_late(at) or band.silent[w].any():
+                continue
+            here = sum(weight * float(x[w].mean()) for x, weight in lost if x[w].mean() >= GUEST)
+            v = here * (1 + 0.1 * (opens[at] > 0) + 0.1 * (at + size in first) + 0.1 * band.leads(w[-1], main)) if here else 0.0
+            if v > best[0]:
+                best = v, at
+        if best[1] is not None:
+            sections[:] = sorted([*(s for s in sections if s["name"] != name), {"name": name, "bar": best[1], "bars": size, "guest": True}],
+                                 key=lambda s: NAMES.index(s["name"]))
+
+
 def as_main(like: np.ndarray, mains: set[int]) -> np.ndarray:
     """How much each bar is the music of a Main: 1 for the bars of the Mains, 0 for a bar with no more in common than two bars of a song have. like:
     `alike`; mains: the bars of all Mains"""
@@ -789,14 +822,14 @@ def joined(parts: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
     return out
 
 
-def choose(raw: dict, silent=(), mains: list[dict] | None = None) -> dict:
+def choose(raw: dict, silent=(), mains: list[dict] | None = None, hidden=()) -> dict:
     """-> {"sections": [{"name", "bar", "bars"}], "phrases": [[first bar, bar after the last, the letter of its Main (or "intro" or "ending"), role,
     its best bars: the first and how many, the bar of its fill]], "roles": {Main: role}, "looks": {Main: a word}, "final": `final`, "stop": the bar of
     a break that the song does not have (else -1), "pieces": the bars that can be a Main [{"role", "part" (which one of the song), "leads" ({the
     first bar of a piece: how well it comes after this one, 0 to 1}), "begins" (it comes after Intro I as in the song), "bar", "bars",
     "good", "usual"}]}. A fill has "plays": the bar of its Main that the band plays in it. silent: bars that no button can use
     (`Band`). mains: these Mains and no others, from the quietest to the fullest: [{"role", "bar", "bars", "rest", "kit"}]
-    (steps.ladder)."""
+    (steps.ladder). hidden: `guests`."""
     band = Band(raw, silent)
     cut = [(int(p[0]), min(int(p[1]), band.n), p[3]) for p in raw["phrases"] if p[0] < band.n]
     parts = [(a, b, role) for x, y, role in cut for a, b in ([(x, y)] if role in ("intro", "ending") else split(band, x, y))]
@@ -845,14 +878,15 @@ def choose(raw: dict, silent=(), mains: list[dict] | None = None) -> dict:
         phrases.append([a, b, tag, role, int(at), int(size), fill(band, {"bars": np.arange(at, at + size), "spans": [(a, b)]}, sure, opens)])
     known = len({p[3] for p in raw["phrases"]} - {"intro", "ending", "verse"}) > 0
     sections = [dict(zip(("name", "bar", "bars"), x)) for x in sorted(out, key=lambda x: NAMES.index(x[0]))]
+    for name, g in zip(MAINS, chosen):
+        next(s for s in sections if s["name"] == name).update({k: g[k] for k in ("rest", "kit") if k in g})
+    guests(band, parts, sections, opens, int(chosen[0]["bars"][0]), hidden)
     first = {b for a, z, role in parts if role == "intro" for b in range(a, z)}
     for s in sections:                                          # these bars are no intro in the song: the band comes in one after the other
-        if s["name"].startswith("Intro") and np.mean([b in first for b in range(s["bar"], s["bar"] + s["bars"])]) < 0.5:
+        if s["name"].startswith("Intro") and not s.get("guest") and np.mean([b in first for b in range(s["bar"], s["bar"] + s["bars"])]) < 0.5:
             s["grows"] = GROWS
     for name, b in plays.items():
         next(s for s in sections if s["name"] == name)["plays"] = int(b)
-    for name, g in zip(MAINS, chosen):
-        next(s for s in sections if s["name"] == name).update({k: g[k] for k in ("rest", "kit") if k in g})
     every, intro = (*chosen, *others), next((s for s in sections if s["name"] == "Intro 1"), None)
     begins = lambda g: not intro or band.leads(intro["bar"] + intro["bars"] - 1, g["bars"][0])
     pieces = [{"role": g["role"], "part": g["part"], "leads": {int(h["bars"][0]): band.follows(h["bars"][0], [g["bars"]]) for h in every},
