@@ -29,8 +29,8 @@ Done in 0.11.0, new page in 0.13.0: **Make keyboard style** makes a MIDI file fo
 - [ ] Open the new "(Yamaha)" file in MIDI Song to Style: it has the whole song, with each section at its place. Look at: the app takes the sections
       from the markers (also after "End of Section"), and it shows all bars.
 - [ ] If the keyboard refuses the file: compare it with a style that the keyboard saved itself (Style Creator).
-- [ ] Toms: the note writer hears only one tom in four, and writes the others as a snare or a bass drum. A drum model that knows toms better
-      (ADT_STR, 289 MB, CC BY-SA) can correct the fills, if its licence allows it.
+- [ ] Toms: the note writer hears 4 of 10, and writes most of the others as a snare or a bass drum. Two more models were not better (0.51, EXPERTS: DrumSep and
+      ADT_STR). Look again when there is a new free drum model.
 
 - [ ] The instruments of the Other track: only 1 of 3 names is correct. The network in the app (CED) cannot correct them: it does not hear
       which instrument is in this track (tested with 49 real songs). A better separation with more tracks or a larger network can help.
