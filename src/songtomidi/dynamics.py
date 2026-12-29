@@ -24,7 +24,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .audio import PIECE_S, piece_rms
+from .audio import PIECE_S, PitchLevels, piece_rms
 
 log = logging.getLogger("songtomidi")
 
@@ -303,3 +303,22 @@ def strings_ring(notes: np.ndarray, level) -> tuple[np.ndarray, int]:
         longer += end > off
         notes[i, 1] = end
     return notes, longer
+
+
+def ring_again(raw: dict, sounds: dict[str, str], midi, shift: float) -> dict:
+    """A song of an older version: its guitars ring as strings_ring does it now, with the sound that the history keeps, so the user does not have to
+    convert the song again. raw: yamaha.prepare; sounds: {"" or "left" or "right": the file with this guitar}; midi: its MIDI file (a
+    pretty_midi.PrettyMIDI, which is changed), whose notes are `shift` seconds later. -> raw with the new notes"""
+    side = lambda t: "" if t["pan"] == 64 else "left" if t["pan"] < 64 else "right"
+    guitars = {t["name"]: side(t) for t in raw["tracks"] if t["stem"] == "guitar" and 24 <= t["program"] < 32 and t["notes"]}
+    levels = PitchLevels({("guitar", k): path for k, path in sounds.items()})
+    try:
+        level = lambda name, late: lambda at, pitch: levels("guitar", guitars[name], at - late, pitch)
+        for ins in (i for i in midi.instruments if i.name in guitars):
+            rows = strings_ring(np.array([(n.start, n.end, n.pitch, n.velocity) for n in ins.notes]), level(ins.name, shift))[0]
+            for note, end in zip(ins.notes, rows[:, 1]):
+                note.end = float(end)
+        return {**raw, "tracks": [{**t, "notes": np.round(strings_ring(t["notes"], level(t["name"], 0.0))[0], 4).tolist()} if t["name"] in guitars
+                                  else t for t in raw["tracks"]]}
+    finally:
+        levels.close()

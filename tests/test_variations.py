@@ -240,7 +240,7 @@ def test_an_intro_and_an_ending_of_a_slow_song_are_not_too_long():
     assert at["Intro 1"] == (14, 2) and all(n * 4 <= 20 for name, (_, n) in at.items() if name.startswith(("Intro", "Ending")))
     at = by_name(V.choose(fast))
     assert at["Intro 1"] == (12, 4) and at["Intro 3"] == (4, 12)
-    every = V.real_endings(V.Band(song(bpm=60.0)), 60, 62, V.phrase_starts(song()["phrases"], 64), 4.0)
+    every = V.real_endings(V.Band(song(bpm=60.0)), 60, 62, V.phrase_starts(song()["phrases"], 64), 4.0, [np.arange(4)])
     assert set(every) == {"Ending 1", "Ending 2", "Ending 3"} and all((a + n, n * 4 <= 20) == (62, True) for a, n in every.values())
 
 
@@ -248,9 +248,10 @@ def test_no_intro_and_no_ending_with_a_silent_bar():
     """"Bésame Mucho", 2026-12-28: its ending started with two bars in which only the voice sang."""
     raw = song()
     assert by_name(V.choose(raw, {2}))["Intro 1"] == (3, 1) and by_name(V.choose(raw, {3}))["Intro 1"] == (0, 3)
-    band = V.Band(raw, {55, 56})
-    assert all(a >= 57 and a + n == 62 for a, n in V.real_endings(band, 60, 62, V.phrase_starts(raw["phrases"], band.n), band.bar_s).values())
-    assert len(V.real_endings(V.Band(raw), 60, 62, V.phrase_starts(raw["phrases"], band.n), band.bar_s)) == 3
+    band, mains = V.Band(raw, {55, 56}), [np.arange(4)]
+    opens = V.phrase_starts(raw["phrases"], band.n)
+    assert all(a >= 57 and a + n == 62 for a, n in V.real_endings(band, 60, 62, opens, band.bar_s, mains).values())
+    assert len(V.real_endings(V.Band(raw), 60, 62, opens, band.bar_s, mains)) == 3
     for name, (a, n) in by_name(V.choose(raw, {55, 56})).items():
         assert not name.startswith("Ending") or not {55, 56} & set(range(a, a + n)), name
 
@@ -384,3 +385,31 @@ def test_hand_claps_are_no_drum_kit():
     claps = np.array([[k, k + 0.1, 39, 90] for k in range(4)] + [[k, k + 0.1, 54, 90] for k in range(4)], float)
     assert not V.is_kit(claps) and V.is_kit(np.array([[0, 0.1, 38, 90]], float))
     assert set(V.fill_in(claps, 4, [0, 0.25, 0.5, 0.75], 0.5)[:, 2]) == {39, 54}
+
+
+def test_a_fill_has_the_bar_of_its_main_that_fits_after_the_others():
+    """The band plays a bar of the Main in its fill. Measured on 2026-12-29: 1 in 4 fills came with a chord step that the song never makes."""
+    raw = song()
+    band, sections = V.Band(raw), V.choose(raw)["sections"]
+    mains = {s["name"][-1]: s for s in sections if s["name"].startswith("Main")}
+    for f in (s for s in sections if s["name"].startswith("Fill")):
+        own = mains[f["name"][-1]]
+        assert own["bar"] <= f["plays"] < own["bar"] + own["bars"] and band.leads(f["plays"], own["bar"])
+
+
+def test_how_well_a_bar_comes_after_a_main():
+    """C, Am, F, G: G leads to C and to nothing else, and the last bar counts as much as all bars together."""
+    band = V.Band(song())
+    bar = next(a for a in range(8, 40) if band.chords[a][0][0] == 0)
+    assert band.leads(bar + 3, bar) and not band.leads(bar + 3, bar + 2)
+    after = [np.arange(bar, bar + 4)]
+    assert band.follows(bar, after) > band.follows(bar + 2, after)
+
+
+def test_an_intro_that_the_song_does_not_have_is_not_the_music_of_a_main():
+    """Half of the third intros sounded like a Main (2026-12-29)."""
+    like = np.full((4, 4), 0.4)
+    np.fill_diagonal(like, 1.0)
+    like[2, 0] = like[0, 2] = 0.95
+    known = V.as_main(like, {0})
+    assert known[0] == 1.0 and known[1] == known[3] == 0.0 and 0.6 < known[2] < 0.9

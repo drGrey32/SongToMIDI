@@ -375,3 +375,20 @@ def test_the_sound_stays_when_a_song_cannot_be_kept(tmp_path, monkeypatch, raw):
     monkeypatch.setattr("songtomidi.history.gzip.open", full)
     show(b, finished(tmp_path, raw), Song("A", "", "", 30.0, "https://youtu.be/1"))
     assert b.history_list()["songs"] == [] and b.yamaha()["audio"] == ["bass", "drums"]
+
+
+def test_the_guitars_of_a_song_from_an_older_version_ring(tmp_path, monkeypatch, raw):
+    """dynamics.ring_again when the song opens: the style each time, and the MIDI file one time."""
+    from songtomidi import dynamics
+
+    calls = []
+    monkeypatch.setattr(dynamics, "ring_again", lambda raw, sounds, pm, shift: calls.append((list(sounds), shift)) or raw)
+    b = backend(tmp_path, monkeypatch, raw)
+    for plan in (13, PLAN):
+        run = finished(tmp_path, {**raw, "plan": plan}, name=f"Song {plan}")
+        run.data["kept"]["files"]["guitar"] = "bass.ogg"
+        show(b, run, Song(f"Song {plan}", "Band", "", 30.0, f"https://youtu.be/{plan}"))
+        sid = b.entry
+        b.history_open(sid)
+        assert bool(b.history.info(sid).get("rings")) == (plan == 13)
+    assert calls == [([""], 0.0)]

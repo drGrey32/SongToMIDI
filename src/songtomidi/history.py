@@ -25,13 +25,14 @@ import uuid
 from dataclasses import asdict
 from pathlib import Path
 
-from . import balance
+from . import balance, dynamics
 from .system import write_whole
 
 log = logging.getLogger("songtomidi")
 
 KEEP = 6
 FORMAT = 1
+RINGS_SINCE = 14                # yamaha.PLAN of version 0.49
 ID = re.compile(r"[0-9a-f]{12}")
 KEYS = ("env:song", "final:", "score", "score_raw", "yamaha_raw", "kept")       # the data that the window needs after a conversion
 
@@ -138,8 +139,28 @@ class History:
         except (OSError, EOFError, ValueError, KeyError, TypeError) as e:
             log.warning("the song %s of the history cannot be read: %s", sid, e)
             raise KeyError(sid) from e
+        self._ring(sid, run.data)
         self.update(sid, used=time.time())
         return run, info
+
+    def _ring(self, sid: str, data: dict):
+        """The guitars of a song from a version before 0.49 ring as long as in the recording (dynamics.ring_again): in its style, and in the MIDI file
+        the first time."""
+        import pretty_midi
+
+        raw, kept, path = data.get("yamaha_raw"), data.get("kept") or {}, self._here(sid) / "song.mid"
+        files = {"": (kept.get("files") or {}).get("guitar"), **{k: (kept.get("parts") or {}).get(f"Guitar - {k}") for k in ("left", "right")}}
+        sounds = {k: str(self.sound(sid) / f) for k, f in files.items() if f and (self.sound(sid) / f).is_file()}
+        if not raw or not sounds or (raw.get("plan") or 0) >= RINGS_SINCE:
+            return
+        try:
+            pm = pretty_midi.PrettyMIDI(str(path))
+            data["yamaha_raw"] = dynamics.ring_again(raw, sounds, pm, float(kept.get("shift") or 0.0))
+            if not self.info(sid).get("rings"):
+                write_whole(path, pm.write)
+                self.update(sid, rings=True)
+        except Exception:
+            log.exception("the guitars of the song %s keep their note ends", sid)
 
     def _here(self, sid: str) -> Path:
         """The folder of a song, also when the user removed it a moment ago: the window can still show it."""

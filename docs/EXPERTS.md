@@ -279,7 +279,7 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   | Button | What it is |
   |---|---|
   | Main A to D | 4 bars, or 2 when 4 take more than 17 s or no 4 bars are even (8 only in a song with very short bars). `even` says what it costs that an instrument is not in all of them, that a bar is softer or has fewer notes, or that the drums change. `pick` takes the four grooves that together sound like as much of the song as possible, a verse and a chorus first: a rare moment is like few bars, so it is no Main. A is the smallest band and D the fullest. An instrument that plays in less than half of the bars, or with less than a quarter of what it usually plays, is not in it (`yamaha._steady`). When an instrument nearly stops for one bar, it plays its own bar from the same Main there, moved to the chord of this bar (`yamaha._even`) |
-  | Fill In | The last bar of its Main, and the drum fill of the song in the second half of the bar (`fill`, `yamaha._arrange`). When the song has no clear fill, or the note writer has a hole there: a short fill on the last beat (`fill_in`) |
+  | Fill In | The bar of its Main that fits best after the other Mains, most often the last one, and the drum fill of the song in the second half of the bar (`fill`, `yamaha._arrange`). When the song has no clear fill, or the note writer has a hole there: a short fill on the last beat (`fill_in`) |
   | Intro I, II, III | They end where a verse or a chorus starts (`intros`). I: the intro of the song, 8 bars at most, or 4 when 8 take more than 20 s. II: its last 4 or 2 bars. III: all of an intro that is longer than that (16 bars and 27 s at most), else the next place where the band plays alone before the singer |
   | Break | The bar of the song where the drums or the band stop and start again (`pause`), with no silence of more than 1.5 beats at its start. Before the next Main, the drummer leads in (`lead_in`). When there is none: the band plays beat 1 of a bar and stops, and the drums go on with a short fill (`stop`) |
   | Ending I, II, III | The last bars of the song with its own last chord (`final`): about 4 bars before it (2 in a slow song), 1 bar, about 8 bars, I and III from the start of a phrase. III takes 27 s at most. A song that fades out or stops with no last chord: the bars that lead best to the chord of the key, and this chord for each instrument (`ending`, `last_chord`), which rings for 1 bar, or 2 in a fast song, and dies away |
@@ -393,8 +393,29 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
 
   The loud starts had one cause: a note that still rang when the section started was struck again at full strength, with all others at the same moment (`yamaha._cut`, `HELD`). **Guitars**: the separated guitars of 9 recordings next to the written notes. In 8 of 12 guitars, 71 to 92 % of
   the notes before a rest still rang in the recording more than 0.2 s after their written end; in the others 34 to 59 %: a player who damps the strings makes a real rest (Despacito: 13 dB softer after 0.12 s). `dynamics.strings_ring` lets them go on while the recording holds their pitch, 1.5 s at most: 224 silences of more than 0.12 s became 81.
-  The true ends in the MIDI files of RWC are where the finger leaves the string, 0.2 s earlier than the sound, so do not judge this with them. It needs the recording, so a song in the history keeps its old note ends. On the page a guitar note dies away in 0.3 s (before 0.1 s), and in a
+  The true ends in the MIDI files of RWC are where the finger leaves the string, 0.2 s earlier than the sound, so do not judge this with them. On the page a guitar note dies away in 0.3 s (before 0.1 s), and in a
   break that the song does not have, the last chord of the guitars and pianos rings through the bar.
+
+  **Chord steps between the parts, the third intro, and how wrong the wrong notes are** (0.50; owner, 2026-12-29: "why the … do you keep leaving unresolved problems"). A chord step is strange when the song itself never goes from the one chord to the other. The measure of a real song: at the
+  changes between its own parts, 86 to 94 % of the steps are also at another place of it (242 songs). Each number is the part of the changes with a step of the song, 0.49 and then 0.50. The limits come from the 20 recordings and 11 other songs of RWC:
+
+  | | Recordings | 40 more songs of RWC | 34 songs of Lakh |
+  |---|---|---|---|
+  | One Main to another one | 81, 88 % | 81, 91 % | 88, 93 % |
+  | A Main to a fill, and a fill to its Main | 77, 85 %; 85, 99 % | 72, 86 %; 90, 100 % | 79, 89 %; 93, 96 % |
+  | A Main to the break, and back | 82, 82 %; 81, 85 % | 82, 88 %; 79, 84 % | 83, 87 %; 85, 90 % |
+  | A Main to an ending | 70, 77 % | 74, 83 % | 78, 88 % |
+  | An intro to Main A | 87, 90 % | 82, 90 % | 83, 91 % |
+  | One Main up: a jump | 0, 0 % | 0, 0 % | 0, 0 % |
+  | One Main up: another instrument or groove (Yamaha: 11 %) | 10, 8 % | 11, 8 % | 4, 9 % |
+  | Intro III has the music of a Main (more than 0.7 the same) | 50, 25 % | 46, 37 % | 35, 26 % |
+
+  `Band.follows` counts the last bar of a Main as much as all its bars together: the player can press a button in each bar. The choice of the Mains pays for strange steps (`steps.STRANGE`), Main A comes after Intro I (`BEGINS`), a fill has the bar of its Main that fits best after the other Mains ("plays"; before: always the last
+  one), and the break and the endings start where the Mains lead (`variations.LEADS`). An intro that is none in the song stays away from bars with the music of a Main (`as_main`). The Intro III that still sound like a Main are the own intros of songs that start with their verse or riff, or come from short pieces of songs. Two Mains with the same music: of
+  47 songs, only La Bamba and two others, and there one of the two has lighter drums or another instrument.
+  **How wrong are the wrong notes?** In the Mains of 11 songs with true notes, 64 % of the notes of guitar, piano and others are exact (pitch and start). 19 % are one more strike of a note that sounds there, 14 % are the right note in another octave, and 1.2 % have a name that the song (with its voice and its bass) does not have there. So a Main nearly never has a note that
+  clashes. **Tested and not used:** a note that is not in the chord and not in the key goes away (44 to 56 % of these notes are right, and it finds a third of the wrong names); a judge with 21 signs of each note, tested on songs that it did not know (F1 0.602 to 0.610, better in 5 songs and worse in 5).
+  **Songs of an older version** get the longer guitar notes when the user opens them (`dynamics.ring_again`, `History._ring`): the history keeps the sound of the guitar. It takes 0.1 s for 80 s of music.
 
   **The same instrument an octave away.** On the keyboard over one chord, the bass was 7 semitones or more away in 19 to 23 % of the changes from a Main to another one (an octave in 12 to 14 %), the other instruments in 33 %: each Main had its own "High Key", and nothing compared them.
   Now 4 to 6 % and 8 to 16 % (Yamaha: 6 and 11 %), and the steps from bar to bar inside a Main are as before (`stylefile.BESIDE`).

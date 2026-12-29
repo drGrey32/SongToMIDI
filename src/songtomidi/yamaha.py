@@ -45,7 +45,7 @@ NO_KEYBOARD = "none"
 PERCUSSION = {39, 54, 56, 58} | set(range(60, 88))
 LEVEL_MAX = 84.2               # dB: the user can move a level slider from one end to the other (volume 1 to 127)
 LONGEST = 32                   # bars: a style has no longer sections (Style Creator, Pattern Length)
-PLAN = 14                      # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
+PLAN = 15                      # which rules chose the buttons (variations.py): a song with an older number gets the new ones (renew)
 ROUNDS = 6                     # times that the buttons and the instruments are chosen at most, until the result is good (_buttons)
 PERCUSSION_MIN = 16            # fewer hits than this stay with the drum kit
 
@@ -344,7 +344,8 @@ def _stepped(raw: dict, silent) -> dict:
     given, _, kinds = _arrange(raw, {**c, "sections": [*rows, *begin]})
     hear = lambda s, first, end: steps.hear(s["notes"], kinds, steps.gains(s["notes"], kinds, s["beats"], beat_s), first, end, meter, beat_s)
     intro = hear(given[-1], given[-1]["beats"] - meter, given[-1]["beats"]) if begin and given[-1]["notes"] else None
-    sounds = [steps.Piece(p["role"], p["part"], p["bar"], p["leads"], p["good"], p["usual"], s["notes"], s["beats"]) for p, s in zip(pieces, given)]
+    sounds = [steps.Piece(*(p[k] for k in ("role", "part", "bar", "leads", "begins", "good", "usual")), s["notes"], s["beats"])
+              for p, s in zip(pieces, given)]
     count = sum(s["name"].startswith("Main") for s in raw["sections"])
     ladder = steps.ladder([s for s in sounds if s.notes], kinds, meter, beat_s, places, count, intro)
     known = [p for p, s in zip(pieces, sounds) if s.notes]
@@ -539,7 +540,7 @@ def check(raw: dict, choice: dict) -> dict:
             rest = own.get("rest", ())
             plays = {part for k, part in parts.items() if k not in rest}
             sections[name] = {"name": name, "bar": bar, "bars": n, "rest": frozenset({parts[k] for k in rest if k in parts} - plays),
-                              "kit": int(own.get("kit", steps.FULL_KIT)), "grows": bool(own.get("grows"))}
+                              "kit": int(own.get("kit", steps.FULL_KIT)), "grows": bool(own.get("grows")), "plays": int(own.get("plays", -1))}
     return {"sections": [sections[n] for n in NAMES if n in sections], "parts": parts, "voices": sounds, "levels": levels,
             "shift": max(-5, min(6, shift)), "beat": int(choice.get("beat") or 0) % raw["meter"],
             "keyboard": str(choice.get("keyboard") or "")}
@@ -717,10 +718,10 @@ def _arrange(raw: dict, c: dict, song: bool = False) -> tuple[list[dict], dict[s
             here = _goes_on(here, s["bars"], meter, held_chords(raw, own, up, c["shift"]))
             here = _comes_in(here, s["bars"], meter) if s["grows"] else here
             here = variations.lead_in(here, fill_of(then), s["bars"] * meter, meter, _beat_s(raw))
-        if main:                                                 # the last bar of the Main goes on, with the drum fill of the song
-            last = main["bar"] + main["bars"] - 1
-            chords_, up, _ = bars(last, 1, ())
-            here = {p: x for p, x in main_bars(main, main["bars"] - 1).items() if p not in DRUM_PARTS}
+        if main:                                                 # a bar of the Main, the last one if it fits, with the drum fill of the song
+            k = s["plays"] - main["bar"] if main["bar"] <= s["plays"] < main["bar"] + main["bars"] else main["bars"] - 1
+            chords_, up, _ = bars(main["bar"] + k, 1, ())
+            here = {p: x for p, x in main_bars(main, k).items() if p not in DRUM_PARTS}
             here.update(fill_drums(main, s["bar"]))
         elif s["name"].startswith("Main"):
             here = main_notes(s)

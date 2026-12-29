@@ -136,3 +136,23 @@ def test_a_guitar_is_not_cut_off_before_a_rest():
     out, n = D.strings_ring(notes, rings)
     assert out[0, 1] == pytest.approx(1.4, abs=0.11) and out[1, 1] == pytest.approx(1.0, abs=0.11) and n == 2
     assert np.array_equal(out[2:], notes[2:])                    # damped, or the next note comes at once, or the end of the part
+
+
+def test_the_guitars_of_an_older_song_ring_without_a_new_conversion(tmp_path):
+    """Owner, 2026-12-29: "why do you keep leaving unresolved problems". The history keeps the sound of the guitar, so its notes can be corrected."""
+    import pretty_midi
+    import soundfile as sf
+
+    t = np.arange(44100 * 4) / 44100
+    tone = 0.4 * np.sin(2 * np.pi * 440.0 * 2 ** (-9 / 12) * t) * (t < 1.6)          # C4 sounds for 1.6 s, and the written note ends at 0.5 s
+    sf.write(tmp_path / "guitar.ogg", tone[:, None], 44100, format="OGG", subtype="VORBIS")
+    row = {"name": "Guitar", "stem": "guitar", "program": 25, "pan": 64, "notes": [[0.0, 0.5, 60, 90], [3.0, 3.5, 60, 90]]}
+    piano = {**row, "name": "Piano", "stem": "piano", "program": 0}
+    pm = pretty_midi.PrettyMIDI()
+    for name in ("Guitar", "Piano"):
+        ins = pretty_midi.Instrument(25, name=name)
+        ins.notes = [pretty_midi.Note(90, 60, 1.0, 1.5), pretty_midi.Note(90, 60, 4.0, 4.5)]          # the MIDI file starts 1 s later
+        pm.instruments.append(ins)
+    out = D.ring_again({"tracks": [row, piano]}, {"": str(tmp_path / "guitar.ogg")}, pm, 1.0)
+    assert out["tracks"][0]["notes"][0][1] == pytest.approx(1.6, abs=0.15) and out["tracks"][1] == piano
+    assert pm.instruments[0].notes[0].end == pytest.approx(2.6, abs=0.15) and pm.instruments[1].notes[0].end == 1.5

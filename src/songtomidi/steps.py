@@ -35,10 +35,11 @@ SAME = 0.35                    # a step smaller than this is none (usual steps: 
 NO_STEP = 0.3                  # ... and costs this
 # Each Main is another part of the song (owner, 2026-12-28: "why are all Mains the exact same part of the song"):
 AGAIN = 6.0                    # what it costs that two Mains have the same bars: only a song with too few parts has that
-TWINS, OTHER = 5.0, 0.60       # ... and that they have the same music at another place of the song (`twins`: more than this counts)
+TWINS, OTHER = 6.0, 0.60       # ... and that they have the same music at another place of the song (`twins`: more than this counts)
 NOTHING_NEW = 4.0              # ... and that such a Main comes after the other one with the same band, just as loud and as busy
 ONE_PART = 0.6                 # ... and that they come from the same part of the song (a verse, a chorus)
-STRANGE = 0.25                 # what it costs that a player goes from the last chord of a Main to another Main with a step that the song never makes
+BEGINS = 1.0                   # what it costs that Main A comes after Intro I with a chord step that the song never makes
+STRANGE = 1.0                  # what it costs that a player goes from the last chord of a Main to another Main with a step that the song never makes
 MISSING = 3.0                  # ... and that the song has a verse or a chorus, and no Main is one
 DRUMS_STOP, DRUMS_START = 1.0, 0.4                 # the bass drum and the snare go away on the way up; the full drums come in at once
 RESTS = 0.35                   # what it costs that an instrument of the song rests in Main A to C, and in Main D
@@ -191,7 +192,8 @@ class Piece:
     role: str
     part: int                                                     # which part of the song
     bar: int                                                      # its first bar
-    leads: list[int]                                              # the first bars of the pieces to which its last chord goes as in the song
+    leads: dict[int, float]                                       # {the first bar of a piece: how well it comes after this one} (Band.follows)
+    begins: bool                                                  # it comes after Intro I with a chord step of the song
     good: float
     usual: bool                                                   # variations.pick chose it: it sounds like much of the song
     notes: dict[str, np.ndarray]
@@ -274,6 +276,7 @@ def ladder(pieces: list[Piece], kinds: dict[str, str], meter: int, beat_s: float
     alone = [own + np.array([PLACE.get(pieces[n].role, PLACE["verse"])[min(3, round(k * 3 / max(1, count - 1)))] for n in which])
              + (RESTS_LAST if k == count - 1 else RESTS) * lost for k in range(count)]
     alone[0] = alone[0] + ENDS[0] * np.abs(level - ends[0])
+    alone[0] = alone[0] + BEGINS * np.array([not pieces[n].begins for n in which])
     if intro:
         for x, now, most in zip((loud, hits, notes), (intro.loud, intro.count(True), intro.count(False)), SUDDEN):
             alone[0] = alone[0] + AFTER_INTRO * np.maximum(0, np.abs(x - now) - most) / (0.5 * most)
@@ -289,8 +292,8 @@ def _way(pieces: list[Piece], which: np.ndarray, alone: list[np.ndarray], pair: 
     enough = sum(len(x) > 0 for x in rows) >= count
     part = np.array([piece.part for piece in pieces])
     again = TWINS * twin + ONE_PART * (part[:, None] == part[None, :])
-    strange = np.array([[b.bar not in a.leads for b in pieces] for a in pieces])
-    again += STRANGE * (strange.astype(float) + strange.T)
+    strange = np.array([[1 - a.leads.get(b.bar, 1.0) for b in pieces] for a in pieces])
+    again += STRANGE * (strange + strange.T)
     again[np.diag_indices(len(pieces))] = AGAIN
     # (the pieces so far, the last one at the end) -> (what it costs to be on each of its rungs, which rung was before)
     ways = {(n,): (alone[0][rows[n]], None, None) for n in range(len(pieces)) if len(rows[n])}

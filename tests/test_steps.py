@@ -62,7 +62,7 @@ def test_each_main_is_another_part_of_the_song():
 def piece(notes: list[int], part: int, role: str = "verse", good: float = 1.0, loud: int = 80) -> ST.Piece:
     """Two bars of a guitar: one note on each beat"""
     x = np.array([[k, k + 0.9, p, loud] for k, p in enumerate(notes * (8 // len(notes)))], float)
-    return ST.Piece(role, part, 4 * part, [4 * k for k in range(9)], good, True, {"Chd1": x}, 8)
+    return ST.Piece(role, part, 4 * part, {4 * k: 1.0 for k in range(9)}, True, good, True, {"Chd1": x}, 8)
 
 
 def ladder(pieces: list[ST.Piece], count: int = 4) -> list[int]:
@@ -89,7 +89,7 @@ def test_a_song_with_too_few_parts_still_has_four_mains():
     raw = style_of([("verse", 4, "dbgs", 0, False)])
     assert len(mains_of(raw)) >= 1 and all(s["bars"] for s in mains_of(raw))
     x = np.array([[k, k + 0.9, 60, 80] for k in range(8)], float)
-    one = ST.Piece("verse", 0, 0, [0], 1.0, True, {"Chd1": x, "Pad": x, "Phr1": x}, 8)
+    one = ST.Piece("verse", 0, 0, {0: 1.0}, True, 1.0, True, {"Chd1": x, "Pad": x, "Phr1": x}, 8)
     way = ST.ladder([one], {"Chd1": "steel", "Pad": "strings", "Phr1": "nylon"}, 4, 0.5, [0.0, 0.25, 0.5, 0.75], 3)
     assert [n for n, *_ in way] == [0, 0, 0] and [len(rest) for _, rest, _ in way] == [2, 1, 0]        # at least another band each time
 
@@ -204,3 +204,16 @@ def test_strings_that_ring_are_not_struck_again():
     assert [(p, v) for _, _, p, v in Y._cut(rows, 4, 8, False, True)] == [(67, 80)]                 # the guitar plays there itself
     assert [(p, v) for _, _, p, v in Y._cut(rows[:2], 4, 8, False, True)] == [(60, 75), (64, 75)]   # it does not: the chord goes on, softer
     assert len(Y._cut(rows, 4, 8, False)) == 3                                                      # strings and an organ hold the note
+
+
+def test_the_mains_follow_each_other_with_chord_steps_of_the_song():
+    """Owner, 2026-12-28: "what about chord changes during the transitions". The song goes to the third verse from everywhere, and never to the second
+    one: of two verses that are as good, the third one is the Main. Main A comes after Intro I as in the song."""
+    notes = [[60, 64, 67, 64], [57, 60, 65, 60], [62, 65, 69, 65], [55, 59, 62, 59], [58, 61, 66, 61]]
+    pieces = [piece(x, k) for k, x in enumerate(notes)]
+    for p in pieces:
+        p.leads = {4 * k: float(k != 1) for k in range(5)}
+    assert 1 not in ladder(pieces)
+    for p in pieces:
+        p.leads, p.begins = {4 * k: 1.0 for k in range(5)}, p.part == 2
+    assert ladder(pieces)[0] == 2
