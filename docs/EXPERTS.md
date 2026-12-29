@@ -396,33 +396,43 @@ How SongToMIDI works, the terminal version, and how to develop it. For normal us
   The true ends in the MIDI files of RWC are where the finger leaves the string, 0.2 s earlier than the sound, so do not judge this with them. On the page a guitar note dies away in 0.3 s (before 0.1 s), and in a
   break that the song does not have, the last chord of the guitars and pianos rings through the bar.
 
-  **The joins: do the parts sound as one?** (0.52, `drummer.py`, `yamaha._cut`; owner, 2026-12-29: "make the transitions between intros, mains, breaks and endings sound as one … why are there still jarring transitions even on loops … the stitching sounds so bad"). Before 0.52, the changes were
-  measured with chords and loudness only. Now each join is made as sound (as `yamaha.piece` plays it) and compared with the bar lines of the song itself, played by the same instruments without a cut, and with 51 styles of Yamaha keyboards. Two questions: what does a listener hear at the join (what stops suddenly,
-  a hole, a step in loudness, other notes), and does the band go on with the same playing?
+  **The joins: do the parts sound as one?** (0.53, `joins.py`, `yamaha._led`, `yamaha._cut`, `drummer.py`; owner, 2026-12-29: "make the transitions between intros, mains, breaks and endings sound as one … why are there still jarring transitions even on loops", and then "I don't want to keep telling you to fix a … song,
+  either you figure it out for all songs or the app figures it out itself"). Before, the changes were measured with chords and loudness only. Now the app itself makes each join as sound, with the sounds of the style page, and measures what a listener notices: what stops suddenly ("gone"), a hole, a step in loudness, other notes.
+  The limits are what 97.5 % of the bar lines of 20 complete recordings stay under, with the same sounds and without a cut. With this measure the app chooses the four Mains (`steps.JARS`), the bar that each fill plays, where an ending starts, and how many of the last beats of an intro or the break the Main plays (0, 1, half
+  a bar or a bar; also the place where the Main takes over is measured). All notes are still notes of the song. It takes 0.1 s for a version of the style and 1 to 2 s for a song.
 
-  The part of the joins that are worse than 97.5 % of the bar lines of the 20 recordings in one of: something stops, a hole, a step in loudness, other notes:
+  The part of the joins that are over one of the limits, measured outside the app with its own sounds and volumes (20 recordings, 163 songs of RWC, 1,176 songs of Lakh, one of each artist; only the recordings were used to choose the limits and the weights):
 
-  | | The songs themselves | Yamaha | 0.51 | 0.52 | 0.52, 14 songs of RWC (the songs themselves: 14 %) |
-  |---|---|---|---|---|---|
-  | A Main starts again | 8 % | 9 % | 11 % | 12 % | 5 % |
-  | A Main to another one, and to a fill | | 12, 11 % | 13, 15 % | 15, 15 % | 14, 13 % |
-  | A break to a Main | | 62 % | 55 % | 10 % | 7 % |
-  | An intro to Main A | | 54 % | 33 % | 18 % | 19 % |
-  | The drums start or stop at the change to another Main, or to an ending | | 0, 0 % | 11, 17 % | 2, 1 % | 0, 2 % |
-
-  So the sound of a loop was no worse than in a real style, and this was not the fault. The playing was. How many of the hits of one bar are at the same places in the next bar (bass drum, snare, cymbals):
-
-  | | The songs themselves | Yamaha | 0.51 | 0.52 |
+  | | Recordings: 0.52, 0.53 | RWC: 0.52, 0.53 | Lakh, 294 songs: 0.52, 0.53 | All 1,359 songs: 0.53 |
   |---|---|---|---|---|
-  | A Main starts again: recordings | 59, 55, 77 % | 84, 81, 94 % | 74, 73, 80 % | 99, 98, 99 % |
-  | The same, 37 songs that were not used for the limits (RWC, Lakh) | 40 to 56, 46 to 57, 57 to 59 % | | 49 to 72, 55 to 73, 62 to 65 % | 95 to 98, 96, 95 to 96 % |
-  | A Main to another one: recordings | | 61, 53, 79 % | 49, 48, 65 % | 79, 60, 78 % |
-  | The same 37 songs | | | 37 to 51, 44 to 45, 43 to 51 % | 65 to 75, 58 to 73, 55 to 58 % |
+  | The bar lines of the songs themselves | 9 % | 14 % | 18 % (74 songs) | |
+  | A Main starts again | 11, 4 % | 10, 5 % | 16, 10 % | 9 % |
+  | A Main to another one | 14, 8 % | 14, 8 % | 20, 13 % | 13 % |
+  | A Main to its own fill, and to the fill of another one | 14, 8 %; 14, 9 % | 12, 6 %; 14, 8 % | 18, 10 %; 21, 13 % | 9 %; 12 % |
+  | A fill to its Main | 10, 1 % | 9, 3 % | 13, 6 % | 5 % |
+  | A Main to the break, and back | 6, 4 %; 9, 3 % | 6, 4 %; 13, 4 % | 13, 10 %; 17, 8 % | 9 %; 8 % |
+  | An intro to Main A | 18, 8 % | 20, 5 % | 29, 12 % | 9 % |
+  | A Main to an ending | 11, 5 % | 14, 9 % | 21, 15 % | 13 % |
+  | All joins | 12, 6 % | 13, 7 % | 19, 12 % | 11 % |
 
-  A drummer changes a little in each bar, and the note writer misses hits and hears others. In the song nobody hears it; in a loop it sounds as if another drummer sits down at each join. So a Main has its most typical bar (or two bars) again and again (`drummer.one_groove`), a Main with a very different bass drum gets the one of the song
-  (`usual_bar`), and where the song has no drums the drummer plays the light groove softly, as in all 51 styles. The bass (57 to 62 % the same, Yamaha 78 %) stays as the bass player of the song plays it, and the other instruments are as steady as in the real styles (60 to 62 %, 53 %).
-  Three more faults: a band strikes the next chord up to half a beat before 8 % of the bar lines, so a loop ended with the strike for another bar, cut off, and its own beat 1 was missing or soft (`_early`); the band came out of a break, and out of 3 intros, from silence, 13 to 36 dB louder (`_comes_back`); and in 55 to 62 % of the loops the song itself
-  went on with other music than the first bar, now in 36 to 41 % (`variations.LOOPS`). Every hit and note is still one of the song.
+  So each kind of join is now better than the bar lines of the songs themselves, in all three sets. (51 styles of Yamaha keyboards: a loop 9 %, one Main to another 12 %, a break to a Main 62 %, an intro to Main A 54 %.) The app chooses with the same measure, so this says that it does what it must, not how much a listener likes it. About one third
+  of the intros and two thirds of the breaks end with beats of the Main; then 88 % of the bass notes and 94 % of the others in the intros are in the song at that place (0.51: 99 and 97 %). In the Mains: 95 to 98 % of all notes. The chord steps are as good as in 0.52 or better, except a Main to the break (85 to 82 %).
+  The complete run found one song that stopped the program (a groove with no hit that can be soft). It is corrected and has a test.
+
+  Three faults that 0.52 found: a band strikes the next chord up to half a beat before 8 % of the bar lines, so a loop ended with the strike for another bar, cut off, and its own beat 1 was missing or soft (`_early`); the band came out of a break, and out of 3 intros, from silence, 13 to 36 dB louder; and in 55 to 62 % of the loops the
+  song itself went on with other music than the first bar, now in 36 to 41 % (`variations.LOOPS`). The style page itself adds nothing: recorded in a real browser, each piece starts at the exact time of its bar line, and the piece before it rings out.
+
+  **Does this cost exactness? The drums of 0.52 did.** 0.52 gave each Main its most typical bar of drums again and again: at a loop, 95 to 99 % of the hits were the same (recordings before: 74, 73, 80 %; 51 styles of Yamaha: 84, 81, 94 %). But 12 complete songs of RWC (100 s of each), separated and written by the real models, next to
+  their true drums say what it cost (F1, 60 ms):
+
+  | | Bass drum | Snare | Cymbals | Mean of the songs |
+  |---|---|---|---|---|
+  | As the note writer hears them (0.51, 0.53) | 0.943 | 0.686 | 0.775 | 0.803 |
+  | One bar again and again (0.52, never released) | 0.889 | 0.632 | 0.763 | 0.772 |
+
+  Now the drums of a Main are the ones of the song again. Only where the song has none, the drummer plays its usual bar softly (`drummer.light`): in all 51 styles, the drums play in each Main.
+  **Tested and not used:** a hit that most bars with the same groove have is added, and one that nearly none of them has goes away. With true notes and made-up errors (25 % taken out by chance), it looked very good: F1 0.84 to 0.92 in 146 songs. With what the note writer really hears it is worse in 6 of the 12 songs and better in 1 (mean 0.801 to
+  0.795): it already finds 96 % of the bass drum, and the added hits were not played. Never choose a rule for notes on made-up errors.
 
   **Chord steps between the parts, the third intro, and how wrong the wrong notes are** (0.50; owner, 2026-12-29: "why the … do you keep leaving unresolved problems"). A chord step is strange when the song itself never goes from the one chord to the other. The measure of a real song: at the
   changes between its own parts, 86 to 94 % of the steps are also at another place of it (242 songs). Each number is the part of the changes with a step of the song, 0.49 and then 0.50. The limits come from the 20 recordings and 11 other songs of RWC:

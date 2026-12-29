@@ -40,6 +40,8 @@ NOTHING_NEW = 4.0              # ... and that such a Main comes after the other 
 ONE_PART = 0.6                 # ... and that they come from the same part of the song (a verse, a chorus)
 BEGINS = 1.0                   # what it costs that Main A comes after Intro I with a chord step that the song never makes
 STRANGE = 1.0                  # what it costs that a player goes from the last chord of a Main to another Main with a step that the song never makes
+JARS, JARS_AGAIN = 0.7, 1.5    # ... and that a join between two Mains, or of a Main with itself, sounds bad (joins.bad)
+MADE = 1.0                     # ... and that the drums of a Main are not the ones of the song in these bars
 MISSING = 3.0                  # ... and that the song has a verse or a chorus, and no Main is one
 DRUMS_STOP, DRUMS_START = 1.0, 0.4                 # the bass drum and the snare go away on the way up; the full drums come in at once
 RESTS = 0.35                   # what it costs that an instrument of the song rests in Main A to C, and in Main D
@@ -199,6 +201,8 @@ class Piece:
     usual: bool                                                   # variations.pick chose it: it sounds like much of the song
     notes: dict[str, np.ndarray]
     beats: int
+    joins: dict[int, float] = field(default_factory=dict)         # {the first bar of a piece: how bad it sounds after this one} (joins.bad)
+    made: bool = False                                            # the drummer of the song does not play there: SongToMIDI wrote its drums
 
 
 def _rungs(pieces: list[Piece], kinds: dict[str, str], parts: list[str], meter: int, beat_s: float, places) -> list[dict]:
@@ -270,7 +274,8 @@ def ladder(pieces: list[Piece], kinds: dict[str, str], meter: int, beat_s: float
     twin = np.clip((twins([(p.notes, p.beats) for p in pieces], meter) - OTHER) / (1 - OTHER), 0, 1)     # 0: other music, 1: the same
     pair += NOTHING_NEW * twin[np.ix_(which, which)] * np.maximum(0, 1 - away / SAME)
     best = max(p.good for p in pieces)
-    own = np.array([BETTER * (best - pieces[n].good) + RARE * (not pieces[n].usual) for n in which])
+    own = np.array([BETTER * (best - pieces[n].good) + RARE * (not pieces[n].usual) + MADE * pieces[n].made
+                    + JARS_AGAIN * pieces[n].joins.get(pieces[n].bar, 0.0) for n in which])
     level = size(loud, hits, notes)
     usual = full & np.array([pieces[n].usual for n in which])
     ends = (level[usual].min(), level[usual].max()) if usual.any() else (level.min(), level.max())
@@ -294,7 +299,8 @@ def _way(pieces: list[Piece], which: np.ndarray, alone: list[np.ndarray], pair: 
     part = np.array([piece.part for piece in pieces])
     again = TWINS * twin + ONE_PART * (part[:, None] == part[None, :])
     strange = np.array([[1 - a.leads.get(b.bar, 1.0) for b in pieces] for a in pieces])
-    again += STRANGE * (strange + strange.T)
+    jars = np.array([[a.joins.get(b.bar, 0.0) for b in pieces] for a in pieces])
+    again += STRANGE * (strange + strange.T) + JARS * (jars + jars.T)
     again[np.diag_indices(len(pieces))] = AGAIN
     # (the pieces so far, the last one at the end) -> (what it costs to be on each of its rungs, which rung was before)
     ways = {(n,): (alone[0][rows[n]], None, None) for n in range(len(pieces)) if len(rows[n])}

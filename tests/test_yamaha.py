@@ -822,7 +822,7 @@ def same_notes_on_the_keyboard(raw, choice):
     for name, (s, notes) in wanted.items():
         section = keyboard.sections[F.MARKERS[name]]
         assert section["end"] - section["start"] == s["beats"] * beat * F.PPQ
-        held = Y.held_chords(raw, s["chords"], s["lift"], c["shift"])
+        held = Y.held_chords(raw, s["chords"], c["shift"])
         chord = lambda t, held=held: (lambda r, m: (r, 8 if m else 0))(*held[min(int(t / beat + 1e-3), len(held) - 1)])
         if name.startswith(("Intro", "Ending")):
             chord = lambda t: (tonic, 8 if minor else 0)
@@ -1086,7 +1086,7 @@ def test_a_fill_is_its_main_with_the_drum_fill_of_the_song():
     fill, main, bar = section(raw, "Fill A"), section(raw, "Main A"), next(s for s in raw["sections"] if s["name"] == "Fill A")["bar"]
     beats, lines, last = np.array(raw["beats"]), raw["lines"], main["beats"] - 4
     keys = lambda x, a, b, at: {(round(4 * (r[0] - at)), int(r[2])) for r in x if a - 0.05 <= r[0] - at < b - 0.05}
-    assert set(fill["notes"]) == set(main["notes"]) and fill["chords"] == main["chords"][-2:]
+    assert set(fill["notes"]) == set(main["notes"]) and fill["chords"] == main["chords"][-4:]
     for part, x in main["notes"].items():
         if part not in Y.DRUM_PARTS:
             assert keys(fill["notes"][part], 0, 4, 0) == keys(x, 0, 4, last) != set()
@@ -1104,7 +1104,7 @@ def test_a_break_that_the_song_does_not_have():
     """The band plays beat 1 and stops, and the drums go on. A break of the song stays as it is."""
     raw, _, _ = raw_of()
     at = next(s for s in raw["sections"] if s["name"] == "Main B")["bar"]
-    made = {**raw, "stop": at, "sections": [{**s, "bar": at} if s["name"] == "Break" else s for s in raw["sections"]]}
+    made = {**raw, "stop": at, "sections": [{**s, "bar": at, "over": 1} if s["name"] == "Break" else s for s in raw["sections"]]}
     stops, real = (next(s for s in Y._arrange(r, Y.check(r, {}))[0] if s["name"] == "Break") for r in (made, {**made, "stop": -1}))
     assert stops["short"] and set(stops["notes"]) == {"Rhy2", "Bass", "Chd2"} and stops["notes"]["Rhy2"][:, 0].max() >= 3
     bass = stops["notes"]["Bass"]
@@ -1115,8 +1115,8 @@ def test_a_break_that_the_song_does_not_have():
 
 
 def test_a_break_never_loses_the_beat():
-    """The song stops in this bar. At its start or before the next Main, a silence of more than 1.5 beats is a hole: the drummer leads in, and when
-    nobody can, another bar is the break."""
+    """The song stops in this bar. At its start, a silence of more than 1.5 beats is a hole: another bar is the break. Before the next Main, the
+    drummer leads in, and when there is none, the band of this Main."""
     raw, _, _ = raw_of()
     bar = next(s for s in raw["sections"] if s["name"] == "Main B")["bar"] + 1
     beats, lines = np.asarray(raw["beats"]), raw["lines"]
@@ -1126,11 +1126,15 @@ def test_a_break_never_loses_the_beat():
         short = lambda n: [n[0], min(n[1], n[0] + 0.4 * beat), *n[2:]] if a <= n[0] < b else n
         tracks = [{**t, "notes": [short(n) for n in t["notes"] if not a <= n[0] < b or keep(n[0] - a)]} for t in raw["tracks"]
                   if drums or not t["drums"]]
-        return {**raw, "stop": -1, "tracks": tracks, "sections": [{**s, "bar": bar} if s["name"] == "Break" else s for s in raw["sections"]]}
+        return {**raw, "stop": -1, "tracks": tracks,
+                "sections": [{**s, "bar": bar, "over": 0} if s["name"] == "Break" else s for s in raw["sections"]]}
     stops = song(lambda t: t < 0.5 * beat)
     here = next(s for s in Y._arrange(stops, Y.check(stops, {}))[0] if s["name"] == "Break")["notes"]
     assert here["Rhy2"][:, 0].max() >= 3.4 and not ((here["Rhy2"][:, 0] > 0.5) & (here["Rhy2"][:, 0] < 2.9)).any() and bar not in Y._silent(stops)
     assert bar in Y._silent(song(lambda t: t > 2.5 * beat)) and bar not in Y._silent(song(lambda t: t < 0.5 * beat, drums=False))
+    alone = song(lambda t: t < 0.5 * beat, drums=False)
+    break_ = next(s for s in Y._led(alone)["sections"] if s["name"] == "Break")
+    assert break_["over"] and break_["bar"] == bar
     assert bar not in Y._silent({**song(lambda t: t > 2.5 * beat), "stop": bar})              # a break that SongToMIDI makes is never silent
 
 
@@ -1561,3 +1565,16 @@ def test_an_ending_gets_slower_where_the_song_does():
         assert here == pytest.approx([1 / 1.1, 1 / 1.3, 1 / 1.6, 1], abs=0.01)
     x, rate = sf.read(io.BytesIO(Y.piece(raw, {}, "Ending 1", "Bass")))
     assert len(x) / rate == pytest.approx(slows["Ending 1"][-1] + Y.RING_S, abs=0.02)
+
+
+def test_a_song_whose_groove_has_no_hit_that_can_be_soft():
+    """Found with 1,359 songs: the usual bar has its bass drum and its snare between the places of the soft groove, and no cymbal. A Main without
+    drums had a list that is no table, and the program stopped."""
+    raw, _, _ = raw_of()
+    beats, lines = np.asarray(raw["beats"]), raw["lines"]
+    place = lambda beat: float(np.interp(beat, np.arange(len(beats)), beats))
+    odd = [[place(b + at), place(b + at) + 0.05, key, 90] for b in lines[len(lines) // 2: -1]
+           for at, key in ((0.25, 36), (1.25, 38), (2.25, 36), (3.25, 38))]
+    song = {**raw, "tracks": [{**t, "notes": odd} if t["drums"] else t for t in raw["tracks"]]}
+    found = Y._buttons(song)
+    assert all(x.ndim == 2 for s in Y._arrange(found, Y.check(found, {}))[0] for x in s["notes"].values()) and F.style(found, {})

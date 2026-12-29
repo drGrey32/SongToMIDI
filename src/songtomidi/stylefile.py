@@ -154,7 +154,7 @@ def style(raw: dict, choice: dict) -> bytes:
         name, end = MARKERS[s["name"]], at + s["beats"] * beat_ticks
         events += [(at, mido.MetaMessage("marker", text=name)), (at, mido.MetaMessage("text", text=f"fn:{name}\0"))]
         fixed = s["name"].startswith(("Intro", "Ending"))        # it has its own chords
-        held, high = held_chords(raw, s["chords"], s["lift"], c["shift"]), {}
+        held, high = held_chords(raw, s["chords"], c["shift"]), {}
         # a bar with no event stops some keyboards: each bar sets the expression of its channels again
         events += [(at + bar, mido.Message("control_change", channel=channel, control=11, value=s["expression"].get(part, 127)))
                    for bar in range(0, end - at, meter * beat_ticks) for part, _, to in parts

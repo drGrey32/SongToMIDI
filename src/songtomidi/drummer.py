@@ -1,14 +1,10 @@
-"""One drummer plays one groove: the same bar again and again in a Main, and nearly the same one in all Mains.
+"""The drums of a style where the song has none: the drummer plays on, softly.
 
-The owner, 2026-12-29: "make the transitions sound as one … the stitching sounds so bad … even on loops". Measured with 51 styles of Yamaha keyboards
-(EXPERTS, The joins): when a Main starts again, its bass drum plays 84 % of the same places as in the bar before, its snare 81 % and its hi-hat 94 %.
-In the Mains of SongToMIDI it was 45 to 74 %, 41 to 73 % and 66 to 80 %: the note writer misses hits and hears others, and a drummer changes a little
-in each bar. In the song nobody hears that. In a loop, and at each change, it sounds as if another drummer sits down. So:
-
-- `one_groove`: a Main has the bar (or the two bars) of its own that is the most like its others, again and again. Each hit is one of the song;
-- `usual_bar`: the bar that the drummer of the song plays the most. A Main with a very different bass drum and snare gets the ones of this bar;
-- a Main in which the drummer does not play has this groove too, soft and with the bass drum and the hi-hat only: in the real styles the drums never
-  start or stop between two parts.
+The owner, 2026-12-29: "make the transitions sound as one". In all 51 styles of Yamaha keyboards that were measured, the drums play in each Main.
+A song often has a verse without drums: as a Main, the drums stopped there and started again with the next button. So a Main or an ending without
+drums has the groove of the song itself (`usual_bar`: the bar that its drummer plays the most), soft and with the bass drum and the hi-hat only
+(`light`). A Main in which the drummer plays keeps the drums of the song, hit by hit (0.52 gave each Main one bar again and again: the loops were
+smoother, but only 71 to 81 % of its hits were in the song at that place, EXPERTS).
 """
 from __future__ import annotations
 
@@ -19,11 +15,8 @@ from .variations import KICKS, SNARES
 
 SLOTS = 4                      # places in a beat
 COUNTS = (1.0, 1.0, 0.5)       # how much the bass drum, the snare and the cymbals count for the bar
-FEW = 0.6                      # a bar with less than this part of the usual hits is a hole of the note writer, not the groove
-TWO = 0.15                     # the groove has two bars when each second bar is so much more alike than the next one
-SAME = 0.5                     # the bass drum and the snare of a Main are the groove of the song when they are so much alike
 LEAST_BARS, LEAST_PART = 8, 0.25        # a song has a groove when its drummer plays in so many bars, and in this part of them
-SOFT = 0.8                     # how strong the light groove is in a Main without drums
+SOFT = 0.8                     # how strong the light groove is
 KIT = "Rhy2"
 
 
@@ -44,20 +37,6 @@ def _alike(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     all_ = x.sum(2)[:, None] + y.sum(2)[None] - both
     counts = np.asarray(COUNTS[: x.shape[1]], np.float32) * (all_ > 0)
     return (counts * both / np.maximum(all_, 1)).sum(2) / np.maximum(counts.sum(2), 1e-6)
-
-
-def _typical(kit: np.ndarray, bars: int, meter: int) -> tuple[int, int]:
-    """(the first bar of the groove, 1 or 2 bars)"""
-    x = _pictures(kit, bars, meter)
-    hits = x.sum((1, 2))
-    same = _alike(x, x)
-    able = hits >= FEW * np.median(hits)
-    if bars >= 4:
-        near = lambda k, far: same[k, k + far if k + far < bars else k - far]
-        if np.mean([near(k, 2) - near(k, 1) for k in range(bars)]) > TWO:
-            whole = [(same[a, ::2].mean() + same[a + 1, 1::2].mean()) * (able[a] and able[a + 1]) for a in range(0, bars - 1, 2)]
-            return 2 * int(np.argmax(whole)), 2
-    return int(np.argmax(same.mean(1) * able)), 1
 
 
 def usual_bar(kit: np.ndarray | None, lines, meter: int) -> int | None:
@@ -82,36 +61,5 @@ def light(groove: np.ndarray, bars: int, meter: int, places) -> np.ndarray:
     """The groove of the song (one bar), soft, with its bass drum and one cymbal only, for so many bars"""
     x = steps.lighter(groove, 1, meter, places).copy()
     x[:, 3] = np.maximum(1, x[:, 3] * SOFT)
-    return again(x, 1, bars, meter)
-
-
-def again(x: np.ndarray, size: int, bars: int, meter: int) -> np.ndarray:
-    """The first `size` bars again and again, for so many bars"""
-    out = np.concatenate([x + [k * meter, k * meter, 0, 0] for k in range(0, bars, size)]) if len(x) else x
+    out = np.concatenate([x + [k * meter, k * meter, 0, 0] for k in range(bars)])
     return out[out[:, 0] < bars * meter - 0.02]
-
-
-def one_groove(drums: dict[str, np.ndarray], usual: np.ndarray | None, bars: int, meter: int, places) -> dict[str, np.ndarray]:
-    """The drums of a Main. drums: {part: its rows in these bars}; usual: the bar of `usual_bar` as rows, None when the song has no groove"""
-    out = {}
-    for part, x in drums.items():
-        first, size = _typical(x, bars, meter)
-        mine = x[(x[:, 0] >= first * meter - 0.02) & (x[:, 0] < (first + size) * meter - 0.02)] - [first * meter, first * meter, 0, 0]
-        if part == KIT and usual is not None and len(usual):
-            mine, size = _of_the_song(mine, usual, size, meter)
-        out[part] = again(mine, size, bars, meter)
-    if KIT not in out and usual is not None and len(usual):
-        out[KIT] = light(usual, bars, meter, places)
-    return {p: x for p, x in out.items() if len(x)}
-
-
-def _of_the_song(mine: np.ndarray, usual: np.ndarray, size: int, meter: int) -> tuple[np.ndarray, int]:
-    """The groove of a Main with the bass drum and the snare of the song when its own ones are very different: (rows, how many bars)"""
-    a, b = _pictures(mine, size, meter)[:, :2], _pictures(usual, 1, meter)[:, :2]
-    if not a.any() or _alike(a, b).mean() >= SAME:                  # a hi-hat alone stays
-        return mine, size
-    beat = lambda x: np.isin(x[:, 2], (*KICKS, *SNARES))
-    here = again(usual[beat(usual)], 1, size, meter)
-    here[:, 3] = np.clip(here[:, 3] * np.median(mine[beat(mine), 3]) / max(1.0, np.median(usual[beat(usual), 3])), 1, 127)
-    out = np.concatenate([mine[~beat(mine)], here])
-    return out[np.lexsort((out[:, 2], out[:, 0]))], size
